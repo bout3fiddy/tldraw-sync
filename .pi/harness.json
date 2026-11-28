@@ -30,6 +30,17 @@
       "timeoutMs": 120000
     },
     {
+      "id": "native-storage-recovery",
+      "kind": "database",
+      "required": true,
+      "runner": "host",
+      "argv": [
+        "bun", "test", "src/server/storage.test.ts", "src/server/board_registry.test.ts",
+        "src/server/native_scene.test.ts", "tests/native_generation.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
       "id": "simulation",
       "kind": "test",
       "required": true,
