@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
-import { document_hash_pattern } from '../shared/constants'
-import { board_query } from '../shared/board_session'
+import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
+import { board_id_pattern, board_query } from '../shared/board_session'
 import {
   event_message_valid,
   event_request_complete,
@@ -30,10 +30,7 @@ import { binding_directory, binding_install, binding_read } from './whiteboard_f
 import { binding_headers, machine_headers } from './whiteboard_scope'
 
 export type BoardFlags = Partial<
-  Record<
-    'protocol' | 'owner' | 'event' | 'message' | 'state' | 'binding',
-    string
-  >
+  Record<'protocol' | 'owner' | 'event' | 'message' | 'state' | 'binding', string>
 >
 const usage = (command: string, message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: `tldraw-sync ${command} --help` })
@@ -152,6 +149,10 @@ async function link_binding(
     const route = `${whiteboard_path}poll?${query}`
     const poll = await api_request(port, route, null, binding_headers(existing))
 
+    if (poll.kind === 'answer' && poll.status === 403 && poll.body.code === 'not_authorized') {
+      return relink_denied(port, existing)
+    }
+
     if (poll.kind !== 'answer' || poll.status !== 200) return refusal(poll)
 
     if (poll.body.protocol !== whiteboard_protocol) return upgrade()
@@ -188,6 +189,47 @@ async function link_binding(
   const binding = { owner, session, token, ...(generation ? { generation } : {}) }
   binding_install(out, binding)
   return binding
+}
+
+// Only an explicit relink consults registry metadata. Never probe another room or send its key.
+async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
+  const { session, owner, generation } = binding
+  const headers = { 'x-board-owner': owner, ...generation_headers(generation) }
+  const registry = await api_request(port, path_sessions, null, headers)
+
+  if (registry.kind === 'unreachable' || registry.status !== 200) return refusal(registry)
+
+  const { sessions } = registry.body
+
+  if (!Array.isArray(sessions) || sessions.length > board_sessions_count_max) return invalid_reply()
+
+  let present = false
+
+  for (const entry of sessions) {
+    if (typeof entry?.id !== 'string' || !board_id_pattern.test(entry.id)) return invalid_reply()
+
+    if (entry.id === session) present = true
+  }
+
+  if (present) {
+    return failure('not_authorized', 'The board exists but rejected this host binding.', {
+      action: 'ask_human',
+      message: 'Check the host owner and private binding file. The iPad QR pairs only the iPad.',
+    })
+  }
+
+  return failure(
+    'binding_session_missing',
+    `The bound board ${session} is not in this Mac daemon’s registry.`,
+    {
+      action: 'ask_human',
+      message:
+        'Keep the binding file and check the Mac data directory. To start a new link, ' +
+        'confirm with the user and rerun whiteboard-link with a new private binding path.',
+    },
+    1,
+    { session },
+  )
 }
 
 async function delivery(command: string, binding: Binding, options: Options): Promise<Outcome> {

@@ -201,6 +201,36 @@ async function host_link() {
   return { dir, run, origin, start, file, args, session, binding, bound }
 }
 
+test('explicit relink distinguishes a deleted board from a rejected host key', async () => {
+  const { file, args, run, session, binding, origin, bound } = await host_link()
+  const wrong = JSON.stringify({ ...JSON.parse(binding), token: '0'.repeat(64) })
+  fs.writeFileSync(file, wrong)
+  expect((await run(...args)).code).toBe('not_authorized')
+  expect(fs.readFileSync(file, 'utf8') === wrong).toBe(true)
+  fs.writeFileSync(file, binding)
+
+  const removed = await fetch(`${origin}/api/sessions/delete`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session }),
+  })
+  expect(removed.status).toBe(200)
+  expect((await bound('poll', '--protocol', protocol)).code).toBe('not_authorized')
+
+  const result = await run(...args)
+  expect(result).toMatchObject({
+    status: 'failure',
+    code: 'binding_session_missing',
+    session,
+    exit_code: 1,
+    next_action: { action: 'ask_human' },
+  })
+  expect(result.next_action.message).toContain('new private binding path')
+  expect(JSON.stringify(result).includes(JSON.parse(binding).token)).toBe(false)
+  expect(fs.readFileSync(file, 'utf8') === binding).toBe(true)
+  expect((await run('session-list')).sessions.map((s: Json) => s.id)).toEqual(['default'])
+}, 30_000)
+
 test('protocol 4 host links, polls, answers and reopens its private native room', async () => {
   const { dir, run, origin, start, file, args, session, binding, bound } = await host_link()
   const poll = () => bound('poll', '--protocol', protocol)
