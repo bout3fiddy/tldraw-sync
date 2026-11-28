@@ -1,18 +1,15 @@
 // A linked board end to end on the one canvas: an iPad paired by the stage QR sends words alone
-// and its sketch from the board's chat, the agent's answers arrive under them, and a scene is
-// published and printed under the person's ink on both screens. The pen and eraser
-// touch only the ink. The person chooses one printed shape with a finger, takes it into the
-// sketch exactly where it lies, undoes and redoes that, and replaces the whole sketch from the
-// board's menu. Every Send is one kind of request, and none of them writes to a canvas.
+// and its sketch from chat. The answers arrive under their questions; an agent edit arrives
+// on both screens. Sending a message alone never writes to the drawing.
 //
 // Run: bun run build && npx playwright test tests/whiteboard.e2e.ts
 
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { scene_format } from '../src/shared/scene_types'
+import { marker_write } from './native_marker'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
-import { at_rest, board_menu, painted, print_choose, print_fit, published } from './one_canvas'
+import { at_rest } from './one_canvas'
 import {
   add_sketch,
   answers,
@@ -23,27 +20,19 @@ import {
   expect_marks_clear,
   field,
   ipad_landscape,
-  expect_revision,
   mine,
-  print_region,
-  print_shape,
   retired_controls,
   send_button,
   sketch_open,
-  soon,
   step,
   step_long_ms,
-  stroke,
   surface,
   type Cli,
-  type Linked,
 } from './whiteboard_board'
 
 // Disposable pairing material belongs neither in traces nor in screenshots. Capture the agent
 // surface only after the paired iPad has removed the QR fragment from its history.
 test.use({ trace: 'off' })
-
-type Json = Record<string, any>
 
 type Target = {
   width: number
@@ -243,10 +232,10 @@ async function geometry_ipad(ipad: Page, info: TestInfo, name: string) {
   await capture(ipad, info, name)
 
   const ink = await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')
-  const print = await at_rest(ipad, '.print__shape')
+  const marker = await at_rest(ipad, '.tl-shape[data-shape-type="geo"]')
   await chat_open(ipad)
   expect(await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')).toBe(ink)
-  expect(await at_rest(ipad, '.print__shape')).toBe(print)
+  expect(await at_rest(ipad, '.tl-shape[data-shape-type="geo"]')).toBe(marker)
   const controls = await targets(ipad, '.chat__composer button')
   expect(controls).toHaveLength(2)
   expect(target_problems(controls, screen)).toEqual([])
@@ -358,7 +347,7 @@ test('the stage check passes the one canvas and names the old footer', () => {
   expect(stage_problems({ ...sound, surface: null })).toEqual(['the canvas is missing'])
 })
 
-test('paired Sends reach the agent; its print is shown, taken in one undo, and replaced', async ({
+test('paired Sends reach the agent; both screens show the shared drawing', async ({
   browser,
 }, info) => {
   await board_linked(browser, async (board) => {
@@ -374,57 +363,27 @@ test('paired Sends reach the agent; its print is shown, taken in one undo, and r
       () => delivery(ipad, bound, ink_hash),
       step_long_ms,
     )
-    await step('the agent publishes its scene', async () =>
-      publish_canvas(root, bound, session, ink_hash),
-    )
-    await step(
-      'the print shows on both screens',
-      () => print_views(ipad, stage, info),
-      step_long_ms,
-    )
-    await step('the pen and eraser touch only the ink', () => ownership(board, ink_hash))
-    await step('one shape is taken exactly where it lies, undone and redone', () =>
-      take_one(board, info, ink_hash),
-    )
-    await step('the whole sketch is replaced from the board menu, and undone', () =>
-      replace_all(board, ink_hash),
-    )
-    expect(status()).toMatchObject({ protocol: whiteboard_protocol, agent_revision: 1 })
+    const id = marker_write(root, bound, 'Request', 320)
+    const selector = `.surface .tl-shape[data-shape-id="${id}"]`
+
+    for (const page of [ipad, stage]) {
+      await expect_label(page, selector, 'Request')
+      await expect(page.locator('.print, .inspect, .bench, .print-bench')).toHaveCount(0)
+      await expect(retired_controls(page)).toHaveCount(0)
+    }
+
+    await expect(chat_button(stage)).toHaveAccessibleName(/^Chat\W+2 new answers$/)
+    await geometry_stage(stage, info, 'native-stage')
+    await geometry_ipad(ipad, info, 'native-portrait')
+    await ipad.setViewportSize(ipad_landscape)
+    await geometry_ipad(ipad, info, 'native-landscape')
+    await keyboard_geometry(ipad, info)
+    expect(status()).toMatchObject({ protocol: whiteboard_protocol, shapes_count: 2 })
     const token = JSON.parse(fs.readFileSync(file, 'utf8')).token
-    const snap = bound('snapshot', '--out', path.join(root, 'last'))
+    const snap = bound('scene', '--out', path.join(root, 'last'))
     expect(JSON.stringify({ linked, snap }).includes(token)).toBe(false)
   })
 })
-
-// The agent's side of a request for something drawn: a snapshot, a scene written into the file
-// the snapshot made ready, and a publish. All the Sends before it left the canvas unwritten.
-function publish_canvas(root: string, bound: Cli, session: string, hash: string) {
-  const snap = bound('snapshot', '--out', path.join(root, 'out'))
-  expect(snap).toMatchObject({
-    status: 'success',
-    base_revision: 0,
-    snapshot: hash,
-    canvas: { revision: 0, editable: false, legacy: false },
-  })
-  expect(snap.publish_command).toContain('whiteboard-publish --binding')
-  expect(snap.schema).toContain(scene_format)
-  const scene = JSON.parse(fs.readFileSync(snap.scene_path, 'utf8'))
-  expect(scene).toMatchObject({ format: scene_format, session, snapshot: hash, elements: [] })
-  scene.elements = [
-    { type: 'geo', id: 'a', x: 0, y: 0, w: 200, h: 100, text: 'Request', font: 'sans' },
-    { type: 'geo', id: 'b', geo: 'ellipse', x: 360, y: -10, w: 260, h: 120, font: 'sans' },
-    { type: 'arrow', id: 'ab', from: 'a', to: 'b' },
-  ]
-  Object.assign(scene.elements[0], { color: 'green', label_color: 'violet' })
-  Object.assign(scene.elements[1], { color: 'blue', fill: 'solid', text: 'What about retries?' })
-  fs.writeFileSync(snap.scene_path, JSON.stringify(scene))
-  expect(bound('publish', '--file', snap.scene_path)).toMatchObject({
-    status: 'success',
-    session,
-    revision: 1,
-    shapes_count: 3,
-  })
-}
 
 async function delivery(ipad: Page, bound: Cli, hash: string) {
   await chat_open(ipad)
@@ -560,8 +519,8 @@ test('label containment tolerates subpixels but rejects pane and viewport clippi
 
 // A printed label, measured in the picture the canvas shows, wholly inside the canvas and the
 // window.
-async function expect_print_label(page: Page, text: string, id = 'a') {
-  const label = print_shape(page, id).getByText(text, { exact: true })
+async function expect_label(page: Page, selector: string, text: string) {
+  const label = page.locator(selector).getByText(text, { exact: true })
   await expect(label).toBeVisible()
   const viewport = { x: 0, y: 0, ...page.viewportSize()! }
   await expect
@@ -615,147 +574,4 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
   await expect.poll(() => composer.boundingBox()).toEqual(rested)
   await field(page).fill('')
   await sketch_open(page)
-}
-
-// The print on both screens: in its own colours, under the ink, with no tab to reach it. The iPad's
-// camera stayed where the person left it when the revision arrived; the board menu can bring
-// the print into view. The stage, which presents, keeps all of it in view itself, and has the
-// agent's answers waiting as news.
-async function print_views(ipad: Page, stage: Page, info: TestInfo) {
-  const ink = await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')
-  await expect(print_shape(ipad, 'a')).toHaveCount(1)
-  expect(await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')).toBe(ink)
-  await expect_revision(ipad, 1)
-  await print_fit(ipad, 'a')
-
-  for (const page of [ipad, stage]) {
-    await expect_revision(page, 1)
-    await expect(page.locator('.guide__code, .guide__address')).toHaveCount(0)
-    await expect_print_label(page, 'Request')
-    await expect_print_label(page, 'What about retries?', 'b')
-    await expect(retired_controls(page)).toHaveCount(0)
-
-    // The arrow runs level between the two: a flat picture of it must still be drawn.
-    await expect(page.locator('.print__shape')).toHaveCount(3)
-    await expect(print_region(page)).toHaveAttribute('data-failed', '0')
-
-    // Native green box, violet lettering, blue ellipse and its lighter blue fill.
-    for (const [id, rgb] of [
-      ['a', 0x099268],
-      ['a', 0xae3ec9],
-      ['b', 0x4465e9],
-      ['b', 0xdce1f8],
-    ] as const) {
-      expect(await painted(page, id, rgb), `${id}: #${rgb.toString(16)}`).toBeGreaterThan(10)
-    }
-  }
-
-  await expect(stage.getByTestId('chat-unread')).toBeVisible()
-  await expect(chat_button(stage)).toHaveAccessibleName(/^Chat\W+2 new answers$/)
-  await geometry_ipad(ipad, info, 'ipad-portrait')
-  await geometry_stage(stage, info, 'mac-stage')
-
-  // Turned on its side, the canvas keeps its instruments where the design puts them.
-  await soon(ipad.setViewportSize(ipad_landscape))
-  await print_fit(ipad, 'b')
-  await expect_print_label(ipad, 'What about retries?', 'b')
-  await geometry_ipad(ipad, info, 'ipad-landscape')
-  await keyboard_geometry(ipad, info)
-}
-
-// The pen writes over the print and the eraser takes that writing away: the print is the same
-// revision, every shape of it still shown, and the ink is as it was.
-async function ownership({ ipad, cli, session }: Linked, ink_hash: string) {
-  const status = () => cli('status', '--session', session)
-  await print_fit(ipad, 'b')
-  const box = (await print_shape(ipad, 'b').boundingBox())!
-  const from = { x: box.x + box.width * 0.3, y: box.y + box.height / 2 }
-  await stroke(ipad, from, { x: 30, y: 4 })
-  await expect.poll(() => status().shapes_count).toBe(2)
-  expect(status()).toMatchObject({ agent_revision: 1 })
-
-  await ipad.getByRole('button', { name: 'Eraser' }).tap()
-  await stroke(ipad, { x: from.x - 10, y: from.y - 20 }, { x: 40, y: 15 })
-  await expect.poll(() => status().document_hash).toBe(ink_hash)
-  await ipad.getByRole('button', { name: 'Pen' }).tap()
-  await expect(ipad.getByRole('button', { name: 'Pen' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(ipad.locator('.print__shape')).toHaveCount(3)
-  expect(status()).toMatchObject({ agent_revision: 1, shapes_count: 1 })
-}
-
-// A finger chooses the agent's box. Taking it copies it into the sketch where the print has
-// it, as a native shape of the person's own, recording the revision and sketch it came from;
-// the print fades beneath it. Undo takes the copy back and the print returns; Redo again.
-async function take_one(board: Linked, info: TestInfo, ink_hash: string) {
-  const { ipad, cli, session, origin } = board
-  const status = () => cli('status', '--session', session)
-  await print_fit(ipad, 'a')
-  const card = await print_choose(ipad, 'a', true)
-  await expect(card).toContainText('Drawn by the agent · revision 1')
-  await expect(ipad.getByRole('button', { name: 'Take into my sketch' })).toBeFocused()
-  expect(status().shapes_count).toBe(1)
-  await capture(ipad, info, 'ipad-inspect')
-  await card.getByRole('button', { name: 'Take into my sketch' }).tap()
-  await expect(ipad.getByText('Copied into your sketch. Undo takes it back.')).toBeVisible()
-  await expect.poll(() => status().shapes_count).toBe(2)
-  await expect(print_shape(ipad, 'a')).toHaveAttribute('data-state', 'taken')
-  await expect(card).toHaveCount(0)
-  await capture(ipad, info, 'ipad-taken')
-
-  const source = (await published(ipad, origin, session)).find((r) => r.id === 'shape:scene-a')!
-  const copy = await taken_copy(board)
-  expect(copy).toMatchObject({ type: source.type, x: source.x, y: source.y, props: source.props })
-  expect(copy.parentId).toMatch(/^page:/)
-  expect(copy.id).not.toBe(source.id)
-  expect(copy.meta.taken_from).toMatchObject({
-    revision: 1,
-    sketch_hash: ink_hash,
-    shape_id: 'shape:scene-a',
-  })
-
-  const undo = ipad.getByRole('button', { name: 'Undo', exact: true })
-  const redo = ipad.getByRole('button', { name: 'Redo', exact: true })
-  await undo.tap()
-  await expect.poll(() => status().document_hash).toBe(ink_hash)
-  await expect(print_shape(ipad, 'a')).toHaveAttribute('data-state', 'shown')
-  await redo.tap()
-  await expect.poll(() => status().shapes_count).toBe(2)
-  await expect(print_shape(ipad, 'a')).toHaveAttribute('data-state', 'taken')
-  await undo.tap()
-  await expect.poll(() => status().document_hash).toBe(ink_hash)
-  expect(status()).toMatchObject({ agent_revision: 1 })
-}
-
-async function taken_copy({ bound, root }: Linked): Promise<Json> {
-  const snap = bound('snapshot', '--out', path.join(root, 'taken'))
-  expect(snap.status).toBe('success')
-  const { records } = JSON.parse(fs.readFileSync(snap.records_path, 'utf8')) as Json
-  const copies = (records as Json[]).filter((record) => record.meta?.taken_from !== undefined)
-  expect(copies).toHaveLength(1)
-  return copies[0]!
-}
-
-// The old whole-sketch replace, now in the board's menu: one step, every shape the person's own
-// with the arrow still joined, and one Undo back to the ink.
-async function replace_all({ ipad, bound, cli, session, root }: Linked, ink_hash: string) {
-  const status = () => cli('status', '--session', session)
-  await board_menu(ipad, 'Replace my sketch with revision 1')
-  await expect(ipad.getByText('Sketch replaced. Undo restores your ink.')).toBeVisible()
-  await expect.poll(() => status().shapes_count).toBe(3)
-  const snap = bound('snapshot', '--out', path.join(root, 'after'))
-  expect(snap.status).toBe('success')
-  const { records } = JSON.parse(fs.readFileSync(snap.records_path, 'utf8'))
-  const shapes = records.filter((r: { typeName: string }) => r.typeName === 'shape')
-  const ids = new Set(shapes.map((s: { id: string }) => s.id))
-  expect(shapes.map((s: { type: string }) => s.type).sort()).toEqual(['arrow', 'geo', 'geo'])
-  const bindings = records.filter((r: { typeName: string }) => r.typeName === 'binding')
-  expect(bindings).toHaveLength(2)
-
-  for (const b of bindings) expect(ids.has(b.fromId) && ids.has(b.toId)).toBe(true)
-
-  expect(records.every((r: { id: string }) => !r.id.includes(':scene-'))).toBe(true)
-  await expect(ipad.locator('.print__shape[data-state="taken"]')).toHaveCount(3)
-  await ipad.getByRole('button', { name: 'Undo', exact: true }).tap()
-  await expect.poll(() => status().document_hash).toBe(ink_hash)
-  await expect(ipad.locator('.print__shape[data-state="taken"]')).toHaveCount(0)
 }

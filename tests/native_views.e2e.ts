@@ -73,11 +73,10 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
 
   try {
     const session = await step('serve a native drawing with views', async () => {
-      const made = spawnSync(
-        process.env.BUN ?? 'bun',
-        ['tests/fixtures/native_views.ts', native],
-        { encoding: 'utf8', timeout: 30_000 },
-      )
+      const made = spawnSync(process.env.BUN ?? 'bun', ['tests/fixtures/native_views.ts', native], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      })
       expect(made.status, made.stderr).toBe(0)
       const id = String(JSON.parse(made.stdout).session)
       expect(command(native, 'start', '--no-open').status).toBe('success')
@@ -94,7 +93,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     await step('the Mac and the iPad both open the drawing at rest', async () => {
       await stage.goto(stage_url)
       await ipad.goto(`${origin}/s/${session}/draw`)
-      await board_menu(ipad, 'Fit my ink')
+      await board_menu(ipad, 'Fit drawing')
       await view_is(stage, summer)
       await view_is(ipad, summer)
       const records = await shapes(origin, session)
@@ -142,6 +141,24 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       expect(records.get('shape:scene-sun')).toEqual(sun)
     })
 
+    await step('the folded keyboard controls change only this screen', async () => {
+      const before = hash()
+      await ipad.setViewportSize({ width: 375, height: 800 })
+      await open_views(ipad)
+      await radio(ipad, 'SUMMER').press('ArrowRight')
+      await expect(radio(ipad, 'WINTER')).toHaveAttribute('aria-checked', 'true')
+      const labels = ipad.getByRole('switch', { name: 'Labels' })
+      await labels.press('Space')
+      await expect(shape(ipad, 'note')).toBeVisible()
+      await labels.press('Space')
+      await expect(shape(ipad, 'note')).toHaveCount(0)
+      await radio(ipad, 'WINTER').press('Home')
+      await close_views(ipad)
+      await ipad.setViewportSize(ipad_portrait)
+      await view_is(ipad, summer)
+      expect(hash()).toBe(before)
+    })
+
     await step('the iPad moves the house, which every view shares', async () => {
       await ipad.getByRole('button', { name: 'Pen', exact: true }).click()
       const box = (await shape(ipad, 'house').boundingBox())!
@@ -178,9 +195,20 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       expect([after.x, after.y]).toEqual([placed.x, placed.y])
     })
 
+    await step('the shared drawing has no bulk ownership actions', async () => {
+      await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+      const row = ipad.locator('li', { has: ipad.locator('[aria-current="page"]') })
+      await row.getByRole('button', { name: /^Actions for / }).click()
+      await expect(row.getByRole('menuitem', { name: 'Fit drawing' })).toBeEnabled()
+      await expect(
+        row.getByRole('menuitem', { name: /clear|replace|revision|my ink/i }),
+      ).toHaveCount(0)
+      await ipad.keyboard.press('Escape')
+    })
+
     await step('a reload shows the iPad the drawing at rest, with the edit', async () => {
       await ipad.reload()
-      await board_menu(ipad, 'Fit my ink')
+      await board_menu(ipad, 'Fit drawing')
       await view_is(ipad, summer)
       expect((await shapes(origin, session)).get('shape:scene-house')!.x).not.toBe(house!.x)
       expect((await shapes(origin, session)).get('shape:scene-sun')).toEqual(sun)

@@ -8,6 +8,9 @@ import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
 import { pair_arrival } from './board_pair'
 import { App } from './app'
+import { generation_valid } from '../shared/generation'
+import { page_generation } from './page_generation'
+import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
 import './styles.css'
 
@@ -18,13 +21,22 @@ const page = board_page_parse(window.location.pathname) ?? {
   id: null,
   role: 'stage' as const,
 }
-if (page.role === 'draw' && page.id !== null) pair_arrival(page.id)
+const native = generation_valid(page_generation)
+
+if (native && page.role === 'draw' && page.id !== null) pair_arrival(page.id)
+
 document.documentElement.dataset.role = page.role
+
 // Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
-if (page.role === 'stage') hidden_frames_install()
+
+if (native && page.role === 'stage') hidden_frames_install()
 
 createRoot(root).render(
   <StrictMode>
-    <App role={page.role} initial={page.id} />
+    {native ? (
+      <App role={page.role} initial={page.id} />
+    ) : (
+      <Notice text="Unsupported board. Open a board on a native Mac server." />
+    )}
   </StrictMode>,
 )

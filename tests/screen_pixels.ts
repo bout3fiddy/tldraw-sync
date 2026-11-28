@@ -49,7 +49,11 @@ export async function pixels_read(page: Page, timeout_ms: number): Promise<Pixel
 export function light_at(pixels: Pixels, x: number, y: number): number {
   const px = Math.floor(x)
   const py = Math.floor(y)
-  expect(px >= 0 && py >= 0 && px < pixels.width && py < pixels.height).toBe(true)
+
+  if (px < 0 || py < 0 || px >= pixels.width || py >= pixels.height) {
+    throw new Error(`Pixel (${px}, ${py}) is outside the screenshot`)
+  }
+
   const index = (py * pixels.width + px) * 4
   const [r, g, b] = [0, 1, 2].map((channel) => pixels.data[index + channel] as number)
   return 0.299 * (r as number) + 0.587 * (g as number) + 0.114 * (b as number)

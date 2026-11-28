@@ -1,10 +1,7 @@
 // The drawing tools, down the left edge under the hand that is not holding the Pencil: pen,
 // eraser, undo and redo, and nothing else. The pen and the eraser are one choice: pressing one
 // lets go of the other, and pressing the one already held puts both down, leaving the pointer,
-// which chooses and moves the person's own ink. The pen writes in black only; ink written in
-// another colour before stays as it was. Clearing the sketch and deleting the board are in the
-// board's menu, away from a resting palm. Both tools touch only the person's ink: the agent's
-// print lies under the glass, out of their reach.
+// which selects and moves shapes. Both tools edit the shared drawing.
 
 import type { ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'

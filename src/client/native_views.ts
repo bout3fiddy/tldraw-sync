@@ -4,8 +4,7 @@
 // not read whole, or name a control or value the controls lack, is shown in every view. A bad
 // mark can only ever show more, never hide a shape.
 //
-// Pure, like the projection a legacy page runs (`interactive_scene.ts`): it reaches only
-// `src/shared` and the board's own readers, with no Node, network or credential.
+// The view reader uses only pure shared and server modules: no Node, network or credential.
 
 import { assert } from '../shared/assert'
 import { scene_conditions_count_max, scene_controls_count_max } from '../shared/constants'

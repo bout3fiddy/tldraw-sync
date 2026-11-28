@@ -1,7 +1,7 @@
 // The benchmark's native control: tldraw itself showing the very records the board's print
 // draws for each view, in one read-only editor that is kept, as a canvas shared by the person
-// and the agent would show the agent's shapes. The views are projected by the board's own code
-// (`interactive_scene`) and loaded by its own store (`print_store`). A change of view is one
+// and the agent would show the agent's shapes. The fixture projects the saved scene into
+// a detached store, without loading the shipping client. A change of view is one
 // change to the store, timed until every shape of the view is in the page and two frames
 // have passed. Nothing is repainted, exported or cached. It is a measure, not a renderer.
 
@@ -14,8 +14,8 @@ import {
   interactive_view,
   scene_envelope,
   type LocalScene,
-} from '../../../../src/client/interactive_scene'
-import { canvas_store } from '../../../../src/client/print_store'
+} from '../projection'
+import { canvas_store } from './store'
 import type { ViewState } from '../../../../src/shared/scene_controls'
 
 type Sample = { ms: number; shapes_count: number; long_task_ms_max: number }
@@ -97,7 +97,7 @@ const control = {
 
     scene = read.scene
     const envelope = scene_envelope(scene.elements)
-    const store = canvas_store(records_of(scene.rest) as never)
+    const store = canvas_store(records_of(scene.rest))
     const started = performance.now()
     return new Promise((resolve, reject) => {
       const mount = (mounted: Editor) => {

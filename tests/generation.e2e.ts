@@ -1,6 +1,6 @@
 // Keep a real pen page and a valid host edit from before the offline fence. Run with
 // PRIOR_BOARD_CHECKOUT pointing to a built 1ba6da1 checkout to use that exact browser and CLI;
-// the normal gate uses the current build's unmarked-root protocol at the same boundary.
+// the normal gate uses a test-only unmarked pen speaking the same sync protocol.
 import { expect, test } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,6 +15,7 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cutover-e2e-')))
   const root = path.join(parent, 'board')
   const ipad = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  ipad.setDefaultNavigationTimeout(10_000)
   const prior = (...args: string[]) =>
     command_at(process.env.PRIOR_BOARD_CHECKOUT ?? process.cwd(), root, ...args)
   const old_file = path.join(root, 'old.binding')
@@ -45,10 +46,39 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
     const proposal = { base_sequence, adds: [], updates: [update], deletes: [] }
     fs.writeFileSync(edit, JSON.stringify(proposal))
 
-    await ipad.goto(`${origin}/s/${session}/draw`)
+    if (!process.env.PRIOR_BOARD_CHECKOUT) {
+      await ipad.route(
+        '**/s/*/draw',
+        (route) =>
+          route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><div id="root"></div>',
+          }),
+        { times: 1 },
+      )
+    }
+
+    await ipad.goto(`${origin}/s/${session}/draw`, { waitUntil: 'domcontentloaded' })
+
+    if (!process.env.PRIOR_BOARD_CHECKOUT) {
+      const build = spawnSync(process.env.BUN ?? 'bun', [
+        'build',
+        'tests/fixtures/unmarked_pen.tsx',
+        '--outdir',
+        parent,
+        '--production',
+      ])
+      expect(build.status, build.stderr.toString()).toBe(0)
+      await ipad.addStyleTag({ path: path.join(parent, 'unmarked_pen.css') })
+      await ipad.addScriptTag({ path: path.join(parent, 'unmarked_pen.js'), type: 'module' })
+    }
+
     await expect(ipad.locator('.surface .tl-canvas')).toBeVisible()
     const local_ink = ipad.locator('.surface .tl-shape[data-shape-type="draw"]')
     await expect(local_ink).toHaveCount(0)
+    await expect(
+      ipad.locator('.surface .tl-shape[data-shape-id="shape:scene-house"]'),
+    ).toBeVisible()
     await ipad.context().setOffline(true)
     expect(prior('stop').status).toBe('success')
     await draw(ipad)

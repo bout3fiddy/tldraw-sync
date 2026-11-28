@@ -219,7 +219,5 @@ test('the agent tidies the person’s box in place, and one Undo and Redo walk b
         expect(await shapes(origin, session)).toEqual(before)
       })
     },
-    [],
-    true,
   )
 })

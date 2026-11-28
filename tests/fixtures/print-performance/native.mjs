@@ -21,14 +21,19 @@ const content_types = new Map([
   ['.json', 'application/json'],
 ])
 
-export async function control_build(out_directory) {
+export async function control_build(out_directory, profile) {
   await build({
     root: control_root,
     base: './',
     configFile: false,
     logLevel: 'error',
     plugins: [react()],
-    build: { outDir: out_directory, emptyOutDir: true, chunkSizeWarningLimit: 8192 },
+    build: {
+      outDir: out_directory,
+      emptyOutDir: true,
+      chunkSizeWarningLimit: 8192,
+      minify: profile ? false : 'esbuild',
+    },
   })
 }
 

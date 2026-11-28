@@ -1,13 +1,7 @@
-// What the one-canvas journeys share: bringing the agent's print into view, choosing one of its
-// shapes the way a person does, reading what the board copied, and checking authored colours
-// in the pixels actually painted. Nothing here calls an editor API: every
-// action goes through the screen.
+// The board menu and camera geometry as a person sees them, without calling an editor API.
 
 import { expect, type Locator, type Page } from '@playwright/test'
-import { pixels_read, type Box, type Pixels } from './screen_pixels'
-import { action_ms, print_shape, soon } from './whiteboard_board'
-
-type Json = Record<string, any>
+import { soon } from './whiteboard_board'
 
 // A fit leaves space on all four sides. Measure the edges, not a transformed element's
 // IntersectionObserver area ratio: Chromium can round that below 1 even without clipping.
@@ -56,55 +50,6 @@ export async function at_rest(page: Page, selector: string): Promise<string> {
     })
     .toBe(true)
   return last
-}
-
-// Bring the print into view through the current board's menu.
-export async function print_fit(page: Page, id: string) {
-  await board_menu(page, 'Fit agent drawing')
-  await at_rest(page, `.print__shape[data-print-shape="shape:scene-${id}"]`)
-}
-
-// A finger on the middle of one print shape, or a mouse click where there is no touch.
-export async function print_choose(page: Page, id: string, touch: boolean) {
-  const box = (await print_shape(page, id).boundingBox())!
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
-
-  if (touch) await soon(page.touchscreen.tap(x, y))
-  else await soon(page.mouse.click(x, y))
-
-  const card = page.getByRole('dialog', { name: 'Agent shape' })
-  await expect(card).toBeVisible()
-  return card
-}
-
-// The agent's published records for a board, as any page on the network can read them.
-export async function published(page: Page, origin: string, session: string): Promise<Json[]> {
-  const response = await page.request.get(`${origin}/api/cleaned.json?session=${session}`)
-  expect(response.ok()).toBe(true)
-  return ((await response.json()) as Json).records as Json[]
-}
-
-// Count opaque native palette pixels; antialiased edges need not match.
-function colour_count(pixels: Pixels, box: Box, rgb: number): number {
-  let count = 0
-
-  for (let y = Math.max(0, Math.ceil(box.top)); y < Math.min(pixels.height, box.bottom); y += 1) {
-    for (let x = Math.max(0, Math.ceil(box.left)); x < Math.min(pixels.width, box.right); x += 1) {
-      const index = (y * pixels.width + x) * 4
-
-      if (pixels.data.readUIntBE(index, 3) === rgb) count += 1
-    }
-  }
-
-  return count
-}
-
-export async function painted(page: Page, id: string, rgb: number) {
-  const box = (await print_shape(page, id).boundingBox())!
-  const pixels = await pixels_read(page, action_ms)
-  const area = { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height }
-  return colour_count(pixels, area, rgb)
 }
 
 // Runs one action from the board's own menu: the ⋮ beside the board on screen.

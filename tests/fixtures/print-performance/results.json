@@ -1,6 +1,7 @@
 {
   "about": [
-    "Measured with prepare-bench.mjs on synthetic scenes only (scene.mjs); no board data.",
+    "Historical comparison, measured before retirement of the shipping SVG renderer.",
+    "The current prepare-bench.mjs runs only the isolated native control on synthetic scenes.",
     "A sample ends when the renderer reports the view drawn, plus two frames.",
     "Times in milliseconds, heap in MiB."
   ],

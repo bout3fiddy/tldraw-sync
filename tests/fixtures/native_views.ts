@@ -10,6 +10,7 @@ import { scene_records } from '../../src/server/scene_records'
 import { disk_open, envelope_encode, session_storage } from '../../src/server/storage'
 import { machine_key } from '../../src/server/whiteboard_keys'
 import { time_real } from '../../src/shared/time'
+import { answers } from './interactive-authoring/answers'
 import { scene_controlled } from '../../src/simulation/test_sketch'
 
 const root = process.argv[2]
@@ -36,6 +37,12 @@ try {
 
   const session = linked.session.id
   const drawing = scene_controlled('0'.repeat(16), 0, session)
+  const answer = answers.find((candidate) => candidate.name === process.argv[3])
+
+  if (answer?.form === 'drawing') {
+    Object.assign(drawing, { controls: answer.controls, elements: answer.elements })
+  }
+
   const parsed = scene_parse(drawing)
 
   if (!parsed.ok) throw new Error(parsed.message)
@@ -51,6 +58,19 @@ try {
     ['shape:scene-note', { visible_when: when('labels', 'on') }],
     ['shape:scene-crane', { visible_when: when('stage', 'build') }],
   ])
+
+  if (answer?.form === 'drawing') {
+    views.clear()
+
+    for (const { id, visible_when, on_tap } of answer.elements) {
+      if (visible_when || on_tap)
+        views.set(`shape:scene-${id}`, {
+          ...(visible_when ? { visible_when } : {}),
+          ...(on_tap ? { on_tap } : {}),
+        })
+    }
+  }
+
   const records = [
     DocumentRecordType.create({ id: TLDOCUMENT_ID, meta: { view_controls: drawing.controls } }),
     PageRecordType.create({

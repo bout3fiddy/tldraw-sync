@@ -160,17 +160,8 @@ export const retired_controls = (page: Page) =>
     .or(page.getByRole('tablist'))
     .or(page.locator('dialog.notepad, .dock, .inbox, .views, .agent-pane'))
 
-// The canvas: the person's ink and, under it, the agent's print.
+// The canvas holds the entire shared drawing.
 export const surface = (page: Page) => page.getByRole('region', { name: 'Canvas' })
-export const print_region = (page: Page) => page.getByRole('region', { name: 'Agent print' })
-export const print_shape = (page: Page, id: string) =>
-  page.locator(`.print__shape[data-print-shape="shape:scene-${id}"]`)
-
-export async function expect_revision(page: Page, revision: number) {
-  await expect(print_region(page)).toHaveAttribute('data-revision', String(revision))
-  await expect(page.locator('.key')).toHaveCount(0)
-  await expect(page.getByText(/^(Your ink|Agent · revision \d+)/)).toHaveCount(0)
-}
 
 // Opens the chat if it is not open, and waits until its field is there.
 export async function chat_open(page: Page) {
@@ -241,7 +232,7 @@ export function marks(page: Page): Promise<Mark[]> {
     const found: Mark[] = []
 
     for (const mark of document.querySelectorAll('[data-testid^="tl-watermark"]')) {
-      const pane = mark.closest('.surface, .bench, .print-bench')!
+      const pane = mark.closest('.surface')!
 
       if (getComputedStyle(pane).visibility !== 'visible') continue
 
@@ -431,7 +422,6 @@ export async function board_linked(
   browser: Browser,
   journey: (board: Linked) => Promise<void>,
   flags: readonly string[] = [],
-  native_root = false,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
   const file = path.join(root, 'binding.json')
@@ -456,10 +446,8 @@ export async function board_linked(
   }
 
   try {
-    if (native_root) {
-      const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
-      fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
-    }
+    const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
+    fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
 
     const linked = await step('link a disposable board and pair the iPad by the stage QR', () =>
       pair(root, file, stage, ipad, flags),

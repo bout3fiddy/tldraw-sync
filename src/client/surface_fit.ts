@@ -4,7 +4,6 @@
 
 import { Box, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import type { PrintBox } from './print_svg'
 
 // Total space kept clear around what is brought into view, across both sides of an axis: room
 // for the instruments at the edges.
@@ -21,7 +20,7 @@ const zoom_floor_tldraw = 0.05
 // tldraw reads the canvas's size up to 200 ms after it changes, as when the chat closes or the
 // window turns. A fit planned for the old size, then carried out at the new one, scales the
 // box by the change in width and cuts it. So the size is read now, before anything is planned.
-export function camera_fit(editor: Editor, box: PrintBox): void {
+export function camera_fit(editor: Editor, box: Box): void {
   assert(box.w >= 0 && box.h >= 0, 'a box has a size')
   editor.updateViewportScreenBounds(editor.getContainer())
   const viewport = editor.getViewportScreenBounds()
@@ -35,25 +34,9 @@ export function camera_fit(editor: Editor, box: PrintBox): void {
 
   if (zoom_needed < steps[0]!) editor.setCameraOptions({ zoomSteps: [zoom_needed, ...steps] })
 
-  editor.zoomToBounds(new Box(box.x, box.y, box.w, box.h), {
+  editor.zoomToBounds(box, {
     inset: fit_inset_px,
     targetZoom: fit_zoom_max,
     animation: { duration: fit_duration_ms },
   })
-}
-
-// Whether any of a page box is in the camera's view.
-export function box_seen(editor: Editor, box: PrintBox): boolean {
-  const view = editor.getViewportPageBounds()
-  const apart =
-    box.x > view.maxX || box.x + box.w < view.minX || box.y > view.maxY || box.y + box.h < view.minY
-  return !apart
-}
-
-export function ink_box(editor: Editor): PrintBox | null {
-  const bounds = editor.getCurrentPageBounds()
-
-  if (bounds === undefined) return null
-
-  return { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }
 }

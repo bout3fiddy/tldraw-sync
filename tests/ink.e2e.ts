@@ -41,6 +41,9 @@ async function port_free_pick(): Promise<number> {
 }
 
 test.beforeAll(async () => {
+  fs.writeFileSync(path.join(data_directory, 'native.generation'), `n1-${'2'.repeat(32)}`, {
+    flag: 'wx',
+  })
   port = await port_free_pick()
   server = spawn(bun, [cli_entry, 'serve', '--port', String(port)], {
     cwd: repo_root,

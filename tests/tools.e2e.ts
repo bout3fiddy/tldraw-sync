@@ -9,16 +9,13 @@
 // Run: bun run build && npx playwright test tests/tools.e2e.ts
 
 import { expect, test, type Page } from '@playwright/test'
-import fs from 'node:fs'
-import path from 'node:path'
-import { at_rest, print_choose, print_fit } from './one_canvas'
+import { at_rest, board_menu } from './one_canvas'
+import { marker_write } from './native_marker'
 import {
   action_ms,
   board_linked,
   chat_open,
-  expect_revision,
   navigation_ms,
-  print_shape,
   sketch_open,
   soon,
   step,
@@ -64,7 +61,10 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
       await mac.goto(`${board.origin}/s/${board.session}/draw`)
       await expect(surface(mac)).toBeVisible()
       await step('the strip floats with only its four tools', () => strip_only(mac))
-      await step('the agent publishes a coloured shape', async () => publish(board))
+      await step('the agent adds a coloured native shape', async () => {
+        marker_write(board.root, board.bound, 'Keep', 360)
+        await mac.reload()
+      })
       await step('undo and redo are offered only with a step to take', () => history(board, mac))
       await step('pen and eraser toggle; the pointer writes nothing', () => toggles(board, mac))
       await step('a coloured shape keeps its colour; new ink is black', () => colours(board, mac))
@@ -97,23 +97,6 @@ async function strip_only(mac: Page) {
   await offered(mac, false, false)
 }
 
-function publish({ bound, root, session }: Linked) {
-  const snap = bound('snapshot', '--out', path.join(root, 'tools'))
-  const scene = JSON.parse(fs.readFileSync(snap.scene_path, 'utf8')) as Json
-  const box = { type: 'geo', y: 0, w: 220, h: 90, font: 'sans' }
-  scene.elements = [
-    { ...box, id: 'a', x: 0, text: 'Keep', color: 'green' },
-    { ...box, id: 'b', x: 320, text: 'Release' },
-  ]
-  fs.writeFileSync(snap.scene_path, JSON.stringify(scene))
-  expect(bound('publish', '--file', snap.scene_path)).toMatchObject({
-    code: 'published',
-    session,
-    revision: 1,
-    shapes_count: 2,
-  })
-}
-
 // A mouse stroke from `from`, eight steps to the right.
 async function mouse_stroke(page: Page, from: Point) {
   await soon(page.mouse.move(from.x, from.y))
@@ -126,9 +109,9 @@ async function mouse_stroke(page: Page, from: Point) {
   await soon(page.mouse.up())
 }
 
-// A point well clear of the print, the strip and the key: under the agent's second box.
+// A point under the rectangle, clear of the drawing and tools.
 async function beside_print(page: Page): Promise<Point> {
-  const box = (await print_shape(page, 'b').boundingBox())!
+  const box = (await page.locator('.surface .tl-shape[data-shape-type="geo"]').boundingBox())!
   return { x: box.x + 20, y: box.y + box.height + 120 }
 }
 
@@ -144,8 +127,8 @@ async function drawing(page: Page, { origin, session }: Linked): Promise<Json[]>
 async function history(board: Linked, mac: Page) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
-  await expect_revision(mac, 1)
-  await print_fit(mac, 'a')
+  await board_menu(mac, 'Fit drawing')
+  await at_rest(mac, '.surface .tl-shape')
   await mouse_stroke(mac, await beside_print(mac))
   await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
   await offered(mac, true, false)
@@ -161,7 +144,7 @@ async function history(board: Linked, mac: Page) {
   await offered(mac, false, true)
 
   // A stroke that begins on the print is ink, and one step, like any other.
-  const box = (await print_shape(mac, 'b').boundingBox())!
+  const box = (await mac.locator('.surface .tl-shape[data-shape-type="geo"]').boundingBox())!
   await mouse_stroke(mac, { x: box.x + 30, y: box.y + box.height / 2 })
   await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
   await offered(mac, true, false)
@@ -169,17 +152,8 @@ async function history(board: Linked, mac: Page) {
   await expect.poll(() => status().document_hash).toBe(before.document_hash)
   await offered(mac, false, true)
 
-  // A click on the print chooses it, and leaves no dot and no step to undo. The pen wrote
-  // the dot before taking it back, so, as after any writing, there is nothing left to redo.
-  const card = await print_choose(mac, 'a', false)
-  await mac.keyboard.press('Escape')
-  await expect(card).toHaveCount(0)
-  await mac.waitForTimeout(settle_ms)
-  expect(status().document_hash).toBe(before.document_hash)
-  await offered(mac, false, false)
+  await expect(mac.getByRole('dialog', { name: 'Agent shape' })).toHaveCount(0)
 
-  // Escape put the card away, and only the card: the pen is still held. When tldraw heard it
-  // too, it cancelled the pen and left the pointer.
   await held(mac, true, false)
 }
 
@@ -194,9 +168,8 @@ async function toggles(board: Linked, mac: Page) {
   await expect(strip(mac)).toHaveAttribute('data-tool', 'select')
 
   await mouse_stroke(mac, await beside_print(mac))
-  const card = await print_choose(mac, 'b', false)
-  await mac.keyboard.press('Escape')
-  await expect(card).toHaveCount(0)
+  await mac.locator('.tl-shape').getByText('Keep', { exact: true }).click({ force: true })
+  await expect(mac.getByRole('dialog', { name: 'Agent shape' })).toHaveCount(0)
   await mac.waitForTimeout(settle_ms)
   expect(status().document_hash).toBe(before.document_hash)
 
@@ -212,29 +185,25 @@ async function toggles(board: Linked, mac: Page) {
   await held(mac, true, false)
 }
 
-// A shape taken from the print keeps the agent's green; ink written after it is black.
+// The native box keeps the agent's green; ink written after selecting it is black.
 async function colours(board: Linked, mac: Page) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
-  const card = await print_choose(mac, 'a', false)
-  await card.getByRole('button', { name: 'Take into my sketch' }).click()
-  await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
+  const could_undo = await tool(mac, 'Undo').isEnabled()
 
   await mouse_stroke(mac, await beside_print(mac))
-  await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 2)
+  await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
   const shapes = await drawing(mac, board)
-  const taken = shapes.filter((shape) => shape.meta?.taken_from)
+  const boxes = shapes.filter((shape) => shape.type === 'geo')
   const ink = shapes.filter((shape) => shape.type === 'draw')
-  expect(taken.map((shape) => shape.props.color)).toEqual(['green'])
+  expect(boxes.map((shape) => shape.props.color)).toEqual(['green'])
   expect(ink.map((shape) => shape.props.color)).toEqual(['black'])
 
-  for (const count of [1, 0]) {
-    await tool(mac, 'Undo').click()
-    await expect.poll(() => status().shapes_count).toBe(before.shapes_count + count)
-  }
+  await tool(mac, 'Undo').click()
+  await expect.poll(() => status().shapes_count).toBe(before.shapes_count)
 
   expect(status().document_hash).toBe(before.document_hash)
-  await offered(mac, false, true)
+  await offered(mac, could_undo, true)
 }
 
 const drawer_width = async (page: Page) => {
@@ -246,7 +215,7 @@ const drawer_width = async (page: Page) => {
 // print where it was. A keyboard that leaves too little height, or a window too short to share,
 // gives the chat the screen; the canvas keeps its camera underneath.
 async function room(mac: Page) {
-  const print = '.print__shape[data-print-shape="shape:scene-a"]'
+  const print = '.surface .tl-shape[data-shape-type="geo"]'
   const rested = await at_rest(mac, print)
   await chat_open(mac)
   expect(await drawer_width(mac)).toBe(drawer_width_px)
@@ -295,7 +264,8 @@ async function pencil(board: Linked) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
   await held(ipad, true, false)
-  await print_fit(ipad, 'a')
+  await board_menu(ipad, 'Fit drawing')
+  await at_rest(ipad, '.surface .tl-shape')
   const from = await beside_print(ipad)
   await stroke(ipad, from, { x: 20, y: 10 })
   await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
@@ -303,20 +273,21 @@ async function pencil(board: Linked) {
   expect(ink.map((shape) => shape.props.color)).toEqual(['black'])
   const written = status().document_hash
 
+  await tool(ipad, 'Undo').tap()
+  await expect.poll(() => status().document_hash).toBe(before.document_hash)
+  await tool(ipad, 'Redo').tap()
+  await expect.poll(() => status().document_hash).toBe(written)
+
   await tool(ipad, 'Pen').tap()
   await held(ipad, false, false)
   await stroke(ipad, { x: from.x, y: from.y + 60 }, { x: 20, y: 10 })
-  const box = (await print_shape(ipad, 'b').boundingBox())!
+  const box = (await ipad.locator('.surface .tl-shape[data-shape-type="geo"]').boundingBox())!
   await stroke(ipad, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, { x: 0, y: 0 })
   const card = ipad.getByRole('dialog', { name: 'Agent shape' })
-  await expect(card).toContainText('Drawn by the agent · revision 1')
-  await ipad.keyboard.press('Escape')
   await expect(card).toHaveCount(0)
   await ipad.waitForTimeout(settle_ms)
   expect(status().document_hash).toBe(written)
 
   await tool(ipad, 'Pen').tap()
   await held(ipad, true, false)
-  await tool(ipad, 'Undo').tap()
-  await expect.poll(() => status().document_hash).toBe(before.document_hash)
 }

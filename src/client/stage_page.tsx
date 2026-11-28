@@ -5,20 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
 import { path_pairing } from '../shared/constants'
-import { PrintNotice } from './print_notice'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat, use_stage_token } from './chat_state'
-import { use_cleaned } from './cleaned_state'
+import { use_linked } from './use_linked'
 import { icon_pair, icon_recenter } from './icons'
 import { Notice } from './notice'
-import { PreviewBench } from './preview_bench'
-import { StageTap } from './inspect'
-import { use_interactive, use_print_choice, ViewChoiceProvider } from './interactive_state'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
-import { PrintProvider, type PrintExtent } from './print_engine'
-import { ViewSwitch } from './view_switch'
 import { stage_mount } from './stage_mount'
 import { Surface } from './surface'
 
@@ -26,21 +20,16 @@ type Pairing = { modules: string[] }
 const offline_notice = 'The board has stopped. Start it again with “tldraw-sync start”.'
 
 // The sketch canvas stays mounted while the chat is open: it renders the image agents fetch.
-// On a linked board the stage also draws an agent's drafts, out of sight, when asked, and
-// holds the board's chat, read and sent with the pairing it hands the iPad.
+// Chat uses the same board pairing as the iPad.
 export function StagePage({ session, title }: { session: string; title: string }) {
   const board = use_board_store('stage', session)
   const [chat_open, chat_open_set] = use_chat_open('stage')
-  const cleaned = use_cleaned(session)
-  const linked = cleaned.status?.linked === true
-  const extent = useMemo(() => atom<PrintExtent | null>('print extent', null), [])
-  const choice = use_interactive(session, cleaned.document)
-  const print_choice = use_print_choice(choice)
+  const linked = use_linked(session)
   const following = useMemo(() => atom('stage following', true), [])
 
   // On a native board, the view of its drawing chosen on this Mac.
   const views = useMemo(() => new NativeViewChoice(), [session])
-  const [editor, mount] = use_stage_editor(session, extent, following, views)
+  const [editor, mount] = use_stage_editor(session, following, views)
 
   const token = use_stage_token(session, linked)
   const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
@@ -55,16 +44,9 @@ export function StagePage({ session, title }: { session: string; title: string }
 
   return (
     <main className="board board--stage" data-linked={linked} data-chat={chat_open}>
-      <ViewChoiceProvider value={choice}>
-        <PrintProvider document={cleaned.document} extent={extent} choice={print_choice}>
-          <Surface store={board.store} onMount={mount} visibility={views.visibility}>
-            <StageTap />
-            <ViewSwitch />
-            <NativeViews choice={views} />
-          </Surface>
-          <PrintNotice />
-        </PrintProvider>
-      </ViewChoiceProvider>
+      <Surface store={board.store} onMount={mount} visibility={views.visibility}>
+        <NativeViews choice={views} />
+      </Surface>
       <div className="corner">
         <StageFit following={following} editor={editor} />
         <StagePair key={session} session={session} />
@@ -85,7 +67,6 @@ export function StagePage({ session, title }: { session: string; title: string }
           onOpenCanvas={() => chat_open_set(false)}
         />
       </ChatDrawer>
-      {linked && <PreviewBench session={session} />}
       {board.connectionStatus === 'offline' && <Notice floating text={offline_notice} />}
     </main>
   )
@@ -119,7 +100,6 @@ function StageFit({ following, editor }: { following: Atom<boolean>; editor: Edi
 // sketch is added to a message sent from the Mac.
 function use_stage_editor(
   session: string,
-  print: Atom<PrintExtent | null>,
   following: Atom<boolean>,
   views: NativeViewChoice,
 ): [Editor | null, (editor: Editor) => () => void] {
@@ -127,13 +107,13 @@ function use_stage_editor(
   const mount = useCallback(
     (value: Editor) => {
       editor_set(value)
-      const stop = stage_mount(value, session, print, following, views)
+      const stop = stage_mount(value, session, following, views)
       return () => {
         stop()
         editor_set(null)
       }
     },
-    [session, print, following, views],
+    [session, following, views],
   )
   return [editor, mount]
 }

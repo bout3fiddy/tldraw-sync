@@ -1,7 +1,5 @@
-// Opt-in benchmark of how long a person waits to see the agent's drawing change on a dense
-// interactive scene, for any way of showing it (`renderers.mjs`). It builds the app, starts a
-// disposable board through the real command line, publishes a synthetic scene (`scene.mjs`)
-// and drives headless Chromium at 1440x900. Nothing touches a live board or real drawings.
+// Native renderer control, not a measurement of the shipping UI. Builds only the isolated
+// control and drives Chromium on synthetic records. Historical SVG samples are in results.json.
 //
 // Each sample runs to the renderer reporting the view drawn, plus two frames: the frame that
 // commits it and the one that paints it. Each renderer names where its samples start. Every
@@ -16,19 +14,17 @@
 // 8 shapes to it; and revisits; with heap and long tasks.
 //
 // Run: node tests/fixtures/print-performance/prepare-bench.mjs [--rounds 1]
-//        [--renderer svg-print,native-control] [--sweep 100,200,400,600,751] [--dense]
-//        [--out dir] [--reference dir] [--skip-build] [--profile]
+//        [--renderer native-control] [--sweep 100,200,400,600,751] [--dense]
+//        [--out dir] [--reference dir] [--profile]
 // A sweep runs alone unless `--dense` asks for the dense run as well.
 // `--out` keeps one screenshot per dense view; `--reference` compares them with an earlier
 // run's of the same renderer. `--profile` builds without minifying and prints where the first
 // cold switch to the largest dense view spends its time, as sampled by Chromium's profiler.
 
 import { chromium } from '@playwright/test'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { control_build, control_serve } from './native.mjs'
 import { renderers } from './renderers.mjs'
 import {
@@ -43,10 +39,7 @@ import {
   sweep_roots_count_max,
 } from './scene.mjs'
 
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const viewport = { width: 1440, height: 900 }
-const command_ms = 30_000
-const action_ms = 60_000
 const rounds_max = 10
 const sweep_default = [100, 200, 400, 600, sweep_roots_count_max]
 
@@ -65,9 +58,8 @@ function options_read(argv) {
     rounds: 1,
     out: null,
     reference: null,
-    build: true,
     profile: false,
-    renderers: ['svg-print'],
+    renderers: ['native-control'],
     sweep: null,
     dense: null,
   }
@@ -76,8 +68,7 @@ function options_read(argv) {
     const name = argv[index]
     const value = () => argv[(index += 1)] ?? ''
 
-    if (name === '--skip-build') options.build = false
-    else if (name === '--dense') options.dense = true
+    if (name === '--dense') options.dense = true
     else if (name === '--profile') options.profile = true
     else if (name === '--rounds') options.rounds = Number(value())
     else if (name === '--out') options.out = path.resolve(value())
@@ -124,80 +115,11 @@ function sweep_read(text) {
   return counts
 }
 
-function run(argv) {
-  const result = spawnSync(argv[0], argv.slice(1), {
-    cwd: repo,
-    timeout: command_ms * 2,
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  })
-
-  if (result.status !== 0) {
-    const tail = (result.stderr ?? '').slice(-800)
-    throw new Error(`${path.basename(argv[0])} exited ${result.status}: ${tail}`)
-  }
-
-  return result.stdout
-}
-
-// The board's own command line on a temporary data directory, answering in JSON.
-function cli(root, ...args) {
-  const result = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args, '--json'], {
-    cwd: repo,
-    env: { ...process.env, BOARD_DATA_DIR: root, PATH: `${root}:${process.env.PATH}` },
-    timeout: command_ms,
-    encoding: 'utf8',
-    maxBuffer: 4 * 1024 * 1024,
-  })
-
-  if (typeof result.stdout !== 'string' || result.stdout.trim() === '') {
-    throw new Error(`tldraw-sync ${args[0]} exited ${result.status} and printed nothing.`)
-  }
-
-  return JSON.parse(result.stdout)
-}
-
-function protocol_read() {
-  const text = fs.readFileSync(path.join(repo, 'src/shared/whiteboard.ts'), 'utf8')
-  const found = /export const whiteboard_protocol = (\d+)/.exec(text)
-
-  if (found === null) throw new Error('The whiteboard protocol was not found.')
-
-  return found[1]
-}
-
-// Links a disposable board. Its address and binding stay in this process.
-function board_link(root) {
-  const file = path.join(root, 'binding.json')
-  const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
-  fs.writeFileSync(opener, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
-  const link = ['--protocol', protocol_read(), '--owner', 'bench', '--out', file]
-  const linked = cli(root, 'whiteboard-link', ...link)
-
-  if (linked.status !== 'success') throw new Error(`The board did not link: ${linked.code}.`)
-
-  const origin = new URL(linked.stage_url).origin
-  const session = String(linked.session)
-  const bound = (action, ...args) => cli(root, `whiteboard-${action}`, '--binding', file, ...args)
-  return { root, origin, session, bound, url: `${origin}/s/${session}/draw`, revision: 0 }
-}
-
-// Publishes a scene as the board's next revision, and reads it back as the page does.
-async function board_publish(board, scene, summary) {
-  const snap = board.bound('snapshot', '--out', path.join(board.root, `snap${board.revision}`))
-  const draft = JSON.parse(fs.readFileSync(snap.scene_path, 'utf8'))
-  Object.assign(draft, { agent: 'bench', summary }, scene)
-  fs.writeFileSync(snap.scene_path, JSON.stringify(draft))
-  const published = board.bound('publish', '--file', snap.scene_path)
-
-  if (published.code !== 'published') throw new Error(`Not published: ${published.code}.`)
-
-  const query = `session=${board.session}&interactive=1`
-  const response = await fetch(`${board.origin}/api/cleaned/view.json?${query}`)
-
-  if (!response.ok) throw new Error(`The scene was not served: ${response.status}.`)
-
-  return { ...board, revision: published.revision, scene_text: await response.text() }
+// Same synthetic control input, without a legacy daemon, publish or mounted product page.
+function fixture(control_url, scene) {
+  const revision = 1
+  const interactive = { ...scene, revision, format: 'tldraw-sync.interactive.v1' }
+  return { control_url, revision, scene_text: JSON.stringify({ revision, interactive }) }
 }
 
 // The dense scene's views: each mode at rest elsewhere, and one minor change of the largest.
@@ -556,7 +478,7 @@ async function sweep(browser, chosen, board, counts, rounds) {
   const sizes = []
 
   for (const roots_count of counts) {
-    board = await board_publish(board, scene_sweep(roots_count), 'A sweep of the print.')
+    board = fixture(board.control_url, scene_sweep(roots_count))
 
     for (const renderer of chosen) {
       const runs = []
@@ -642,23 +564,14 @@ async function main() {
   const options = options_read(process.argv.slice(2))
   const chosen = renderers.filter((renderer) => options.renderers.includes(renderer.name))
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'print-bench-')))
-  const native = chosen.some((renderer) => renderer.name === 'native-control')
-
-  if (options.build) {
-    const minify = options.profile ? ['--minify', 'false'] : []
-    run([path.join(repo, 'node_modules/.bin/vite'), 'build', '--logLevel', 'error', ...minify])
-  }
-
-  if (native) await control_build(path.join(root, 'control'))
-
-  const control = native ? await control_serve(path.join(root, 'control')) : null
-  const browser = await chromium.launch()
-  let linked = false
+  let control
+  let browser
 
   try {
-    let board = { ...board_link(root), control_url: control?.url ?? null }
-    linked = true
-    board = await board_publish(board, scene_dense(), 'A dense interactive drawing.')
+    await control_build(root, options.profile)
+    control = await control_serve(root)
+    browser = await chromium.launch()
+    const board = fixture(control.url, scene_dense())
     const report = {
       workload: {
         viewport,
@@ -681,10 +594,8 @@ async function main() {
     await pictures_keep(browser, report, options)
     console.log(JSON.stringify(report, null, 2))
   } finally {
-    await browser.close()
+    await browser?.close()
     control?.stop()
-
-    if (linked) cli(root, 'stop')
 
     fs.rmSync(root, { recursive: true, force: true })
   }

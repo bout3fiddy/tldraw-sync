@@ -1,7 +1,7 @@
 // The stage owns a read-only camera. Following frames the whole board; navigating changes
 // only this camera. In either mode the uploader renders all ink, independent of the viewport.
 
-import { Box, react, type Atom, type Editor, type TLEventInfo } from 'tldraw'
+import { react, type Atom, type Editor, type TLEventInfo } from 'tldraw'
 import {
   image_edge_pixels_max,
   image_padding_px,
@@ -13,8 +13,6 @@ import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import { drawing_uploader_create } from './drawing_uploader'
 import type { NativeViewChoice } from './native_view_choice'
-import type { PrintExtent } from './print_engine'
-import type { PrintBox } from './print_svg'
 
 // Total space kept clear around the drawing, across both sides of each axis.
 const fit_inset_px = 160
@@ -27,12 +25,9 @@ const fit_zoom_max = 2
 const fit_zoom_min = 0.005
 const zoom_steps = [fit_zoom_min, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8]
 
-// `session` is the board this stage presents, and renders the image of. `print` is where the
-// agent's print lies, so the stage keeps both it and the ink in view.
 export function stage_mount(
   editor: Editor,
   session: string,
-  print: Atom<PrintExtent | null>,
   following: Atom<boolean>,
   views: NativeViewChoice,
 ): () => void {
@@ -46,8 +41,8 @@ export function stage_mount(
   })
   following.set(true)
 
-  const navigation_stop = navigation_start(editor, print, following)
-  const fit_stop = fit_start(editor, print, following)
+  const navigation_stop = navigation_start(editor, following)
+  const fit_stop = fit_start(editor, following)
   const upload_stop = upload_start(editor, session, views)
   return () => {
     hand_stop()
@@ -58,16 +53,9 @@ export function stage_mount(
 }
 
 // Observe navigation at its source, not camera record changes: a fit is a camera change too.
-function navigation_start(
-  editor: Editor,
-  print: Atom<PrintExtent | null>,
-  following: Atom<boolean>,
-) {
+function navigation_start(editor: Editor, following: Atom<boolean>) {
   const detach = () => {
-    if (
-      following.get() &&
-      (editor.getCurrentPageShapeIds().size > 0 || print.get()?.bounds != null)
-    ) {
+    if (following.get() && editor.getCurrentPageShapeIds().size > 0) {
       following.set(false)
     }
   }
@@ -112,8 +100,8 @@ function navigation_start(
   }
 }
 
-// While following, frame both layers together. At most one fit waits for the next paint.
-function fit_start(editor: Editor, print: Atom<PrintExtent | null>, following: Atom<boolean>) {
+// While following, frame the shared drawing. At most one fit waits for the next paint.
+function fit_start(editor: Editor, following: Atom<boolean>) {
   let key_fitted = ''
   let frame = 0
   const board = editor.getContainer().closest<HTMLElement>('.board')
@@ -123,7 +111,7 @@ function fit_start(editor: Editor, print: Atom<PrintExtent | null>, following: A
 
     if (!following.get()) return
 
-    const bounds = board_bounds(editor, print.get()?.bounds ?? null)
+    const bounds = editor.getCurrentPageBounds()
 
     if (bounds === undefined) return
 
@@ -138,22 +126,11 @@ function fit_start(editor: Editor, print: Atom<PrintExtent | null>, following: A
     }
 
     const ink = editor.getCurrentPageBounds()
-    const revision = print.get()?.revision ?? 0
     const viewport = editor.getViewportScreenBounds()
 
-    // Follow new ink, a published print, or a resized window. Moving the chat divider and
-    // choosing a local view of the same revision do not move the camera.
+    // Follow drawing bounds or a resized window, not movements of the chat divider.
     const width = board?.clientWidth ?? viewport.w
-    const key = [
-      ink?.x,
-      ink?.y,
-      ink?.w,
-      ink?.h,
-      revision,
-      width,
-      viewport.h,
-      board?.dataset.chat,
-    ].join(' ')
+    const key = [ink?.x, ink?.y, ink?.w, ink?.h, width, viewport.h, board?.dataset.chat].join(' ')
 
     if (key !== key_fitted) {
       if (frame === 0) frame = window.requestAnimationFrame(fit)
@@ -165,16 +142,6 @@ function fit_start(editor: Editor, print: Atom<PrintExtent | null>, following: A
     react_stop()
     window.cancelAnimationFrame(frame)
   }
-}
-
-// Everything on the board: the ink, the print, or both together.
-function board_bounds(editor: Editor, print: PrintBox | null): Box | undefined {
-  const ink = editor.getCurrentPageBounds()
-
-  if (print === null) return ink
-
-  const box = new Box(print.x, print.y, print.w, print.h)
-  return ink === undefined ? box : Box.Common([ink, box])
 }
 
 // The image is of the drawing at rest, whichever view this Mac shows: it is identified by the
@@ -221,8 +188,7 @@ function rounded(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
-// Everything on the canvas as one PNG, or null when there is nothing on it. The sketch's image
-// and a draft's preview are both made here, so both are tldraw's own rendering.
+// Everything on the canvas as one PNG, or null when there is nothing on it.
 export async function canvas_image(editor: Editor): Promise<Uint8Array | null> {
   const ids = [...editor.getCurrentPageShapeIds()]
   const bounds = editor.getCurrentPageBounds()

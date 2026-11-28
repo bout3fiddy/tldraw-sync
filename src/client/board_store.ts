@@ -20,7 +20,7 @@ export const components_quiet: TLComponents = {
   CollaboratorShapeIndicator: null,
 }
 
-// The board holds pen strokes only. Pasted images have nowhere to be stored.
+// The shared scene has no storage for pasted images.
 const asset_store: TLAssetStore = {
   upload: async () => {
     throw new Error('Images cannot be added to this board.')

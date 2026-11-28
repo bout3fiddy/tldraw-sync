@@ -29,7 +29,7 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneTap, ViewState } from '../shared/scene_controls'
-import type { SceneEnvelope } from './interactive_scene'
+import type { BoxModel as SceneEnvelope } from 'tldraw'
 import {
   shape_view_marked,
   shape_view_read,

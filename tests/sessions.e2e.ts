@@ -14,10 +14,10 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { scene_format } from '../src/shared/scene_types'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_stop, contexts_close } from './board_child'
-import { expect_revision, scan } from './whiteboard_board'
+import { scan } from './whiteboard_board'
+import { marker_write } from './native_marker'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -30,6 +30,8 @@ let out_directory: string
 let tools_directory: string
 let private_directory: string
 const ready_wait_ms = 20_000
+const generation = `n1-${'4'.repeat(32)}`
+const headers = { 'x-board-generation': generation }
 
 let port = 0
 let server: ChildProcess | null = null
@@ -129,12 +131,13 @@ const board_id_of = (page: Page) => /\/s\/([0-9a-f]{16})/.exec(page.url())?.[1] 
 // Words in the agent's print on a linked board: in the picture the canvas shows, never the
 // hidden editor the print is drawn from.
 const shape_text = (page: Page, text: string) =>
-  page
-    .getByRole('region', { name: 'Agent print' })
-    .locator('.print__shape')
-    .getByText(text, { exact: true })
+  page.getByRole('region', { name: 'Canvas' }).locator('.tl-shape').getByText(text, { exact: true })
 
-type Host = { session: string; bound: (action: string, ...args: string[]) => CliResult }
+type Host = {
+  session: string
+  binding: string
+  bound: (action: string, ...args: string[]) => CliResult
+}
 
 // A board linked as an agent's host links it: one board for each owner, and a private file
 // with its credentials. Only a linked board has an Agent canvas an agent can publish to.
@@ -151,26 +154,14 @@ function host_link(owner: string): Host {
   expect(fs.statSync(binding).mode & 0o777).toBe(0o600)
   const bound = (action: string, ...args: string[]) =>
     cli(`whiteboard-${action}`, '--binding', binding, ...args)
-  return { session, bound }
-}
-
-// The scene file a snapshot made ready, filled in and published with `sender`'s credentials.
-function scene_publish(scene_path: string, title: string, sender: Host): CliResult {
-  const scene = JSON.parse(fs.readFileSync(scene_path, 'utf8')) as Record<string, unknown>
-  expect(scene).toMatchObject({ format: scene_format, base_revision: 0 })
-  scene.title = title
-  scene.agent = 'e2e-agent'
-  scene.elements = [
-    { type: 'geo', id: 'client', x: 0, y: 0, w: 260, h: 90, text: `${title} client`, font: 'sans' },
-    { type: 'geo', id: 'server', geo: 'ellipse', x: 400, y: 0, w: 180, h: 90, text: 'Server' },
-    { type: 'arrow', id: 'calls', from: 'client', to: 'server', text: 'calls' },
-  ]
-  fs.writeFileSync(scene_path, JSON.stringify(scene))
-  return sender.bound('publish', '--file', scene_path)
+  return { session, binding, bound }
 }
 
 test.beforeEach(async () => {
   data_directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-sessions-e2e-')))
+  fs.writeFileSync(path.join(data_directory, 'native.generation'), generation, {
+    flag: 'wx',
+  })
   out_directory = path.join(data_directory, 'out')
   tools_directory = path.join(data_directory, 'tools')
   private_directory = path.join(data_directory, 'private')
@@ -208,7 +199,40 @@ test('boards: make, switch, present two at once, publish to each, rename, restar
     await boards_present_and_fetch(stages, one, two)
     const hosts = [host_link('sessions-payments'), host_link('sessions-mine')] as const
     expect(new Set(['default', one, two, hosts[0].session, hosts[1].session]).size).toBe(5)
-    await linked_boards_publish(stages, hosts)
+
+    for (const [index, host] of hosts.entries()) {
+      await stages[index]!.goto(`http://127.0.0.1:${port}/s/${host.session}`)
+    }
+
+    const [first, second] = hosts
+    const auth = JSON.parse(fs.readFileSync(second.binding, 'utf8'))
+    const edit_url = `http://127.0.0.1:${port}/api/whiteboard/native/edit?session=${first.session}`
+    const refused = await fetch(edit_url, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'x-board-owner': 'sessions-payments',
+        authorization: `Bearer ${auth.token}`,
+      },
+      body: '{}',
+    })
+    expect(refused.status).toBe(403)
+    expect((await status(first.session)).shapes_count).toBe(0)
+    const marker = marker_write(
+      private_directory,
+      (action, ...args) => first.bound(action, ...args).json,
+      'Payments client',
+      100,
+    )
+    await expect(shape_text(stages[0], 'Payments client')).toBeVisible()
+    await expect(shape_text(stages[1], 'Payments client')).toHaveCount(0)
+    expect(await status(second.session)).toMatchObject({ shapes_count: 0 })
+    const other = second.bound('scene')
+    const scene = JSON.parse(fs.readFileSync(String(other.json.scene_path), 'utf8'))
+    expect(scene.hashes[marker]).toBeUndefined()
+    expect(cli('session-rename', '--session', first.session, '--name', 'Payments').exit_code).toBe(
+      0,
+    )
     await rename_beats_title(ipad, hosts[1])
     await restart_and_default(ipad, stages, [one, two], hosts)
   } finally {
@@ -222,7 +246,7 @@ test('row actions preserve native links, confirm the exact target and isolate ot
 }) => {
   const origin = `http://127.0.0.1:${port}`
   const create = async (name: string) => {
-    const response = await page.request.post(`${origin}/api/sessions`, { data: { name } })
+    const response = await page.request.post(`${origin}/api/sessions`, { headers, data: { name } })
     expect(response.ok()).toBe(true)
     return String((await response.json()).session.id)
   }
@@ -250,6 +274,7 @@ test('row actions preserve native links, confirm the exact target and isolate ot
   await options('Revised sketch').click()
   await list.getByRole('menuitem', { name: 'Delete' }).click()
   const rename = await peer.request.post(`${origin}/api/sessions/rename`, {
+    headers,
     data: { session: second, name: 'Final review' },
   })
   expect(rename.ok()).toBe(true)
@@ -329,7 +354,7 @@ test('unlinked pairing retries on request and stays closed when the pen disconne
 }) => {
   const origin = `http://127.0.0.1:${port}`
   await stage.goto(origin)
-  await expect_revision(stage, 0)
+  await expect(stage.locator('.surface .tl-canvas')).toBeVisible()
   const pair = stage.getByRole('button', { name: 'Pair iPad' })
   const qr = stage.locator('.guide__code, .guide__address')
   await expect(qr).toHaveCount(0)
@@ -362,7 +387,10 @@ test('both role homes follow deletion through an empty list and a new first boar
   await expect(stage).toHaveTitle('Untitled board · Board')
   await ipad.setViewportSize({ width: 1024, height: 768 })
   await ipad.goto(`${origin}/draw`)
-  const creation = await ipad.request.post(`${origin}/api/sessions`, { data: { name: 'Second' } })
+  const creation = await ipad.request.post(`${origin}/api/sessions`, {
+    headers,
+    data: { name: 'Second' },
+  })
   expect(creation.ok()).toBe(true)
   const second = (await creation.json()).session.id
   const remove = async (name: string) => {
@@ -487,63 +515,11 @@ async function boards_present_and_fetch(
   expect(await status(one)).toMatchObject({ cleaned_revision: 0 })
 }
 
-// Two linked boards, each presented in its own Mac tab. A scene is published to the board
-// its snapshot came from, and is refused when sent with the other board's credentials.
-async function linked_boards_publish(
-  stages: readonly [Page, Page],
-  hosts: readonly [Host, Host],
-): Promise<void> {
-  const origin = `http://127.0.0.1:${port}`
-  const [first, second] = hosts
-  await stages[0].goto(`${origin}/s/${first.session}`)
-  await stages[1].goto(`${origin}/s/${second.session}`)
-  await expect.poll(async () => (await status(first.session)).stage_connected).toBe(true)
-  await expect.poll(async () => (await status(second.session)).stage_connected).toBe(true)
-
-  // The first snapshot of an unnamed board asks for a title. Nothing is drawn on it yet, and
-  // an empty sketch still has a snapshot and a scene file ready to fill in.
-  const snapshot = first.bound('snapshot', '--no-open')
-  expect(snapshot.json).toMatchObject({
-    code: 'snapshot_saved',
-    session: first.session,
-    title_wanted: true,
-    base_revision: 0,
-    shapes_count: 0,
-  })
-  expect(String(snapshot.json.publish_command)).toContain('whiteboard-publish --binding')
-  const scene_path = String(snapshot.json.scene_path)
-
-  // Sent with the other board's credentials, the same scene is refused there.
-  const replay = scene_publish(scene_path, 'Payments', second)
-  expect(replay.exit_code).toBe(5)
-  expect(replay.json).toMatchObject({ code: 'session_mismatch' })
-  expect(await status(second.session)).toMatchObject({ cleaned_revision: 0 })
-  const published = scene_publish(scene_path, 'Payments', first)
-  expect(published.json).toMatchObject({
-    session: first.session,
-    revision: 1,
-    title_applied: true,
-  })
-
-  // Each stage shows its own board's print, on the one canvas, with no tab to switch to.
-  for (const [page, shown] of [
-    [stages[0], 1],
-    [stages[1], 0],
-  ] as const) {
-    await expect(page.getByRole('tab')).toHaveCount(0)
-    await expect(shape_text(page, 'Payments client')).toHaveCount(shown)
-  }
-
-  await expect_revision(stages[0], 1)
-  await expect_revision(stages[1], 0)
-  await expect(stages[0]).toHaveTitle('Payments · Board')
-}
-
 // The agent snapshots an unnamed board; the person names it before the agent publishes.
 async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
   const two = host.session
-  const snapshot = host.bound('snapshot', '--no-open')
-  expect(snapshot.json).toMatchObject({ session: two, title_wanted: true })
+  const snapshot = host.bound('scene')
+  expect(snapshot.json).toMatchObject({ session: two, code: 'scene_read' })
 
   await rail_open(ipad)
   await expect(board_link(ipad, /Payments/)).toBeVisible()
@@ -561,9 +537,13 @@ async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
   await expect(board_link(ipad, /Mine/)).toHaveAttribute('aria-current', 'page')
   await expect.poll(async () => (await status(two)).session_name).toBe('Mine')
 
-  const published = scene_publish(String(snapshot.json.scene_path), 'Agent title', host)
-  expect(published.json).toMatchObject({ session: two, revision: 1, title_applied: false })
-  expect(await status(two)).toMatchObject({ session_name: 'Mine', cleaned_revision: 1 })
+  marker_write(
+    private_directory,
+    (action, ...args) => host.bound(action, ...args).json,
+    'Second board',
+    300,
+  )
+  expect(await status(two)).toMatchObject({ session_name: 'Mine', shapes_count: 1 })
   await rail(ipad).getByRole('button', { name: 'Close the list of boards' }).click()
   await expect(rail(ipad)).toBeHidden()
 }
@@ -587,15 +567,15 @@ async function restart_and_default(
   expect(await status(two)).toMatchObject({ shapes_count: 2, cleaned_revision: 0 })
   expect(await status(first.session)).toMatchObject({
     session_name: 'Payments',
-    cleaned_revision: 1,
+    shapes_count: 1,
   })
-  expect(await status(second.session)).toMatchObject({ session_name: 'Mine', cleaned_revision: 1 })
+  expect(await status(second.session)).toMatchObject({ session_name: 'Mine', shapes_count: 1 })
   await expect(shape_text(stages[0], 'Payments client')).toBeVisible()
 
   // Each binding still speaks for its own board, and for no other.
   for (const host of hosts) {
     const polled = host.bound('poll', '--protocol', protocol)
-    expect(polled.json).toMatchObject({ code: 'polled', session: host.session, agent_revision: 1 })
+    expect(polled.json).toMatchObject({ code: 'polled', session: host.session, agent_revision: 0 })
   }
 
   // The default board: its own ink and its old addresses. It was never linked, so it has no
@@ -611,6 +591,6 @@ async function restart_and_default(
   expect(fetched.json).toMatchObject({ code: 'image_saved', session: 'default' })
 
   // Never linked and never published to: the canvas holds only the person's ink.
-  await expect_revision(ipad, 0)
+  await expect(ipad.locator('.surface .tl-shape')).toHaveCount(1)
   await expect(ipad.locator('.print__shape')).toHaveCount(0)
 }

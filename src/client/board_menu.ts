@@ -1,6 +1,5 @@
 // The board's own menu: the actions for the board on screen, beside Rename and Delete in the
-// list of boards. The draw page puts its sketch actions there, clearing and replacing the
-// sketch, so they are deliberate choices and never controls on the canvas.
+// list of boards. Fit and folded drawing view controls live here.
 
 import { createContext, useContext, useEffect } from 'react'
 

@@ -33,7 +33,7 @@ import {
   view_state_with,
   type LocalScene,
   type SceneRefusal,
-} from './interactive_scene'
+} from '../../tests/fixtures/print-performance/projection'
 
 type Json = Record<string, any>
 
@@ -428,7 +428,7 @@ function scene_generated(prng: Prng, snapshot: string): Json {
 // Bun, the disk or the network.
 const page_readers = [
   [
-    'interactive_scene.ts',
+    '../../tests/fixtures/print-performance/projection.ts',
     ['server/scene_view_records.ts', 'server/scene_proposal.ts'],
     ['@tldraw/tlschema'],
   ],
@@ -456,7 +456,8 @@ function page_reader_check(
   expect(
     files.every(
       (file) =>
-        file.startsWith('shared/') || file.startsWith('server/') || file.startsWith('client/'),
+        file.startsWith('shared/') || file.startsWith('server/') || file.startsWith('client/') ||
+        file === '../tests/fixtures/print-performance/projection.ts',
     ),
   ).toBe(true)
   expect(

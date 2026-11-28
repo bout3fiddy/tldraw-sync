@@ -50,7 +50,6 @@ const pen_path = 'M15.5 4.5l4 4L9 19l-5 1 1-5z'
 const chat_path = 'M4 5.5h16v10.5H10l-4.5 3.5V16H4z'
 
 export const icon_pen = drawn([pen_path])
-export const icon_pen_small = drawn([pen_path], 20, 1.6)
 export const icon_eraser = drawn([
   'M14 4.5l5.5 5.5-8.5 8.5H6.5L4.5 16.5z',
   'M9 9.5l5.5 5.5M11 18.5h8.5',
@@ -63,7 +62,6 @@ export const icon_chat = drawn([chat_path], 22)
 export const icon_check_small = drawn(['M5 12.5l4.5 4.5L19 7.5'], 20, 2)
 export const icon_step_back = drawn(['M14.5 6L8.5 12l6 6'], 20, 1.75)
 export const icon_step_next = drawn(['M9.5 6l6 6-6 6'], 20, 1.75)
-export const icon_chat_small = drawn([chat_path], 20, 1.6)
 export const icon_boards = (
   <svg
     width={icon_size_px}

@@ -4,8 +4,7 @@
 // no header: each control says in words what it changes.
 // When it would cover the drawing it stays in the board menu until requested.
 //
-// A choice changes the drawing on this screen only (`interactive_state.tsx`, or on a native
-// board `native_view_choice.tsx`). The switch never
+// A choice changes the drawing on this screen only (`native_view_choice.tsx`). The switch never
 // moves the camera, and never takes the pen's ink: the Pencil writes straight through it, and
 // only a finger, a mouse or the keyboard chooses. Tab reaches it after the canvas, arrows
 // change a choice or a step, Space or Enter flips a toggle, and Escape returns to the canvas.
@@ -20,15 +19,13 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { useEditor, useValue, type Editor } from 'tldraw'
+import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { scene_controls_count_max } from '../shared/constants'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { use_board_menu } from './board_menu'
 import { icon_check_small, icon_step_back, icon_step_next } from './icons'
-import { use_view_choice, type ViewChoice } from './interactive_state'
-import type { SceneEnvelope } from './interactive_scene'
-import { use_print } from './print_engine'
+import type { BoxModel as SceneEnvelope } from 'tldraw'
 
 // Room kept clear of the board's own instruments: the title and Chat along the top, and the
 // tool strip down the left. The switch keeps this far above the drawing it belongs to.
@@ -56,26 +53,6 @@ export type SwitchChoice = {
   readonly state: ViewState
   readonly envelope: SceneEnvelope | null
   readonly choose: (control: string, value: string) => boolean
-}
-
-export function ViewSwitch() {
-  const editor = useEditor()
-  const choice = use_view_choice()
-  const print = use_print()
-  const current = print?.view?.revision === choice?.revision && print?.showing_previous === false
-  const switched = useMemo(() => (choice === null ? null : switch_of(choice)), [choice])
-
-  if (choice === null || switched === null || print === null || !current) return null
-
-  return (
-    <SwitchPlaced key={`${choice.session} ${choice.revision}`} editor={editor} choice={switched} />
-  )
-}
-
-function switch_of(choice: ViewChoice): SwitchChoice {
-  const { state, envelope, choose } = choice
-  assert(choice.scene.controls.length > 0, 'a drawing with views has controls')
-  return { controls: choice.scene.controls, state, envelope, choose }
 }
 
 // The switch over one drawing. Keyed by the drawing, so a new one starts unfolded.

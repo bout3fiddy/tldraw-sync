@@ -259,7 +259,7 @@ async function unpaired(board: Linked) {
     const read = await stranger.request.get(chat_url, { headers: paired })
     expect(read.status()).toBe(200)
     expect(JSON.stringify(await read.json())).toContain('Tidy this up.')
-    const status = await stranger.request.get(`${origin}/api/cleaned/status?session=${session}`)
+    const status = await stranger.request.get(`${origin}/api/status?session=${session}`)
     expect(await status.text()).not.toContain('Tidied')
   } finally {
     await stranger.close()
@@ -334,12 +334,13 @@ async function unreached({ ipad, bound }: Linked) {
 // words back into the field, before what was written since.
 async function refused({ ipad, bound }: Linked) {
   const words = 'And label the retry with its timeout'
-  await ipad.route('**/api/status?*', (route) => route.fulfill({ json: { protocol: 3 } }), {
-    times: 1,
-  })
+
+  // The ordinary link poll and the pre-send capability check both see the old server.
+  await ipad.route('**/api/status?*', (route) => route.fulfill({ json: { protocol: 3 } }))
   await send_button(ipad).click()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'true')
   await expect(mine(ipad, words)).toContainText('Upgrade and restart the Mac board')
+  await ipad.unroute('**/api/status?*')
   expect(bound('poll').events).toHaveLength(2)
 
   await field(ipad).fill('Then tell me.')
