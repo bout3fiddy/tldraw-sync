@@ -102,7 +102,7 @@ async function draw(board: Awaited<ReturnType<typeof daemon>>, session: string) 
   const status = () => board.run('status', '--session', session)
   await test_pen_draw(
     board.port,
-    'shape:one',
+    `shape:pen-${session}`,
     async () => (await status()).shapes_count === 1,
     session,
   )
@@ -185,6 +185,144 @@ test('capture follows home, but explicit retired targets never do', async () => 
   expect(next).not.toBe(id)
   expect((await run('status')).session).toBe(next)
 }, 60_000)
+
+async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner: string) {
+  const file = path.join(board.dir, owner)
+  const linked = await board.run(
+    'whiteboard-link',
+    '--protocol',
+    protocol,
+    '--owner',
+    owner,
+    '--out',
+    file,
+  )
+  expect(linked.code).toBe('linked')
+  const session = String(linked.session)
+  const base = `${board.origin}/api/whiteboard`
+  const stage = await fetch(`${base}/stage?session=${session}`, {
+    headers: { 'x-board-stage': 'chat' },
+  })
+  const { token } = await stage.json()
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  const chat = async (id = session) => fetch(`${base}/chat?session=${id}`, { headers })
+  const send = async (digit = '1') =>
+    fetch(`${base}/event/v2?session=${session}`, {
+      headers,
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'sketch_notify',
+        text: digit === '1' ? owner : `${owner} history`,
+        request_id: `00000000-0001-7aaa-8000-00000000000${digit}`,
+        include_sketch: false,
+      }),
+    })
+  const hash = await draw(board, session)
+  const prior = await (await send('0')).json()
+  const ack = ['whiteboard-ack', '--binding', file, '--event', prior.id]
+  expect((await board.run(...ack, '--state', 'received')).code).toBe('acknowledged')
+  expect(
+    (await board.run(...ack, '--state', 'updated', '--message', `Answered ${owner}`)).code,
+  ).toBe('acknowledged')
+  expect((await send()).status).toBe(200)
+  const history = (await (await chat()).json()).items
+  return { session, file, owner, chat, hash, send, history }
+}
+
+test('CLI selects by id and preserves both queues and pairing across restart', async () => {
+  const board = await daemon()
+  const { dir, run } = board
+  const source = await assignment_pair(board, 'source')
+  const target = await assignment_pair(board, 'target')
+  expect(source.hash).not.toBe(target.hash)
+  const ids = (await run('session-list')).sessions.map((item: Json) => item.id)
+  expect(ids).toEqual(['default', source.session, target.session])
+  const selection = ['--owner', source.owner, '--target', `${board.origin}/s/${target.session}`]
+  const before = fs.readFileSync(path.join(dir, 'sessions.registry'))
+  const plan = await run('whiteboard-inspect', ...selection)
+  expect(plan).toMatchObject({
+    code: 'inspected',
+    session: target.session,
+    leave: source.session,
+    displace: target.owner,
+  })
+  const out = path.join(dir, 'new-binding')
+  const args = ['whiteboard-attach', ...selection, '--revision', plan.revision, '--out', out]
+
+  for (const flags of [[], ['--leave', source.session], ['--displace', target.owner]]) {
+    expect((await run(...args, ...flags)).code).toBe('confirmation_required')
+  }
+
+  expect(fs.readFileSync(path.join(dir, 'sessions.registry'))).toEqual(before)
+  expect(fs.existsSync(out)).toBe(false)
+  const confirm = ['--leave', source.session, '--displace', target.owner]
+  const race = await Promise.all([
+    run(...args, ...confirm),
+    run(...args.slice(0, -1), path.join(dir, 'other-binding'), ...confirm),
+  ])
+  expect(race.map((r) => r.code).sort()).toEqual(['assignment_changed', 'attached'])
+  const binding = race[0]!.code === 'attached' ? out : path.join(dir, 'other-binding')
+  expect(race.find((r) => r.code === 'attached')).toEqual({
+    status: 'success',
+    code: 'attached',
+    session: target.session,
+  })
+  expect(fs.statSync(binding).mode & 0o777).toBe(0o600)
+  await run('stop')
+  await board.start()
+  const poll = (file: string) => run('whiteboard-poll', '--binding', file, '--protocol', protocol)
+
+  for (const prior of [source, target]) {
+    expect((await poll(prior.file)).code).toBe('not_authorized')
+    expect((await run('status', '--session', prior.session)).document_hash).toBe(prior.hash)
+  }
+
+  const received = (await poll(binding)).events
+  expect(received.map((event: Json) => event.text)).toEqual([target.owner])
+  expect((await target.chat(source.session)).status).toBe(403)
+  expect((await (await target.chat()).json()).items).toEqual(target.history)
+  expect((await (await target.send()).json()).id).toBe(received[0].id)
+  const pickup = ['--owner', 'new-host', '--target', source.session]
+  const vacant = await run('whiteboard-inspect', ...pickup)
+  expect(vacant).toMatchObject({ leave: null, displace: null })
+  const third = path.join(dir, 'third')
+  expect(
+    (await run('whiteboard-attach', ...pickup, '--revision', vacant.revision, '--out', third)).code,
+  ).toBe('attached')
+  expect((await poll(third)).events.map((e: Json) => e.text)).toEqual(['source'])
+  expect((await (await source.chat()).json()).items).toEqual(source.history)
+  expect((await run('session-list')).sessions.map((item: Json) => item.id)).toEqual(ids)
+}, 120_000)
+
+test('inspect accepts an exact id or local stage, never a label or arbitrary URL', async () => {
+  const { run, port } = await daemon()
+  const first = await run('session-create', '--name', 'Notes')
+  const second = await run('session-create', '--name', 'Notes')
+  const list = (await run('session-list')).sessions.filter((s: Json) => s.name === 'Notes')
+  expect(list.map((s: Json) => s.id)).toEqual([first.session.id, second.session.id])
+  expect(list.map((s: Json) => s.label)).toEqual(list.map((s: Json) => `Notes (${s.id})`))
+  const inspect = (target: string) =>
+    run('whiteboard-inspect', '--owner', 'next', '--target', target)
+  expect((await inspect(list[1].stage_url)).session).toBe(second.session.id)
+  const stage = `/s/${second.session.id}`
+
+  for (const target of [
+    'Notes',
+    `https://example.invalid${stage}`,
+    `http://localhost:0${stage}`,
+    `http://localhost:${port}${stage}/draw`,
+    `${list[1].stage_url}#pair=ignored`,
+    `${list[1].stage_url}?session=${first.session.id}`,
+  ]) {
+    expect((await inspect(target)).code).toBe('usage_error')
+  }
+
+  expect((await inspect('default')).code).toBe('personal_board')
+  expect((await inspect('ffffffffffffffff')).code).toBe('unknown_session')
+  await run('stop')
+  expect((await inspect(second.session.id)).code).toBe('not_running')
+  expect((await run('status')).code).toBe('not_running')
+}, 30_000)
 
 async function host_link() {
   const { dir, run, origin, start } = await daemon()

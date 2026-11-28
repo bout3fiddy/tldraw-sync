@@ -37,6 +37,7 @@ const event_keys = new Set([
   'revision_answered',
   'answer_seq',
   'answered_at_ms',
+  'unpolled',
 ])
 
 // Sixty-four requests, each at most a 16 KiB note and a 16 KiB answer, escaped as JSON, with
@@ -136,6 +137,22 @@ export class BoardEvents {
     return pending
   }
 
+  // Persist exposure before handing any request to a listener. Same-owner polls still replay
+  // outstanding work as before; a different owner cannot inherit an ambiguous delivery.
+  poll(): BoardEvent[] {
+    if (this.events.some((event) => event.unpolled)) {
+      const next = this.events.map(({ unpolled: _, ...event }) => event)
+      this.commit(next)
+    }
+
+    const pending = this.outstanding()
+    assert(
+      pending.every((event) => !event.unpolled),
+      'all exposed work fences a handoff',
+    )
+    return pending
+  }
+
   chat(): EventsChat {
     const { changes_count, answers_count } = this.counts
     assert(this.events.length <= events_count_max, 'the conversation fits the journal bound')
@@ -226,7 +243,7 @@ export class BoardEvents {
 
     if (prior.state === 'working' && !terminal(state)) return 'transition'
 
-    const { message: _, ...rest } = prior
+    const { message: _, unpolled: _unpolled, ...rest } = prior
     const ending = terminal(state)
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
     const updated: BoardEvent = {
@@ -299,6 +316,7 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
     sketch_hash: hash,
     created_at_ms: now_ms,
     state: 'queued',
+    unpolled: true,
     ...(context === null ? {} : { revision_sent: context.revision_sent }),
     ...(sketch && context?.shapes_count !== undefined
       ? { shapes_count: context.shapes_count }
@@ -409,6 +427,7 @@ function event_valid(value: unknown): value is BoardEvent {
     /^[0-9a-f-]{36}$/.test(e.id) &&
     event_kinds_stored.includes(e.kind) &&
     event_states.includes(e.state) &&
+    (e.unpolled === undefined || (e.unpolled === true && e.state === 'queued')) &&
     typeof e.sketch_hash === 'string' &&
     document_hash_pattern.test(e.sketch_hash) &&
     Number.isSafeInteger(e.created_at_ms) &&

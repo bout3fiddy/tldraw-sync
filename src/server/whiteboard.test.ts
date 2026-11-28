@@ -108,6 +108,74 @@ test('event authority cannot control the room; paired requests survive restart',
   reopened.close()
 })
 
+test('a poll before ACK fences both boards across restart', async () => {
+  const { registry, env, session, pad, host, run, poll, data } = await linked()
+  const second = registry.link('other')
+
+  if (second.kind !== 'created') throw Error(second.kind)
+
+  const other = second.session.id
+  const fields = { protocol, owner, session: other }
+  const inspect = () => request('inspect', key, fields)
+  expect((await run(inspect(), false)).status).toBe(403)
+  expect((await run(request('inspect', pad, fields))).status).toBe(403)
+  expect((await run(request('inspect', host, fields))).status).toBe(403)
+  expect((await run(request('inspect', key, fields, 'http://127.0.0.1'))).status).toBe(403)
+  const plan = await (await run(inspect())).json()
+  expect(plan).toMatchObject({ leave: session, displace: 'other' })
+  const confirmed = () => request('attach', key, { ...fields, ...plan })
+  expect((await run(request('event', pad, data))).status).toBe(200)
+  expect((await (await run(poll)).json()).events).toHaveLength(1)
+  const before = env.disk.read('sessions.registry')
+  expect(await (await run(confirmed())).json()).toMatchObject({ code: 'event_in_flight' })
+  registry.close()
+  const reopened = BoardRegistry.open(env)
+  const again = (req: Request) => whiteboard_route(req, reopened, session, key, true)
+  expect(await (await again(confirmed())).json()).toMatchObject({ code: 'event_in_flight' })
+  const take = { session, owner: 'third', protocol }
+  const second_plan = await (await again(request('inspect', key, take))).json()
+  expect(
+    await (await again(request('attach', key, { ...take, ...second_plan }))).json(),
+  ).toMatchObject({ code: 'event_in_flight' })
+  expect(env.disk.read('sessions.registry')).toEqual(before)
+  expect(reopened.owner(session)).toBe(owner)
+  expect(reopened.owner(other)).toBe('other')
+  reopened.close()
+})
+
+test('body reads and old credentials are fenced even when the original owner returns', async () => {
+  const { registry, session, pad, host, run, poll, data } = await linked()
+  const receipt = await (await run(request('event', pad, data))).json()
+  const waiting = run(request('ack', host, { event: receipt.id, state: 'received' }))
+  const edit = run(
+    request('native/edit', host, {
+      request_id: 'late_edit',
+      base_sequence: 1,
+      adds: [],
+      updates: [],
+      deletes: [],
+    }),
+  )
+
+  // Both handlers authorized their headers, but neither has finished reading its body.
+  for (const next of ['another', owner]) {
+    const plan = registry.inspect(key, session, next)
+    expect(registry.attach(key, session, next, plan)).toBe('attached')
+  }
+
+  expect((await waiting).status).toBe(403)
+  expect((await edit).status).toBe(403)
+  expect((await run(poll)).status).toBe(403)
+  expect((await run(request('native/scene', host))).status).toBe(403)
+  expect((await run(request('native/edit', host, {}))).status).toBe(403)
+  const next = registry.credential(key, 'host', session, owner)
+  expect(next === host).toBe(false)
+  expect(
+    (await (await run(request(`poll?protocol=${protocol}`, next))).json()).events,
+  ).toMatchObject([{ state: 'queued', id: receipt.id }])
+  registry.close()
+})
+
 test('an authorized send awaiting its body cannot cross deletion and relinking', async () => {
   const { registry, session, pad, run, poll, data } = await linked()
   expect(registry.remove('default')).toBe('removed')

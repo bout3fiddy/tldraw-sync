@@ -36,6 +36,9 @@ export type BoardEvent = {
   sketch_hash: string
   created_at_ms: number
   state: EventState
+
+  // Journal only. Missing on older requests, which may already have reached a host.
+  unpolled?: true
   message?: string
   text?: string
   request_id?: string

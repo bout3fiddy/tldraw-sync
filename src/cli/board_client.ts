@@ -41,6 +41,7 @@ export async function board_find(data_directory: string): Promise<Found> {
 async function status_get(port: number): Promise<DaemonStatus | null> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}${path_status}?server=1`, {
+      redirect: 'error',
       signal: AbortSignal.timeout(status_timeout_ms),
     })
     if (!response.ok) return null

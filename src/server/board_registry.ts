@@ -11,6 +11,8 @@
 // the least recently used idle board is saved and closed. The default board stays open, as it
 // always did. When every open board is in use, the request is refused, never queued.
 
+import { createHmac } from 'node:crypto'
+import { scoped_key } from './whiteboard_keys'
 import { assert, AssertionError } from '../shared/assert'
 import {
   board_default_id,
@@ -56,6 +58,10 @@ export type LinkResult = CreateResult
 export type RenameResult = { kind: 'renamed'; session: BoardSession } | { kind: 'not_found' }
 
 const file_name = 'sessions.registry'
+const attached_format = 'tldraw-sync.sessions.v5'
+type Term = { epoch: string; pairing: string }
+type Terms = ReadonlyMap<string, Term>
+type Confirmation = { revision?: unknown; leave?: unknown; displace?: unknown }
 const native_format = 'tldraw-sync.sessions.v4'
 const registry_format = 'tldraw-sync.sessions.v3'
 const permanent_home_format = 'tldraw-sync.sessions.v2'
@@ -81,6 +87,7 @@ export class BoardRegistry {
     private allocation: Allocation,
     private pending: string | null,
     private saved: Uint8Array | null,
+    private terms: Terms,
   ) {}
 
   // Reads the registry and opens the default board. Damage to either is a StorageError: the
@@ -115,6 +122,7 @@ export class BoardRegistry {
       state.allocation,
       state.pending,
       bytes,
+      state.terms ?? new Map(),
     )
 
     const key = environment.disk.read('whiteboard.key')
@@ -189,6 +197,77 @@ export class BoardRegistry {
     assert(owner === null || this.find(id) !== null, 'only listed boards have owners')
     assert(owner === null || id !== board_default_id, 'personal default ink is never claimed')
     return owner
+  }
+
+  credential(key: string, scope: 'event' | 'host', id: string, owner: string): string {
+    assert(this.owner(id) === owner, 'only the current binding issues credentials')
+    const term = this.terms.get(id)
+    return scope === 'event'
+      ? scoped_key(key, scope, id, term?.pairing ?? owner)
+      : scoped_key(key, scope, id, owner, term?.epoch)
+  }
+
+  inspect(key: string, session: string, owner: string) {
+    const current = [...this.owners].find(([, candidate]) => candidate === owner)?.[0] ?? null
+    const previous = this.owner(session)
+    const leave = current === session ? null : current
+    const displace = previous === owner ? null : previous
+    assert(this.saved !== null, 'inspection requires a durable registry')
+    assert(this.find(session) !== null, 'inspect only an explicitly selected existing board')
+    const revision = createHmac('sha256', key)
+      .update(`inspect:${session}:${owner}:`)
+      .update(this.saved)
+      .digest('hex')
+    return { session, leave, displace, revision }
+  }
+
+  // Synchronous with inspection and confirmation in the route. Never open or create another
+  // room for the displaced owner. The registry rename is the only assignment commit point.
+  attach(key: string, session: string, owner: string, confirmed: Confirmation) {
+    assert(session !== board_default_id, 'a host never claims the personal board')
+    const { revision, leave, displace } = this.inspect(key, session, owner)
+
+    if (confirmed.revision !== revision) return 'assignment_changed'
+
+    if ((confirmed.leave ?? null) !== leave || (confirmed.displace ?? null) !== displace) {
+      return 'confirmation_required'
+    }
+
+    assert(leave !== session, 'the destination cannot also be released')
+    const previous = this.owner(session)
+
+    if (previous === owner) return 'attached'
+
+    const terms = new Map(this.terms)
+    const owners = new Map(this.owners)
+
+    for (const id of [session, leave]) {
+      if (id === null) continue
+
+      const room = this.board(id)
+
+      if (room.kind !== 'board') return room.kind
+
+      if (!room.board.native.idle()) return 'busy'
+
+      if (room.board.events.outstanding().some((e) => !e.unpolled)) return 'in_flight'
+
+      const pairing = terms.get(id)?.pairing ?? this.owner(id) ?? owner
+      terms.set(id, { pairing, epoch: revision })
+    }
+
+    if (leave !== null) {
+      assert(owners.get(leave) === owner, 'release only the confirmed current assignment')
+      owners.delete(leave)
+    }
+
+    owners.set(session, owner)
+    assert(new Set(owners.values()).size === owners.size, 'one board per host')
+    this.commit(this.sessions, owners, this.pending, this.allocation, terms)
+    assert(this.owner(session) === owner, 'a successful attach is durable')
+    assert(leave === null || this.owner(leave) === null, 'the previous assignment was released')
+    assert(this.terms.get(session)?.epoch === revision, 'new host authority uses the new term')
+    return 'attached'
   }
 
   // An owner has exactly one board. Reopening a binding never allocates a replacement.
@@ -407,6 +486,7 @@ export class BoardRegistry {
     owners = this.owners,
     pending = this.pending,
     allocation = this.allocation,
+    terms = this.terms,
   ): void {
     assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
     const ids = new Set(sessions.map((session) => session.id))
@@ -424,7 +504,14 @@ export class BoardRegistry {
       assert(!sessions.some((board) => board.id === pending), 'a retired board is not listed')
     }
 
+    if (pending !== null && terms.has(pending)) {
+      const retained = new Map(terms)
+      retained.delete(pending)
+      terms = retained
+    }
+
     const next = registry_encode({
+      terms,
       sessions,
       owners,
       allocation,
@@ -444,6 +531,7 @@ export class BoardRegistry {
     }
 
     assert(this.saved_matches(next), 'the complete new registry is durable before it is served')
+    this.terms = terms
     this.saved = next
     this.sessions = sessions
     this.owners = owners
@@ -468,6 +556,7 @@ export class BoardRegistry {
 
 // A fenced registry requires its root marker on every subsequent start.
 export type RegistryState = {
+  readonly terms?: Terms
   readonly generation?: string | null
   readonly sessions: readonly BoardSession[]
   readonly owners: ReadonlyMap<string, string>
@@ -478,8 +567,10 @@ export type RegistryState = {
 export function registry_encode(state: RegistryState): Uint8Array {
   assert(state.sessions.length <= board_sessions_count_max, 'sessions are bounded')
   assert(state.owners.size <= state.sessions.length, 'only listed boards can be owned')
+  const format = state.generation ? native_format : registry_format
   const json = {
-    format: state.generation ? native_format : registry_format,
+    format: state.terms?.size ? attached_format : format,
+    ...(state.terms?.size ? { terms: Object.fromEntries(state.terms) } : {}),
     ...(state.generation ? { generation: state.generation } : {}),
     sessions: state.sessions,
     owners: Object.fromEntries(state.owners),
@@ -514,6 +605,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 
   const json = parsed as Record<string, unknown> | null
   const known =
+    json?.format === attached_format ||
     json?.format === native_format ||
     json?.format === registry_format ||
     json?.format === permanent_home_format ||
@@ -527,12 +619,14 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   const sessions = list.map(session_read)
   const ids = new Set(sessions.map((session) => session.id))
 
-  const native = json?.format === native_format
+  const attached = json?.format === attached_format
+  const native = json?.format === native_format || (attached && 'generation' in json!)
   const generation = generation_valid(json?.generation) ? json.generation : null
 
   if (native !== (generation !== null)) throw new StorageError('Invalid native registry.')
 
-  const needs_original = (!native && json?.format !== registry_format) || ids.has(board_default_id)
+  const modern = attached || native || json?.format === registry_format
+  const needs_original = !modern || ids.has(board_default_id)
 
   if (ids.size !== sessions.length || (needs_original && sessions[0]?.id !== board_default_id)) {
     throw new StorageError(`${file_name} is damaged: inconsistent board identities`)
@@ -545,7 +639,35 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   )
   const owners = owners_read(json?.owners, ids)
   const { pending, allocation } = lifecycle_read(json!, ids)
-  return { sessions, owners, pending, allocation, generation }
+  const terms = terms_read(json!.terms, ids, attached)
+  return { sessions, owners, pending, allocation, generation, terms }
+}
+
+function terms_read(input: unknown, ids: Set<string>, attached: boolean): Terms {
+  if (!attached && input === undefined) return new Map()
+
+  if (!attached || !input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new StorageError('Invalid board assignment history.')
+  }
+
+  const terms = new Map<string, Term>()
+
+  for (const [id, value] of Object.entries(input)) {
+    if (
+      !ids.has(id) ||
+      id === board_default_id ||
+      typeof value?.pairing !== 'string' ||
+      !owner_pattern.test(value.pairing) ||
+      typeof value.epoch !== 'string' ||
+      !credential_pattern.test(value.epoch)
+    )
+      throw new StorageError('Invalid board assignment.')
+
+    terms.set(id, { pairing: value.pairing, epoch: value.epoch })
+  }
+
+  assert(terms.size <= ids.size, 'assignment history is bounded by listed boards')
+  return terms
 }
 
 function owners_read(input: unknown = {}, ids: Set<string>): Map<string, string> {
@@ -589,7 +711,8 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
     typeof id === 'string' && id !== board_default_id && board_id_pattern.test(id)
 
   const retiring_original =
-    [registry_format, native_format].includes(String(json.format)) && pending === board_default_id
+    [attached_format, registry_format, native_format].includes(String(json.format)) &&
+    pending === board_default_id
 
   if (pending !== null && ((!valid_id(pending) && !retiring_original) || ids.has(pending))) {
     throw new StorageError('Invalid pending board cleanup.')

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { select_existing } from './whiteboard_attach'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
 import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
@@ -30,7 +31,19 @@ import { binding_directory, binding_install, binding_read } from './whiteboard_f
 import { binding_headers, machine_headers } from './whiteboard_scope'
 
 export type BoardFlags = Partial<
-  Record<'protocol' | 'owner' | 'event' | 'message' | 'state' | 'binding', string>
+  Record<
+    | 'protocol'
+    | 'owner'
+    | 'event'
+    | 'message'
+    | 'state'
+    | 'binding'
+    | 'target'
+    | 'revision'
+    | 'leave'
+    | 'displace',
+    string
+  >
 >
 const usage = (command: string, message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: `tldraw-sync ${command} --help` })
@@ -54,6 +67,10 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     if (versioned && options.protocol !== protocol_text) return upgrade()
 
     if (command === 'whiteboard-link') return await link(options)
+
+    if (command === 'whiteboard-inspect') return await select_existing('inspect', options)
+
+    if (command === 'whiteboard-attach') return await select_existing('attach', options)
 
     if (!options.binding) return usage(command, 'Supply --binding with the private file path.')
 

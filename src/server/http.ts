@@ -52,7 +52,6 @@ import {
   sessions_list_response,
 } from './http_sessions'
 import { whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
-import { scoped_key } from './whiteboard_keys'
 import { whiteboard_route } from './http_whiteboard'
 import { pairing_board, pairing_option, type Pairing } from './pairing'
 
@@ -325,8 +324,8 @@ async function board_pairing(
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
 
   const owner = options.registry.owner(id)
-  const token = owner && options.machine_key ? scoped_key(options.machine_key, 'event', id, owner)
-    : null
+  const token = owner && options.machine_key
+    ? options.registry.credential(options.machine_key, 'event', id, owner) : null
   const host = new URL(options.pairing.url).hostname
   assert(port !== undefined && port > 0, 'a stage pairs to the listening port')
   const local = pairing_option(host, port, page, token)

@@ -35,10 +35,15 @@ export async function native_edit_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
+  current: () => boolean,
 ): Promise<Response> {
   const body = await body_read(request, native_edit_bytes_max)
 
   if (!body.ok) return body.response
+
+  if (!registry.find(session)) return lookup_error({ kind: 'not_found' })
+
+  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const value = body.value as Record<string, unknown> | null
 
@@ -95,6 +100,10 @@ export async function native_revert_route(
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  if (registry.owner(session) === null) {
+    return json_error(403, 'not_authorized', 'This board no longer has a host.')
+  }
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')
   return outcome_response(session, await lookup.board.native.revert(value.sequence as number))

@@ -33,7 +33,11 @@ export async function session_list(): Promise<Outcome> {
   if (answer.status !== 200 || !Array.isArray(answer.body.sessions)) return answer_failure(answer)
 
   const sessions = (answer.body.sessions as BoardSession[]).slice(0, sessions_count_max)
-  const listed = sessions.map((session) => ({ ...session, stage_url: stage_url(port, session) }))
+  const listed = sessions.map((session) => ({
+    ...session,
+    label: `${board_label(session)} (${session.id})`,
+    stage_url: stage_url(port, session),
+  }))
   const lines = listed.map((session) => {
     const named = session.named_by === null ? '' : `  (named by ${session.named_by})`
     return `  ${session.id.padEnd(16)}  ${board_label(session)}${named}`

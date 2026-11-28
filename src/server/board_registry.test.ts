@@ -137,6 +137,58 @@ test('deletion crash cuts preserve other rooms, close sockets and never reissue 
   }
 })
 
+test('an attach crash commits both assignments and the writer term or none of them', () => {
+  const key = 'a'.repeat(64)
+
+  for (const cut of ['before', 'renamed'] as const) {
+    const { env, registry } = fixture()
+    const first = registry.link('first')
+    const second = registry.link('second')
+
+    if (first.kind !== 'created' || second.kind !== 'created') throw Error('fixture full')
+
+    const source = first.session.id
+    const target = second.session.id
+    const plan = registry.inspect(key, target, 'first')
+    const old = registry.credential(key, 'host', target, 'second')
+    const pair = registry.credential(key, 'event', target, 'second')
+    expect(plan).toMatchObject({ leave: source, displace: 'second' })
+    env.disk.write_fault_armed = cut === 'before'
+
+    if (cut === 'renamed')
+      env.disk.on_write = () => {
+        throw new SimulatedCrash()
+      }
+
+    expect(() => registry.attach(key, target, 'first', plan)).toThrow()
+    env.disk.on_write = () => {}
+    registry.destroy()
+    const restored = BoardRegistry.open(env)
+    expect(restored.list().map((s) => s.id)).toEqual(['default', source, target])
+
+    if (cut === 'before') {
+      expect(restored.owner(source)).toBe('first')
+      expect(restored.owner(target)).toBe('second')
+      expect(restored.credential(key, 'host', target, 'second') === old).toBe(true)
+      expect(restored.attach(key, target, 'first', plan)).toBe('attached')
+    }
+
+    expect(restored.owner(source)).toBeNull()
+    expect(restored.owner(target)).toBe('first')
+    expect(restored.attach(key, target, 'first', plan)).toBe('assignment_changed')
+    expect(restored.credential(key, 'host', target, 'first') === old).toBe(false)
+    expect(restored.credential(key, 'event', target, 'first') === pair).toBe(true)
+
+    // A lost binding response can be recovered without reallocating or rotating again.
+    const current = restored.inspect(key, target, 'first')
+    const durable = env.disk.read('sessions.registry')
+    expect(current).toMatchObject({ leave: null, displace: null })
+    expect(restored.attach(key, target, 'first', current)).toBe('attached')
+    expect(env.disk.read('sessions.registry')).toEqual(durable)
+    restored.close()
+  }
+})
+
 test('a v2 registry cannot authorize cleanup of the original board', () => {
   const { env, registry } = fixture()
   const sessions = registry.list()

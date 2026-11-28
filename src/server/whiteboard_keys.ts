@@ -24,10 +24,18 @@ export function machine_key(disk: Disk): string {
   return key
 }
 
-export function scoped_key(key: string, scope: 'event' | 'host', session: string, owner: string) {
+export function scoped_key(
+  key: string,
+  scope: 'event' | 'host',
+  session: string,
+  owner: string,
+  epoch?: string,
+) {
   assert(credential_pattern.test(key), 'the signing key is complete')
   assert(board_id_pattern.test(session) && owner_pattern.test(owner), 'scope is unambiguous')
-  return createHmac('sha256', key).update(`${scope}:${session}:${owner}`).digest('hex')
+  assert(epoch === undefined || credential_pattern.test(epoch), 'a writer term is unambiguous')
+  const suffix = epoch === undefined ? '' : `:${epoch}`
+  return createHmac('sha256', key).update(`${scope}:${session}:${owner}${suffix}`).digest('hex')
 }
 
 export function authorized(request: Request, expected: string): boolean {

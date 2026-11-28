@@ -11,6 +11,8 @@ export const commands = [
   'session-create',
   'session-rename',
   'whiteboard-link',
+  'whiteboard-inspect',
+  'whiteboard-attach',
   'whiteboard-poll',
   'whiteboard-ack',
   'whiteboard-scene',
@@ -33,6 +35,8 @@ Usage: tldraw-sync <command> [options]
 
 Linked whiteboards (one board per pih session):
   whiteboard-link   Start or reopen a bound board and its pairing stage
+  whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
+  whiteboard-attach   Attach this host to the inspected board without moving any content
   whiteboard-poll   Read outstanding durable requests
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
@@ -75,6 +79,17 @@ List boards oldest first. The first one opens at / and /draw. Only the original 
 Create an empty native board. Without --name it is untitled until a person names it.`,
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
+  'whiteboard-inspect': `Usage: tldraw-sync whiteboard-inspect --owner <id> --target <board> --json
+Select the exact id from session-list or its local stage URL. The personal default is not linkable.
+Returns session, revision, leave (current board to release) and displace (owner to replace).
+Cancel here to keep both boards as they are.`,
+  'whiteboard-attach': `Usage: tldraw-sync whiteboard-attach --owner <id> --target <board>
+    --revision <inspected-revision> [--leave <current-id>] [--displace <previous-owner>]
+    --out <new-private-file> --json
+Confirm each non-null change from whiteboard-inspect with the person first. Never reuse an old file.
+Already paired iPads keep their board and pairing. If not yet paired, scan the target stage QR.
+Unpolled work stays queued on its own board. A possibly delivered, unfinished request blocks a move.
+After a lost response or file error, inspect again. If already attached, recover to a fresh file.`,
   'whiteboard-link': `Usage: tldraw-sync whiteboard-link --protocol ${whiteboard_protocol}
     --owner <id> --out <absolute-file> --json
 Start or reopen the owner's native board. Credentials stay in the private binding file.

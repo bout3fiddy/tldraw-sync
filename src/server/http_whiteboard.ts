@@ -27,7 +27,8 @@ import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
-import { authorized, scoped_key } from './whiteboard_keys'
+import { authorized } from './whiteboard_keys'
+import { attach_route } from './http_attach'
 import { native_edit_route, native_revert_route, native_scene_route } from './http_native'
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 
@@ -77,7 +78,8 @@ export async function whiteboard_route(
 
   if (origin !== null && origin !== url.origin) return denied(request)
 
-  const paired = pad_route({ request, url, registry, session, key, owner, action })
+  const scoped = { request, url, registry, session, key, owner, action }
+  const paired = pad_route(scoped)
 
   if (paired !== null) return paired
 
@@ -90,32 +92,44 @@ export async function whiteboard_route(
       return denied(request)
     }
 
-    return json_no_store({ session, token: scoped_key(key, 'event', session, owner) })
+    return json_no_store({ session, token: registry.credential(key, 'event', session, owner) })
   }
 
-  if (action === 'link' && request.method === 'POST' && authorized(request, key)) {
+  if (['inspect', 'attach', 'link'].includes(action) && request.method === 'POST') {
+    if (!authorized(request, key)) return denied(request)
 
-    // Link finds or creates an owner's own board. Never ignore an explicit board target.
-    if (url.searchParams.has('session')) {
+    if (url.searchParams.has('session') || (action !== 'link' && url.search !== '')) {
       await body_discard(request)
       return invalid()
+    }
+
+    if (action === 'inspect' || action === 'attach') {
+      return attach_route(request, registry, key, action)
     }
 
     return link_route(request, registry, key)
   }
 
-  if (
-    owner === null ||
-    owner !== request.headers.get('x-board-owner') ||
-    !authorized(request, scoped_key(key, 'host', session, owner))
-  )
-    return denied(request)
+  return host_route(scoped)
+}
+
+async function host_route(scoped: ScopedRequest) {
+  const { request, registry, session, owner, key, action, url } = scoped
+  const current = () =>
+    owner !== null &&
+    registry.owner(session) === owner &&
+    owner === request.headers.get('x-board-owner') &&
+    authorized(request, registry.credential(key, 'host', session, owner))
+
+  if (owner === null || !current()) return denied(request)
 
   if (action === native_route_edit && request.method === 'POST') {
-    return native_edit_route(request, registry, session)
+    return native_edit_route(request, registry, session, current)
   }
 
-  if (action === 'ack' && request.method === 'POST') return ack_route(request, registry, session)
+  if (action === 'ack' && request.method === 'POST') {
+    return ack_route(request, registry, session, current)
+  }
 
   if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {
     const lookup = registry.board(session)
@@ -132,7 +146,7 @@ export async function whiteboard_route(
   return json_error(404, 'unknown_route', 'No such whiteboard operation.')
 }
 
-type PadRequest = {
+type ScopedRequest = {
   request: Request
   url: URL
   registry: BoardRegistry
@@ -144,12 +158,12 @@ type PadRequest = {
 
 // What the pairing may do, from a pad or the Mac stage: send a request, and read the chat it
 // sends to. Null is any other route, for the host's credentials to decide.
-function pad_route(pad: PadRequest): Response | Promise<Response> | null {
+function pad_route(pad: ScopedRequest): Response | Promise<Response> | null {
   const { request, url, registry, session, key, owner, action } = pad
 
   if (owner === null) return null
 
-  const pairing = scoped_key(key, 'event', session, owner)
+  const pairing = registry.credential(key, 'event', session, owner)
   const notifying = action === 'event/v2' || action === 'event'
   assert(owner_pattern.test(owner), 'the pairing names a bound owner')
   assert(credential_pattern.test(pairing), 'a pairing is a whole credential')
@@ -177,7 +191,7 @@ function poll_route(url: URL, board: Board, owner: string) {
   if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return upgrade()
 
   const session = board.session
-  const events = board.events.outstanding().map(event_public)
+  const events = board.events.poll().map(event_public)
   const sketch_hash = board.document_state().hash
   const agent_revision = board.native.revision
   const protocol = whiteboard_protocol
@@ -214,7 +228,7 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 
   const session = result.session.id
   assert(registry.owner(session) === owner, 'the board is durably bound before issuing a token')
-  const token = scoped_key(key, 'host', session, owner)
+  const token = registry.credential(key, 'host', session, owner)
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
@@ -258,6 +272,10 @@ async function event_route(request: Request, registry: BoardRegistry, session: s
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
+  if (registry.owner(session) === null) {
+    return json_error(403, 'not_authorized', 'This board no longer has a host.')
+  }
+
   const request_id = value?.request_id
   const text = value?.text
 
@@ -283,7 +301,16 @@ async function event_route(request: Request, registry: BoardRegistry, session: s
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
   const event = lookup.board.queue_event(sketch ? (hash as string) : null, fields_sent)
+  return event_response(event, sketch, hash, request_id, text)
+}
 
+function event_response(
+  event: ReturnType<Board['queue_event']>,
+  sketch: boolean,
+  hash: unknown,
+  request_id: string,
+  text: unknown,
+) {
   if (event === 'clock') return json_error(400, 'check_clock', 'Check the date on your iPad.')
 
   if (event === 'expired') return json_error(409, 'expired', 'Retry expired. Check board status.')
@@ -294,7 +321,7 @@ async function event_route(request: Request, registry: BoardRegistry, session: s
 
   if (event === 'syncing') return json_error(409, 'syncing', 'Ink is syncing. Tap again to send.')
 
-  assert(event.kind === kind, 'the acknowledged event is the notification that was sent')
+  assert(event.kind === 'sketch_notify', 'the acknowledged event is the notification that was sent')
   assert(!sketch || event.sketch_hash === hash, 'the acknowledged event matches the tap')
   assert(event.request_id === request_id, 'receipt identifies the durable request')
   assert(event.text === (text || undefined), 'receipt echoes exact text, omitting empty notes')
@@ -322,10 +349,17 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   return json_no_store({ protocol: whiteboard_protocol, ...chat })
 }
 
-async function ack_route(request: Request, registry: BoardRegistry, session: string) {
+async function ack_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
   const body = await body_read(request, ack_body_bytes_max)
 
   if (!body.ok) return body.response
+
+  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const value = body.value as { event?: unknown; state?: unknown; message?: unknown } | null
   const state = event_states.find((s) => s === value?.state)
@@ -343,6 +377,7 @@ async function ack_route(request: Request, registry: BoardRegistry, session: str
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
+  assert(current(), 'ACK commits in the same owner term as its body check')
   const event = lookup.board.event_ack(value.event, state, message as string | undefined)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')
