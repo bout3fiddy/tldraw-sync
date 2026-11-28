@@ -19,11 +19,14 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
-  const token = use_pair_token(session)
+  const { token, forget } = use_pair_token(session)
   const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
   const [chat_open, chat_open_set] = use_chat_open('draw')
-  const talk = use_board_chat({ session, token, linked, online, editor, viewing: chat_open })
+  const chat = { session, token, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
+  const forget_pairing = useCallback(() => {
+    if (!forget()) notice_show('Cannot clear device storage. Clear site data before sharing.')
+  }, [forget, notice_show])
   const mount = use_draw_mount(session, token, notice_show, editor_set)
   const views = useMemo(() => new NativeViewChoice(), [session])
   const [fit_pending, fit_pending_set] = useState(false)
@@ -47,32 +50,52 @@ export function DrawPage({ session, title }: { session: string; title: string })
         <NativeViews choice={views} />
       </Surface>
       {notice && <Notice floating text={notice} />}
-      <DrawingMenu editor={editor} />
-      <div className="corner">
-        <ChatButton
-          open={chat_open}
-          unread={talk.unread}
-          onToggle={() => chat_open_set(!chat_open)}
-        />
-      </div>
-      <ChatDrawer role="draw" open={chat_open} onClose={() => chat_open_set(false)}>
-        <ChatPane
-          role="draw"
-          title={title}
-          linked={linked}
-          online={online}
-          paired={token !== null}
-          {...talk}
-          onOpenCanvas={() => {
-            chat_open_set(false)
-            fit_pending_set(true)
-          }}
-        />
-      </ChatDrawer>
+      <DrawingMenu editor={editor} forget={token === null ? null : forget_pairing} />
+      <DrawChat
+        key={token === null ? 'unpaired' : 'paired'}
+        chat={chat}
+        title={title}
+        setOpen={chat_open_set}
+        onOpenCanvas={() => {
+          chat_open_set(false)
+          fit_pending_set(true)
+        }}
+      />
       {!linked && !online && (
         <Notice floating text="Lost the Mac. Keep drawing: strokes sync when it is back." />
       )}
     </main>
+  )
+}
+
+function DrawChat({ chat, title, setOpen, onOpenCanvas }: {
+  chat: Parameters<typeof use_board_chat>[0]
+  title: string
+  setOpen: (open: boolean) => void
+  onOpenCanvas: () => void
+}) {
+  const talk = use_board_chat(chat, chat.token !== null)
+  return (
+    <>
+      <div className="corner">
+        <ChatButton
+          open={chat.viewing}
+          unread={talk.unread}
+          onToggle={() => setOpen(!chat.viewing)}
+        />
+      </div>
+      <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
+        <ChatPane
+          role="draw"
+          title={title}
+          linked={chat.linked}
+          online={chat.online}
+          paired={chat.token !== null}
+          {...talk}
+          onOpenCanvas={onOpenCanvas}
+        />
+      </ChatDrawer>
+    </>
   )
 }
 
@@ -82,11 +105,14 @@ function fit(editor: Editor | null) {
   if (editor && box) camera_fit(editor, box)
 }
 
-function DrawingMenu({ editor }: { editor: Editor | null }) {
+function DrawingMenu({ editor, forget }: { editor: Editor | null; forget: (() => void) | null }) {
   const empty = useValue('empty', () => !editor?.getCurrentPageShapeIds().size, [editor])
   const items = useMemo(
-    () => [{ label: 'Fit drawing', run: () => fit(editor), disabled: empty }],
-    [editor, empty],
+    () => [
+      { label: 'Fit drawing', run: () => fit(editor), disabled: empty },
+      ...(forget ? [{ label: 'Forget pairing', run: forget, disabled: false }] : []),
+    ],
+    [editor, empty, forget],
   )
   use_board_menu(items)
   return null

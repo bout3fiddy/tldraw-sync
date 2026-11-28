@@ -2,7 +2,7 @@
 // mark of the answers this device has seen, and the draft with its one request in flight. Each
 // belongs to one board: a page for another board starts afresh with that board's own.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
 import type { ChatItem } from '../shared/board_chat'
@@ -209,20 +209,29 @@ type BoardChatProps = {
 
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
 // stays current on the tabs, and a message in flight settles even after the chat is left.
-export function use_board_chat(props: BoardChatProps) {
+export function use_board_chat(props: BoardChatProps, load_draft = true) {
   const { session, token, viewing } = props
   const chat = use_chat(session, token)
   const { read_seq, unread } = use_chat_read(session, chat, viewing)
   const composer_props = { ...props, chat }
-  const composer = use_composer(composer_props)
+  const composer = use_composer(composer_props, load_draft)
   return { chat, read_seq, unread, composer, composer_props }
 }
 
 export type Composer = ReturnType<typeof use_composer>
 
-export function use_composer(props: ComposerProps) {
+export function use_composer(props: ComposerProps, load_draft: boolean) {
   const { session } = props
-  const [initial] = useState(() => draft_initial(session))
+  const [initial] = useState(() =>
+    load_draft ? draft_initial(session) : { draft: draft_empty, readable: true },
+  )
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const draft = useRef<Draft>(initial.draft)
   const [shown, shown_set] = useState<Draft>(initial.draft)
   const [busy, busy_set] = useState(false)
@@ -235,6 +244,10 @@ export function use_composer(props: ComposerProps) {
   // Lenient: an edit is kept for this visit even when the device cannot save it.
   const keep = useCallback(
     (next: Draft) => {
+
+      // A late receipt must not restore private words after Forget pairing unmounts this chat.
+      if (!mounted.current) return
+
       draft.current = next
       shown_set(next)
 

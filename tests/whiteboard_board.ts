@@ -435,7 +435,8 @@ export async function board_linked(
       ...args,
     )
   const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  const ipad = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+  const ipad = await profile.newPage()
 
   // Set on the pages and on their contexts, which also bound a window opened from a page.
   for (const page of [stage, ipad]) {
@@ -456,7 +457,7 @@ export async function board_linked(
     const session = String(linked.session)
     await journey({ root, file, cli, bound, stage, ipad, session, origin, linked })
   } finally {
-    await Promise.all([stage.close(), ipad.close()])
+    await Promise.all([stage.close(), profile.close()])
     const stopped = cli('stop')
     expect(stopped.status).toBe('success')
 
