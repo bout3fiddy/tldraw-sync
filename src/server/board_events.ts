@@ -224,6 +224,32 @@ export class BoardEvents {
     return pending
   }
 
+  // A stream exposes only the frame it can send now. A stalled consumer must not fence the
+  // rest of the backlog against handoff. The seen set lasts one connection, not one owner.
+  stream_next(seen: Set<string>): BoardEvent | null {
+    assert(seen.size <= events_count_max, 'per-connection delivery memory fits the queue')
+    const pending = this.outstanding()
+
+    for (const id of seen) {
+      if (!pending.some((event) => event.id === id)) seen.delete(id)
+    }
+
+    assert(seen.size <= pending.length, 'remember only unfinished deliveries')
+    const event = pending.find((item) => !seen.has(item.id))
+
+    if (!event) return null
+
+    assert(!event_kind_retired(event.kind), 'stream catch-up excludes retired work')
+
+    if (!event.unpolled) return event
+
+    const { unpolled: _, ...exposed } = event
+    this.commit(this.events.map((item) => (item === event ? exposed : item)))
+    assert(exposed.state === 'queued', 'only a new request can be exposed for the first time')
+    assert(this.events.includes(exposed), 'a streamed request fences takeover before send')
+    return exposed
+  }
+
   chat(): EventsChat {
     const { changes_count, answers_count } = this.counts
     assert(this.events.length <= events_count_max, 'the conversation fits the journal bound')

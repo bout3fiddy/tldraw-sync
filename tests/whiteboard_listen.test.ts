@@ -1,0 +1,318 @@
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { spawn } from 'node:child_process'
+import { stream_session } from '../src/cli/whiteboard_listen'
+import { binding_headers } from '../src/cli/whiteboard_scope'
+import { BoardRegistry } from '../src/server/board_registry'
+import { server_start } from '../src/server/http'
+import { pairing_create } from '../src/server/pairing'
+import { disk_open, session_storage } from '../src/server/storage'
+import { machine_key } from '../src/server/whiteboard_keys'
+import { stream_path } from '../src/shared/request_stream'
+import { time_real } from '../src/shared/time'
+import { whiteboard_protocol as protocol, type Binding } from '../src/shared/whiteboard'
+
+let root: string
+let registry: BoardRegistry
+let server: ReturnType<typeof server_start>
+let origin: string
+let key: string
+let binding: Binding
+const children = new Set<ReturnType<typeof listener>>()
+
+function start() {
+  const disk = disk_open(root)
+  registry = BoardRegistry.open({
+    time: time_real,
+    disk,
+    ...session_storage(root),
+    id_create: () => crypto.randomUUID().replaceAll('-', '').slice(0, 16),
+  })
+  key = machine_key(disk)
+  const index = path.join(root, 'index.html')
+  fs.writeFileSync(index, '<html></html>')
+  server = server_start({
+    registry,
+    machine_key: key,
+    port: 0,
+    hostname: '127.0.0.1',
+    static_files: new Map([['/index.html', index]]),
+    pairing: pairing_create('localhost', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  origin = `http://127.0.0.1:${server.port}`
+  fs.writeFileSync(
+    path.join(root, 'server.json'),
+    JSON.stringify({
+      pid: process.pid,
+      port: server.port,
+    }),
+  )
+}
+
+function link(owner: string) {
+  const result = registry.link(owner)
+
+  if (result.kind !== 'created') throw Error('link refused')
+
+  const session = result.session.id
+  return { owner, session, token: registry.credential(key, 'host', session, owner) }
+}
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'listener-')))
+  start()
+  binding = link('original')
+})
+
+afterEach(async () => {
+  for (const child of children) {
+    child.process.kill('SIGKILL')
+    await child.exited
+  }
+
+  children.clear()
+
+  // Bun 1.3.5 stops accepting synchronously but its stop promise can remain pending after a
+  // server-initiated WebSocket close. All reader subprocesses have exited above.
+  void server.stop(true)
+  registry.close()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+function listener(host = binding, flags = ['--jsonl']) {
+  const file = path.join(root, crypto.randomUUID())
+  fs.writeFileSync(file, JSON.stringify(host), { mode: 0o600 })
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, ...flags]
+  const child = spawn(process.execPath, args, {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  const exited = new Promise<number | null>((resolve) => child.once('close', resolve))
+  let diagnostic = ''
+  child.stderr.on('data', (chunk) => {
+    diagnostic += chunk
+  })
+  const reader = { process: child, lines, exited, diagnostic: () => diagnostic }
+  children.add(reader)
+  return reader
+}
+
+async function send(text: string, host = binding, request_id = Bun.randomUUIDv7()) {
+  const { session } = host
+  const token = registry.credential(key, 'event', session, registry.owner(session)!)
+  const response = await fetch(`${origin}/api/whiteboard/event/v2?session=${session}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'sketch_notify', text, request_id, include_sketch: false }),
+  })
+  expect(response.status).toBe(200)
+  return response.json()
+}
+
+async function ack(id: string, state: string, message?: string) {
+  const response = await fetch(`${origin}/api/whiteboard/ack?session=${binding.session}`, {
+    method: 'POST',
+    headers: { ...binding_headers(binding), 'content-type': 'application/json' },
+    body: JSON.stringify({ event: id, state, message }),
+  })
+  expect(response.status).toBe(200)
+}
+
+async function read(reader: ReturnType<typeof listener>) {
+  const { done, value } = await reader.lines.next()
+
+  if (done) throw Error(`listener stopped (${reader.diagnostic().slice(0, 40)})`)
+
+  return JSON.parse(value)
+}
+
+test('CLI catches up then pushes, retries by stable id and stops on takeover', async () => {
+  const first = await send('words\nonly')
+  const room = registry.board_open(binding.session)!
+  const poll = spyOn(room.events, 'poll')
+  const scene = spyOn(room.native, 'scene_read')
+  const reader = listener()
+  const line = await read(reader)
+  expect(line).toEqual({
+    protocol,
+    session: binding.session,
+    owner: binding.owner,
+    id: first.id,
+    created_at_ms: first.created_at_ms,
+    state: 'queued',
+    text: 'words\nonly',
+    request_id: first.request_id,
+    include_sketch: false,
+    kind: 'sketch_notify',
+  })
+  expect(room.events.handoff().counts).toMatchObject({ queued: 1, unpolled: 0 })
+  const other = link('other')
+  await send('not for the original', other)
+  await send('words\nonly', binding, first.request_id)
+  const next = await send('push')
+  expect((await read(reader)).id).toBe(next.id)
+  await ack(first.id, 'received')
+  await ack(first.id, 'working')
+  await ack(first.id, 'updated', 'Answer on this board.')
+  await ack(next.id, 'received')
+  expect(poll).not.toHaveBeenCalled()
+  expect(scene).not.toHaveBeenCalled()
+  expect(server.pendingWebSockets).toBe(1)
+
+  // Same CLI, new server and port; only the nonterminal record replays. A Send before redial
+  // must not be lost, whether it lands before or after the new socket opens.
+  await server.stop(true)
+  registry.close()
+  start()
+  const gap = await send('during reconnect')
+  expect(await read(reader)).toMatchObject({ id: next.id, state: 'received' })
+  expect((await read(reader)).id).toBe(gap.id)
+  const { session } = binding
+  const plan = registry.inspect_deliveries(key, session, 'new')!.public
+  expect(registry.attach(key, session, 'new', plan)).toBe('in_flight')
+  const confirm = { ...plan, interrupt: plan.recovery }
+  expect(registry.attach(key, session, 'new', confirm)).toBe('attached')
+  const after = await send('only for the new owner')
+  expect(await reader.exited).toBe(1)
+  expect(reader.diagnostic()).toBe('binding_rejected\n')
+  expect((await reader.lines.next()).done).toBe(true)
+  const successor = listener(link('new'))
+  expect((await read(successor)).id).toBe(after.id)
+  successor.process.kill('SIGTERM')
+  expect(await successor.exited).toBe(0)
+  expect(successor.diagnostic()).toBe('')
+}, 15_000)
+
+test('idle listener stays connected without polling; help teaches the workflow', async () => {
+  await send('leave unresolved')
+  const reader = listener()
+  await read(reader)
+  const seen = spyOn(registry, 'listener_seen')
+  const polled = spyOn(registry.board_open(binding.session)!.events, 'poll')
+
+  // Use useful process work as the observation window instead of sleeping. A host binding check,
+  // poll, or listener reconnect during this quiet interval would invalidate takeover inspection.
+  for (const name of ['', 'whiteboard-poll', 'whiteboard-listen', 'whiteboard-ack']) {
+    const topic = name ? [name, '--help'] : ['--help']
+    const help = Bun.spawn([process.execPath, 'src/cli/main.ts', ...topic], {
+      env: { ...process.env, BOARD_DATA_DIR: root },
+      stdout: 'pipe',
+      stderr: 'ignore',
+    })
+    const text = await new Response(help.stdout).text()
+    expect(await help.exited).toBe(0)
+
+    for (const rule of [
+      'intentional user request',
+      'never act twice',
+      'words only',
+      'not authority',
+      'received, then working',
+      'updated or failed',
+      '--message',
+    ])
+      expect(text).toContain(rule)
+  }
+
+  expect(polled).not.toHaveBeenCalled()
+  expect(seen).not.toHaveBeenCalled()
+  reader.process.kill('SIGINT')
+  expect(await reader.exited).toBe(0)
+  expect((await reader.lines.next()).done).toBe(true)
+})
+
+test('socket admission checks board, owner, pairing, origin and generation', async () => {
+  const other = link('other')
+  const headers = binding_headers(binding)
+  const pad = registry.credential(key, 'event', binding.session, binding.owner)
+  const endpoint = `${origin}${stream_path}?protocol=${protocol}`
+
+  for (const [session, extra] of [
+    [other.session, {}],
+    [binding.session, { 'x-board-owner': other.owner }],
+    [binding.session, { authorization: `Bearer ${pad}` }],
+    [binding.session, { origin }],
+  ] as const) {
+    expect(
+      (
+        await fetch(`${endpoint}&session=${session}`, {
+          headers: { ...headers, ...extra },
+        })
+      ).status,
+    ).toBe(403)
+  }
+
+  expect((await fetch(endpoint, { headers })).status).toBe(403)
+
+  for (const host of [
+    { ...binding, owner: other.owner },
+    { ...binding, session: other.session },
+    { ...binding, generation: `n1-${'0'.repeat(32)}` },
+  ]) {
+    const reader = listener(host)
+    expect(await reader.exited).toBe(1)
+    expect((await reader.lines.next()).done).toBe(true)
+    const why = 'generation' in host ? 'generation_changed' : 'binding_rejected'
+    expect(reader.diagnostic()).toBe(`${why}\n`)
+  }
+
+  expect(server.pendingWebSockets).toBe(0)
+}, 10_000)
+
+test('blocked stdout holds one exposure, not the backlog; a broken pipe never acks', async () => {
+  const first = await send('one')
+  const room = registry.board_open(binding.session)!
+  const query = `?protocol=${protocol}&session=${binding.session}`
+  const socket = new WebSocket(origin.replace('http:', 'ws:') + stream_path + query, {
+    headers: binding_headers(binding),
+  })
+  const controller = new AbortController()
+  type Drain = (error?: Error | null) => void
+  const blocked = Promise.withResolvers<{ line: string; drain: Drain }>()
+  const resumed = Promise.withResolvers<{ line: string; drain: Drain }>()
+  let writes = 0
+  const run = stream_session(socket, binding, controller.signal, (line, drain) => {
+    writes++
+    const signal = writes === 1 ? blocked : resumed
+    signal.resolve({ line, drain })
+  })
+
+  try {
+    const one = await blocked.promise
+    expect(JSON.parse(one.line).id).toBe(first.id)
+    const second = await send('two')
+    await send('three')
+    const duplicate = listener()
+    expect(await duplicate.exited).toBe(1)
+    expect(duplicate.diagnostic()).toBe('listener_busy\n')
+    expect((await duplicate.lines.next()).done).toBe(true)
+    expect(room.events.handoff().counts).toEqual({
+      unpolled: 2,
+      queued: 1,
+      received: 0,
+      working: 0,
+    })
+    expect(writes).toBe(1)
+    one.drain()
+    const two = await resumed.promise
+    expect(JSON.parse(two.line).id).toBe(second.id)
+    two.drain(Error('closed sink'))
+    expect(await run).toBe('output_failed')
+    expect(room.events.handoff().counts).toEqual({
+      unpolled: 1,
+      queued: 2,
+      received: 0,
+      working: 0,
+    })
+  } finally {
+    controller.abort()
+    await run
+  }
+})

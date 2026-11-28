@@ -1,0 +1,103 @@
+import { assert } from './assert'
+import { document_hash_pattern } from './constants'
+import {
+  event_request_complete,
+  event_state_terminal,
+  request_id_pattern,
+  request_text_valid,
+  type Binding,
+  type BoardEvent,
+  whiteboard_path,
+  whiteboard_protocol,
+} from './whiteboard'
+
+export const stream_path = `${whiteboard_path}listen`
+
+// One bounded Unicode note, JSON escapes, scope and identifiers. No answer or scene records.
+export const stream_frame_bytes_max = 32 * 1024
+export const stream_detached = 4403
+export const stream_busy = 4409
+
+export function request_frame(session: string, owner: string, event: BoardEvent): string {
+  const { id, kind, created_at_ms, state, request_id, text, include_sketch } = event
+  assert(kind === 'sketch_notify', 'retired kinds never wake a listener')
+  assert(!event.unpolled, 'persist exposure before writing to the socket')
+  assert(!event_state_terminal(state), 'answers never enter the request stream')
+  assert(event_request_complete(event), 'words alone must carry the request text')
+  const sketch_hash = include_sketch === false ? undefined : event.sketch_hash
+  const frame = JSON.stringify({
+    protocol: whiteboard_protocol,
+    session,
+    owner,
+    id,
+    kind,
+    created_at_ms,
+    state,
+    request_id,
+    text,
+    include_sketch,
+    sketch_hash,
+  })
+  assert(Buffer.byteLength(frame) <= stream_frame_bytes_max, 'one journal request fits a frame')
+  return frame
+}
+
+// Whitelist the output fields, even from a local peer. In particular, never forward an answer,
+// credential or scene metadata from a frame received on a words-only request.
+export function request_line(frame: unknown, binding: Binding): string | null {
+  if (typeof frame !== 'string' || Buffer.byteLength(frame) > stream_frame_bytes_max) return null
+
+  let value
+
+  try {
+    value = JSON.parse(frame)
+  } catch {
+    return null
+  }
+
+  if (!value || typeof value !== 'object') return null
+
+  const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
+  const { include_sketch, sketch_hash } = value
+
+  if (
+    protocol !== whiteboard_protocol ||
+    session !== binding.session ||
+    owner !== binding.owner ||
+    kind !== 'sketch_notify' ||
+    typeof id !== 'string' ||
+    !/^[0-9a-f-]{36}$/.test(id) ||
+    !Number.isSafeInteger(created_at_ms) ||
+    created_at_ms < 0 ||
+    !['queued', 'received', 'working'].includes(state) ||
+    (request_id !== undefined &&
+      (typeof request_id !== 'string' || !request_id_pattern.test(request_id))) ||
+    (text !== undefined && !request_text_valid(text)) ||
+    (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
+    !event_request_complete({ text, include_sketch })
+  )
+    return null
+
+  if (
+    include_sketch === false
+      ? sketch_hash !== undefined
+      : typeof sketch_hash !== 'string' || !document_hash_pattern.test(sketch_hash)
+  )
+    return null
+
+  return (
+    JSON.stringify({
+      protocol,
+      session,
+      owner,
+      id,
+      kind,
+      created_at_ms,
+      state,
+      request_id,
+      text,
+      include_sketch,
+      sketch_hash,
+    }) + '\n'
+  )
+}

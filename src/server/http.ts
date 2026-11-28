@@ -53,6 +53,8 @@ import {
 } from './http_sessions'
 import { whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { whiteboard_route } from './http_whiteboard'
+import { stream_path } from '../shared/request_stream'
+import { RequestListener } from './request_listener'
 import { pairing_board, pairing_option, type Pairing } from './pairing'
 
 export type ServerOptions = {
@@ -97,7 +99,8 @@ export type DaemonStatus = Pick<BoardStatus,
 
 // `session_id` is the sync library's id for one page's connection; `board` is the board session
 // the connection draws on or presents.
-type SocketData = { session_id: string; role: Role; board: string }
+type DrawingData = { session_id: string; role: Role; board: string }
+type SocketData = DrawingData | RequestListener
 type Socket = ServerWebSocket<SocketData>
 type Route = Response | Promise<Response> | undefined
 
@@ -120,13 +123,18 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     },
     websocket: {
       maxPayloadLength: sync_message_size_bytes_max,
-      open: (socket) => guard(() => socket_open(registry, socket), () => undefined),
+      open: (socket) => guard(() => {
+        if (socket.data instanceof RequestListener) return socket.data.open(socket)
+        socket_open(registry, socket, socket.data)
+      }, () => undefined),
       message: (socket, message) => guard(() => {
+        if (socket.data instanceof RequestListener) return socket.data.next(socket, message)
         const message_text = typeof message === 'string' ? message : message.toString('utf8')
         const board = registry.board_open(socket.data.board)
         board?.session_message(socket.data.session_id, socket_minimal(socket), message_text)
       }, () => undefined),
       close: (socket) => guard(() => {
+        if (socket.data instanceof RequestListener) return socket.data.close()
         const board = registry.board_open(socket.data.board)
         board?.session_close(socket.data.session_id, socket_minimal(socket))
       }, () => undefined),
@@ -136,15 +144,15 @@ export function server_start(options: ServerOptions): Server<SocketData> {
 
 // The board is opened when its first page connects. A connection it has no room for is
 // closed with a reason, and the page reconnects later.
-function socket_open(registry: BoardRegistry, socket: Socket): void {
-  assert(board_id_pattern.test(socket.data.board), 'an upgraded socket names a valid board')
-  const lookup = registry.board(socket.data.board)
+function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData): void {
+  assert(board_id_pattern.test(data.board), 'an upgraded socket names a valid board')
+  const lookup = registry.board(data.board)
   if (lookup.kind !== 'board') {
     socket.close(1013, 'The board cannot be opened right now.')
     return
   }
   const accepted = lookup.board.session_open(
-    socket.data.session_id, socket.data.role, socket_minimal(socket),
+    data.session_id, data.role, socket_minimal(socket),
   )
   if (!accepted) socket.close(1013, 'The board has too many connections.')
 }
@@ -277,6 +285,11 @@ function board_route(
   assert(board_id_pattern.test(id), 'a routed board id is well formed')
 
   const local = loopback_request(url, server, request)
+  if (pathname === stream_path) {
+    const data = RequestListener.admit(request, registry, options.machine_key, local)
+    if (!data) return text(403, 'Not authorized.')
+    return server.upgrade(request, { data }) ? undefined : text(400, 'Expected WebSocket.')
+  }
   if (pathname.startsWith(whiteboard_path)) {
     return whiteboard_route(request, registry, id, options.machine_key, local).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)

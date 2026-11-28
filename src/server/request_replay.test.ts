@@ -43,6 +43,30 @@ test('dropped replies, replay conflicts and expiry never create another wake', (
   expect(disk.read('events.state')).toEqual(before)
 })
 
+test('failed exposure stays unpolled; reconnect replays only unfinished work', () => {
+  const disk = new SimulatedDisk()
+  let events = BoardEvents.open(disk)
+  const seen = new Set<string>()
+
+  for (const n of [1, 2]) events.queue('sketch_notify', hash, n, id(n), request(n))
+
+  disk.write_fault_armed = true
+  expect(() => events.stream_next(seen)).toThrow(SimulatedCrash)
+  events = BoardEvents.open(disk)
+  expect(events.handoff().counts).toMatchObject({ unpolled: 2, queued: 0 })
+  const first = events.stream_next(seen)!
+  expect(first.id).toBe(id(1))
+  seen.add(first.id)
+  expect(BoardEvents.open(disk).handoff().counts).toMatchObject({ unpolled: 1, queued: 1 })
+  events.ack(first.id, 'received')
+  events.ack(first.id, 'failed', 'No drawing shared.')
+  const second = events.stream_next(seen)!
+  expect(second.id).toBe(id(2))
+  seen.add(second.id)
+  expect(events.stream_next(seen)).toBeNull()
+  expect(BoardEvents.open(disk).stream_next(new Set())?.id).toBe(id(2))
+})
+
 test('legacy outstanding events retain stable delivery and ACK identities across upgrade', () => {
   const disk = new SimulatedDisk()
   const event = {

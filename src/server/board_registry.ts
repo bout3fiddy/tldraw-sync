@@ -82,6 +82,31 @@ export class BoardRegistry {
   private readonly boards = new Map<string, Board>()
   private readonly listener_activity = new Map<string, number>()
   private registry_writes = 0
+  private readonly listeners = new Map<string, (detached: boolean) => void>()
+
+  subscribe(id: string, notify: (detached: boolean) => void): (() => void) | null {
+    assert(this.owner(id) !== null, 'only a linked board has a request stream')
+
+    if (this.listeners.has(id)) return null
+
+    this.listeners.set(id, notify)
+    assert(this.listeners.size <= this.owners.size, 'at most one stream per owner')
+    return () => {
+      if (this.listeners.get(id) === notify) this.listeners.delete(id)
+    }
+  }
+
+  request_committed(id: string): void {
+    assert(this.owner(id) !== null, 'only a linked board accepts a Send')
+    this.listeners.get(id)?.(false)
+  }
+
+  private detach(id: string): void {
+    const notify = this.listeners.get(id)
+    this.listeners.delete(id)
+    notify?.(true)
+    assert(!this.listeners.has(id), 'a displaced writer cannot subscribe during revocation')
+  }
 
   listener_seen(id: string): void {
     assert(this.owners.has(id), 'only an authenticated host invalidates recovery')
@@ -353,6 +378,12 @@ export class BoardRegistry {
     assert(new Set(owners.values()).size === owners.size, 'one board per host')
     this.commit(this.sessions, owners, this.pending, this.allocation, terms)
 
+    this.detach(session)
+
+    if (leave !== null) this.detach(leave)
+
+    assert(this.listeners.size <= owners.size, 'remaining streams fit the new assignments')
+
     for (const [id, cut] of cuts ?? []) this.boards.get(id)?.events.apply_handoff(cut)
 
     assert(this.owner(session) === owner, 'a successful attach is durable')
@@ -448,6 +479,7 @@ export class BoardRegistry {
       id,
     )
     const board = this.boards.get(id)
+    this.detach(id)
     this.listener_activity.delete(id)
     this.boards.delete(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')

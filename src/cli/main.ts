@@ -6,6 +6,7 @@
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
 import { fetch_drawing, serve, start, status, stop, type Options } from './commands'
+import { listen_main } from './whiteboard_listen'
 import { whiteboard } from './whiteboard_commands'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
@@ -88,6 +89,8 @@ async function main(argv: readonly string[]): Promise<number> {
     return outcome_print(usage_error(`Unknown command "${name}".`, 'tldraw-sync --help'), mode)
   }
 
+  if (command === 'whiteboard-listen') return listen_main(rest)
+
   const parsed = arguments_parse(command, rest)
 
   if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
@@ -106,7 +109,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 type Parsed = { options: Options; help: boolean } | { outcome: Outcome }
 
-function arguments_parse(command: Command, rest: readonly string[]): Parsed {
+function arguments_parse(command: Exclude<Command, 'whiteboard-listen'>, rest: string[]): Parsed {
   const help_command = `tldraw-sync ${command} --help`
   let values: Record<string, string | boolean | undefined>
 

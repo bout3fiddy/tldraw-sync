@@ -309,6 +309,9 @@ async function event_route(request: Request, registry: BoardRegistry, session: s
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
   const event = lookup.board.queue_event(sketch ? (hash as string) : null, fields_sent)
+
+  if (typeof event !== 'string') registry.request_committed(session)
+
   return event_response(event, sketch, hash, request_id, text)
 }
 
