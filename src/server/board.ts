@@ -48,7 +48,8 @@ import {
   type RestoreResult,
   type ViewResult,
 } from './cleaned'
-import { NativeScene } from './native_scene'
+import { journal_read, NativeScene } from './native_scene'
+import { room_view_create } from './native_scene_ledger'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export { StorageError } from './storage'
@@ -134,8 +135,35 @@ export class Board {
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
   }
 
-  static open(environment: BoardEnvironment): Board {
-    const snapshot = snapshot_read(environment.disk) ?? snapshot_empty()
+  // Activation checks every listed board without opening rooms or advancing their clocks.
+  static verify_native(disk: Disk): void {
+    const journal = journal_read(disk)
+    if (!journal || !snapshot_read(disk, journal.room_epoch)) {
+      throw new StorageError('Every listed board needs a native journal and snapshot.')
+    }
+    if (journal.pending !== null) throw new StorageError('Settle pending edits before activation.')
+    native_canvas_check(disk)
+  }
+
+  static initialize_native(disk: Disk, room_epoch: string, id_namespace: string): void {
+    assert(disk.read('board.snapshot') === null, 'only a new room is initialized')
+    const payload = new TextEncoder().encode(JSON.stringify(snapshot_empty()))
+    disk.write_atomic('board.snapshot', envelope_encode({
+      kind: 'board', label: board_label, payload,
+    }))
+    NativeScene.create_file(disk, { room_epoch, id_namespace })
+  }
+
+  static open(environment: BoardEnvironment, require_native = false): Board {
+    const journal = journal_read(environment.disk)
+    const saved = snapshot_read(environment.disk, require_native ? journal?.room_epoch : undefined)
+
+    if (require_native && (!journal || !saved)) {
+      throw new StorageError('Native board is missing its journal or snapshot. Restore storage.')
+    }
+
+    if (require_native) native_canvas_check(environment.disk)
+    const snapshot = saved ?? snapshot_empty()
     const image = image_read(environment.disk)
     const cleaned = Cleaned.open(environment.disk)
     const events = BoardEvents.open(environment.disk)
@@ -150,7 +178,7 @@ export class Board {
     // lifetimes could be mistaken for one that is up to date with the second.
     board.save()
     assert(board.clock_saved === board.room.getCurrentDocumentClock(), 'a new board is saved')
-    board.native = NativeScene.open(environment.disk, board.room, () => board.save_now())
+    board.native = NativeScene.open(environment.disk, board.room, () => board.save_now(), journal)
     assert(board.clock_saved === board.room.getCurrentDocumentClock(), 'recovery saved the room')
     return board
   }
@@ -580,17 +608,42 @@ export class Board {
   }
 }
 
-function snapshot_read(disk: Disk): RoomSnapshot | null {
+function native_canvas_check(disk: Disk): void {
+  for (const name of ['cleaned.state', 'ideas.state', 'interpretation.archive',
+    'ideas.archive', 'canvas.archive'] as const) {
+    if (disk.read(name) !== null) throw new StorageError(`Unexpected native board file: ${name}.`)
+  }
+}
+
+function snapshot_read(disk: Disk, epoch?: string): RoomSnapshot | null {
   const bytes = disk.read('board.snapshot')
   if (bytes === null) return null
 
   const decoded = envelope_decode(bytes, 'board')
   if (!decoded.ok) throw new StorageError(`board.snapshot is damaged: ${decoded.reason}`)
 
-  const json = new TextDecoder().decode(decoded.envelope.payload)
-  const snapshot = JSON.parse(json) as RoomSnapshot
-  assert(Array.isArray(snapshot.documents), 'snapshot has documents')
-  assert(Number.isSafeInteger(snapshot.clock), 'snapshot has a clock')
+  let snapshot: RoomSnapshot
+  try {
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
+    snapshot = JSON.parse(json) as RoomSnapshot
+  } catch {
+    throw new StorageError('board.snapshot is not UTF-8 JSON.')
+  }
+
+  const clock = Math.max(snapshot?.clock, snapshot?.documentClock ?? 0)
+  if (!Array.isArray(snapshot?.documents) || !Number.isSafeInteger(snapshot.clock) ||
+    !Number.isSafeInteger(clock + restart_clock_jump)) {
+    throw new StorageError('Invalid saved room or restart clock.')
+  }
+
+  if (epoch !== undefined) {
+    if (snapshot.documents.some((item) => !item)) throw new StorageError('Missing room record.')
+    const view = room_view_create(snapshot, epoch)
+    if (!view.ok || !view.view.documents.has(TLDOCUMENT_ID) ||
+      !snapshot.documents.some(({ state }) => state.typeName === 'page')) {
+      throw new StorageError('Invalid native room records.')
+    }
+  }
   return snapshot_restart(snapshot)
 }
 

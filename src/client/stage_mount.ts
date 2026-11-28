@@ -8,6 +8,7 @@ import {
   image_scale_max,
   path_drawing_png,
 } from '../shared/constants'
+import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import { drawing_uploader_create } from './drawing_uploader'
@@ -196,7 +197,7 @@ function upload_start(editor: Editor, session: string, views: NativeViewChoice):
           ? ''
           : `&bounds=${[bounds.x, bounds.y, bounds.w, bounds.h].map(rounded).join(',')}`
       const query = `document_hash=${hash}&${board_query(session)}${bounds_query}`
-      const response = await fetch(`${path_drawing_png}?${query}`, {
+      const response = await page_write(`${path_drawing_png}?${query}`, {
         method: 'PUT',
         headers: { 'content-type': 'image/png' },
         body: bytes as Uint8Array<ArrayBuffer>,

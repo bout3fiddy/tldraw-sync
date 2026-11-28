@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { AssertionError } from '../shared/assert'
+import { generation_headers, generation_valid } from '../shared/generation'
 import { document_hash_pattern } from '../shared/constants'
 import { board_query } from '../shared/board_session'
 import {
@@ -121,27 +122,27 @@ async function link(options: Options): Promise<Outcome> {
     return usage('whiteboard-link', 'Supply a bounded owner id and absolute binding path.')
   }
 
-  binding_directory(out, true)
+  const running = await start({ ...options, terminal: false, no_open: true })
 
+  if (running.kind === 'failure') return running
+
+  const port = Number(running.data.port)
+  const { protocol, generation } = running.data
+
+  // Negotiate from the discovery response before touching either private file.
+  if (protocol !== whiteboard_protocol) return upgrade()
+
+  if (generation !== undefined && !generation_valid(generation)) return upgrade()
+
+  binding_directory(out, true)
   const existing = fs.lstatSync(out, { throwIfNoEntry: false }) ? binding_read(out) : null
 
   if (existing && existing.owner !== owner) {
     return usage('whiteboard-link', 'This binding file belongs to another session.')
   }
 
-  const running = await start({ ...options, terminal: false, no_open: true })
-
-  if (running.kind === 'failure') return running
-
-  const port = Number(running.data.port)
-  const status = await api_request(port, '/api/status?server=1', null)
-
-  if (status.kind !== 'answer' || status.status !== 200) return refusal(status)
-
-  if (status.body.protocol !== whiteboard_protocol) return upgrade()
-
-  const native = options.native === true
-  const bound = await link_binding(port, existing, out, owner, native)
+  const native = options.native === true || generation !== undefined
+  const bound = await link_binding(port, existing, out, owner, native, generation)
 
   if ('kind' in bound) return bound
 
@@ -178,6 +179,7 @@ async function link_binding(
   out: string,
   owner: string,
   native: boolean,
+  generation: string | undefined,
 ): Promise<Binding | Outcome> {
   if (existing) {
     const query = `protocol=${protocol_text}&${board_query(existing.session)}`
@@ -190,7 +192,9 @@ async function link_binding(
 
     if (!poll_checked(poll.body, existing)) return invalid_reply()
 
-    if (!native) return existing
+    if (existing.generation !== generation) return upgrade()
+
+    if (!native || generation) return existing
 
     // A native link never adopts a board with an Agent canvas.
     const scene = `${whiteboard_path}${native_route_scene}?${board_query(existing.session)}`
@@ -202,7 +206,7 @@ async function link_binding(
     port,
     `${whiteboard_path}link`,
     JSON.stringify({ protocol: whiteboard_protocol, owner, ...(native ? { native } : {}) }),
-    machine_headers(),
+    { ...machine_headers(), ...generation_headers(generation) },
   )
 
   if (response.kind !== 'answer' || response.status !== 200) return refusal(response)
@@ -217,7 +221,9 @@ async function link_binding(
 
   if (native && response.body.native !== true) return invalid_reply()
 
-  const binding = { owner, session, token }
+  if (response.body.generation !== generation) return invalid_reply()
+
+  const binding = { owner, session, token, ...(generation ? { generation } : {}) }
   binding_install(out, binding)
   return binding
 }

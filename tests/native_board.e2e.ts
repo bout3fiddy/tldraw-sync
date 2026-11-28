@@ -12,7 +12,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { board_linked, step } from './whiteboard_board'
+import { board_linked, chat_send, step } from './whiteboard_board'
 
 type Point = { x: number; y: number; z: number }
 type Shape = { id: string; type: string; x: number; y: number; props: Record<string, any> }
@@ -192,6 +192,15 @@ test('the agent tidies the person’s box in place, and one Undo and Redo walk b
         await expect(redo).toBeDisabled()
       })
 
+      await step('a words-only request still names no sketch', async () => {
+        const sent = ipad.waitForRequest((request) => request.url().includes('/event/v2?'))
+        await chat_send(ipad, 'Use words only')
+        const fields = (await sent).postDataJSON()
+        expect(fields.include_sketch).toBe(false)
+        expect(fields.sketch_hash).toBeUndefined()
+        expect(bound('poll').events).toMatchObject([{ include_sketch: false }])
+      })
+
       await step('a page without the pairing cannot take an agent revision back', async () => {
         const before = await shapes(origin, session)
         const status = await stage.evaluate(async (board) => {
@@ -200,6 +209,7 @@ test('the agent tidies the person’s box in place, and one Undo and Redo walk b
             headers: {
               'content-type': 'application/json',
               authorization: `Bearer ${'0'.repeat(64)}`,
+              'x-board-generation': document.documentElement.dataset.boardGeneration!,
             },
             body: JSON.stringify({ sequence: 3 }),
           })
@@ -209,6 +219,7 @@ test('the agent tidies the person’s box in place, and one Undo and Redo walk b
         expect(await shapes(origin, session)).toEqual(before)
       })
     },
-    ['--native'],
+    [],
+    true,
   )
 })

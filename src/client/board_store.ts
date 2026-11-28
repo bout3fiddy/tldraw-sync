@@ -4,6 +4,7 @@ import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
 import { useMemo } from 'react'
 import type { TLAssetStore, TLComponents } from 'tldraw'
+import { page_generation } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 
@@ -31,7 +32,10 @@ const asset_store: TLAssetStore = {
 export function use_board_store(role: Role, session: string) {
   const uri = useMemo(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    return `${protocol}://${window.location.host}${path_sync}?role=${role}&${board_query(session)}`
+    const url = new URL(path_sync, `${protocol}://${window.location.host}`)
+    url.search = `role=${role}&${board_query(session)}`
+    if (page_generation) url.searchParams.set('generation', page_generation)
+    return url.href
   }, [role, session])
   // The stage tells a connected pen apart from another stage by this name.
   const user = useMemo(() => ({ id: `${role}-${user_suffix()}`, name: role }), [role])

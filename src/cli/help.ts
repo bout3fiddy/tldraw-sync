@@ -300,7 +300,11 @@ Linking again with the same owner and file returns the same board.
 
 --native makes a new native board: one shared scene that the person and the agent both edit,
 with whiteboard-scene and whiteboard-edit instead of the Agent canvas. An owner whose board
-has an Agent canvas keeps it; --native then fails with not_native.`,
+has an Agent canvas keeps it; --native then fails with not_native.
+
+On a marked native root every board is native. After offline cutover, stop all host work.
+Link the SAME owner to a NEW private --out path; check that session is unchanged before switching
+pih to that file. Do not reuse queued edits or copy a generation into an old binding.`,
   'whiteboard-scene': help_scene,
   'whiteboard-edit': help_edit,
   'whiteboard-poll': `Usage: tldraw-sync whiteboard-poll --protocol ${protocol}
@@ -450,6 +454,13 @@ Examples:
 
 Runs the board in this terminal until Ctrl-C, printing its log. This is what start runs in the
 background; use it to watch the board while working on it.
+
+To fence an already-native root: stop pih and the daemon, close pages, and back up the entire
+root and private bindings. In the stopped BOARD_DATA_DIR, create native.generation exclusively
+with one fresh n1- followed by 32 random lowercase hex digits (openssl rand -hex 16).
+Start this build on that directory. It checks every listed journal and snapshot, preserves links,
+and pins the generation in the registry. Never remove or recycle the marker. Reload pages and
+refresh each host binding as described in whiteboard-link --help. This converts no drawings.
 
 Options:
   --port <n>  Use exactly this port, and fail if it is taken`,

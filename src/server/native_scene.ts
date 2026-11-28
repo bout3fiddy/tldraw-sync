@@ -107,9 +107,9 @@ export class NativeScene {
 
   // Null for a board without a journal. A pending revision left by a crash is settled from the
   // room as it was saved, before anyone can connect.
-  static open(disk: Disk, room: Room, room_save: () => void): NativeScene | null {
-    const journal = journal_read(disk)
-
+  static open(
+    disk: Disk, room: Room, room_save: () => void, journal: RevisionJournal | null,
+  ): NativeScene | null {
     if (journal === null) return null
 
     const scene = new NativeScene(disk, room, journal, room_save)
@@ -343,7 +343,7 @@ function marker_put(store: SceneStore<TLRecord>, room_epoch: string, entry: Revi
   store.put({ ...document, meta: { ...document.meta, [native_marker_key]: marker } })
 }
 
-// Null for a board without a journal; a whole-root stage reads it to find a pending revision.
+// Read without settling: activation must not mutate any board while checking the root.
 export function journal_read(disk: Disk): RevisionJournal | null {
   const bytes = disk.read(journal_file)
 

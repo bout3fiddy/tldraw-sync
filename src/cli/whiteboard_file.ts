@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { generation_valid } from '../shared/generation'
 import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern, owner_pattern, type Binding } from '../shared/whiteboard'
 import { descriptor_read_bounded } from './proposal_reader'
@@ -93,11 +94,13 @@ export function binding_read(file: string): Binding {
     typeof data.owner !== 'string' ||
     !owner_pattern.test(data.owner) ||
     typeof data.token !== 'string' ||
-    !credential_pattern.test(data.token)
+    !credential_pattern.test(data.token) ||
+    (data.generation !== undefined && !generation_valid(data.generation))
   )
     throw refused()
 
-  return { session: data.session, owner: data.owner, token: data.token }
+  const generation = data.generation ? { generation: data.generation } : {}
+  return { session: data.session, owner: data.owner, token: data.token, ...generation }
 }
 
 // Install without replacing even a concurrently created file. Only a complete, private inode
@@ -130,7 +133,8 @@ export function binding_install(file: string, binding: Binding): void {
   if (
     installed.owner !== binding.owner ||
     installed.session !== binding.session ||
-    installed.token !== binding.token
+    installed.token !== binding.token ||
+    installed.generation !== binding.generation
   )
     throw refused()
 

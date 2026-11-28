@@ -2,6 +2,7 @@
 // whole board of its own; every board command takes --session <id> to work on one of them,
 // and works on the oldest remaining board without it.
 
+import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
 import { board_stage_path, board_label, type BoardSession } from '../shared/board_session'
 import {
@@ -39,12 +40,13 @@ export async function session_list(): Promise<Outcome> {
 }
 
 export async function session_create(options: Options): Promise<Outcome> {
-  const port = await board_port()
+  const found = await board_find(data_directory())
 
-  if (typeof port !== 'number') return port
+  if (found.kind !== 'running') return not_running(found)
 
+  const { port, generation } = found.status
   const body = JSON.stringify({ name: options.name })
-  const answer = await api_request(port, path_sessions, body)
+  const answer = await api_request(port, path_sessions, body, generation_headers(generation))
 
   if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
 
@@ -69,12 +71,14 @@ export async function session_rename(options: Options): Promise<Outcome> {
     })
   }
 
-  const port = await board_port()
+  const found = await board_find(data_directory())
 
-  if (typeof port !== 'number') return port
+  if (found.kind !== 'running') return not_running(found)
 
+  const { port, generation } = found.status
   const body = JSON.stringify({ session: options.session, name: options.name })
-  const answer = await api_request(port, path_sessions_rename, body)
+  const headers = generation_headers(generation)
+  const answer = await api_request(port, path_sessions_rename, body, headers)
 
   if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
 

@@ -3,6 +3,7 @@
 // loses no words and a retry is the same request, never a second one. Words alone never read
 // the sketch; a request with the sketch names the hash of the sketch as this page shows it.
 
+import { page_generation, page_write } from './page_generation'
 import type { Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { chat_item_valid, type ChatResponse } from '../shared/board_chat'
@@ -51,7 +52,8 @@ export class SendError extends Error {}
 // What may be typed, and words handed back after a refusal put before it: see `use_composer`.
 export const draft_length_max = 24576
 export const draft_empty: Draft = { text: '', include_sketch: false, pending: null }
-export const draft_key = (session: string) => `tldraw-sync.chat.${session}`
+export const draft_key = (session: string) =>
+  `tldraw-sync.chat.${session}${page_generation ? `.${page_generation}` : ''}`
 const draft_key_legacy = (session: string) => `tldraw-sync.notify.${session}`
 
 const request_timeout_ms = 5000
@@ -69,6 +71,8 @@ export function draft_load(session: string, stores: DraftStores): Draft {
   const raw = stores.local.getItem(draft_key(session))
 
   if (raw !== null) return draft_parse(raw, false)
+
+  if (page_generation) return draft_empty
 
   const legacy = stores.tab.getItem(draft_key_legacy(session))
 
@@ -211,7 +215,7 @@ export async function send_event(session: string, token: string, send: Send): Pr
   }
 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
-  const response = await fetch(`${whiteboard_path}event/v2${query}`, {
+  const response = await page_write(`${whiteboard_path}event/v2${query}`, {
     ...fetch_options(token),
     method: 'POST',
     body: JSON.stringify(send),

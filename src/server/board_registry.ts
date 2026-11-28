@@ -29,7 +29,7 @@ import {
 import { owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board, type PreviewResult } from './board'
-import { NativeScene } from './native_scene'
+import { generation_valid } from '../shared/generation'
 import type { PublishResult } from './cleaned'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -44,6 +44,7 @@ export type RegistryEnvironment = {
 
   disk_remove(id: string): void
   disk_exists(id: string): boolean
+  root_unused?(): boolean
 
   // A new random id of sixteen hex digits. Replaceable, so a simulation can be replayed.
   id_create(): string
@@ -64,6 +65,7 @@ export type RegistryPublish = (PublishResult & { title_applied: boolean }) | Boa
 export type RegistryPreview = PreviewResult | BoardLookupFailure
 
 const file_name = 'sessions.registry'
+const native_format = 'tldraw-sync.sessions.v4'
 const registry_format = 'tldraw-sync.sessions.v3'
 const permanent_home_format = 'tldraw-sync.sessions.v2'
 const legacy_format = 'tldraw-sync.sessions.v1'
@@ -82,6 +84,7 @@ export class BoardRegistry {
 
   private constructor(
     private readonly environment: RegistryEnvironment,
+    readonly generation: string | null,
     private sessions: readonly BoardSession[],
     private owners: ReadonlyMap<string, string>,
     private allocation: Allocation,
@@ -93,7 +96,7 @@ export class BoardRegistry {
   // caller refuses to start, as it does for a damaged board.
   static open(environment: RegistryEnvironment): BoardRegistry {
     const bytes = environment.disk.read(file_name)
-    const state =
+    const state: RegistryState =
       bytes === null
         ? {
             sessions: [session_default()],
@@ -102,24 +105,68 @@ export class BoardRegistry {
             pending: null,
           }
         : registry_read(bytes)
+    const marker = environment.disk.read('native.generation')
+    const generation = marker === null ? null : new TextDecoder().decode(marker).replace(/\n$/, '')
+
+    if (generation !== null && !generation_valid(generation)) {
+      throw new StorageError('Invalid native.generation. Restore the root marker.')
+    }
+
+    if (state.generation && state.generation !== generation) {
+      throw new StorageError('Native generation does not match the registry. Restore the marker.')
+    }
+
     const registry = new BoardRegistry(
       environment,
+      generation,
       state.sessions,
       state.owners,
       state.allocation,
       state.pending,
       bytes,
     )
+
+    if (generation && state.owners.size && !environment.disk.read('whiteboard.key')) {
+      throw new StorageError('Linked native root is missing its original whiteboard key.')
+    }
+
+    if (generation && !state.generation) registry.adopt_native()
+
     registry.cleanup()
 
     if (registry.find(board_default_id) !== null) {
-      const board = Board.open({ time: environment.time, disk: environment.disk })
+      const board = Board.open({ time: environment.time, disk: environment.disk }, !!generation)
       registry.boards.set(board_default_id, board)
     }
 
     assert(registry.pending === null, 'retired files are cleaned before serving')
     assert(registry.boards.size <= 1, 'only the legacy root board opens at start')
     return registry
+  }
+
+  private adopt_native(): void {
+    const env = this.environment
+    assert(this.generation !== null, 'adoption requires explicit offline intent')
+
+    if (this.pending !== null) throw new StorageError('Finish pending cleanup before activation.')
+
+    if (this.saved === null) {
+      if (!env.root_unused?.()) throw new StorageError('Missing registry in nonempty native root.')
+
+      Board.initialize_native(env.disk, env.id_create(), env.id_create())
+    } else {
+      for (const { id } of this.sessions) {
+        if (id !== board_default_id && !env.disk_exists(id)) {
+          throw new StorageError(`Missing native directory for ${id}.`)
+        }
+
+        const disk = id === board_default_id ? env.disk : env.disk_board(id)
+        Board.verify_native(disk)
+      }
+    }
+
+    // Record the marker in a format the pre-fence daemon cannot open or rewrite.
+    this.commit(this.sessions)
   }
 
   list(): readonly BoardSession[] {
@@ -169,7 +216,7 @@ export class BoardRegistry {
 
   create(name: string | null, owner?: string, native = false): CreateResult {
     assert(name === null || board_name_clean(name, board_name_length_max) === name, 'clean name')
-    assert(!native || owner !== undefined, 'a native board is linked to its host')
+    assert(!native || owner !== undefined, 'an explicit native link names its owner')
 
     if (this.sessions.length === board_sessions_count_max) return { kind: 'full' }
 
@@ -181,9 +228,8 @@ export class BoardRegistry {
 
     // Written before the board is listed: a crash in between leaves an unlisted directory,
     // which `id_unused` never hands out again, and never a listed board that is half native.
-    if (native) {
-      const ids = { room_epoch: this.environment.id_create(), id_namespace: id }
-      NativeScene.create_file(this.environment.disk_board(id), ids)
+    if (native || this.generation !== null) {
+      Board.initialize_native(this.environment.disk_board(id), this.environment.id_create(), id)
     }
 
     const session: BoardSession = {
@@ -269,7 +315,7 @@ export class BoardRegistry {
 
     try {
       const disk = this.environment.disk_board(id)
-      board = Board.open({ time: this.environment.time, disk, session: id })
+      board = Board.open({ time: this.environment.time, disk, session: id }, !!this.generation)
     } catch (error) {
       if (!(error instanceof StorageError)) throw error
 
@@ -436,7 +482,13 @@ export class BoardRegistry {
       assert(!sessions.some((board) => board.id === pending), 'a retired board is not listed')
     }
 
-    const next = registry_encode({ sessions, owners, allocation, pending })
+    const next = registry_encode({
+      sessions,
+      owners,
+      allocation,
+      pending,
+      generation: this.generation,
+    })
 
     try {
       this.environment.disk.write_atomic(file_name, next)
@@ -472,8 +524,9 @@ export class BoardRegistry {
   }
 }
 
-// What a registry file holds. A native rehearsal writes one for its copy with the same code.
+// A fenced registry requires its root marker on every subsequent start.
 export type RegistryState = {
+  readonly generation?: string | null
   readonly sessions: readonly BoardSession[]
   readonly owners: ReadonlyMap<string, string>
   readonly allocation: Allocation
@@ -484,7 +537,8 @@ export function registry_encode(state: RegistryState): Uint8Array {
   assert(state.sessions.length <= board_sessions_count_max, 'sessions are bounded')
   assert(state.owners.size <= state.sessions.length, 'only listed boards can be owned')
   const json = {
-    format: registry_format,
+    format: state.generation ? native_format : registry_format,
+    ...(state.generation ? { generation: state.generation } : {}),
     sessions: state.sessions,
     owners: Object.fromEntries(state.owners),
     allocation: state.allocation,
@@ -518,6 +572,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 
   const json = parsed as Record<string, unknown> | null
   const known =
+    json?.format === native_format ||
     json?.format === registry_format ||
     json?.format === permanent_home_format ||
     json?.format === legacy_format
@@ -530,7 +585,12 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   const sessions = list.map(session_read)
   const ids = new Set(sessions.map((session) => session.id))
 
-  const needs_original = json?.format !== registry_format || ids.has(board_default_id)
+  const native = json?.format === native_format
+  const generation = generation_valid(json?.generation) ? json.generation : null
+
+  if (native !== (generation !== null)) throw new StorageError('Invalid native registry.')
+
+  const needs_original = (!native && json?.format !== registry_format) || ids.has(board_default_id)
 
   if (ids.size !== sessions.length || (needs_original && sessions[0]?.id !== board_default_id)) {
     throw new StorageError(`${file_name} is damaged: inconsistent board identities`)
@@ -541,8 +601,12 @@ export function registry_read(bytes: Uint8Array): RegistryState {
     sessions.every((session) => board_id_pattern.test(session.id)),
     'read ids are valid',
   )
-  const input = json?.owners === undefined ? {} : json.owners
+  const owners = owners_read(json?.owners, ids)
+  const { pending, allocation } = lifecycle_read(json!, ids)
+  return { sessions, owners, pending, allocation, generation }
+}
 
+function owners_read(input: unknown = {}, ids: Set<string>): Map<string, string> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new StorageError('Invalid whiteboard links.')
   }
@@ -565,10 +629,9 @@ export function registry_read(bytes: Uint8Array): RegistryState {
     used.add(owner)
   }
 
-  assert(owners.size <= sessions.length, 'only listed boards have owners')
+  assert(owners.size <= ids.size, 'only listed boards have owners')
   assert(used.size === owners.size, 'each owner links to one board')
-  const { pending, allocation } = lifecycle_read(json!, ids)
-  return { sessions, owners, pending, allocation }
+  return owners
 }
 
 function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
@@ -583,7 +646,8 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
   const valid_id = (id: unknown): id is string =>
     typeof id === 'string' && id !== board_default_id && board_id_pattern.test(id)
 
-  const retiring_original = json.format === registry_format && pending === board_default_id
+  const retiring_original =
+    [registry_format, native_format].includes(String(json.format)) && pending === board_default_id
 
   if (pending !== null && ((!valid_id(pending) && !retiring_original) || ids.has(pending))) {
     throw new StorageError('Invalid pending board cleanup.')

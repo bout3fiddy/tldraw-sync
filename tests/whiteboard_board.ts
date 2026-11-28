@@ -60,7 +60,12 @@ export const ipad_landscape = { width: 1180, height: 820 }
 export const ipad_narrow = { width: 375, height: 800 }
 
 export function command(root: string, ...args: string[]) {
+  return command_at(process.cwd(), root, ...args)
+}
+
+export function command_at(cwd: string, root: string, ...args: string[]) {
   const result = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args, '--json'], {
+    cwd,
     env: { ...process.env, BOARD_DATA_DIR: root, PATH: `${root}:${process.env.PATH}` },
     timeout: command_ms,
     encoding: 'utf8',
@@ -369,8 +374,17 @@ export async function pair(
   flags: readonly string[] = [],
 ) {
   const link = () =>
-    command(root, 'whiteboard-link', '--protocol', protocol, '--owner', 'e2e', '--out', file,
-      ...flags)
+    command(
+      root,
+      'whiteboard-link',
+      '--protocol',
+      protocol,
+      '--owner',
+      'e2e',
+      '--out',
+      file,
+      ...flags,
+    )
   const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
   fs.writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
   expect(link().code).toBe('stage_closed')
@@ -417,6 +431,7 @@ export async function board_linked(
   browser: Browser,
   journey: (board: Linked) => Promise<void>,
   flags: readonly string[] = [],
+  native_root = false,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
   const file = path.join(root, 'binding.json')
@@ -441,6 +456,11 @@ export async function board_linked(
   }
 
   try {
+    if (native_root) {
+      const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
+      fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
+    }
+
     const linked = await step('link a disposable board and pair the iPad by the stage QR', () =>
       pair(root, file, stage, ipad, flags),
     )

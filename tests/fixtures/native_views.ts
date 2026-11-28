@@ -3,10 +3,12 @@ import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } fro
 import type { TLPage } from '@tldraw/tlschema'
 import { mkdirSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { Board } from '../../src/server/board'
 import { BoardRegistry } from '../../src/server/board_registry'
 import { scene_parse } from '../../src/server/scene_proposal'
 import { scene_records } from '../../src/server/scene_records'
 import { disk_open, envelope_encode, session_storage } from '../../src/server/storage'
+import { machine_key } from '../../src/server/whiteboard_keys'
 import { time_real } from '../../src/shared/time'
 import { scene_controlled } from '../../src/simulation/test_sketch'
 
@@ -17,14 +19,17 @@ if (!root) throw new Error('Expected a new fixture directory.')
 // Never open or replace an existing board.
 mkdirSync(root, { mode: 0o700 })
 const storage = session_storage(root)
+const disk = disk_open(root)
+Board.initialize_native(disk, 'fixture-epoch', 'fixture001')
 const registry = BoardRegistry.open({
-  disk: disk_open(root),
+  disk,
   ...storage,
   time: time_real,
   id_create: () => randomBytes(8).toString('hex'),
 })
 
 try {
+  machine_key(disk)
   const linked = registry.link('native-views-test', true)
 
   if (linked.kind !== 'created') throw new Error(`Fixture link failed: ${linked.kind}`)
@@ -72,6 +77,11 @@ try {
       payload,
     }),
   )
+
+  if (process.argv[3] !== '--unmarked') {
+    disk.write_atomic('native.generation', Buffer.from(`n1-${randomBytes(16).toString('hex')}`))
+  }
+
   console.log(JSON.stringify({ session }))
 } finally {
   registry.close()

@@ -54,13 +54,13 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
   let key: string
   try {
     const disk = disk_open(options.data_directory)
-    key = machine_key(disk)
     registry = BoardRegistry.open({
       time: time_real,
       disk,
       ...session_storage(options.data_directory),
       id_create: board_id_random,
     })
+    key = machine_key(disk)
   } catch (error) {
     if (!(error instanceof StorageError)) throw error
     return { kind: 'storage_damaged', message: error.message }

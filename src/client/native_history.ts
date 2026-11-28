@@ -12,6 +12,7 @@
 
 import { atom, TLDOCUMENT_ID, type Atom, type Editor, type TLRecord } from 'tldraw'
 import { assert } from '../shared/assert'
+import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { native_marker_read, native_route_revert, type NativeMarker } from '../shared/native_scene'
 import { credential_pattern, whiteboard_path } from '../shared/whiteboard'
@@ -194,7 +195,8 @@ export function revert_request(session: string, token: () => string | null): Rev
     let response: Response
 
     try {
-      response = await fetch(`${whiteboard_path}${native_route_revert}?${board_query(session)}`, {
+      const route = `${whiteboard_path}${native_route_revert}?${board_query(session)}`
+      response = await page_write(route, {
         method: 'POST',
         redirect: 'error',
         cache: 'no-store',

@@ -42,11 +42,7 @@ import {
   native_revert_route,
   native_scene_route,
 } from './http_native'
-import {
-  native_route_edit,
-  native_route_revert,
-  native_route_scene,
-} from '../shared/native_scene'
+import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 
 export const header_preview_id = 'x-preview-id'
 const preview_id_pattern = /^[0-9a-f-]{36}$/
@@ -141,8 +137,10 @@ export async function whiteboard_route(
 
   if (action === 'ack' && request.method === 'POST') return ack_route(request, registry, session)
 
-  return native_host_route(request, action, lookup.board) ??
+  return (
+    native_host_route(request, action, lookup.board) ??
     canvas_route(request, url, registry, session, action)
+  )
 }
 
 // What the host does with a native board's shared scene. Null is any other route.
@@ -195,7 +193,8 @@ function pad_route(pad: PadRequest): Response | Promise<Response> | null {
 
   // The iPad's Undo or Redo of an agent revision on a native board.
   if (action === native_route_revert && request.method === 'POST') {
-    return authorized(request, pairing) ? native_revert_route(request, registry, session)
+    return authorized(request, pairing)
+      ? native_revert_route(request, registry, session)
       : denied(request)
   }
 
@@ -345,9 +344,19 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   assert(registry.owner(session) === owner, 'the board is durably bound before issuing a token')
   const token = scoped_key(key, 'host', session, owner)
   const lookup = registry.board(session)
-  const is_native = lookup.kind === 'board' && lookup.board.native !== null
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const is_native = lookup.board.native !== null
   assert(!native || is_native, 'a native link answers with a native board')
-  return json_no_store({ protocol, session, owner, token, native: is_native })
+  return json_no_store({
+    protocol,
+    session,
+    owner,
+    token,
+    native: is_native,
+    ...(registry.generation ? { generation: registry.generation } : {}),
+  })
 }
 
 // A Send from a paired pad: a replay key, the words in the person's own hand, and whether the

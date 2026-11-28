@@ -76,7 +76,7 @@ export const message_length_max = 280
 export const retired_message = 'Interpret was retired. Send again and say what you want.'
 
 export const whiteboard_path = '/api/whiteboard/'
-export type Binding = { session: string; owner: string; token: string }
+export type Binding = { session: string; owner: string; token: string; generation?: string }
 
 // The header a Mac stage sends, from this machine only, to be handed its board's chat key.
 export const header_board_stage = 'x-board-stage'

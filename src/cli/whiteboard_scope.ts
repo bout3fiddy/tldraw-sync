@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { generation_headers } from '../shared/generation'
 import type { Binding } from '../shared/whiteboard'
 import { data_directory } from './board_process'
 import { private_text } from './whiteboard_file'
@@ -8,7 +9,10 @@ import { private_text } from './whiteboard_file'
 export type Scope = { binding: Binding; file: string }
 
 export function binding_headers(binding: Binding) {
-  return { authorization: `Bearer ${binding.token}`, 'x-board-owner': binding.owner }
+  return {
+    authorization: `Bearer ${binding.token}`, 'x-board-owner': binding.owner,
+    ...generation_headers(binding.generation),
+  }
 }
 
 export function machine_headers() {

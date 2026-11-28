@@ -4,6 +4,7 @@
 // list at once; a list requested before that merge is dropped rather than allowed to undo it.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { page_write } from './page_generation'
 import { assert } from '../shared/assert'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
 import {
@@ -174,7 +175,7 @@ type Posted = { ok: boolean; status: number; body: object }
 
 async function post(pathname: string, body: object): Promise<Posted | null> {
   try {
-    const response = await fetch(pathname, {
+    const response = await page_write(pathname, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

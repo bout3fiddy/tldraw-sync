@@ -41,6 +41,7 @@ import {
   sync_message_size_bytes_max,
   type Role,
 } from '../shared/constants'
+import { generation_header } from '../shared/generation'
 import { png_signed } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
@@ -104,7 +105,7 @@ export type BoardStatus = {
 // Discovery is about the daemon even when it has no board (or home cannot open).
 export type DaemonStatus = Pick<BoardStatus,
   'app' | 'pid' | 'port' | 'protocol' | 'draw_url' | 'stage_url' | 'stage_connected'
-> & { readonly session: string | null }
+> & { readonly session: string | null; readonly generation?: string }
 
 // `session_id` is the sync library's id for one page's connection; `board` is the board session
 // the connection draws on or presents.
@@ -120,6 +121,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
   assert(options.static_files.has('/index.html'), 'the client has been built')
   const { registry } = options
   const guard = guard_create(options.on_fatal)
+  const page = native_page(options)
 
   return Bun.serve<SocketData>({
     port: options.port,
@@ -127,7 +129,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     // The largest body any route accepts is an image upload.
     maxRequestBodySize: image_size_bytes_max,
     fetch: (request, server) => {
-      return guard(() => route(request, server, options), () => text(500, 'Internal error.'))
+      return guard(() => route(request, server, options, page), () => text(500, 'Internal error.'))
     },
     websocket: {
       maxPayloadLength: sync_message_size_bytes_max,
@@ -179,10 +181,37 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
   }
 }
 
-function route(request: Request, server: Server<SocketData>, options: ServerOptions): Route {
+// Bind the immutable page to its root once, before listening, not on each poll or reconnect.
+function native_page(options: ServerOptions): string | null {
+  const generation = options.registry.generation
+  if (generation === null) return null
+
+  const file = options.static_files.get('/index.html')!
+  assert(fs.statSync(file).size <= 65536, 'the built entry page is small')
+  const html = fs.readFileSync(file, 'utf8')
+  assert(/<html[ >]/.test(html), 'the built page has a document element')
+  return html.replace(/<html(?=[ >])/, `<html data-board-generation="${generation}"`)
+}
+
+function route(
+  request: Request, server: Server<SocketData>, options: ServerOptions, native_html: string | null,
+): Route {
   const url = new URL(request.url)
   const pathname = url.pathname
   assert(pathname.startsWith('/'), 'a request path is absolute')
+
+  // Offline cutover restarts the daemon: no admitted request or socket spans generations.
+  // Compare before lookup (opening a cold board persists its restart clock).
+  const sync = pathname === path_sync
+  const control = request.headers.has('x-board-owner')
+  if (sync || (pathname.startsWith('/api/') && (request.method !== 'GET' || control))) {
+    const supplied = sync ? url.searchParams.get('generation') :
+      request.headers.get(generation_header)
+    if (supplied !== options.registry.generation) {
+      return body_discard(request).then(() => json_error(412, 'generation_changed',
+        'Reload the board or refresh its host binding before writing.'))
+    }
+  }
 
   if ([path_sessions, path_sessions_rename, path_sessions_delete].includes(pathname)) {
     return sessions_route(request, options.registry).catch((error) => {
@@ -211,6 +240,11 @@ function route(request: Request, server: Server<SocketData>, options: ServerOpti
 
   if (request.method !== 'GET') return text(405, 'Method not allowed.')
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
+  if (page === '/index.html' && native_html !== null) {
+    return new Response(native_html, {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  }
   return static_response(options.static_files, page)
 }
 
@@ -220,6 +254,7 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
   assert(room === null || room.session === home, 'only the home stage is advertised')
   const status: DaemonStatus = {
     app: 'tldraw-sync', pid: process.pid, port, protocol: whiteboard_protocol, session: home,
+    ...(options.registry.generation ? { generation: options.registry.generation } : {}),
     draw_url: options.pairing.url, stage_url: `http://localhost:${port}`,
     stage_connected: (room?.sessions_count('stage') ?? 0) > 0,
   }

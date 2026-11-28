@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Tldraw, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
+import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import type { CanvasRecord, PreviewJob } from '../shared/canvas_types'
 import {
@@ -139,7 +140,7 @@ async function draft_send(editor: Editor, session: string, id: string): Promise<
 
     if (bytes === null) return false
 
-    const response = await fetch(`${path_preview_png}?${board_query(session)}&id=${id}`, {
+    const response = await page_write(`${path_preview_png}?${board_query(session)}&id=${id}`, {
       method: 'PUT',
       headers: { 'content-type': 'image/png' },
       body: bytes as Uint8Array<ArrayBuffer>,

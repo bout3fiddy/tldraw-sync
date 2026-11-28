@@ -175,6 +175,8 @@ async function board_ready(status: DaemonStatus, code: string, options: Options)
   return success(code, lines.join('\n'), status.draw_url, {
     pid: status.pid,
     port: status.port,
+    protocol: status.protocol,
+    generation: status.generation,
     draw_url: status.draw_url,
     stage_url: status.stage_url,
     stage_opened,

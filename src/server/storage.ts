@@ -22,7 +22,9 @@ export const board_file_names = [
   'events.state', 'interpretation.archive', 'ideas.archive', 'canvas.archive', 'native.journal',
   'agent_canvas.archive',
 ] as const
-export const file_names = [...board_file_names, 'sessions.registry', 'whiteboard.key'] as const
+export const file_names = [
+  ...board_file_names, 'sessions.registry', 'native.generation', 'whiteboard.key',
+] as const
 export type FileName = (typeof file_names)[number]
 
 export type EnvelopeKind =
@@ -40,6 +42,12 @@ const version = 1
 const registry_size_bytes_max = 128 * 1024
 const header_size_bytes_max = 256
 const payload_size_bytes_max = 1024 * 1024 * 1024
+const file_size_limits: Partial<Record<FileName, number>> = {
+  'native.generation': 36,
+  'sessions.registry': registry_size_bytes_max,
+  'native.journal': 24 * 1024 * 1024 + header_size_bytes_max,
+  'board.snapshot': payload_size_bytes_max + header_size_bytes_max,
+}
 const newline = 0x0a
 const label_pattern = /^[0-9a-f-]{1,64}$/
 
@@ -107,11 +115,12 @@ export function disk_open(directory: string): Disk {
       const file = path.join(directory, name)
       assert(path.dirname(file) === directory, 'files live directly in the data directory')
       if (name === 'whiteboard.key') return key_read(file)
-      if (name === 'sessions.registry') {
+      if (name in file_size_limits) {
         const stat = fs.lstatSync(file, { throwIfNoEntry: false })
         if (!stat) return null
-        if (!stat.isFile() || stat.size > registry_size_bytes_max) {
-          throw new StorageError('Invalid board registry file.')
+        const limit = file_size_limits[name]!
+        if (!stat.isFile() || stat.size > limit) {
+          throw new StorageError(`Invalid ${name} file.`)
         }
       } else if (!fs.existsSync(file)) return null
 
@@ -169,6 +178,10 @@ export function session_storage(root: string) {
   }
 
   return {
+    root_unused: () => [
+      'sessions', 'whiteboard.key', 'sessions.registry.tmp', ...board_file_names,
+      ...board_file_names.map((name) => `${name}.tmp`),
+    ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
     disk_remove(id: string) {
