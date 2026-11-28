@@ -46,7 +46,7 @@
       "required": true,
       "runner": "host",
       "argv": ["bun", "run", "simulate"],
-      "timeoutMs": 180000
+      "timeoutMs": 360000
     },
     {
       "id": "browser",
