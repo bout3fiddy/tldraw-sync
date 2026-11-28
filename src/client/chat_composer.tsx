@@ -56,6 +56,7 @@ export function ChatComposer(props: ChatProps) {
                 id={composer_field_id}
                 className="chat__field"
                 aria-label="Message to agent"
+                autoComplete="off"
                 aria-describedby={caption ? caption_id : undefined}
                 placeholder={field_hint(props)}
                 rows={1}
