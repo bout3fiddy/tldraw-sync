@@ -27,7 +27,7 @@ import {
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import type { Time, TimerHandle } from '../shared/time'
 import type { EventRequest, EventState } from '../shared/whiteboard'
-import { BoardEvents } from './board_events'
+import { BoardEvents, type HandoffCut } from './board_events'
 import { journal_read, NativeScene } from './native_scene'
 import { room_view_create } from './native_scene_ledger'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
@@ -113,10 +113,10 @@ export class Board {
     NativeScene.create_file(disk, { room_epoch, id_namespace })
   }
 
-  static open(environment: BoardEnvironment): Board {
+  static open(environment: BoardEnvironment, cut?: HandoffCut): Board {
     const { journal, snapshot } = room_read(environment.disk)
     const image = image_read(environment.disk)
-    const events = BoardEvents.open(environment.disk)
+    const events = BoardEvents.open(environment.disk, cut)
     return new Board(environment, snapshot, image, events, journal)
   }
 

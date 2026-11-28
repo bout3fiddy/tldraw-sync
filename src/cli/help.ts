@@ -82,13 +82,18 @@ Give the board a plain text name on one line, at most ${board_name_length_max} c
   'whiteboard-inspect': `Usage: tldraw-sync whiteboard-inspect --owner <id> --target <board> --json
 Select the exact id from session-list or its local stage URL. The personal default is not linkable.
 Returns session, revision, leave (current board to release) and displace (owner to replace).
+deliveries lists {session, unpolled, queued, received, working} for the target then leave board.
+queued counts exposed queued messages only. Inspection never polls. recovery is null or a token.
 Cancel here to keep both boards as they are.`,
   'whiteboard-attach': `Usage: tldraw-sync whiteboard-attach --owner <id> --target <board>
     --revision <inspected-revision> [--leave <current-id>] [--displace <previous-owner>]
-    --out <new-private-file> --json
+    [--interrupt <inspected-recovery-token>] --out <new-private-file> --json
 Confirm each non-null change from whiteboard-inspect with the person first. Never reuse an old file.
 Already paired iPads keep their board and pairing. If not yet paired, scan the target stage QR.
 Unpolled work stays queued on its own board. A possibly delivered, unfinished request blocks a move.
+For an unreachable host, show the counts on each board and ask the person before using --interrupt.
+It marks exposed unfinished messages interrupted, without answering or replaying them.
+On assignment_changed, inspect and confirm again; never retry automatically.
 After a lost response or file error, inspect again. If already attached, recover to a fresh file.`,
   'whiteboard-link': `Usage: tldraw-sync whiteboard-link --protocol ${whiteboard_protocol}
     --owner <id> --out <absolute-file> --json

@@ -188,15 +188,9 @@ test('capture follows home, but explicit retired targets never do', async () => 
 
 async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner: string) {
   const file = path.join(board.dir, owner)
-  const linked = await board.run(
-    'whiteboard-link',
-    '--protocol',
-    protocol,
-    '--owner',
-    owner,
-    '--out',
-    file,
-  )
+  const link = () =>
+    board.run('whiteboard-link', '--protocol', protocol, '--owner', owner, '--out', file)
+  const linked = await link()
   expect(linked.code).toBe('linked')
   const session = String(linked.session)
   const base = `${board.origin}/api/whiteboard`
@@ -225,6 +219,9 @@ async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner:
     (await board.run(...ack, '--state', 'updated', '--message', `Answered ${owner}`)).code,
   ).toBe('acknowledged')
   expect((await send()).status).toBe(200)
+
+  // Rechecking an existing binding must not deliver a message to a nonexistent listener.
+  expect((await link()).code).toBe('linked')
   const history = (await (await chat()).json()).items
   return { session, file, owner, chat, hash, send, history }
 }
@@ -240,6 +237,7 @@ test('CLI selects by id and preserves both queues and pairing across restart', a
   const selection = ['--owner', source.owner, '--target', `${board.origin}/s/${target.session}`]
   const before = fs.readFileSync(path.join(dir, 'sessions.registry'))
   const plan = await run('whiteboard-inspect', ...selection)
+  expect(plan.deliveries[0]).toMatchObject({ session: target.session, unpolled: 1, queued: 0 })
   expect(plan).toMatchObject({
     code: 'inspected',
     session: target.session,
@@ -293,6 +291,68 @@ test('CLI selects by id and preserves both queues and pairing across restart', a
   expect((await (await source.chat()).json()).items).toEqual(source.history)
   expect((await run('session-list')).sessions.map((item: Json) => item.id)).toEqual(ids)
 }, 120_000)
+
+test('a dead listener needs exact human confirmation, never replay of exposed work', async () => {
+  const board = await daemon()
+  const { dir, run } = board
+  const old = await assignment_pair(board, 'old')
+  expect((await old.send('2')).status).toBe(200)
+  expect((await old.send('3')).status).toBe(200)
+  const poll = (file: string) => run('whiteboard-poll', '--binding', file, '--protocol', protocol)
+  const { events } = await poll(old.file)
+  const select = ['--owner', 'incoming', '--target', old.session]
+  const inspect = () => run('whiteboard-inspect', ...select)
+  const out = path.join(dir, 'replacement')
+  const initial = await inspect()
+  const args = ['whiteboard-attach', ...select, '--revision', initial.revision, '--out', out]
+  const attach = (...extra: string[]) => run(...args, '--displace', old.owner, ...extra)
+  expect((await attach()).code).toBe('event_in_flight')
+  expect(initial.deliveries).toEqual([
+    { session: old.session, queued: 3, unpolled: 0, received: 0, working: 0 },
+  ])
+  expect(JSON.stringify(initial)).not.toContain('old history')
+
+  // Even a repeat poll with no state transition means the listener may have come back.
+  expect((await poll(old.file)).events).toHaveLength(3)
+  expect((await attach('--interrupt', initial.recovery)).code).toBe('assignment_changed')
+  const stale = await inspect()
+  const unpolled = await (await old.send('4')).json()
+  const history = async () => (await old.chat()).json()
+  const before = await history()
+  const plan = await inspect()
+  expect(plan.deliveries[0].unpolled).toBe(1)
+
+  for (const token of [stale.recovery, '0'.repeat(64)]) {
+    expect((await attach('--interrupt', token)).code).toBe('assignment_changed')
+    expect(await history()).toEqual(before)
+    expect(fs.existsSync(out)).toBe(false)
+  }
+
+  expect((await attach('--interrupt', plan.recovery)).code).toBe('attached')
+  await run('stop')
+  await board.start()
+  const late = ['whiteboard-ack', '--binding', old.file, '--event', events[0].id]
+  expect((await run(...late, '--state', 'received')).code).toBe('not_authorized')
+  const after = await history()
+  expect(after.answers_count).toBe(before.answers_count)
+  expect(after.items).toHaveLength(before.items.length)
+  expect(after.items[0]).toEqual(before.items[0])
+
+  for (const i of [1, 2, 3]) {
+    expect(after.items[i]).toEqual({
+      ...before.items[i],
+      state: 'failed',
+      status: 'Interrupted by handoff',
+    })
+    expect(after.items[i].reply).toBeNull()
+    expect(after.items[i].answer_seq).toBeNull()
+  }
+
+  expect(after.items[4]).toEqual(before.items[4])
+  expect((await (await old.send()).json()).id).toBe(events[0].id)
+  const fresh = await (await old.send('5')).json()
+  expect((await poll(out)).events.map((e: Json) => e.id)).toEqual([unpolled.id, fresh.id])
+}, 60_000)
 
 test('inspect accepts an exact id or local stage, never a label or arbitrary URL', async () => {
   const { run, port } = await daemon()

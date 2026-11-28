@@ -108,7 +108,7 @@ function mine_of(item: ChatItem): Mine {
     at_ms: item.created_at_ms,
     state: item.state,
     local: false,
-    detail: retired ? item.reply : null,
+    detail: retired ? item.reply : item.state === 'failed' ? item.status : null,
   }
 }
 

@@ -38,6 +38,7 @@ const event_keys = new Set([
   'answer_seq',
   'answered_at_ms',
   'unpolled',
+  'interrupted',
 ])
 
 // Sixty-four requests, each at most a 16 KiB note and a 16 KiB answer, escaped as JSON, with
@@ -61,6 +62,10 @@ export type EventsChat = {
 
 type Counts = { retired_through_ms: number; answers_count: number; changes_count: number }
 
+// Applying the cut consumes one more change number, even before the next journal write.
+export const handoff_change_max = count_max - 2
+export type HandoffCut = { change: number; digest: string }
+
 export class BoardEvents {
   private constructor(
     private disk: Disk,
@@ -68,10 +73,20 @@ export class BoardEvents {
     private counts: Counts,
   ) {}
 
-  static open(disk: Disk): BoardEvents {
+  static open(disk: Disk, cut?: HandoffCut): BoardEvents {
+    const journal = BoardEvents.read(disk, cut)
+    journal.retire_outstanding()
+    return journal
+  }
+
+  static read(disk: Disk, cut?: HandoffCut): BoardEvents {
     const bytes = disk.read(file)
 
-    if (!bytes) return new BoardEvents(disk, [], counts_empty())
+    if (!bytes) {
+      if (cut) throw new StorageError('Missing event journal after handoff.')
+
+      return new BoardEvents(disk, [], counts_empty())
+    }
 
     if (bytes.length > journal_size_bytes_max) throw new StorageError('Oversized event journal.')
 
@@ -100,7 +115,9 @@ export class BoardEvents {
     if (new Set(answered).size !== answered.length) throw new StorageError('Duplicate answer.')
 
     const journal = new BoardEvents(disk, events, counts)
-    journal.retire_outstanding()
+
+    if (cut) journal.apply_handoff(cut)
+
     return journal
   }
 
@@ -135,6 +152,60 @@ export class BoardEvents {
       'terminal events cannot wake a host',
     )
     return pending
+  }
+
+  handoff() {
+    const counts = { unpolled: 0, queued: 0, received: 0, working: 0 }
+    const hash = createHash('sha256')
+    const pending = this.outstanding()
+
+    for (const event of pending) {
+      const { id, state } = event
+      assert(state !== 'updated' && state !== 'failed', 'only unresolved deliveries are counted')
+      const bucket = event.unpolled ? 'unpolled' : state
+      counts[bucket]++
+      hash.update(`${id}:${bucket};`)
+    }
+
+    const exposed = counts.queued + counts.received + counts.working
+    assert(exposed + counts.unpolled === pending.length, 'each unresolved event counts once')
+    const cut = { change: this.counts.changes_count, digest: hash.digest('hex') }
+    return { counts, cut }
+  }
+
+  // The registry rename commits the interruption and the new writer together. Until the next
+  // journal write folds it in, apply that one cut on every open, before serving any request.
+  apply_handoff(cut: HandoffCut): void {
+    if (this.counts.changes_count > cut.change) return
+
+    const { counts, cut: actual } = this.handoff()
+
+    if (
+      counts.received + counts.queued + counts.working === 0 ||
+      actual.change !== cut.change ||
+      actual.digest !== cut.digest
+    ) {
+      throw new StorageError('The handoff does not match this event journal.')
+    }
+
+    const next = this.events.map((event): BoardEvent => {
+      if (terminal(event.state) || event.unpolled) return event
+
+      const { message: _, ...rest } = event
+      return { ...rest, state: 'failed', interrupted: true }
+    })
+    assert(
+      next.some((event, i) => event !== this.events[i]),
+      'a cut interrupts exposed work',
+    )
+    assert(next.every(event_valid), 'the next journal write can persist every archived receipt')
+    this.events = next
+    this.counts = { ...this.counts, changes_count: cut.change + 1 }
+    assert(this.counts.changes_count < count_max, 'the handoff change fits the journal')
+    assert(
+      this.outstanding().every((event) => event.unpolled),
+      'no interrupted work is offered',
+    )
   }
 
   // Persist exposure before handing any request to a listener. Same-owner polls still replay
@@ -286,9 +357,26 @@ export class BoardEvents {
     )
     assert(payload.length <= journal_size_bytes_max - 1024, 'the journal fits its own bound')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
-    this.disk.write_atomic(file, encoded)
-    const written = this.disk.read(file)
-    assert(written !== null && Buffer.from(encoded).equals(written), 'the journal reads back')
+    let completed = false
+
+    try {
+      this.disk.write_atomic(file, encoded)
+      completed = true
+    } finally {
+
+      // A fault after rename must not leave the old in-memory exposure available to inspect.
+      let written: Uint8Array | null = null
+
+      try {
+        written = this.disk.read(file)
+      } catch {
+        assert(false, 'cannot determine the durable event journal; restart required')
+      }
+
+      const replaced = written !== null && Buffer.from(encoded).equals(written)
+      assert(replaced === completed, 'ambiguous event commit; restart required')
+    }
+
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
     this.events = next
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
@@ -428,6 +516,13 @@ function event_valid(value: unknown): value is BoardEvent {
     event_kinds_stored.includes(e.kind) &&
     event_states.includes(e.state) &&
     (e.unpolled === undefined || (e.unpolled === true && e.state === 'queued')) &&
+    (e.interrupted === undefined ||
+      (e.interrupted === true &&
+        e.state === 'failed' &&
+        e.message === undefined &&
+        e.answer_seq === undefined &&
+        e.answered_at_ms === undefined &&
+        e.revision_answered === undefined)) &&
     typeof e.sketch_hash === 'string' &&
     document_hash_pattern.test(e.sketch_hash) &&
     Number.isSafeInteger(e.created_at_ms) &&

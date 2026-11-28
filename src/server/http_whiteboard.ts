@@ -123,6 +123,13 @@ async function host_route(scoped: ScopedRequest) {
 
   if (owner === null || !current()) return denied(request)
 
+  registry.listener_seen(session)
+
+  // A binding check proves identity without polling or opening the event journal.
+  if (action === 'binding' && request.method === 'GET') {
+    return json_no_store({ session, owner, protocol: whiteboard_protocol })
+  }
+
   if (action === native_route_edit && request.method === 'POST') {
     return native_edit_route(request, registry, session, current)
   }
@@ -228,6 +235,7 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 
   const session = result.session.id
   assert(registry.owner(session) === owner, 'the board is durably bound before issuing a token')
+  registry.listener_seen(session)
   const token = registry.credential(key, 'host', session, owner)
   const lookup = registry.board(session)
 

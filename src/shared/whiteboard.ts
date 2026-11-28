@@ -39,6 +39,7 @@ export type BoardEvent = {
 
   // Journal only. Missing on older requests, which may already have reached a host.
   unpolled?: true
+  interrupted?: true
   message?: string
   text?: string
   request_id?: string

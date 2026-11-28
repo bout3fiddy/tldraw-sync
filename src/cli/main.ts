@@ -30,7 +30,7 @@ const options_by_command = {
   'whiteboard-inspect': selection,
   'whiteboard-attach': {
     ...selection, revision: string_option, leave: string_option,
-    displace: string_option, out: string_option,
+    displace: string_option, interrupt: string_option, out: string_option,
   },
   'whiteboard-link': {
     ...options_common,

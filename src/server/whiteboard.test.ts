@@ -74,7 +74,7 @@ test('local links require protocol 4, persist before replying and retry safely',
 test('event authority cannot control the room; paired requests survive restart', async () => {
   const { env, registry, session, host, pad, run, poll, data } = await linked()
 
-  for (const action of ['poll', 'ack', 'native/scene', 'native/edit']) {
+  for (const action of ['binding', 'poll', 'ack', 'native/scene', 'native/edit']) {
     expect((await run(request(action, pad))).status).toBe(403)
     expect((await run(request(action, pad, {}))).status).toBe(403)
   }
@@ -123,7 +123,8 @@ test('a poll before ACK fences both boards across restart', async () => {
   expect((await run(request('inspect', key, fields, 'http://127.0.0.1'))).status).toBe(403)
   const plan = await (await run(inspect())).json()
   expect(plan).toMatchObject({ leave: session, displace: 'other' })
-  const confirmed = () => request('attach', key, { ...fields, ...plan })
+  const confirm = ({ leave, displace, revision }: typeof plan) => ({ leave, displace, revision })
+  const confirmed = () => request('attach', key, { ...fields, ...confirm(plan) })
   expect((await run(request('event', pad, data))).status).toBe(200)
   expect((await (await run(poll)).json()).events).toHaveLength(1)
   const before = env.disk.read('sessions.registry')
@@ -135,7 +136,7 @@ test('a poll before ACK fences both boards across restart', async () => {
   const take = { session, owner: 'third', protocol }
   const second_plan = await (await again(request('inspect', key, take))).json()
   expect(
-    await (await again(request('attach', key, { ...take, ...second_plan }))).json(),
+    await (await again(request('attach', key, { ...take, ...confirm(second_plan) }))).json(),
   ).toMatchObject({ code: 'event_in_flight' })
   expect(env.disk.read('sessions.registry')).toEqual(before)
   expect(reopened.owner(session)).toBe(owner)
@@ -146,6 +147,7 @@ test('a poll before ACK fences both boards across restart', async () => {
 test('body reads and old credentials are fenced even when the original owner returns', async () => {
   const { registry, session, pad, host, run, poll, data } = await linked()
   const receipt = await (await run(request('event', pad, data))).json()
+  expect((await (await run(poll)).json()).events).toHaveLength(1)
   const waiting = run(request('ack', host, { event: receipt.id, state: 'received' }))
   const edit = run(
     request('native/edit', host, {
@@ -159,8 +161,9 @@ test('body reads and old credentials are fenced even when the original owner ret
 
   // Both handlers authorized their headers, but neither has finished reading its body.
   for (const next of ['another', owner]) {
-    const plan = registry.inspect(key, session, next)
-    expect(registry.attach(key, session, next, plan)).toBe('attached')
+    const plan = registry.inspect_deliveries(key, session, next)!.public
+    const confirmation = { ...plan, interrupt: plan.recovery ?? undefined }
+    expect(registry.attach(key, session, next, confirmation)).toBe('attached')
   }
 
   expect((await waiting).status).toBe(403)
@@ -170,9 +173,12 @@ test('body reads and old credentials are fenced even when the original owner ret
   expect((await run(request('native/edit', host, {}))).status).toBe(403)
   const next = registry.credential(key, 'host', session, owner)
   expect(next === host).toBe(false)
-  expect(
-    (await (await run(request(`poll?protocol=${protocol}`, next))).json()).events,
-  ).toMatchObject([{ state: 'queued', id: receipt.id }])
+  expect((await (await run(request(`poll?protocol=${protocol}`, next))).json()).events).toEqual([])
+  expect((await (await run(request('chat', pad))).json()).items[0]).toMatchObject({
+    id: receipt.id,
+    status: 'Interrupted by handoff',
+    reply: null,
+  })
   registry.close()
 })
 

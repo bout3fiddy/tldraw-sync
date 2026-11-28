@@ -12,6 +12,7 @@
 // always did. When every open board is in use, the request is refused, never queued.
 
 import { createHmac } from 'node:crypto'
+import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
 import { scoped_key } from './whiteboard_keys'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -59,9 +60,10 @@ export type RenameResult = { kind: 'renamed'; session: BoardSession } | { kind: 
 
 const file_name = 'sessions.registry'
 const attached_format = 'tldraw-sync.sessions.v5'
-type Term = { epoch: string; pairing: string }
+const interrupted_format = 'tldraw-sync.sessions.v6'
+type Term = { epoch: string; pairing: string; cut?: HandoffCut }
 type Terms = ReadonlyMap<string, Term>
-type Confirmation = { revision?: unknown; leave?: unknown; displace?: unknown }
+type Confirmation = { revision?: unknown; leave?: unknown; displace?: unknown; interrupt?: unknown }
 const native_format = 'tldraw-sync.sessions.v4'
 const registry_format = 'tldraw-sync.sessions.v3'
 const permanent_home_format = 'tldraw-sync.sessions.v2'
@@ -78,6 +80,15 @@ export class BoardRegistry {
 
   // Open boards, least recently used first: a lookup moves its board to the end.
   private readonly boards = new Map<string, Board>()
+  private readonly listener_activity = new Map<string, number>()
+  private registry_writes = 0
+
+  listener_seen(id: string): void {
+    assert(this.owners.has(id), 'only an authenticated host invalidates recovery')
+    const next = (this.listener_activity.get(id) ?? 0) + 1
+    assert(Number.isSafeInteger(next), 'listener activity cannot wrap')
+    this.listener_activity.set(id, next)
+  }
 
   private constructor(
     private readonly environment: RegistryEnvironment,
@@ -88,6 +99,7 @@ export class BoardRegistry {
     private pending: string | null,
     private saved: Uint8Array | null,
     private terms: Terms,
+    private readonly incarnation = environment.id_create(),
   ) {}
 
   // Reads the registry and opens the default board. Damage to either is a StorageError: the
@@ -221,6 +233,45 @@ export class BoardRegistry {
     return { session, leave, displace, revision }
   }
 
+  inspect_deliveries(key: string, session: string, owner: string) {
+    const plan = this.inspect(key, session, owner)
+    const digest = createHmac('sha256', key)
+    digest.update(`interrupt:${this.incarnation}:${this.registry_writes}:${plan.revision}`)
+    const deliveries = []
+    const cuts = new Map<string, HandoffCut>()
+
+    for (const id of [session, plan.leave]) {
+      if (!id) continue
+
+      // Opening a full room saves its restart clock. Inspect only the bounded event journal.
+      if (!this.environment.disk_exists(id)) return null
+
+      let journal = this.boards.get(id)?.events
+
+      if (!journal) {
+        try {
+          journal = BoardEvents.read(this.environment.disk_board(id), this.terms.get(id)?.cut)
+        } catch (error) {
+          if (error instanceof StorageError) return null
+
+          throw error
+        }
+      }
+
+      const { counts, cut } = journal.handoff()
+      const activity = this.listener_activity.get(id) ?? 0
+      digest.update(`:${id}:${activity}:${cut.change}:${cut.digest}`)
+      deliveries.push({ session: id, ...counts })
+
+      if (counts.queued + counts.received + counts.working > 0) cuts.set(id, cut)
+    }
+
+    const recovery = cuts.size > 0 && this.owner(session) !== owner ? digest.digest('hex') : null
+    assert(deliveries.length === (plan.leave ? 2 : 1), 'every affected board is shown')
+    assert(cuts.size <= deliveries.length, 'only inspected boards can be interrupted')
+    return { public: { ...plan, deliveries, recovery }, cuts }
+  }
+
   // Synchronous with inspection and confirmation in the route. Never open or create another
   // room for the displaced owner. The registry rename is the only assignment commit point.
   attach(key: string, session: string, owner: string, confirmed: Confirmation) {
@@ -236,8 +287,34 @@ export class BoardRegistry {
     assert(leave !== session, 'the destination cannot also be released')
     const previous = this.owner(session)
 
+    let cuts: ReadonlyMap<string, HandoffCut> | undefined
+
+    if (confirmed.interrupt !== undefined) {
+      const inspected = this.inspect_deliveries(key, session, owner)
+
+      if (!inspected) return 'damaged'
+
+      if (!inspected.public.recovery || confirmed.interrupt !== inspected.public.recovery) {
+        return 'assignment_changed'
+      }
+
+      cuts = inspected.cuts
+    }
+
     if (previous === owner) return 'attached'
 
+    return this.assign(session, owner, revision, leave, cuts)
+  }
+
+  private assign(
+    session: string,
+    owner: string,
+    revision: string,
+    leave: string | null,
+    cuts?: ReadonlyMap<string, HandoffCut>,
+  ) {
+    assert(this.owner(session) !== owner, 'a new term requires a change of owner')
+    assert(!cuts || cuts.size > 0, 'explicit recovery must interrupt at least one delivery')
     const terms = new Map(this.terms)
     const owners = new Map(this.owners)
 
@@ -250,10 +327,21 @@ export class BoardRegistry {
 
       if (!room.board.native.idle()) return 'busy'
 
-      if (room.board.events.outstanding().some((e) => !e.unpolled)) return 'in_flight'
+      const cut = cuts?.get(id)
 
-      const pairing = terms.get(id)?.pairing ?? this.owner(id) ?? owner
-      terms.set(id, { pairing, epoch: revision })
+      if (cut) {
+        if (cut.change > handoff_change_max) return 'damaged'
+
+        const actual = room.board.events.handoff().cut
+
+        if (cut.change !== actual.change || cut.digest !== actual.digest) {
+          return 'assignment_changed'
+        }
+      } else if (room.board.events.outstanding().some((e) => !e.unpolled)) return 'in_flight'
+
+      const prior = terms.get(id)
+      const pairing = prior?.pairing ?? this.owner(id) ?? owner
+      terms.set(id, { ...prior, pairing, epoch: revision, ...(cut ? { cut } : {}) })
     }
 
     if (leave !== null) {
@@ -264,6 +352,9 @@ export class BoardRegistry {
     owners.set(session, owner)
     assert(new Set(owners.values()).size === owners.size, 'one board per host')
     this.commit(this.sessions, owners, this.pending, this.allocation, terms)
+
+    for (const [id, cut] of cuts ?? []) this.boards.get(id)?.events.apply_handoff(cut)
+
     assert(this.owner(session) === owner, 'a successful attach is durable')
     assert(leave === null || this.owner(leave) === null, 'the previous assignment was released')
     assert(this.terms.get(session)?.epoch === revision, 'new host authority uses the new term')
@@ -357,6 +448,7 @@ export class BoardRegistry {
       id,
     )
     const board = this.boards.get(id)
+    this.listener_activity.delete(id)
     this.boards.delete(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
@@ -399,7 +491,8 @@ export class BoardRegistry {
       if (!this.environment.disk_exists(id)) throw new StorageError(`Missing board ${id}.`)
 
       const disk = this.environment.disk_board(id)
-      board = Board.open({ time: this.environment.time, disk, session: id })
+      const cut = this.terms.get(id)?.cut
+      board = Board.open({ time: this.environment.time, disk, session: id }, cut)
     } catch (error) {
       if (!(error instanceof StorageError)) throw error
 
@@ -531,6 +624,10 @@ export class BoardRegistry {
     }
 
     assert(this.saved_matches(next), 'the complete new registry is durable before it is served')
+
+    // A rename and its reversal may restore identical bytes. Recovery still needs a fresh look.
+    this.registry_writes++
+    assert(Number.isSafeInteger(this.registry_writes), 'the recovery inspection fence never wraps')
     this.terms = terms
     this.saved = next
     this.sessions = sessions
@@ -569,7 +666,11 @@ export function registry_encode(state: RegistryState): Uint8Array {
   assert(state.owners.size <= state.sessions.length, 'only listed boards can be owned')
   const format = state.generation ? native_format : registry_format
   const json = {
-    format: state.terms?.size ? attached_format : format,
+    format: [...(state.terms?.values() ?? [])].some((term) => term.cut)
+      ? interrupted_format
+      : state.terms?.size
+        ? attached_format
+        : format,
     ...(state.terms?.size ? { terms: Object.fromEntries(state.terms) } : {}),
     ...(state.generation ? { generation: state.generation } : {}),
     sessions: state.sessions,
@@ -605,6 +706,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 
   const json = parsed as Record<string, unknown> | null
   const known =
+    json?.format === interrupted_format ||
     json?.format === attached_format ||
     json?.format === native_format ||
     json?.format === registry_format ||
@@ -619,7 +721,8 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   const sessions = list.map(session_read)
   const ids = new Set(sessions.map((session) => session.id))
 
-  const attached = json?.format === attached_format
+  const interrupted = json?.format === interrupted_format
+  const attached = interrupted || json?.format === attached_format
   const native = json?.format === native_format || (attached && 'generation' in json!)
   const generation = generation_valid(json?.generation) ? json.generation : null
 
@@ -639,11 +742,16 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   )
   const owners = owners_read(json?.owners, ids)
   const { pending, allocation } = lifecycle_read(json!, ids)
-  const terms = terms_read(json!.terms, ids, attached)
+  const terms = terms_read(json!.terms, ids, attached, interrupted)
   return { sessions, owners, pending, allocation, generation, terms }
 }
 
-function terms_read(input: unknown, ids: Set<string>, attached: boolean): Terms {
+function terms_read(
+  input: unknown,
+  ids: Set<string>,
+  attached: boolean,
+  interrupted: boolean,
+): Terms {
   if (!attached && input === undefined) return new Map()
 
   if (!attached || !input || typeof input !== 'object' || Array.isArray(input)) {
@@ -663,7 +771,29 @@ function terms_read(input: unknown, ids: Set<string>, attached: boolean): Terms 
     )
       throw new StorageError('Invalid board assignment.')
 
-    terms.set(id, { pairing: value.pairing, epoch: value.epoch })
+    const cut = value.cut
+
+    if (
+      cut !== undefined &&
+      (!interrupted ||
+        !cut ||
+        !Number.isSafeInteger(cut.change) ||
+        cut.change < 0 ||
+        cut.change > handoff_change_max ||
+        typeof cut.digest !== 'string' ||
+        !credential_pattern.test(cut.digest))
+    )
+      throw new StorageError('Invalid event handoff.')
+
+    terms.set(id, {
+      pairing: value.pairing,
+      epoch: value.epoch,
+      ...(cut ? { cut: { change: cut.change, digest: cut.digest } } : {}),
+    })
+  }
+
+  if (interrupted && ![...terms.values()].some((term) => term.cut)) {
+    throw new StorageError('Missing handoff in the interrupted assignment history.')
   }
 
   assert(terms.size <= ids.size, 'assignment history is bounded by listed boards')
@@ -710,9 +840,8 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
   const valid_id = (id: unknown): id is string =>
     typeof id === 'string' && id !== board_default_id && board_id_pattern.test(id)
 
-  const retiring_original =
-    [attached_format, registry_format, native_format].includes(String(json.format)) &&
-    pending === board_default_id
+  const removable = [interrupted_format, attached_format, registry_format, native_format]
+  const retiring_original = removable.includes(String(json.format)) && pending === board_default_id
 
   if (pending !== null && ((!valid_id(pending) && !retiring_original) || ids.has(pending))) {
     throw new StorageError('Invalid pending board cleanup.')

@@ -5,6 +5,8 @@ import type { BoardRegistry } from './board_registry'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
+const unavailable = () => json_error(503, 'board_unavailable', 'A board is busy or unavailable.')
+
 // Same-machine machine-key authority is checked before entering either route. The revision
 // binds both identities to the registry that was inspected, not to any drawing or chat text.
 export async function attach_route(
@@ -22,7 +24,7 @@ export async function attach_route(
   const owner = fields?.owner
   const allowed = ['session', 'owner', 'protocol']
 
-  if (action === 'attach') allowed.push('revision', 'leave', 'displace')
+  if (action === 'attach') allowed.push('revision', 'leave', 'displace', 'interrupt')
 
   if (
     fields?.protocol !== whiteboard_protocol ||
@@ -41,7 +43,10 @@ export async function attach_route(
 
   if (!registry.find(session)) return json_error(404, 'unknown_session', 'No such board.')
 
-  if (action === 'inspect') return json_no_store(registry.inspect(key, session, owner))
+  if (action === 'inspect') {
+    const snapshot = registry.inspect_deliveries(key, session, owner)
+    return snapshot ? json_no_store(snapshot.public) : unavailable()
+  }
 
   const result = registry.attach(key, session, owner, fields)
 
@@ -57,9 +62,7 @@ export async function attach_route(
     return json_error(409, 'event_in_flight', 'A previous delivery is unresolved. No boards moved.')
   }
 
-  if (result !== 'attached') {
-    return json_error(503, 'board_unavailable', 'A selected board is busy or unavailable.')
-  }
+  if (result !== 'attached') return unavailable()
 
   assert(registry.owner(session) === owner, 'only the new writer receives the private binding')
   assert(registry.find(session) !== null, 'the same listed board is returned')

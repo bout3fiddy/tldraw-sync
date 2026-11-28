@@ -69,7 +69,11 @@ export function chat_item(event: BoardEvent): ChatItem {
     shapes_count: sketch ? (event.shapes_count ?? null) : null,
     created_at_ms: event.created_at_ms,
     state: event.state,
-    status: terminal ? null : (event.message ?? null),
+    status: event.interrupted
+      ? 'Interrupted by handoff'
+      : terminal
+        ? null
+        : (event.message ?? null),
     reply: terminal ? (event.message ?? null) : null,
     answer_seq: event.answer_seq ?? null,
     answered_at_ms: event.answered_at_ms ?? null,

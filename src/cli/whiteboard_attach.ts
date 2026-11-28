@@ -4,6 +4,7 @@ import { board_id_pattern } from '../shared/board_session'
 import { generation_headers, generation_valid } from '../shared/generation'
 import {
   credential_pattern,
+  events_count_max,
   owner_pattern,
   whiteboard_path,
   whiteboard_protocol,
@@ -38,7 +39,7 @@ function selected_id(target: string, port: number): string | null {
 }
 
 export async function select_existing(action: 'inspect' | 'attach', options: Options) {
-  const { target, owner, revision, leave, displace, out } = options
+  const { target, owner, revision, leave, displace, interrupt, out } = options
 
   if (!target || target.length > 128 || !owner || !owner_pattern.test(owner)) return usage(action)
 
@@ -47,6 +48,7 @@ export async function select_existing(action: 'inspect' | 'attach', options: Opt
     (!out ||
       !revision ||
       !credential_pattern.test(revision) ||
+      (interrupt !== undefined && !credential_pattern.test(interrupt)) ||
       (leave !== undefined && !board_id_pattern.test(leave)) ||
       (displace !== undefined && !owner_pattern.test(displace)))
   )
@@ -80,7 +82,7 @@ export async function select_existing(action: 'inspect' | 'attach', options: Opt
   const answer = await api_request(
     port,
     `${whiteboard_path}${action}`,
-    JSON.stringify({ protocol, owner, session, leave, displace, revision }),
+    JSON.stringify({ protocol, owner, session, leave, displace, revision, interrupt }),
     { ...machine_headers(), ...generation_headers(generation) },
   )
 
@@ -171,5 +173,40 @@ function inspected(session: string, data: Record<string, unknown>): Outcome {
 
   if (displace) changes.push(`Replace host ${displace} on the selected board.`)
 
-  return success('inspected', changes.join('\n'), session, { session, revision, leave, displace })
+  const { recovery, deliveries } = data
+  const assignment = { session, revision, leave, displace }
+
+  // Older daemons can still confirm ordinary moves. Never synthesize a recovery token.
+  if (deliveries === undefined && recovery === undefined) {
+    return success('inspected', changes.join('\n'), session, assignment)
+  }
+
+  if (recovery !== null && (typeof recovery !== 'string' || !credential_pattern.test(recovery))) {
+    return invalid()
+  }
+
+  if (!Array.isArray(deliveries) || deliveries.length !== (leave ? 2 : 1)) return invalid()
+
+  for (const [index, row] of deliveries.entries()) {
+    if (!row || row.session !== (index === 0 ? session : leave)) return invalid()
+
+    const { unpolled, queued, received, working } = row
+    const counts = [unpolled, queued, received, working]
+
+    if (
+      Object.keys(row).length !== 5 ||
+      counts.some((n) => !Number.isSafeInteger(n) || n < 0) ||
+      unpolled + queued + received + working > events_count_max
+    )
+      return invalid()
+
+    changes.push(
+      `${row.session}: ${unpolled} unpolled; ` +
+        `${queued} exposed queued, ${received} received, ${working} working.`,
+    )
+  }
+
+  if (recovery) changes.push(`Recovery (requires human confirmation): ${recovery}.`)
+
+  return success('inspected', changes.join('\n'), session, { ...assignment, deliveries, recovery })
 }

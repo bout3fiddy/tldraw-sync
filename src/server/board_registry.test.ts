@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
 import { board_sessions_count_max, boards_open_count_max } from '../shared/constants'
 import { Prng } from '../simulation/prng'
-import { SimulatedCrash } from '../simulation/simulated_disk'
+import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { sketch_disk, sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
+import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
 import { envelope_encode, StorageError } from './storage'
 
@@ -137,7 +138,25 @@ test('deletion crash cuts preserve other rooms, close sockets and never reissue 
   }
 })
 
-test('an attach crash commits both assignments and the writer term or none of them', () => {
+function exposed(registry: BoardRegistry, id: string, working: boolean) {
+  const journal = room(registry, id).events
+  const event = '1'.repeat(36)
+  journal.queue('sketch_notify', 'a'.repeat(16), 0, event)
+  expect(journal.ack(event, 'received')).toMatchObject({ state: 'received' })
+
+  if (working) expect(journal.ack(event, 'working')).toMatchObject({ state: 'working' })
+}
+
+const confirmed = (registry: BoardRegistry, key: string, target: string) => {
+  const plan = registry.inspect_deliveries(key, target, 'first')!.public
+  expect(plan.deliveries.map(({ received, working }) => [received, working])).toEqual([
+    [0, 1],
+    [1, 0],
+  ])
+  return { ...plan, interrupt: plan.recovery }
+}
+
+test('an attach crash commits both interruptions, assignments and the writer term or none', () => {
   const key = 'a'.repeat(64)
 
   for (const cut of ['before', 'renamed'] as const) {
@@ -149,7 +168,9 @@ test('an attach crash commits both assignments and the writer term or none of th
 
     const source = first.session.id
     const target = second.session.id
-    const plan = registry.inspect(key, target, 'first')
+    exposed(registry, source, false)
+    exposed(registry, target, true)
+    const plan = confirmed(registry, key, target)
     const old = registry.credential(key, 'host', target, 'second')
     const pair = registry.credential(key, 'event', target, 'second')
     expect(plan).toMatchObject({ leave: source, displace: 'second' })
@@ -170,7 +191,9 @@ test('an attach crash commits both assignments and the writer term or none of th
       expect(restored.owner(source)).toBe('first')
       expect(restored.owner(target)).toBe('second')
       expect(restored.credential(key, 'host', target, 'second') === old).toBe(true)
-      expect(restored.attach(key, target, 'first', plan)).toBe('attached')
+      expect(restored.attach(key, target, 'first', plan)).toBe('assignment_changed')
+      const retry = confirmed(restored, key, target)
+      expect(restored.attach(key, target, 'first', retry)).toBe('attached')
     }
 
     expect(restored.owner(source)).toBeNull()
@@ -178,6 +201,13 @@ test('an attach crash commits both assignments and the writer term or none of th
     expect(restored.attach(key, target, 'first', plan)).toBe('assignment_changed')
     expect(restored.credential(key, 'host', target, 'first') === old).toBe(false)
     expect(restored.credential(key, 'event', target, 'first') === pair).toBe(true)
+
+    for (const id of [source, target]) {
+      const events = room(restored, id).events
+      expect(events.outstanding()).toEqual([])
+      expect(events.chat().answers_count).toBe(0)
+      expect(events.latest()).toMatchObject({ interrupted: true, state: 'failed' })
+    }
 
     // A lost binding response can be recovered without reallocating or rotating again.
     const current = restored.inspect(key, target, 'first')
@@ -187,6 +217,82 @@ test('an attach crash commits both assignments and the writer term or none of th
     expect(env.disk.read('sessions.registry')).toEqual(durable)
     restored.close()
   }
+})
+
+test('a cut survives another handoff and either outcome of the next journal write', () => {
+  const key = 'a'.repeat(64)
+
+  for (const renamed of [false, true]) {
+    const { env, registry } = fixture()
+    const link = registry.link('old')
+
+    if (link.kind !== 'created') throw Error(link.kind)
+
+    const id = link.session.id
+    exposed(registry, id, true)
+    registry.close()
+    const reopened = BoardRegistry.open(env)
+    const plan = reopened.inspect_deliveries(key, id, 'next')!.public
+    expect(reopened.board_open(id)).toBeNull()
+    const interrupt = plan.recovery
+    const other = reopened.inspect(key, id, 'other')
+    expect(reopened.attach(key, id, 'other', { ...other, interrupt })).toBe('assignment_changed')
+    expect(reopened.attach(key, id, 'next', { ...plan, interrupt })).toBe('attached')
+    const move = reopened.inspect(key, id, 'other')
+    expect(reopened.attach(key, id, 'other', move)).toBe('attached')
+    const disk = env.disks.get(id)!
+    disk.write_fault_armed = !renamed
+    disk.on_write = () => {
+      throw new SimulatedCrash()
+    }
+    const journal = room(reopened, id).events
+    const fresh = '2'.repeat(36)
+    const send = () => journal.queue('sketch_notify', 'a'.repeat(16), 1, fresh)
+    expect(send).toThrow(renamed ? 'ambiguous event commit' : SimulatedCrash)
+    disk.on_write = () => {}
+    reopened.destroy()
+    const restored = BoardRegistry.open(env)
+    const events = room(restored, id).events
+    expect(restored.owner(id)).toBe('other')
+    expect(events.chat().events[0]).toMatchObject({ state: 'failed', interrupted: true })
+    expect(events.poll().map((e) => e.id)).toEqual(renamed ? [fresh] : [])
+    restored.close()
+  }
+})
+
+test('equal counts and journal revisions do not authorize different events', () => {
+  const { env, registry } = fixture()
+  const key = 'a'.repeat(64)
+  const link = registry.link('old')
+
+  if (link.kind !== 'created') throw Error(link.kind)
+
+  const id = link.session.id
+  exposed(registry, id, true)
+  registry.close()
+  const reopened = BoardRegistry.open(env)
+  const plan = reopened.inspect_deliveries(key, id, 'new')!.public
+  const disk = env.disks.get(id)!
+  const original = disk.read('events.state')!
+  const other_disk = new SimulatedDisk()
+  const other = BoardEvents.open(other_disk)
+  const event = '2'.repeat(36)
+  other.queue('sketch_notify', 'a'.repeat(16), 0, event)
+  other.ack(event, 'received')
+  other.ack(event, 'working')
+  disk.write_atomic('events.state', other_disk.read('events.state')!)
+  const fresh = reopened.inspect_deliveries(key, id, 'new')!.public
+  expect(fresh.deliveries).toEqual(plan.deliveries)
+  expect(fresh.revision).toBe(plan.revision)
+  expect(reopened.attach(key, id, 'new', { ...plan, interrupt: plan.recovery })).toBe(
+    'assignment_changed',
+  )
+  expect(reopened.attach(key, id, 'new', { ...fresh, interrupt: fresh.recovery })).toBe('attached')
+  reopened.close()
+  disk.write_atomic('events.state', original)
+  const restored = BoardRegistry.open(env)
+  expect(restored.board(id).kind).toBe('damaged')
+  restored.close()
 })
 
 test('a v2 registry cannot authorize cleanup of the original board', () => {

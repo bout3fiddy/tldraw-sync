@@ -41,7 +41,8 @@ export type BoardFlags = Partial<
     | 'target'
     | 'revision'
     | 'leave'
-    | 'displace',
+    | 'displace'
+    | 'interrupt',
     string
   >
 >
@@ -162,19 +163,25 @@ async function link_binding(
   generation: string | undefined,
 ): Promise<Binding | Outcome> {
   if (existing) {
-    const query = `protocol=${protocol_text}&${board_query(existing.session)}`
-    const route = `${whiteboard_path}poll?${query}`
-    const poll = await api_request(port, route, null, binding_headers(existing))
+    const route = `${whiteboard_path}binding?${board_query(existing.session)}`
+    const checked = await api_request(port, route, null, binding_headers(existing))
 
-    if (poll.kind === 'answer' && poll.status === 403 && poll.body.code === 'not_authorized') {
+    if (
+      checked.kind === 'answer' &&
+      checked.status === 403 &&
+      checked.body.code === 'not_authorized'
+    )
       return relink_denied(port, existing)
+
+    if (checked.kind === 'answer' && checked.body.code === 'unknown_route') return upgrade()
+
+    if (checked.kind !== 'answer' || checked.status !== 200) return refusal(checked)
+
+    if (checked.body.protocol !== whiteboard_protocol) return upgrade()
+
+    if (checked.body.session !== existing.session || checked.body.owner !== owner) {
+      return invalid_reply()
     }
-
-    if (poll.kind !== 'answer' || poll.status !== 200) return refusal(poll)
-
-    if (poll.body.protocol !== whiteboard_protocol) return upgrade()
-
-    if (!poll_checked(poll.body, existing)) return invalid_reply()
 
     if (existing.generation !== generation) return upgrade()
 
