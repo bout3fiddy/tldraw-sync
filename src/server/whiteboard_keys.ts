@@ -24,6 +24,13 @@ export function machine_key(disk: Disk): string {
   return key
 }
 
+export function takeover_key(key: string, generation: string | null) {
+  assert(credential_pattern.test(key), 'the operator key derives from private machine authority')
+  const token = createHmac('sha256', key).update(`operator:v1:${generation ?? ''}`).digest('hex')
+  assert(token !== key, 'operator and machine credentials have distinct purposes')
+  return token
+}
+
 export function scoped_key(
   key: string,
   scope: 'event' | 'host',
@@ -38,10 +45,12 @@ export function scoped_key(
   return createHmac('sha256', key).update(`${scope}:${session}:${owner}${suffix}`).digest('hex')
 }
 
-export function authorized(request: Request, expected: string): boolean {
-  const supplied = request.headers.get('authorization')?.slice(7) ?? ''
+export function authorized(request: Request, expected: string, header = 'authorization'): boolean {
+  const bearer = request.headers.get(header)
 
-  if (!request.headers.get('authorization')?.startsWith('Bearer ')) return false
+  if (!bearer?.startsWith('Bearer ')) return false
+
+  const supplied = bearer.slice(7)
 
   if (!credential_pattern.test(supplied)) return false
 

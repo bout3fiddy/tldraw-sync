@@ -52,6 +52,7 @@ import {
   sessions_list_response,
 } from './http_sessions'
 import { whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
+import type { PrepareBinding } from './http_attach'
 import { whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
 import { RequestListener } from './request_listener'
@@ -60,6 +61,7 @@ import { pairing_board, pairing_option, type Pairing } from './pairing'
 export type ServerOptions = {
   readonly registry: BoardRegistry
   readonly machine_key?: string
+  readonly prepare_binding?: PrepareBinding
   readonly port: number
   readonly hostname: string
   readonly static_files: StaticFiles
@@ -291,7 +293,9 @@ function board_route(
     return server.upgrade(request, { data }) ? undefined : text(400, 'Expected WebSocket.')
   }
   if (pathname.startsWith(whiteboard_path)) {
-    return whiteboard_route(request, registry, id, options.machine_key, local).catch((error) => {
+    const result = whiteboard_route(request, registry, id, options.machine_key, local,
+      options.prepare_binding)
+    return result.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
     })

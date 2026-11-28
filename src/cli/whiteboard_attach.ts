@@ -4,12 +4,12 @@ import { board_id_pattern } from '../shared/board_session'
 import { generation_headers, generation_valid } from '../shared/generation'
 import {
   credential_pattern,
-  events_count_max,
   owner_pattern,
   whiteboard_path,
   whiteboard_protocol,
 } from '../shared/whiteboard'
 import { api_request, board_find, type ApiAnswer } from './board_client'
+import { delivery_summary, takeover_plan } from '../shared/takeover'
 import { data_directory } from './board_process'
 import { daemon_upgrade, not_running, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
@@ -48,9 +48,9 @@ export async function select_existing(action: 'inspect' | 'attach', options: Opt
     (!out ||
       !revision ||
       !credential_pattern.test(revision) ||
-      (interrupt !== undefined && !credential_pattern.test(interrupt)) ||
-      (leave !== undefined && !board_id_pattern.test(leave)) ||
-      (displace !== undefined && !owner_pattern.test(displace)))
+      (interrupt && interrupt !== '~' && !credential_pattern.test(interrupt)) ||
+      (leave && leave !== '~' && !board_id_pattern.test(leave)) ||
+      (displace && displace !== '~' && !owner_pattern.test(displace)))
   )
     return usage(action)
 
@@ -82,7 +82,13 @@ export async function select_existing(action: 'inspect' | 'attach', options: Opt
   const answer = await api_request(
     port,
     `${whiteboard_path}${action}`,
-    JSON.stringify({ protocol, owner, session, leave, displace, revision, interrupt }),
+    JSON.stringify({
+      protocol, owner, session, revision,
+      leave: leave === '~' ? null : leave,
+      displace: displace === '~' ? null : displace,
+      interrupt: interrupt === '~' ? null : interrupt,
+      ...(action === 'attach' ? { workflow_version: 1 } : {}),
+    }),
     { ...machine_headers(), ...generation_headers(generation) },
   )
 
@@ -142,7 +148,7 @@ function installed(
 
     return failure(
       'binding_install_failed',
-      'Assignment saved, but binding installation failed. Inspect and use a new file.',
+      'Assignment saved. Use the private bindings file for the inspected revision.',
       inspect_again,
     )
   }
@@ -156,57 +162,17 @@ function installed(
 }
 
 function inspected(session: string, data: Record<string, unknown>): Outcome {
-  const { revision, leave, displace } = data
+  if (!takeover_plan(data, session)) return invalid()
 
-  if (
-    typeof revision !== 'string' ||
-    !credential_pattern.test(revision) ||
-    (leave !== null && (typeof leave !== 'string' || !board_id_pattern.test(leave))) ||
-    (displace !== null && (typeof displace !== 'string' || !owner_pattern.test(displace)))
-  ) {
-    return invalid()
-  }
-
-  const changes = [`Selected ${session}.`, `Revision: ${revision}.`]
-
-  if (leave) changes.push(`Leave board ${leave} without a host.`)
-
-  if (displace) changes.push(`Replace host ${displace} on the selected board.`)
-
-  const { recovery, deliveries } = data
-  const assignment = { session, revision, leave, displace }
-
-  // Older daemons can still confirm ordinary moves. Never synthesize a recovery token.
-  if (deliveries === undefined && recovery === undefined) {
-    return success('inspected', changes.join('\n'), session, assignment)
-  }
-
-  if (recovery !== null && (typeof recovery !== 'string' || !credential_pattern.test(recovery))) {
-    return invalid()
-  }
-
-  if (!Array.isArray(deliveries) || deliveries.length !== (leave ? 2 : 1)) return invalid()
-
-  for (const [index, row] of deliveries.entries()) {
-    if (!row || row.session !== (index === 0 ? session : leave)) return invalid()
-
-    const { unpolled, queued, received, working } = row
-    const counts = [unpolled, queued, received, working]
-
-    if (
-      Object.keys(row).length !== 5 ||
-      counts.some((n) => !Number.isSafeInteger(n) || n < 0) ||
-      unpolled + queued + received + working > events_count_max
-    )
-      return invalid()
-
-    changes.push(
-      `${row.session}: ${unpolled} unpolled; ` +
-        `${queued} exposed queued, ${received} received, ${working} working.`,
-    )
-  }
-
-  if (recovery) changes.push(`Recovery (requires human confirmation): ${recovery}.`)
-
-  return success('inspected', changes.join('\n'), session, { ...assignment, deliveries, recovery })
+  const { revision, leave, displace, recovery, deliveries, interrupted } = data
+  const changes = [
+    `Target: ${session}. Revision: ${revision}.`,
+    `Leave: ${leave ?? '~'}. Displace: ${displace ?? '~'}.`,
+    ...deliveries.map(delivery_summary),
+    ...interrupted.map((e) => `Interrupt ${e.session}: ${e.id} (${e.state}).`),
+    `Interrupt exposed unfinished deliveries without replay: ${recovery ?? '~'}.`,
+  ]
+  return success('inspected', changes.join('\n'), session, {
+    workflow_version: 1, session, revision, leave, displace, deliveries, recovery, interrupted,
+  })
 }

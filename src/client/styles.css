@@ -11,6 +11,22 @@
 
 @import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
 
+.takeover {
+  width: min(28rem, 90vw);
+  padding: 1.25rem;
+  border: 1px solid #aaa;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+
+.takeover::backdrop { background: rgb(0 0 0 / 32%); }
+.takeover h2 { margin-top: 0; }
+.takeover label, .takeover small { display: block; margin-block: .7rem; }
+.takeover input[type='file'] { display: block; max-width: 100%; }
+.takeover__actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }
+.takeover__actions button { padding: .4rem .8rem; }
+
 :root {
   --vellum: #f6f7f4;
   --sheet: #fff;
@@ -662,7 +678,8 @@ button {
   background: var(--vellum);
 }
 
-.pair__button {
+.pair__button,
+.takeover__open {
   display: grid;
   place-items: center;
   width: var(--control);
@@ -1555,6 +1572,7 @@ button {
   .rail-toggle:hover,
   .strip__button:not([aria-pressed='true'], :disabled):hover,
   .pair__button:not([aria-expanded='true']):hover,
+  .takeover__open:hover,
   .chat__add:not([aria-pressed='true'], :disabled):hover,
   .chat__open:hover,
   .rail__icon:not([aria-pressed='true']):hover,

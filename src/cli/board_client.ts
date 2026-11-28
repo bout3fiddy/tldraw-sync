@@ -29,20 +29,23 @@ export type ImageFetched =
   | { kind: 'stale' }
   | { kind: 'unreachable' }
 
-export async function board_find(data_directory: string): Promise<Found> {
+export async function board_find(data_directory: string, signal?: AbortSignal): Promise<Found> {
   const state = server_state_read(data_directory)
   if (state === null) return { kind: 'not_running' }
-  const status = await status_get(state.port)
+  const status = await status_get(state.port, signal)
   if (status !== null && status.pid === state.pid) return { kind: 'running', status }
   if (process_alive(state.pid)) return { kind: 'not_responding', state }
   return { kind: 'not_running' }
 }
 
-async function status_get(port: number): Promise<DaemonStatus | null> {
+const bounded_signal = (ms: number, signal?: AbortSignal) => signal
+  ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
+
+async function status_get(port: number, signal?: AbortSignal): Promise<DaemonStatus | null> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}${path_status}?server=1`, {
       redirect: 'error',
-      signal: AbortSignal.timeout(status_timeout_ms),
+      signal: bounded_signal(status_timeout_ms, signal),
     })
     if (!response.ok) return null
     const status = await response.json() as DaemonStatus
@@ -77,6 +80,7 @@ export async function api_request(
   pathname: string,
   body: string | null,
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<ApiAnswer> {
   assert(pathname.startsWith('/api/'), 'only the board API is asked')
   let response: Response
@@ -86,7 +90,7 @@ export async function api_request(
       headers: body === null ? headers : { ...headers, 'content-type': 'application/json' },
       redirect: 'error',
       body,
-      signal: AbortSignal.timeout(status_timeout_ms * 10),
+      signal: bounded_signal(status_timeout_ms * 10, signal),
     })
   } catch {
     return { kind: 'unreachable' }

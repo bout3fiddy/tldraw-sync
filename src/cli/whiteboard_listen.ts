@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -27,6 +28,8 @@ export async function listen_main(args: string[]): Promise<number> {
       options: {
         binding: { type: 'string' },
         jsonl: { type: 'boolean' },
+        once: { type: 'boolean' },
+        'timeout-ms': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     }).values
@@ -41,6 +44,15 @@ export async function listen_main(args: string[]): Promise<number> {
 
   if (!values.jsonl || !values.binding) return fail('usage_error')
 
+  const timeout = values['timeout-ms']
+  const timeout_ms = Number(timeout)
+
+  if (values.once || timeout !== undefined) {
+    if (!values.once || !timeout || !/^[1-9][0-9]{0,4}$/.test(timeout) || timeout_ms > 60000) {
+      return fail('usage_error')
+    }
+  }
+
   let binding: Binding
 
   try {
@@ -51,7 +63,14 @@ export async function listen_main(args: string[]): Promise<number> {
     return fail('invalid_binding')
   }
 
+  return listen(binding, values.once ? timeout_ms : null)
+}
+
+async function listen(binding: Binding, timeout_ms: number | null) {
   const controller = new AbortController()
+  const deadline =
+    timeout_ms === null ? null : setTimeout(() => controller.abort('deadline'), timeout_ms)
+  const stopped = () => (controller.signal.reason === 'deadline' ? fail('listen_timeout', 2) : 0)
   const stop = () => controller.abort()
   const output_error = () => process.exit(fail('output_failed'))
   process.stdout.on('error', output_error)
@@ -60,30 +79,42 @@ export async function listen_main(args: string[]): Promise<number> {
 
   try {
     for (let attempt = 0; attempt < attempts_max; attempt++) {
-      if (attempt > 0) await Bun.sleep(Math.min(100 * 2 ** (attempt - 1), 2000))
+      if (attempt > 0) {
+        await delay(Math.min(100 * 2 ** (attempt - 1), 2000), null, { signal: controller.signal })
+      }
 
-      if (controller.signal.aborted) return 0
+      if (controller.signal.aborted) return stopped()
 
-      const result = await attempt_stream(binding, controller.signal)
+      const result = await attempt_stream(binding, controller.signal, timeout_ms !== null)
 
-      if (controller.signal.aborted) return 0
+      if (controller.signal.aborted) return stopped()
+
+      if (result === 'one_event') return 0
 
       if (result !== 'retry') return fail(result)
     }
 
     return fail('listener_unavailable', 2)
+  } catch (error) {
+    if (!controller.signal.aborted || !(error instanceof Error) || error.name !== 'AbortError') {
+      throw error
+    }
+
+    return stopped()
   } finally {
+    if (deadline !== null) clearTimeout(deadline)
+
     for (const signal of signals) process.off(signal, stop)
 
     process.stdout.off('error', output_error)
   }
 }
 
-async function attempt_stream(binding: Binding, signal: AbortSignal): Promise<string> {
+async function attempt_stream(binding: Binding, signal: AbortSignal, once: boolean) {
 
   // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
   // on each dial; never send the binding to a different generation or via a redirect.
-  const daemon = await board_find(data_directory())
+  const daemon = await board_find(data_directory(), signal)
 
   if (daemon.kind !== 'running') return 'retry'
 
@@ -94,7 +125,7 @@ async function attempt_stream(binding: Binding, signal: AbortSignal): Promise<st
   const { port } = daemon.status
   const query = board_query(binding.session)
   const headers = binding_headers(binding)
-  const reply = await api_request(port, `${whiteboard_path}binding?${query}`, null, headers)
+  const reply = await api_request(port, `${whiteboard_path}binding?${query}`, null, headers, signal)
 
   if (reply.kind !== 'answer' || reply.status >= 500) return 'retry'
 
@@ -113,8 +144,11 @@ async function attempt_stream(binding: Binding, signal: AbortSignal): Promise<st
 
   if (signal.aborted) return 'stopped'
 
-  return stream_session(new HostSocket(url, { headers }), binding, signal)
+  return stream_session(new HostSocket(url, { headers }), binding, signal, undefined, once)
 }
+
+const close_reason = (code: number) =>
+  code === stream_detached ? 'binding_rejected' : code === stream_busy ? 'listener_busy' : 'retry'
 
 // One transport credit per completed stdout write. Never start a second write (even after a
 // disconnect) until the previous line has finished. Only the HTTP ack advances request state.
@@ -125,6 +159,7 @@ export function stream_session(
   write: (line: string, done: (error?: Error | null) => void) => void = (line, done) => {
     process.stdout.write(line, done)
   },
+  once = false,
 ): Promise<string> {
   return new Promise((resolve) => {
     let closed: string | null = null
@@ -151,15 +186,7 @@ export function stream_session(
     signal.addEventListener('abort', stop, { once: true })
     socket.onopen = () => clearTimeout(timer)
     socket.onerror = () => finish('retry')
-    socket.onclose = ({ code }) => {
-      const why =
-        code === stream_detached
-          ? 'binding_rejected'
-          : code === stream_busy
-            ? 'listener_busy'
-            : 'retry'
-      finish(why)
-    }
+    socket.onclose = ({ code }) => finish(close_reason(code))
     socket.onmessage = ({ data }) => {
       if (closed !== null) return
 
@@ -177,6 +204,11 @@ export function stream_session(
         writing = false
 
         if (error) return finish('output_failed')
+
+        if (once && (closed === null || closed === 'retry')) {
+          closed = 'one_event'
+          return finish(closed)
+        }
 
         if (closed !== null) return finish(closed)
 

@@ -35,6 +35,17 @@ again and leave that page open. Every board has one shared drawing. You and the 
 shapes, and one tap on Undo can take back an agent edit. A linked session keeps its existing board
 and private binding.
 
+To move a host to another board, select the destination on the local Mac stage and choose **Move a
+host here**. Enter the incoming host id and select `takeover.key` from the Mac’s board data folder
+(`BOARD_DATA_DIR`, normally `data/`). Inspect the consequences, then confirm or cancel. The stage
+shows where the private replacement binding is saved. Keep the operator key private: a visitor, chat
+pairing, or ordinary host binding cannot authorize a move.
+
+From a terminal, use `tldraw-sync whiteboard-inspect --help` and `whiteboard-attach --help` instead.
+Either route works on its own. For a command-running agent,
+`tldraw-sync whiteboard-directives --json` prints the versioned argument lists, including how to
+listen for one request with a deadline.
+
 ## Privacy
 
 The board runs on your Mac and doesn't call a model. It serves plain HTTP with no password, so use

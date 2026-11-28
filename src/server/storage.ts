@@ -23,7 +23,7 @@ export const board_file_names = [
   'agent_canvas.archive',
 ] as const
 export const file_names = [
-  ...board_file_names, 'sessions.registry', 'native.generation', 'whiteboard.key',
+  ...board_file_names, 'sessions.registry', 'native.generation', 'whiteboard.key', 'takeover.key',
 ] as const
 export type FileName = (typeof file_names)[number]
 
@@ -179,7 +179,8 @@ export function session_storage(root: string) {
 
   return {
     root_unused: () => [
-      'sessions', 'whiteboard.key', 'sessions.registry.tmp', ...board_file_names,
+      'sessions', 'whiteboard.key', 'takeover.key', 'bindings', 'sessions.registry.tmp',
+      ...board_file_names,
       ...board_file_names.map((name) => `${name}.tmp`),
     ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),

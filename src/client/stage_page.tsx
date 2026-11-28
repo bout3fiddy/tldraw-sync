@@ -13,6 +13,7 @@ import { use_linked } from './use_linked'
 import { icon_pair, icon_recenter } from './icons'
 import { Notice } from './notice'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
+import { StageTakeover } from './stage_takeover'
 import { stage_mount } from './stage_mount'
 import { Surface } from './surface'
 
@@ -48,6 +49,7 @@ export function StagePage({ session, title }: { session: string; title: string }
         <NativeViews choice={views} />
       </Surface>
       <div className="corner">
+        <StageTakeover session={session} />
         <StageFit following={following} editor={editor} />
         <StagePair key={session} session={session} />
         <ChatButton

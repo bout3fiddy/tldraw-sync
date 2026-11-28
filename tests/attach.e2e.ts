@@ -16,9 +16,10 @@ test('a paired iPad stays in its tab and gets a reply from the replacement host'
     const select = ['--owner', 'incoming', '--target', session]
     const { revision, displace, recovery } = cli('whiteboard-inspect', ...select)
     const file = path.join(root, 'private', 'incoming.json')
-    const args = ['whiteboard-attach', ...select, '--revision', revision, '--out', file]
+    const args = ['whiteboard-attach', ...select, '--revision', revision, '--out', file,
+      '--leave', '~']
     expect(cli(...args).code).toBe('confirmation_required')
-    expect(cli(...args, '--displace', displace).code).toBe('event_in_flight')
+    expect(cli(...args, '--displace', displace, '--interrupt', '~').code).toBe('event_in_flight')
     expect(cli(...args, '--displace', displace, '--interrupt', recovery).code).toBe('attached')
     await expect(mine(ipad, 'Interrupted request')).toContainText('Interrupted by handoff')
     await expect(answers(ipad, /.*/)).toHaveCount(0)

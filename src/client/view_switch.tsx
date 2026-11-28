@@ -423,9 +423,9 @@ function ChoiceRow({ control, value, idle, choose }: RowProps) {
     event.preventDefault()
     choose(control.id, next)
     const group = event.currentTarget
-    window.requestAnimationFrame(() => {
-      group.querySelector<HTMLButtonElement>(`[data-value="${next}"]`)?.focus()
-    })
+    const button = group.querySelector<HTMLButtonElement>(`[data-value="${next}"]`)
+    assert(button !== null, 'the next value has a radio in this group')
+    button.focus({ preventScroll: true })
   }
   return (
     <div className="switch__row" role="radiogroup" aria-labelledby={label_id} onKeyDown={keyed}>

@@ -253,7 +253,7 @@ test('CLI selects by id and preserves both queues and pairing across restart', a
 
   expect(fs.readFileSync(path.join(dir, 'sessions.registry'))).toEqual(before)
   expect(fs.existsSync(out)).toBe(false)
-  const confirm = ['--leave', source.session, '--displace', target.owner]
+  const confirm = ['--leave', source.session, '--displace', target.owner, '--interrupt', '~']
   const race = await Promise.all([
     run(...args, ...confirm),
     run(...args.slice(0, -1), path.join(dir, 'other-binding'), ...confirm),
@@ -285,7 +285,8 @@ test('CLI selects by id and preserves both queues and pairing across restart', a
   expect(vacant).toMatchObject({ leave: null, displace: null })
   const third = path.join(dir, 'third')
   expect(
-    (await run('whiteboard-attach', ...pickup, '--revision', vacant.revision, '--out', third)).code,
+    (await run('whiteboard-attach', ...pickup, '--revision', vacant.revision, '--out', third,
+      '--leave', '~', '--displace', '~', '--interrupt', '~')).code,
   ).toBe('attached')
   expect((await poll(third)).events.map((e: Json) => e.text)).toEqual(['source'])
   expect((await (await source.chat()).json()).items).toEqual(source.history)
@@ -304,17 +305,21 @@ test('a dead listener needs exact human confirmation, never replay of exposed wo
   const inspect = () => run('whiteboard-inspect', ...select)
   const out = path.join(dir, 'replacement')
   const initial = await inspect()
-  const args = ['whiteboard-attach', ...select, '--revision', initial.revision, '--out', out]
-  const attach = (...extra: string[]) => run(...args, '--displace', old.owner, ...extra)
-  expect((await attach()).code).toBe('event_in_flight')
+  const attach = (revision: string, interrupt: string) => run('whiteboard-attach', ...select,
+    '--revision', revision, '--out', out, '--leave', '~', '--displace', old.owner,
+    '--interrupt', interrupt)
+  expect((await attach(initial.revision, '~')).code).toBe('event_in_flight')
   expect(initial.deliveries).toEqual([
     { session: old.session, queued: 3, unpolled: 0, received: 0, working: 0 },
   ])
+  expect(initial.interrupted).toEqual(events.map((e: Json) => ({
+    session: old.session, id: e.id, state: 'queued',
+  })))
   expect(JSON.stringify(initial)).not.toContain('old history')
 
   // Even a repeat poll with no state transition means the listener may have come back.
   expect((await poll(old.file)).events).toHaveLength(3)
-  expect((await attach('--interrupt', initial.recovery)).code).toBe('assignment_changed')
+  expect((await attach(initial.revision, initial.recovery)).code).toBe('assignment_changed')
   const stale = await inspect()
   const unpolled = await (await old.send('4')).json()
   const history = async () => (await old.chat()).json()
@@ -323,12 +328,12 @@ test('a dead listener needs exact human confirmation, never replay of exposed wo
   expect(plan.deliveries[0].unpolled).toBe(1)
 
   for (const token of [stale.recovery, '0'.repeat(64)]) {
-    expect((await attach('--interrupt', token)).code).toBe('assignment_changed')
+    expect((await attach(plan.revision, token)).code).toBe('assignment_changed')
     expect(await history()).toEqual(before)
     expect(fs.existsSync(out)).toBe(false)
   }
 
-  expect((await attach('--interrupt', plan.recovery)).code).toBe('attached')
+  expect((await attach(plan.revision, plan.recovery)).code).toBe('attached')
   await run('stop')
   await board.start()
   const late = ['whiteboard-ack', '--binding', old.file, '--event', events[0].id]

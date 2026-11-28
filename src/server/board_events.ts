@@ -158,19 +158,24 @@ export class BoardEvents {
     const counts = { unpolled: 0, queued: 0, received: 0, working: 0 }
     const hash = createHash('sha256')
     const pending = this.outstanding()
+    const deliveries = []
 
     for (const event of pending) {
       const { id, state } = event
       assert(state !== 'updated' && state !== 'failed', 'only unresolved deliveries are counted')
       const bucket = event.unpolled ? 'unpolled' : state
       counts[bucket]++
+
+      if (!event.unpolled) deliveries.push({ id, state })
+
       hash.update(`${id}:${bucket};`)
     }
 
     const exposed = counts.queued + counts.received + counts.working
     assert(exposed + counts.unpolled === pending.length, 'each unresolved event counts once')
     const cut = { change: this.counts.changes_count, digest: hash.digest('hex') }
-    return { counts, cut }
+    assert(deliveries.length === exposed, 'only exposed unfinished identities are reviewed')
+    return { counts, cut, deliveries }
   }
 
   // The registry rename commits the interruption and the new writer together. Until the next

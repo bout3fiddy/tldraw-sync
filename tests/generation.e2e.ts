@@ -117,7 +117,8 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
     expect(bytes()).toEqual(before_bytes)
 
     // The old edit was valid, not merely malformed. Only a deliberate new binding permits it.
-    expect(command(root, ...link, new_file).session).toBe(session)
+    expect(command(root, ...link, new_file).status).toBe('failure')
+    expect(command(root, ...link, new_file, '--binding', old_file).session).toBe(session)
     expect(command(root, ...args, new_file).code).toBe('edit_written')
     expect(command(root, 'session-create').code).toBe('session_created')
     await ipad.reload()

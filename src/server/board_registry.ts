@@ -244,7 +244,7 @@ export class BoardRegistry {
       : scoped_key(key, scope, id, owner, term?.epoch)
   }
 
-  inspect(key: string, session: string, owner: string) {
+  private inspect(key: string, session: string, owner: string) {
     const current = [...this.owners].find(([, candidate]) => candidate === owner)?.[0] ?? null
     const previous = this.owner(session)
     const leave = current === session ? null : current
@@ -263,6 +263,7 @@ export class BoardRegistry {
     const digest = createHmac('sha256', key)
     digest.update(`interrupt:${this.incarnation}:${this.registry_writes}:${plan.revision}`)
     const deliveries = []
+    const interrupted = []
     const cuts = new Map<string, HandoffCut>()
 
     for (const id of [session, plan.leave]) {
@@ -283,7 +284,12 @@ export class BoardRegistry {
         }
       }
 
-      const { counts, cut } = journal.handoff()
+      const { counts, cut, deliveries: exposed } = journal.handoff()
+
+      if (this.owner(session) !== owner) {
+        for (const event of exposed) interrupted.push({ session: id, ...event })
+      }
+
       const activity = this.listener_activity.get(id) ?? 0
       digest.update(`:${id}:${activity}:${cut.change}:${cut.digest}`)
       deliveries.push({ session: id, ...counts })
@@ -291,44 +297,51 @@ export class BoardRegistry {
       if (counts.queued + counts.received + counts.working > 0) cuts.set(id, cut)
     }
 
-    const recovery = cuts.size > 0 && this.owner(session) !== owner ? digest.digest('hex') : null
+    const revision = digest.digest('hex')
+    const recovery =
+      cuts.size > 0 && this.owner(session) !== owner
+        ? createHmac('sha256', key).update(`interrupt:${revision}`).digest('hex')
+        : null
     assert(deliveries.length === (plan.leave ? 2 : 1), 'every affected board is shown')
     assert(cuts.size <= deliveries.length, 'only inspected boards can be interrupted')
-    return { public: { ...plan, deliveries, recovery }, cuts }
+    return { public: { ...plan, revision, deliveries, recovery, interrupted }, cuts }
   }
 
   // Synchronous with inspection and confirmation in the route. Never open or create another
   // room for the displaced owner. The registry rename is the only assignment commit point.
-  attach(key: string, session: string, owner: string, confirmed: Confirmation) {
+  attach(
+    key: string,
+    session: string,
+    owner: string,
+    confirmed: Confirmation,
+    prepare?: (revision: string, token: string) => void,
+  ) {
     assert(session !== board_default_id, 'a host never claims the personal board')
-    const { revision, leave, displace } = this.inspect(key, session, owner)
+    const inspected = this.inspect_deliveries(key, session, owner)
+
+    if (!inspected) return 'damaged'
+
+    const { revision, leave, displace, recovery } = inspected.public
 
     if (confirmed.revision !== revision) return 'assignment_changed'
 
-    if ((confirmed.leave ?? null) !== leave || (confirmed.displace ?? null) !== displace) {
+    if (confirmed.leave !== leave || confirmed.displace !== displace) {
       return 'confirmation_required'
     }
 
     assert(leave !== session, 'the destination cannot also be released')
-    const previous = this.owner(session)
 
-    let cuts: ReadonlyMap<string, HandoffCut> | undefined
+    if (confirmed.interrupt === undefined) return 'confirmation_required'
 
-    if (confirmed.interrupt !== undefined) {
-      const inspected = this.inspect_deliveries(key, session, owner)
+    if (confirmed.interrupt === null && recovery !== null) return 'in_flight'
 
-      if (!inspected) return 'damaged'
+    if (confirmed.interrupt !== recovery) return 'assignment_changed'
 
-      if (!inspected.public.recovery || confirmed.interrupt !== inspected.public.recovery) {
-        return 'assignment_changed'
-      }
+    if (this.owner(session) === owner) return 'already_bound'
 
-      cuts = inspected.cuts
-    }
-
-    if (previous === owner) return 'attached'
-
-    return this.assign(session, owner, revision, leave, cuts)
+    const cuts = recovery ? inspected.cuts : undefined
+    const save = () => prepare?.(revision, scoped_key(key, 'host', session, owner, revision))
+    return this.assign(session, owner, revision, leave, cuts, save)
   }
 
   private assign(
@@ -336,7 +349,8 @@ export class BoardRegistry {
     owner: string,
     revision: string,
     leave: string | null,
-    cuts?: ReadonlyMap<string, HandoffCut>,
+    cuts: ReadonlyMap<string, HandoffCut> | undefined,
+    prepare: () => void,
   ) {
     assert(this.owner(session) !== owner, 'a new term requires a change of owner')
     assert(!cuts || cuts.size > 0, 'explicit recovery must interrupt at least one delivery')
@@ -376,6 +390,7 @@ export class BoardRegistry {
 
     owners.set(session, owner)
     assert(new Set(owners.values()).size === owners.size, 'one board per host')
+    prepare()
     this.commit(this.sessions, owners, this.pending, this.allocation, terms)
 
     this.detach(session)

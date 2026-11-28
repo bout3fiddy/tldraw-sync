@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
@@ -63,6 +64,8 @@ const upgrade = () =>
 
 export async function whiteboard(command: string, options: Options): Promise<Outcome> {
   try {
+    if (command === 'whiteboard-directives') return directives(options.binding)
+
     const versioned = ['whiteboard-link', 'whiteboard-poll'].includes(command)
 
     if (versioned && options.protocol !== protocol_text) return upgrade()
@@ -124,7 +127,13 @@ async function link(options: Options): Promise<Outcome> {
     return usage('whiteboard-link', 'This binding file belongs to another session.')
   }
 
-  const bound = await link_binding(port, existing, out, owner, generation)
+  const proof = options.binding ? binding_read(options.binding) : null
+
+  if (proof && (existing || proof.owner !== owner)) {
+    return usage('whiteboard-link', 'Use the current owner and a new private output path.')
+  }
+
+  const bound = await link_binding(port, existing, out, owner, generation, proof)
 
   if ('kind' in bound) return bound
 
@@ -161,6 +170,7 @@ async function link_binding(
   out: string,
   owner: string,
   generation: string | undefined,
+  proof: Binding | null,
 ): Promise<Binding | Outcome> {
   if (existing) {
     const route = `${whiteboard_path}binding?${board_query(existing.session)}`
@@ -193,7 +203,11 @@ async function link_binding(
     port,
     `${whiteboard_path}link`,
     JSON.stringify({ protocol: whiteboard_protocol, owner }),
-    { ...machine_headers(), ...generation_headers(generation) },
+    {
+      ...machine_headers(), ...generation_headers(generation),
+      ...(proof ? { 'x-binding-proof': `Bearer ${proof.token}`, 'x-binding-session': proof.session }
+        : {}),
+    },
   )
 
   if (response.kind !== 'answer' || response.status !== 200) return refusal(response)

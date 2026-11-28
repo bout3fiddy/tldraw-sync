@@ -1,3 +1,6 @@
+import { createHmac } from 'node:crypto'
+import { takeover_scope } from '../shared/takeover_scope'
+import { BindingArchiveFull } from './http_attach'
 import { expect, test } from 'bun:test'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -7,7 +10,7 @@ import { events_count_max, retired_message, whiteboard_protocol } from '../share
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
-import { scoped_key } from './whiteboard_keys'
+import { scoped_key, takeover_key } from './whiteboard_keys'
 
 const key = '1'.repeat(64)
 const hash = '1'.repeat(16)
@@ -66,7 +69,11 @@ test('local links require protocol 4, persist before replying and retry safely',
   await expect(link(request('link', key, fields))).rejects.toThrow(SimulatedCrash)
   expect(registry.list()).toHaveLength(1)
   const binding = await (await link(request('link', key, fields))).json()
-  expect(await (await link(request('link', key, fields))).json()).toEqual(binding)
+  expect((await link(request('link', key, fields))).status).toBe(403)
+  const reopen = request('link', key, fields)
+  reopen.headers.set('x-binding-session', binding.session)
+  reopen.headers.set('x-binding-proof', `Bearer ${binding.token}`)
+  expect(await (await link(reopen)).json()).toEqual(binding)
   expect(binding).toMatchObject({ protocol, native: true })
   registry.close()
 })
@@ -108,6 +115,63 @@ test('event authority cannot control the room; paired requests survive restart',
   reopened.close()
 })
 
+test('stage proofs bind the exact request and never return host tokens', async () => {
+  const { registry, env, session, host, pad } = await linked()
+  const origin = 'http://127.0.0.1'
+  const next = 'other-owner'
+  const scope = (action: 'inspect' | 'attach', revision = '') =>
+    createHmac('sha256', takeover_key(key, null))
+      .update(takeover_scope(action, session, next, revision))
+      .digest('hex')
+  const inspect = scope('inspect')
+  const fields = { session, owner: next, protocol }
+  const run = (
+    action: string,
+    token: string,
+    body: object,
+    local = true,
+    site = origin,
+    prepare = () => {},
+  ) =>
+    whiteboard_route(
+      request(`stage-${action}?session=${session}`, token, body, site),
+      registry,
+      session,
+      key,
+      local,
+      prepare,
+    )
+  const before = env.disk.read('sessions.registry')
+
+  for (const wrong of ['', key, pad, host, takeover_key(key, null)]) {
+    expect((await run('inspect', wrong, fields)).status).toBe(403)
+  }
+
+  expect((await run('inspect', inspect, fields, false)).status).toBe(403)
+  expect((await run('inspect', inspect, fields, true, 'http://other')).status).toBe(403)
+  expect((await run('inspect', inspect, { ...fields, owner })).status).toBe(403)
+  expect((await run('inspect', inspect, { ...fields, session: 'default' })).status).toBe(403)
+  const plan = await (await run('inspect', inspect, fields)).json()
+  const { revision, leave, displace } = plan
+  const move = { ...fields, revision, leave, displace, interrupt: null, workflow_version: 1 }
+  expect((await run('attach', inspect, move)).status).toBe(403)
+  const signed = scope('attach', revision)
+  expect((await run('attach', signed, { ...move, revision: '0'.repeat(64) })).status).toBe(403)
+  const full = () => {
+    throw new BindingArchiveFull()
+  }
+  expect((await (await run('attach', signed, move, true, origin, full)).json()).code).toBe(
+    'binding_archive_full',
+  )
+  expect(env.disk.read('sessions.registry')).toEqual(before)
+  const confirmed = await (await run('attach', signed, move)).json()
+  expect(Object.keys(confirmed).sort()).toEqual(['owner', 'revision', 'session'])
+  expect(confirmed.session === session && confirmed.revision === revision).toBe(true)
+  expect(confirmed.owner === next).toBe(true)
+  expect((await run('attach', signed, move)).status).toBe(409)
+  registry.close()
+})
+
 test('a poll before ACK fences both boards across restart', async () => {
   const { registry, env, session, pad, host, run, poll, data } = await linked()
   const second = registry.link('other')
@@ -123,16 +187,22 @@ test('a poll before ACK fences both boards across restart', async () => {
   expect((await run(request('inspect', key, fields, 'http://127.0.0.1'))).status).toBe(403)
   const plan = await (await run(inspect())).json()
   expect(plan).toMatchObject({ leave: session, displace: 'other' })
-  const confirm = ({ leave, displace, revision }: typeof plan) => ({ leave, displace, revision })
+  const confirm = ({ leave, displace, revision }: typeof plan) => ({
+    leave,
+    displace,
+    revision,
+    interrupt: null,
+    workflow_version: 1,
+  })
   const confirmed = () => request('attach', key, { ...fields, ...confirm(plan) })
   expect((await run(request('event', pad, data))).status).toBe(200)
   expect((await (await run(poll)).json()).events).toHaveLength(1)
   const before = env.disk.read('sessions.registry')
-  expect(await (await run(confirmed())).json()).toMatchObject({ code: 'event_in_flight' })
+  expect(await (await run(confirmed())).json()).toMatchObject({ code: 'assignment_changed' })
   registry.close()
   const reopened = BoardRegistry.open(env)
   const again = (req: Request) => whiteboard_route(req, reopened, session, key, true)
-  expect(await (await again(confirmed())).json()).toMatchObject({ code: 'event_in_flight' })
+  expect(await (await again(confirmed())).json()).toMatchObject({ code: 'assignment_changed' })
   const take = { session, owner: 'third', protocol }
   const second_plan = await (await again(request('inspect', key, take))).json()
   expect(
@@ -162,7 +232,7 @@ test('body reads and old credentials are fenced even when the original owner ret
   // Both handlers authorized their headers, but neither has finished reading its body.
   for (const next of ['another', owner]) {
     const plan = registry.inspect_deliveries(key, session, next)!.public
-    const confirmation = { ...plan, interrupt: plan.recovery ?? undefined }
+    const confirmation = { ...plan, interrupt: plan.recovery }
     expect(registry.attach(key, session, next, confirmation)).toBe('attached')
   }
 

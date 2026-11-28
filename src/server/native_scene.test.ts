@@ -208,6 +208,8 @@ async function tidy_edit(native: Native, request_id = 'tidy-request-1'): Promise
 test('an ordinary link is native and the older host alias reopens it', async () => {
   const native = await native_linked()
   const again = request('link', key, { owner, protocol: whiteboard_protocol, native: true })
+  again.headers.set('x-binding-session', native.session)
+  again.headers.set('x-binding-proof', `Bearer ${native.host}`)
   const relinked = await whiteboard_route(again, native.registry, 'default', key, true)
   expect(((await relinked.json()) as Json).session).toBe(native.session)
   expect(board_of(native).native).not.toBe(null)

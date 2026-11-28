@@ -1,6 +1,8 @@
 // Seed a fresh native room with one synthetic season drawing for the browser journey.
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import type { TLPage } from '@tldraw/tlschema'
+import { binding_install } from '../../src/cli/whiteboard_file'
+import path from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { BoardRegistry } from '../../src/server/board_registry'
@@ -28,12 +30,22 @@ const registry = BoardRegistry.open({
 })
 
 try {
-  machine_key(disk)
+  const key = machine_key(disk)
   const linked = registry.link('native-views-test')
 
   if (linked.kind !== 'created') throw new Error(`Fixture link failed: ${linked.kind}`)
 
   const session = linked.session.id
+
+  if (process.argv[3] === '--unmarked') {
+    const owner = 'native-views-test'
+    binding_install(path.join(root, 'old.binding'), {
+      owner,
+      session,
+      token: registry.credential(key, 'host', session, owner),
+    })
+  }
+
   const drawing = scene_controlled('0'.repeat(16), 0, session)
   const answer = answers.find((candidate) => candidate.name === process.argv[3])
 

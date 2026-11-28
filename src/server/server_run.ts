@@ -4,6 +4,8 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { binding_directory, binding_install } from '../cli/whiteboard_file'
+import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { StorageError } from './board'
@@ -12,7 +14,7 @@ import { server_start, static_files_load } from './http'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { tailnet_discovery } from './tailnet'
-import { machine_key } from './whiteboard_keys'
+import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
 
 export type ServerRunOptions = {
@@ -61,6 +63,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
       id_create: board_id_random,
     })
     key = machine_key(disk)
+    disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
   } catch (error) {
     if (!(error instanceof StorageError)) throw error
     return { kind: 'storage_damaged', message: error.message }
@@ -71,6 +74,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     server_start({
       registry,
       machine_key: key,
+      prepare_binding: binding_archive(options.data_directory),
       port: options.port,
       // All interfaces: the iPad reaches the board over the local network.
       hostname: '0.0.0.0',
@@ -98,6 +102,31 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
   }
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
+}
+
+// Retain private, immutable files across lost responses. Never recycle a pathname that an old
+// listener might reopen. Refuse overload before moving; the operator can archive obsolete files.
+const bindings_count_max = 256
+
+function binding_archive(root: string): PrepareBinding {
+  assert(path.isAbsolute(root), 'prepared bindings stay inside the private data root')
+  return (revision, binding) => {
+    assert(/^[0-9a-f]{64}$/.test(revision), 'a private file name is one exact term')
+    const file = path.join(root, 'bindings', `${revision}.json`)
+    const parent = binding_directory(file, true)
+    const entries = fs.opendirSync(parent)
+
+    try {
+      let count = 0
+      while (entries.readSync() !== null) {
+        if (++count >= bindings_count_max) throw new BindingArchiveFull()
+      }
+    } finally {
+      entries.closeSync()
+    }
+
+    binding_install(file, binding)
+  }
 }
 
 // Sixty-four random bits, so an id cannot be guessed from another or from the time.

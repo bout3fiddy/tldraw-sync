@@ -11,6 +11,7 @@ export const commands = [
   'session-create',
   'session-rename',
   'whiteboard-link',
+  'whiteboard-directives',
   'whiteboard-inspect',
   'whiteboard-attach',
   'whiteboard-poll',
@@ -44,6 +45,7 @@ Usage: tldraw-sync <command> [options]
 
 Linked whiteboards (one board per host binding):
   whiteboard-link   Start or reopen a bound board and its pairing stage
+  whiteboard-directives  Print the versioned portable workflow and argv templates
   whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
   whiteboard-attach   Attach this host to the inspected board without moving any content
   whiteboard-poll   Read outstanding durable requests once
@@ -90,33 +92,39 @@ List boards oldest first. The first one opens at / and /draw. Only the original 
 Create an empty native board. Without --name it is untitled until a person names it.`,
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
+  'whiteboard-directives': `Usage: tldraw-sync whiteboard-directives [--binding <file>] --json
+Read version 1 argv templates without accessing a board. A supplied binding fills the listen argv.
+Substitute remaining arguments without a shell.`,
   'whiteboard-inspect': `Usage: tldraw-sync whiteboard-inspect --owner <id> --target <board> --json
 Select the exact id from session-list or its local stage URL. The personal default is not linkable.
 Returns session, revision, leave (current board to release) and displace (owner to replace).
 deliveries lists {session, unpolled, queued, received, working} for the target then leave board.
-queued counts exposed queued messages only. Inspection never polls. recovery is null or a token.
+queued counts exposed queued messages only. interrupted lists their exact ids, boards and states.
+Inspection never polls. recovery is null or a token.
 Cancel here to keep both boards as they are.`,
   'whiteboard-attach': `Usage: tldraw-sync whiteboard-attach --owner <id> --target <board>
-    --revision <inspected-revision> [--leave <current-id>] [--displace <previous-owner>]
-    [--interrupt <inspected-recovery-token>] --out <new-private-file> --json
-Confirm each non-null change from whiteboard-inspect with the person first. Never reuse an old file.
+    --revision <inspected-revision> --leave <current-id|~> --displace <previous-owner|~>
+    --interrupt <inspected-recovery-token|~> --out <new-private-file> --json
+Review every consequence, including none (pass a literal '~'). Never reuse an old file.
 Already paired iPads keep their board and pairing. If not yet paired, scan the target stage QR.
 Unpolled work stays queued on its own board. A possibly delivered, unfinished request blocks a move.
-For an unreachable host, show the counts on each board and ask the person before using --interrupt.
+Only pass the recovery token if you intend to interrupt the listed deliveries on both boards.
 It marks exposed unfinished messages interrupted, without answering or replaying them.
 On assignment_changed, inspect and confirm again; never retry automatically.
-After a lost response or file error, inspect again. If already attached, recover to a fresh file.`,
+After a lost reply, check BOARD_DATA_DIR/bindings/<inspected-revision>.json with whiteboard-link.
+A prepared file is valid only if its inspected move committed. Keep it private.`,
   'whiteboard-link': `Usage: tldraw-sync whiteboard-link --protocol ${whiteboard_protocol}
     --owner <id> --out <absolute-file> --json
 Start or reopen the owner's native board. Credentials stay in the private binding file.
 An ordinary restart preserves the session and credentials; keep using that file.
-After installing a NEW generation fence, link the SAME owner to a NEW private --out path.
+For a copy or a generation refresh, prove possession: --binding <prior-file> --out <new-file>.
 Verify the session before switching pih to the new binding. Do not reuse queued edits.`,
   'whiteboard-poll': `Usage: tldraw-sync whiteboard-poll --protocol ${whiteboard_protocol}
     --binding <file> --json
 Read outstanding requests once, including received or working requests. Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
+For one event add --once --timeout-ms <1..60000>. Timeout exits 2 with listen_timeout, no ACK.
 Keep one listener per board. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
 include_sketch, and sketch_hash only for shared sketches. No stdout while idle.

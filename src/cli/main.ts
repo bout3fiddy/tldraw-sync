@@ -28,6 +28,7 @@ const string_option = { type: 'string' } as const
 const bound = { ...options_common, binding: string_option }
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
+  'whiteboard-directives': bound,
   'whiteboard-inspect': selection,
   'whiteboard-attach': {
     ...selection, revision: string_option, leave: string_option,
@@ -36,6 +37,7 @@ const options_by_command = {
   'whiteboard-link': {
     ...options_common,
     protocol: string_option,
+    binding: string_option,
     owner: string_option,
     out: string_option,
     native: { type: 'boolean' },

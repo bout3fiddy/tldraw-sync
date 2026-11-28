@@ -176,7 +176,7 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
   expect((await read(reader)).id).toBe(gap.id)
   const { session } = binding
   const plan = registry.inspect_deliveries(key, session, 'new')!.public
-  expect(registry.attach(key, session, 'new', plan)).toBe('in_flight')
+  expect(registry.attach(key, session, 'new', { ...plan, interrupt: null })).toBe('in_flight')
   const confirm = { ...plan, interrupt: plan.recovery }
   expect(registry.attach(key, session, 'new', confirm)).toBe('attached')
   const after = await send('only for the new owner')
@@ -189,6 +189,34 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
   expect(await successor.exited).toBe(0)
   expect(successor.diagnostic()).toBe('')
 }, 15_000)
+
+test('portable listen argv times out idle or emits one words-only line without more credit',
+  async () => {
+    const cmd = Bun.spawnSync([
+      process.execPath, 'src/cli/main.ts', 'whiteboard-directives', '--json',
+    ])
+    expect(cmd.exitCode).toBe(0)
+    const workflow = JSON.parse(cmd.stdout.toString())
+    expect(workflow.version).toBe(1)
+    const [bin, command, flag, file, ...args] = workflow.argv.listen
+    expect([bin, command, flag, file]).toEqual([
+      'tldraw-sync', 'whiteboard-listen', '--binding', '<private-file>',
+    ])
+    const idle = listener(binding, ['--jsonl', '--once', '--timeout-ms', '250'])
+    expect(await idle.exited).toBe(2)
+    expect(idle.diagnostic()).toBe('listen_timeout\n')
+    expect((await idle.lines.next()).done).toBe(true)
+    const first = await send('one')
+    await send('two')
+    const reader = listener(binding, args)
+    const line = await read(reader)
+    expect(line).toMatchObject({ id: first.id, include_sketch: false })
+    expect(line).not.toHaveProperty('sketch_hash')
+    expect(await reader.exited).toBe(0)
+    expect((await reader.lines.next()).done).toBe(true)
+    expect(registry.board_open(binding.session)!.events.handoff().counts)
+      .toEqual({ queued: 1, unpolled: 1, received: 0, working: 0 })
+  })
 
 test('idle listener stays connected without polling; help teaches the workflow', async () => {
   await send('leave unresolved')

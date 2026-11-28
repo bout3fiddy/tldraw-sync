@@ -209,11 +209,12 @@ test('an attach crash commits both interruptions, assignments and the writer ter
       expect(events.latest()).toMatchObject({ interrupted: true, state: 'failed' })
     }
 
-    // A lost binding response can be recovered without reallocating or rotating again.
-    const current = restored.inspect(key, target, 'first')
+    // Assignment metadata alone cannot reissue a binding after a lost response.
+    const current = restored.inspect_deliveries(key, target, 'first')!.public
     const durable = env.disk.read('sessions.registry')
     expect(current).toMatchObject({ leave: null, displace: null })
-    expect(restored.attach(key, target, 'first', current)).toBe('attached')
+    expect(restored.attach(key, target, 'first', { ...current, interrupt: null }))
+      .toBe('already_bound')
     expect(env.disk.read('sessions.registry')).toEqual(durable)
     restored.close()
   }
@@ -235,11 +236,11 @@ test('a cut survives another handoff and either outcome of the next journal writ
     const plan = reopened.inspect_deliveries(key, id, 'next')!.public
     expect(reopened.board_open(id)).toBeNull()
     const interrupt = plan.recovery
-    const other = reopened.inspect(key, id, 'other')
+    const other = reopened.inspect_deliveries(key, id, 'other')!.public
     expect(reopened.attach(key, id, 'other', { ...other, interrupt })).toBe('assignment_changed')
     expect(reopened.attach(key, id, 'next', { ...plan, interrupt })).toBe('attached')
-    const move = reopened.inspect(key, id, 'other')
-    expect(reopened.attach(key, id, 'other', move)).toBe('attached')
+    const move = reopened.inspect_deliveries(key, id, 'other')!.public
+    expect(reopened.attach(key, id, 'other', { ...move, interrupt: null })).toBe('attached')
     const disk = env.disks.get(id)!
     disk.write_fault_armed = !renamed
     disk.on_write = () => {
@@ -283,7 +284,7 @@ test('equal counts and journal revisions do not authorize different events', () 
   disk.write_atomic('events.state', other_disk.read('events.state')!)
   const fresh = reopened.inspect_deliveries(key, id, 'new')!.public
   expect(fresh.deliveries).toEqual(plan.deliveries)
-  expect(fresh.revision).toBe(plan.revision)
+  expect(fresh.revision).not.toBe(plan.revision)
   expect(reopened.attach(key, id, 'new', { ...plan, interrupt: plan.recovery })).toBe(
     'assignment_changed',
   )

@@ -28,7 +28,7 @@ import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { authorized } from './whiteboard_keys'
-import { attach_route } from './http_attach'
+import { attach_route, type PrepareBinding } from './http_attach'
 import { native_edit_route, native_revert_route, native_scene_route } from './http_native'
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 
@@ -68,6 +68,7 @@ export async function whiteboard_route(
   session: string,
   key: string | undefined,
   local: boolean,
+  prepare?: PrepareBinding,
 ): Promise<Response> {
   if (!key) return denied(request)
 
@@ -82,6 +83,17 @@ export async function whiteboard_route(
   const paired = pad_route(scoped)
 
   if (paired !== null) return paired
+
+  if (action === 'stage-inspect' || action === 'stage-attach') {
+    if (!prepare || !local || origin !== url.origin || request.method !== 'POST') {
+      return denied(request)
+    }
+
+    if (url.search !== `?session=${session}`) return denied(request)
+
+    const op = action === 'stage-inspect' ? 'inspect' : 'attach'
+    return attach_route(request, registry, key, op, prepare, session)
+  }
 
   if (!local || origin !== null) return denied(request)
 
@@ -104,7 +116,7 @@ export async function whiteboard_route(
     }
 
     if (action === 'inspect' || action === 'attach') {
-      return attach_route(request, registry, key, action)
+      return attach_route(request, registry, key, action, prepare)
     }
 
     return link_route(request, registry, key)
@@ -228,6 +240,15 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   if (typeof owner !== 'string' || !owner_pattern.test(owner)) return invalid()
 
   if (native !== undefined && typeof native !== 'boolean') return invalid()
+
+  const source = request.headers.get('x-binding-session')
+  const existing = registry.list().find(({ id }) => registry.owner(id) === owner)
+
+  if (existing || source !== null) {
+    if (existing?.id !== source || !existing || !authorized(
+      request, registry.credential(key, 'host', existing.id, owner), 'x-binding-proof',
+    )) return json_error(403, 'binding_required', 'Supply the current private binding as proof.')
+  }
 
   const result = registry.link(owner)
 

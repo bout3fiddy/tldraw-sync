@@ -152,7 +152,20 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       await expect(shape(ipad, 'note')).toBeVisible()
       await labels.press('Space')
       await expect(shape(ipad, 'note')).toHaveCount(0)
-      await radio(ipad, 'WINTER').press('Home')
+
+      // The destination must own focus before the next key, even in the same frame.
+      const moved_focus = await radio(ipad, 'WINTER').evaluate((winter) => {
+        winter.focus()
+        winter.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Home',
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+        return document.activeElement?.getAttribute('data-value')
+      })
+      expect(moved_focus).toBe('summer')
       await close_views(ipad)
       await ipad.setViewportSize(ipad_portrait)
       await view_is(ipad, summer)
