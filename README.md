@@ -35,9 +35,6 @@ again and leave that page open. Every board has one shared drawing. You and the 
 shapes, and one tap on Undo can take back an agent edit. A linked session keeps its existing board
 and private binding.
 
-Use a native-capable pih host (whiteboard protocol 4). Words alone do not share your drawing. A host
-that expects a separate Agent canvas needs updating; this board does not convert legacy storage.
-
 ## Privacy
 
 The board runs on your Mac and doesn't call a model. It serves plain HTTP with no password, so use
