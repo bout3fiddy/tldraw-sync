@@ -23,7 +23,10 @@ let server: ReturnType<typeof server_start>
 let origin: string
 
 beforeAll(() => {
-  fs.writeFileSync(path.join(directory, 'index.html'), '<!doctype html><title>Board</title>')
+  fs.writeFileSync(
+    path.join(directory, 'index.html'),
+    '<!doctype html><html><title>Board</title></html>',
+  )
   fs.mkdirSync(path.join(directory, 'assets'))
   fs.writeFileSync(path.join(directory, 'assets', 'app.js'), 'export {}')
   fs.writeFileSync(path.join(os.tmpdir(), 'board-secret.txt'), 'secret')
@@ -63,7 +66,7 @@ test('an empty board has no image, and says so', async () => {
 test('a drawn shape reaches the board, and the image follows the document', async () => {
   await test_pen_draw(server.port as number, 'shape:test', () => board.shapes().length > 0)
   expect(board.shapes().map((shape) => shape.id)).toEqual(['shape:test'])
-  const shapes = await (await fetch(`${origin}/api/drawing.json`)).json() as Array<{ id: string }>
+  const shapes = (await (await fetch(`${origin}/api/drawing.json`)).json()) as Array<{ id: string }>
   expect(shapes.map((shape) => shape.id)).toEqual(['shape:test'])
 
   // No stage is connected, so nothing can render the new shape: the fetch fails at once.
@@ -106,9 +109,10 @@ test('both pages are the built client, and only built files are served', async (
   for (const page of ['/', '/draw']) {
     const response = await fetch(`${origin}${page}`)
     expect(response.status).toBe(200)
-    expect(response.headers.get('cache-control')).toBe('no-cache')
+    expect(response.headers.get('cache-control')).toBe('no-store')
     expect(await response.text()).toContain('<title>Board</title>')
   }
+
   const asset = await fetch(`${origin}/assets/app.js`)
   expect(asset.headers.get('cache-control')).toContain('immutable')
 
@@ -120,9 +124,9 @@ test('both pages are the built client, and only built files are served', async (
 })
 
 test('the pairing and status endpoints describe the board', async () => {
-  const pairing = await (await fetch(`${origin}/api/pairing`)).json() as { url: string }
+  const pairing = (await (await fetch(`${origin}/api/pairing`)).json()) as { url: string }
   expect(pairing.url).toBe('http://test.local:5173/draw')
-  const status = await (await fetch(`${origin}/api/status`)).json() as Record<string, unknown>
+  const status = (await (await fetch(`${origin}/api/status`)).json()) as Record<string, unknown>
   expect(status.app).toBe('tldraw-sync')
   expect(status.pid).toBe(process.pid)
   expect(status.port).toBe(server.port)

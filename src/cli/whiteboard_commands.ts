@@ -22,18 +22,16 @@ import {
 } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
 import { browser_open } from './board_process'
-import { canvas_preview, canvas_publish, canvas_snapshot } from './canvas_commands'
 import { native_edit, native_scene } from './native_commands'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
-import { native_route_scene } from '../shared/native_scene'
 
 export type BoardFlags = Partial<
   Record<
-    'protocol' | 'owner' | 'event' | 'message' | 'state' | 'binding' | 'layer' | 'source',
+    'protocol' | 'owner' | 'event' | 'message' | 'state' | 'binding',
     string
   >
 >
@@ -51,9 +49,6 @@ const upgrade = () =>
     action: 'ask_human',
     message: `Upgrade the CLI and daemon, restart safely and use --protocol ${protocol_text}.`,
   })
-
-// The commands that work on the Agent canvas of a bound board.
-const canvas_commands = ['whiteboard-snapshot', 'whiteboard-preview', 'whiteboard-publish']
 
 export async function whiteboard(command: string, options: Options): Promise<Outcome> {
   try {
@@ -75,33 +70,6 @@ export async function whiteboard(command: string, options: Options): Promise<Out
       return command === 'whiteboard-scene'
         ? await native_scene(port, binding, options)
         : await native_edit(port, binding, options)
-    }
-
-    if (canvas_commands.includes(command)) {
-      const layer = options.layer ?? 'canvas'
-
-      // There is one Agent canvas. The name is accepted where an earlier host still gives it.
-      if (layer !== 'canvas') {
-        return usage(command, 'There is one Agent canvas: leave --layer out.')
-      }
-
-      if (command !== 'whiteboard-snapshot' && (!options.file || options.file === '-')) {
-        return usage(command, 'Name the scene file with --file <path>.')
-      }
-
-      // A bad binding must not launch a stage or read a file, even for an empty board.
-      const access = await delivery('whiteboard-poll', binding, options)
-
-      if (access.kind === 'failure') return access
-
-      const scope = { binding, file: options.binding }
-      const bound = { ...options, session: binding.session }
-
-      if (command === 'whiteboard-snapshot') return await canvas_snapshot(bound, scope)
-
-      return command === 'whiteboard-preview'
-        ? await canvas_preview(bound, scope)
-        : await canvas_publish(bound, scope)
     }
 
     return await delivery(command, binding, options)
@@ -141,8 +109,7 @@ async function link(options: Options): Promise<Outcome> {
     return usage('whiteboard-link', 'This binding file belongs to another session.')
   }
 
-  const native = options.native === true || generation !== undefined
-  const bound = await link_binding(port, existing, out, owner, native, generation)
+  const bound = await link_binding(port, existing, out, owner, generation)
 
   if ('kind' in bound) return bound
 
@@ -169,7 +136,7 @@ async function link(options: Options): Promise<Outcome> {
     stage_url,
     binding_file: out,
     protocol: whiteboard_protocol,
-    native,
+    native: true,
   })
 }
 
@@ -178,7 +145,6 @@ async function link_binding(
   existing: Binding | null,
   out: string,
   owner: string,
-  native: boolean,
   generation: string | undefined,
 ): Promise<Binding | Outcome> {
   if (existing) {
@@ -194,18 +160,14 @@ async function link_binding(
 
     if (existing.generation !== generation) return upgrade()
 
-    if (!native || generation) return existing
-
-    // A native link never adopts a board with an Agent canvas.
-    const scene = `${whiteboard_path}${native_route_scene}?${board_query(existing.session)}`
-    const read = await api_request(port, scene, null, binding_headers(existing))
-    return read.kind === 'answer' && read.status === 200 ? existing : refusal(read)
+    // Discovery established the native-only contract. Validate the binding without reading ink.
+    return existing
   }
 
   const response = await api_request(
     port,
     `${whiteboard_path}link`,
-    JSON.stringify({ protocol: whiteboard_protocol, owner, ...(native ? { native } : {}) }),
+    JSON.stringify({ protocol: whiteboard_protocol, owner }),
     { ...machine_headers(), ...generation_headers(generation) },
   )
 
@@ -219,7 +181,7 @@ async function link_binding(
     return refusal({ kind: 'unreachable' })
   }
 
-  if (native && response.body.native !== true) return invalid_reply()
+  if (response.body.native !== true) return invalid_reply()
 
   if (response.body.generation !== generation) return invalid_reply()
 

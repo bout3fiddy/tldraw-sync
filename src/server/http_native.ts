@@ -13,24 +13,16 @@ import {
 import { whiteboard_protocol } from '../shared/whiteboard'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_read, json_error, lookup_error } from './http_canvas'
+import { body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_plan'
 import type { NativeOutcome } from './native_scene'
 
 const edit_fields = ['request_id', 'base_sequence', 'adds', 'updates', 'deletes']
 
-export const native_only = () =>
-  json_error(409, 'native_board', 'This board is native: edit its scene instead of publishing.')
-
-const not_native = () =>
-  json_error(409, 'not_native', 'This board has an Agent canvas. Publish a scene to it instead.')
-
 export function native_scene_route(board: Board): Response {
-  if (board.native === null) return not_native()
-
   const scene = board.native.scene_read()
-  assert(scene.base_sequence >= 1, 'a base sequence starts at one')
+  assert(scene.base_sequence === board.native.revision + 1, 'hashes and base describe one read')
   return json_no_store({
     protocol: whiteboard_protocol,
     session: board.session,
@@ -39,12 +31,14 @@ export function native_scene_route(board: Board): Response {
   })
 }
 
-export async function native_edit_route(request: Request, board: Board): Promise<Response> {
+export async function native_edit_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+): Promise<Response> {
   const body = await body_read(request, native_edit_bytes_max)
 
   if (!body.ok) return body.response
-
-  if (board.native === null) return not_native()
 
   const value = body.value as Record<string, unknown> | null
 
@@ -72,7 +66,14 @@ export async function native_edit_route(request: Request, board: Board): Promise
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
   const edit = { request_id, base_sequence, request: parsed.request }
-  return outcome_response(board.session, await board.native.edit(edit))
+
+  // Resolve the authorized identity after the await, never write to a deleted or evicted room.
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  assert(lookup.board.session === session, 'the edit targets the authenticated room')
+  return outcome_response(session, await lookup.board.native.edit(edit))
 }
 
 export async function native_revert_route(
@@ -94,8 +95,6 @@ export async function native_revert_route(
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
-
-  if (lookup.board.native === null) return not_native()
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')
   return outcome_response(session, await lookup.board.native.revert(value.sequence as number))

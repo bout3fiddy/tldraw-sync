@@ -33,17 +33,12 @@ export type Options = BoardFlags & {
   readonly port: number | null
   readonly no_open: boolean
   readonly out: string | null
-  // The canvas commands: a scene file, and revisions for compare-and-swap and restore.
   readonly file: string | null
-  readonly base_revision: number | null
-  readonly revision: number | null
   // The board session a command is about: null to resolve home once. A name for a board.
   readonly session: string | null
   readonly name: string | null
   // Whether a person is reading: only then is the QR code worth printing.
   readonly terminal: boolean
-  // A link that makes a native board: one shared scene the agent edits in place.
-  readonly native?: boolean
 }
 
 // A running board, and the status of the one board session a command is about.
@@ -106,6 +101,12 @@ export function session_unknown(session: string): Outcome {
     { action: 'run', command: command_session_list })
 }
 
+export function daemon_upgrade(): Outcome {
+  return failure('upgrade_required', 'The running daemon cannot guarantee native boards.', {
+    action: 'ask_human', message: 'Stop the old daemon and start the matching CLI and server.',
+  })
+}
+
 export async function start(options: Options): Promise<Outcome> {
   const directory = data_directory()
   let found = await board_find(directory)
@@ -113,6 +114,7 @@ export async function start(options: Options): Promise<Outcome> {
   if (found.kind === 'not_responding') found = await running_wait(directory, null)
   if (found.kind === 'not_responding') return not_running(found)
   if (found.kind === 'running') {
+    if (found.status.native_only !== true) return daemon_upgrade()
     if (options.port !== null && options.port !== found.status.port) {
       return failure('running_on_other_port',
         `The board is already running on port ${found.status.port}.`,
@@ -230,16 +232,10 @@ export async function status(options: Options): Promise<Outcome> {
     `  Draw      ${board.draw_url}  ${board.pen_connected ? 'iPad connected' : 'no iPad'}`,
     `  Present   ${board.stage_url}  ${board.stage_connected ? 'open' : 'not open'}`,
     `  Drawing   ${board.shapes_count} ${board.shapes_count === 1 ? 'shape' : 'shapes'}`,
-    `  Canvas    ${cleaned_text(board)}`,
+    `  Agent edits    Revision ${board.agent_revision}`,
   ].join('\n')
   const { app: _, ...data } = board
   return success('running', human, board.draw_url, data)
-}
-
-function cleaned_text(board: BoardStatus): string {
-  if (board.cleaned_revision === 0) return 'none'
-  const stale = board.cleaned_stale ? ', the sketch changed since' : ''
-  return `revision ${board.cleaned_revision}${stale}`
 }
 
 export async function stop(): Promise<Outcome> {

@@ -93,7 +93,7 @@ function stage_fixture(hostname: string, tailnet_address: () => Promise<string |
     port: 0,
     pairing: pairing_create('mac.local', 5173),
     machine_key: '01'.repeat(32),
-    static_files: new Map([['/index.html', 'unused']]),
+    static_files: new Map([['/index.html', `${import.meta.dir}/../../index.html`]]),
     on_fatal: (error) => {
       throw error
     },

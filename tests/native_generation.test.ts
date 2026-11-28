@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Board } from '../src/server/board'
 import { BoardRegistry } from '../src/server/board_registry'
 import { disk_open, session_storage } from '../src/server/storage'
 import { machine_key } from '../src/server/whiteboard_keys'
@@ -18,10 +17,9 @@ function fixture(run: (root: string, env: ReturnType<typeof environment>, id: st
 
   try {
     const env = environment(root)
-    machine_key(env.disk)
-    Board.initialize_native(env.disk, env.id_create(), env.id_create())
     const prior = BoardRegistry.open(env)
-    const link = prior.link('host-one', true)
+    machine_key(env.disk)
+    const link = prior.link('host-one')
 
     if (link.kind !== 'created') throw Error(link.kind)
 
@@ -43,6 +41,36 @@ function environment(root: string) {
     id_create: () => (++serial).toString(16).padStart(16, '0'),
   }
 }
+
+test('unmarked default, ordinary create and link have durable native rooms after restart', () => {
+  fixture((root, env, id) => {
+    fs.unlinkSync(path.join(root, 'native.generation'))
+    const archive = Buffer.from('historical Agent canvas: never interpreted or rewritten')
+    env.disk_board(id).write_atomic('agent_canvas.archive', archive)
+    const registry = BoardRegistry.open(env)
+    expect(registry.generation).toBeNull()
+    expect(registry.link('host-one')).toMatchObject({ session: { id } })
+    const created = registry.create(null)
+
+    if (created.kind !== 'created') throw Error(created.kind)
+
+    registry.close()
+
+    const reopened = BoardRegistry.open(env)
+
+    for (const session of ['default', id, created.session.id]) {
+      const room = reopened.board(session)
+
+      if (room.kind !== 'board') throw Error(room.kind)
+
+      expect(room.board.native?.scene_read().records.some((r) => r.typeName === 'page')).toBe(true)
+    }
+
+    reopened.close()
+    expect(Buffer.from(env.disk_board(id).read('agent_canvas.archive')!)).toEqual(archive)
+    expect(env.disk.read('native.generation')).toBeNull()
+  })
+})
 
 test('adopting native journals keeps the owner, keys, names, allocation and both journals', () => {
   fixture((root, env, id) => {
@@ -87,8 +115,16 @@ for (const file of ['native.journal', 'board.snapshot', 'cleaned.state'] as cons
       if (file === 'cleaned.state') fs.writeFileSync(board_file, 'legacy')
       else fs.unlinkSync(board_file)
 
-      const saved = () => [env.disk.read('sessions.registry'), env.disk.read('board.snapshot')]
+      const saved = () => [
+        env.disk.read('sessions.registry'),
+        env.disk.read('board.snapshot'),
+        env.disk.read('whiteboard.key'),
+        env.disk_board(id).read(file),
+      ]
       const before = saved()
+      expect(() => BoardRegistry.open(env)).toThrow()
+      expect(saved()).toEqual(before)
+      fs.unlinkSync(path.join(root, 'native.generation'))
       expect(() => BoardRegistry.open(env)).toThrow()
       expect(saved()).toEqual(before)
     })

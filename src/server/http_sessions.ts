@@ -10,7 +10,7 @@ import {
   session_request_size_bytes_max,
 } from '../shared/constants'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error, lookup_error } from './http_canvas'
+import { body_discard, body_read, json_error, lookup_error } from './http_body'
 
 const name_problem = `Send a name of 1 to ${board_name_length_max} characters on one line.`
 
@@ -116,6 +116,8 @@ export async function session_delete_route(request: Request, registry: BoardRegi
   const result = registry.remove(id)
 
   if (result === 'not_found') return lookup_error({ kind: 'not_found' })
+
+  if (result === 'busy') return json_error(409, 'board_busy', 'An edit is in progress. Retry.')
 
   assert(result === 'removed', 'cleanup completed before the acknowledgement')
   assert(registry.board_open(id) === null, 'the deleted room is closed')

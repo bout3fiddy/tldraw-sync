@@ -31,9 +31,12 @@ Any agent that can run commands can look at the drawing: ask it to read `tldraw-
 will fetch a PNG when you mention your sketch.
 
 To chat on the board, run `/start_whiteboard` in a pih session, scan the QR code on the Mac page
-again and leave that page open. In a new session this makes a native board, where you and the agent
-edit the same shapes and the iPad's Undo takes back an agent edit. A session that is already linked
-keeps the board it has.
+again and leave that page open. Every board has one shared drawing. You and the agent edit the same
+shapes, and one tap on Undo can take back an agent edit. A linked session keeps its existing board
+and private binding.
+
+Use a native-capable pih host (whiteboard protocol 4). Words alone do not share your drawing. A host
+that expects a separate Agent canvas needs updating; this board does not convert legacy storage.
 
 ## Privacy
 

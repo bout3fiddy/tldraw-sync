@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
 import type { ChatItem } from '../shared/board_chat'
-import { cleaned_poll_interval_ms } from '../shared/constants'
+import { chat_poll_interval_ms } from '../shared/constants'
 import {
   chat_fetch,
   draft_empty,
@@ -60,7 +60,7 @@ export function use_chat(session: string, token: string | null): Chat {
       void poll().finally(() => {
         flying = false
 
-        if (!stopped) timer = window.setTimeout(run, cleaned_poll_interval_ms)
+        if (!stopped) timer = window.setTimeout(run, chat_poll_interval_ms)
       })
     }
     const poll = async (): Promise<void> => {

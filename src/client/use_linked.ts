@@ -1,7 +1,7 @@
 // One bounded status request at a time. Losing the connection preserves the last known state.
 import { useEffect, useState } from 'react'
 import { board_query } from '../shared/board_session'
-import { cleaned_poll_interval_ms, path_status } from '../shared/constants'
+import { chat_poll_interval_ms, path_status } from '../shared/constants'
 
 const request_timeout_ms = 5000
 
@@ -27,7 +27,7 @@ export function use_linked(session: string): boolean {
         // Retry at the ordinary polling interval when the Mac is back.
       }
 
-      if (!stopped) timer = window.setTimeout(() => void poll(), cleaned_poll_interval_ms)
+      if (!stopped) timer = window.setTimeout(() => void poll(), chat_poll_interval_ms)
     }
     void poll()
     return () => {

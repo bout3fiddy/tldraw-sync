@@ -3,7 +3,6 @@ import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } fro
 import type { TLPage } from '@tldraw/tlschema'
 import { mkdirSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { Board } from '../../src/server/board'
 import { BoardRegistry } from '../../src/server/board_registry'
 import { scene_parse } from '../../src/server/scene_proposal'
 import { scene_records } from '../../src/server/scene_records'
@@ -21,7 +20,6 @@ if (!root) throw new Error('Expected a new fixture directory.')
 mkdirSync(root, { mode: 0o700 })
 const storage = session_storage(root)
 const disk = disk_open(root)
-Board.initialize_native(disk, 'fixture-epoch', 'fixture001')
 const registry = BoardRegistry.open({
   disk,
   ...storage,
@@ -31,7 +29,7 @@ const registry = BoardRegistry.open({
 
 try {
   machine_key(disk)
-  const linked = registry.link('native-views-test', true)
+  const linked = registry.link('native-views-test')
 
   if (linked.kind !== 'created') throw new Error(`Fixture link failed: ${linked.kind}`)
 

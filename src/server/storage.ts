@@ -16,7 +16,7 @@ export type Disk = {
 // and a directory of its own for every other board session. The registry of sessions lives
 // only in the data directory. The archives are canvases saved in retired formats, kept as
 // they were when the board moved on from them. `agent_canvas.archive` is the Agent canvas of a
-// board rehearsed as native (`native_rehearsal.ts`), byte for byte, and is never read back.
+// converted board, preserved byte for byte. The native server never opens it.
 export const board_file_names = [
   'board.snapshot', 'drawing.image', 'drawing.frame', 'cleaned.state', 'ideas.state',
   'events.state', 'interpretation.archive', 'ideas.archive', 'canvas.archive', 'native.journal',

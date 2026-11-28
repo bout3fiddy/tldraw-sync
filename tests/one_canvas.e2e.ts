@@ -5,7 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { command } from './whiteboard_board'
 
-test('both roles refuse unmarked boards before connecting or writing', async ({ page }) => {
+test('both roles refuse unsupported servers before connecting or writing', async ({
+  page,
+}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unsupported-board-'))
   const side_effects: string[] = []
   page.on('websocket', () => side_effects.push('sync'))
@@ -16,6 +18,14 @@ test('both roles refuse unmarked boards before connecting or writing', async ({ 
   try {
     expect(command(root, 'start', '--no-open').status).toBe('success')
     const before = command(root, 'status')
+
+    // Model a prior unmarked daemon serving the same client without a native guarantee.
+    await page.route('**/s/default{,/draw}', async (route) => {
+      const response = await route.fetch()
+      const html = await response.text()
+      expect(html).toContain('data-board-native="true"')
+      await route.fulfill({ response, body: html.replace('data-board-native="true"', '') })
+    })
 
     for (const suffix of ['', '/draw']) {
       await page.goto(`${new URL(before.stage_url).origin}/s/default${suffix}`)

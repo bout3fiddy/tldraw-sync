@@ -107,11 +107,12 @@ afterEach(() => {
   for (const registry of registries.splice(0)) registry.destroy()
 })
 
-async function native_linked(is_native = true, name = owner): Promise<Native> {
+async function native_linked(name = owner): Promise<Native> {
   const env = registry_environment_simulated(new VirtualTime())
   const registry = BoardRegistry.open(env)
   registries.push(registry)
-  const fields = { owner: name, protocol: whiteboard_protocol, native: is_native }
+  env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const fields = { owner: name, protocol: whiteboard_protocol }
   const response = await whiteboard_route(
     request('link', key, fields),
     registry,
@@ -120,7 +121,7 @@ async function native_linked(is_native = true, name = owner): Promise<Native> {
     true,
   )
   const binding = (await response.json()) as Json
-  expect(binding.native).toBe(is_native)
+  expect(binding.native).toBe(true)
   const session = String(binding.session)
   const pad = scoped_key(key, 'event', session, name)
   const native: Native = { env, registry, session, host: String(binding.token), pad, run: null! }
@@ -204,31 +205,27 @@ async function tidy_edit(native: Native, request_id = 'tidy-request-1'): Promise
   }
 }
 
-test('a native link makes a new native board, never adopting an Agent canvas', async () => {
-  const native = await native_linked(true)
+test('an ordinary link is native and the older host alias reopens it', async () => {
+  const native = await native_linked()
   const again = request('link', key, { owner, protocol: whiteboard_protocol, native: true })
   const relinked = await whiteboard_route(again, native.registry, 'default', key, true)
   expect(((await relinked.json()) as Json).session).toBe(native.session)
   expect(board_of(native).native).not.toBe(null)
 
-  // A native board has no Agent canvas to publish to.
-  const publish = await native.run(request('publish', native.host, { elements: [] }))
-  expect(((await publish.json()) as Json).code).toBe('native_board')
+  for (const retired of ['publish', 'preview', 'snapshot', 'preview-image']) {
+    const body = retired === 'publish' || retired === 'preview' ? {} : undefined
+    expect((await native.run(request(retired, native.host, body))).status).toBe(404)
+  }
+})
 
-  // An owner whose board has an Agent canvas keeps it; a native link is refused, unchanged.
-  const legacy = await native_linked(false, 'legacy-owner')
-  const native_link = request('link', key, {
-    owner: 'legacy-owner',
-    protocol: whiteboard_protocol,
-    native: true,
-  })
-  const refused = await whiteboard_route(native_link, legacy.registry, 'default', key, true)
-  expect([refused.status, ((await refused.json()) as Json).code]).toEqual([409, 'not_native'])
-  expect(board_of(legacy).native).toBe(null)
-  const read = await legacy.run(
-    request('native/scene', legacy.host, undefined, undefined, 'legacy-owner'),
-  )
-  expect(((await read.json()) as Json).code).toBe('not_native')
+test('a host edit awaiting its body cannot write a deleted room', async () => {
+  const native = await native_linked()
+  const add = stroke('shape:new-box', rough_points)
+  const edit = { base_sequence: 1, adds: [add], updates: [], deletes: [], request_id: 'late_edit' }
+  const waiting = native.run(request('native/edit', native.host, edit))
+  expect(native.registry.remove(native.session)).toBe('removed')
+  expect((await waiting).status).toBe(404)
+  expect(native.env.disk_exists(native.session)).toBe(false)
 })
 
 test('the iPad takes an agent tidy of its own stroke back exactly, and only it can', async () => {

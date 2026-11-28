@@ -8,7 +8,7 @@ import { whiteboard_protocol } from '../src/shared/whiteboard'
 // whiteboards does. There is deliberately no issuing key. The CLI must explain the upgrade
 // before trying to open one or starting another daemon. A daemon one protocol behind is told
 // the same.
-for (const advertised of [undefined, whiteboard_protocol - 1]) {
+for (const advertised of [undefined, whiteboard_protocol - 1, whiteboard_protocol]) {
   const title = `link detects a live daemon on protocol ${advertised} before touching credentials`
   test(
     title,
@@ -68,6 +68,17 @@ for (const advertised of [undefined, whiteboard_protocol - 1]) {
         const result = JSON.parse(await new Response(child.stdout).text())
         expect(await child.exited).not.toBe(0)
         expect(result).toMatchObject({ status: 'failure', code: 'upgrade_required' })
+        const create = Bun.spawn(
+          [process.execPath, 'src/cli/main.ts', 'session-create', '--json'],
+          {
+            env: { ...process.env, BOARD_DATA_DIR: dir },
+            stdout: 'pipe',
+            timeout: 8000,
+          },
+        )
+        const answer = JSON.parse(await new Response(create.stdout).text())
+        expect(await create.exited).not.toBe(0)
+        expect(answer.code).toBe('upgrade_required')
         expect(paths.length).toBeGreaterThan(0)
         expect(new Set(paths)).toEqual(new Set(['/api/status']))
 

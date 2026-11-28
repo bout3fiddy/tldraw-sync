@@ -14,19 +14,6 @@ export const path_drawing_json = '/api/drawing.json'
 export const path_pairing = '/api/pairing'
 export const path_status = '/api/status'
 
-// The Agent canvas as pages read it, and the restore of an earlier revision.
-export const path_cleaned_json = '/api/cleaned.json'
-export const path_cleaned_status = '/api/cleaned/status'
-export const path_cleaned_restore = '/api/cleaned/restore'
-
-// The Agent canvas for a page that shows its controls: the records of one view state, the
-// controls, and what a tap on a shape sets. `?state=` is a JSON object of control values.
-export const path_cleaned_view = '/api/cleaned/view.json'
-
-// A draft waiting to be rendered, and its rendering. Only the Mac's own stage uses these.
-export const path_preview_json = '/api/preview.json'
-export const path_preview_png = '/api/preview.png'
-
 // Board management routes. Board-scoped requests name their stable id with `?session=<id>`.
 export const path_sessions = '/api/sessions'
 export const path_sessions_rename = '/api/sessions/rename'
@@ -141,19 +128,12 @@ export const scene_control_options_count_max = 12
 export const scene_control_label_length_max = 60
 export const scene_conditions_count_max = 4
 
-// A view state names one value for each control: a small JSON object in a query parameter.
-export const view_state_size_bytes_max = 1024
-
 // The scene of an interactive revision, as a page that projects its own views reads it once:
 // the agent's elements, up to a proposal's size, and the strokes the board copied into them,
 // up to the canvas's pen samples. A larger scene is not offered, and the page shows the view
 // at rest. A whole view response, its records with the scene, is read up to the second bound.
 export const interactive_scene_size_bytes_max = 8 * 1024 * 1024
 export const interactive_view_size_bytes_max = 16 * 1024 * 1024
-
-// The query parameter that asks a view for its scene, and how often a page tries to load it.
-export const interactive_param = 'interactive'
-export const interactive_attempts_count_max = 3
 
 // Pen samples one canvas keeps, across the strokes copied from the sketch and the agent's own:
 // about 2 MB of saved strokes a revision, so the retained history, nine revisions at most,
@@ -164,26 +144,8 @@ export const ink_points_count_max = 64_000
 // a shape for each copied stroke.
 export const canvas_records_count_max = proposal_shapes_count_max * 3 + scene_stroke_ids_count_max
 
-// One draft at a time waits for the stage to render it. The stage asks this often, and a
-// preview request waits this long for the image before it says the stage is slow.
-export const preview_poll_interval_ms = 500
-export const preview_wait_ms_max = 4000
-export const preview_attempts_count_max = 5
-
-// Stroke summaries in a cleanup snapshot: ids and bounds, not every pen sample.
-export const stroke_summaries_count_max = 2000
-
-// Prior cleaned revisions kept for an explicit restore. Older ones are dropped.
-export const cleaned_history_count_max = 8
-
-// A restore request names two revisions; anything larger is not a restore.
-export const restore_request_size_bytes_max = 1024
-
-// How often a page asks whether the cleaned diagram changed or went stale.
-export const cleaned_poll_interval_ms = 1500
-
-// A snapshot retries when the sketch changes between its image and its records.
-export const snapshot_attempts_count_max = 4
+// How often a page refreshes durable chat and checks whether it is linked.
+export const chat_poll_interval_ms = 1500
 
 export const document_hash_length = 16
 export const document_hash_pattern = /^[0-9a-f]{16}$/
@@ -197,8 +159,7 @@ assert(scene_depth_max < proposal_shapes_count_max, 'nesting is bounded by the e
 assert(scene_path_points_count_max >= 2, 'a path joins at least two points')
 assert(ink_points_count_max > 0, 'a canvas keeps some pen samples')
 assert(canvas_records_count_max <= 8192, 'one canvas stays quick to validate and save')
-assert(preview_poll_interval_ms < preview_wait_ms_max, 'the stage asks while a preview waits')
-assert(cleaned_poll_interval_ms >= poll_interval_ms, 'pages poll no faster than the command')
+assert(chat_poll_interval_ms >= poll_interval_ms, 'pages poll no faster than the command')
 assert(board_title_length_max <= board_name_length_max, 'a title fits a name')
 assert(scene_control_options_count_max >= 2, 'a control chooses between at least two values')
 assert(

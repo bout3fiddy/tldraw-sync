@@ -105,13 +105,10 @@ export class NativeScene {
     assert(disk.read(journal_file) !== null, 'the native journal was saved')
   }
 
-  // Null for a board without a journal. A pending revision left by a crash is settled from the
-  // room as it was saved, before anyone can connect.
+  // Settle a pending revision left by a crash before anyone connects.
   static open(
-    disk: Disk, room: Room, room_save: () => void, journal: RevisionJournal | null,
-  ): NativeScene | null {
-    if (journal === null) return null
-
+    disk: Disk, room: Room, room_save: () => void, journal: RevisionJournal,
+  ): NativeScene {
     const scene = new NativeScene(disk, room, journal, room_save)
     const problem = journal.pending === null ? null : scene.recover()
 
@@ -119,6 +116,17 @@ export class NativeScene {
 
     assert(scene.journal.pending === null, 'an opened native scene has nothing pending')
     return scene
+  }
+
+  idle(): boolean {
+    assert(this.queued >= 0 && this.queued <= writes_queued_max, 'outstanding writes are bounded')
+    return this.queued === 0
+  }
+
+  get revision(): number {
+    const sequence = this.journal.sequence_next - 1
+    assert(Number.isSafeInteger(sequence) && sequence >= 0, 'revision is an exact edit count')
+    return sequence
   }
 
   scene_read(): NativeSceneRead {

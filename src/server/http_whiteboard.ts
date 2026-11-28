@@ -1,11 +1,11 @@
 // The routes of a linked board. An iPad paired by the stage QR may send a request and read the
 // board's chat, and nothing else. The Mac stage, on this machine, is handed the same pairing.
 // The host, on this machine and holding the board's own token, may poll, acknowledge, read a
-// snapshot, have a draft rendered and publish. Every body is untrusted and bounded.
+// native scene and submit an edit. Every body is untrusted and bounded.
 
 import { assert } from '../shared/assert'
 import { chat_item, type ChatResponse } from '../shared/board_chat'
-import { document_hash_pattern, proposal_size_bytes_max } from '../shared/constants'
+import { document_hash_pattern } from '../shared/constants'
 import {
   credential_pattern,
   event_kind_retired,
@@ -25,27 +25,11 @@ import {
 } from '../shared/whiteboard'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import {
-  body_discard,
-  body_read,
-  json_error,
-  lookup_error,
-  preview_response,
-  publish_response,
-  view_state_param,
-} from './http_canvas'
+import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { authorized, scoped_key } from './whiteboard_keys'
-import {
-  native_edit_route,
-  native_only,
-  native_revert_route,
-  native_scene_route,
-} from './http_native'
+import { native_edit_route, native_revert_route, native_scene_route } from './http_native'
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
-
-export const header_preview_id = 'x-preview-id'
-const preview_id_pattern = /^[0-9a-f-]{36}$/
 
 // An answer of 4000 code points, escaped as JSON by any host, with the fields around it.
 const ack_body_bytes_max = 64 * 1024
@@ -127,38 +111,25 @@ export async function whiteboard_route(
   )
     return denied(request)
 
-  const lookup = registry.board(session)
-
-  if (lookup.kind !== 'board') return lookup_error(lookup)
-
-  assert(lookup.board.session === session, 'a host never crosses an owner boundary')
-
-  if (action === 'poll' && request.method === 'GET') return poll_route(url, lookup.board, owner)
+  if (action === native_route_edit && request.method === 'POST') {
+    return native_edit_route(request, registry, session)
+  }
 
   if (action === 'ack' && request.method === 'POST') return ack_route(request, registry, session)
 
-  return (
-    native_host_route(request, action, lookup.board) ??
-    canvas_route(request, url, registry, session, action)
-  )
-}
+  if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {
+    const lookup = registry.board(session)
 
-// What the host does with a native board's shared scene. Null is any other route.
-function native_host_route(request: Request, action: string, board: Board) {
-  assert(action.length <= request.url.length, 'an action is part of its address')
+    if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  if (action === native_route_scene && request.method === 'GET') return native_scene_route(board)
-
-  if (action === native_route_edit && request.method === 'POST') {
-    return native_edit_route(request, board)
+    assert(lookup.board.session === session, 'a host never crosses an owner boundary')
+    return action === 'poll'
+      ? poll_route(url, lookup.board, owner)
+      : native_scene_route(lookup.board)
   }
 
-  // A native board has no Agent canvas to publish to or draft on.
-  if (board.native !== null && (action === 'publish' || action === 'preview')) {
-    return body_discard(request).then(native_only)
-  }
-
-  return null
+  await body_discard(request)
+  return json_error(404, 'unknown_route', 'No such whiteboard operation.')
 }
 
 type PadRequest = {
@@ -208,7 +179,7 @@ function poll_route(url: URL, board: Board, owner: string) {
   const session = board.session
   const events = board.events.outstanding().map(event_public)
   const sketch_hash = board.document_state().hash
-  const agent_revision = board.cleaned_status().revision
+  const agent_revision = board.native.revision
   const protocol = whiteboard_protocol
   assert(Number.isSafeInteger(agent_revision), 'the change counter remains exact')
   assert(
@@ -220,99 +191,6 @@ function poll_route(url: URL, board: Board, owner: string) {
     'a host is never handed an answer',
   )
   return json_no_store({ protocol, session, owner, sketch_hash, agent_revision, events })
-}
-
-// What the host does with the Agent canvas: read a snapshot, have a draft rendered, publish.
-async function canvas_route(
-  request: Request,
-  url: URL,
-  registry: BoardRegistry,
-  session: string,
-  action: string,
-): Promise<Response> {
-
-  // One canvas. The name is accepted where an earlier host still sends it.
-  if ((url.searchParams.get('layer') ?? 'canvas') !== 'canvas') {
-    await body_discard(request)
-    return json_error(400, 'invalid_layer', 'There is one Agent canvas: leave the layer out.')
-  }
-
-  if (action === 'snapshot' && request.method === 'GET') {
-    const hash = url.searchParams.get('document_hash') ?? ''
-
-    if (!document_hash_pattern.test(hash)) return invalid()
-
-    const snapshot = registry.sketch_snapshot(session, hash)
-
-    if (!snapshot) return json_error(409, 'sketch_changed', 'Take a fresh snapshot.')
-
-    if ('kind' in snapshot) return lookup_error(snapshot)
-
-    assert(snapshot.session === session, 'the snapshot belongs to the authenticated board')
-    assert(snapshot.document_hash === hash, 'the snapshot describes the rendered image')
-    return json_no_store(snapshot)
-  }
-
-  if (action === 'preview-image' && request.method === 'GET') {
-    return preview_image_route(url, registry, session)
-  }
-
-  if (action === 'publish' && request.method === 'POST') {
-    const body = await body_read(request, proposal_size_bytes_max)
-
-    if (!body.ok) return body.response
-
-    return publish_response(registry.publish(session, body.value))
-  }
-
-  // A draft draws one view: the one a publish saves, or the one `?state=` names.
-  if (action === 'preview' && request.method === 'POST') {
-    const state = view_state_param(url)
-
-    if (!state.ok) {
-      await body_discard(request)
-      return state.response
-    }
-
-    const body = await body_read(request, proposal_size_bytes_max)
-
-    if (!body.ok) return body.response
-
-    return preview_response(registry.preview(session, body.value, state.value), session)
-  }
-
-  await body_discard(request)
-  return invalid()
-}
-
-// The rendering of a draft, once the stage has made it. The request waits a bounded time.
-async function preview_image_route(url: URL, registry: BoardRegistry, session: string) {
-  const id = url.searchParams.get('id') ?? ''
-
-  if (!preview_id_pattern.test(id)) return invalid()
-
-  const lookup = registry.board(session)
-
-  if (lookup.kind !== 'board') return lookup_error(lookup)
-
-  const image = await lookup.board.preview_get(id)
-
-  if (image.kind === 'unknown') {
-    return json_error(404, 'unknown_preview', 'That draft was replaced. Preview it again.')
-  }
-
-  if (image.kind === 'stale') {
-    const message =
-      image.reason === 'stage_absent'
-        ? 'The Mac stage that renders a draft is not open.'
-        : 'The Mac stage has not rendered the draft yet.'
-    return json_error(503, 'preview_not_ready', message, { reason: image.reason })
-  }
-
-  assert(image.bytes.byteLength > 0, 'a rendering is never empty')
-  return new Response(image.bytes as Uint8Array<ArrayBuffer>, {
-    headers: { 'content-type': 'image/png', 'cache-control': 'no-store', [header_preview_id]: id },
-  })
 }
 
 async function link_route(request: Request, registry: BoardRegistry, key: string) {
@@ -330,15 +208,9 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 
   if (native !== undefined && typeof native !== 'boolean') return invalid()
 
-  const result = registry.link(owner, native === true)
+  const result = registry.link(owner)
 
   if (result.kind === 'full') return json_error(409, 'sessions_full', 'Board capacity reached.')
-
-  if (result.kind === 'not_native') {
-    return json_error(409, 'not_native', 'This owner has a board with an Agent canvas already.')
-  }
-
-  if (result.kind !== 'created') return lookup_error(result)
 
   const session = result.session.id
   assert(registry.owner(session) === owner, 'the board is durably bound before issuing a token')
@@ -347,14 +219,13 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const is_native = lookup.board.native !== null
-  assert(!native || is_native, 'a native link answers with a native board')
+  assert(lookup.board.session === session, 'link opens its own native room')
   return json_no_store({
     protocol,
     session,
     owner,
     token,
-    native: is_native,
+    native: true,
     ...(registry.generation ? { generation: registry.generation } : {}),
   })
 }

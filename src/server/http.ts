@@ -23,15 +23,9 @@ import {
   document_hash_pattern,
   header_document_hash,
   image_size_bytes_max,
-  path_cleaned_json,
-  path_cleaned_restore,
-  path_cleaned_status,
-  path_cleaned_view,
   path_drawing_json,
   path_drawing_png,
   path_pairing,
-  path_preview_json,
-  path_preview_png,
   path_sessions,
   path_sessions_rename,
   path_sessions_delete,
@@ -47,11 +41,9 @@ import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import {
   body_discard,
-  cleaned_restore_route,
-  cleaned_view_response,
   json_error,
   lookup_error,
-} from './http_canvas'
+} from './http_body'
 import {
   json_no_store,
   session_create_route,
@@ -60,8 +52,8 @@ import {
   sessions_list_response,
 } from './http_sessions'
 import { whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
-import { authorized, scoped_key } from './whiteboard_keys'
-import { whiteboard_route, denied } from './http_whiteboard'
+import { scoped_key } from './whiteboard_keys'
+import { whiteboard_route } from './http_whiteboard'
 import { pairing_board, pairing_option, type Pairing } from './pairing'
 
 export type ServerOptions = {
@@ -94,18 +86,15 @@ export type BoardStatus = {
   readonly stage_connected: boolean
   readonly shapes_count: number
   readonly document_hash: string
-  // The Agent canvas: its revision (0 when none) and whether the sketch moved on since.
   readonly linked: boolean
   readonly protocol: number
   readonly agent_revision: number
-  readonly cleaned_revision: number
-  readonly cleaned_stale: boolean
 }
 
 // Discovery is about the daemon even when it has no board (or home cannot open).
 export type DaemonStatus = Pick<BoardStatus,
   'app' | 'pid' | 'port' | 'protocol' | 'draw_url' | 'stage_url' | 'stage_connected'
-> & { readonly session: string | null; readonly generation?: string }
+> & { readonly session: string | null; readonly generation?: string; readonly native_only?: true }
 
 // `session_id` is the sync library's id for one page's connection; `board` is the board session
 // the connection draws on or presents.
@@ -115,7 +104,6 @@ type Route = Response | Promise<Response> | undefined
 
 const static_files_count_max = 4096
 const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
-const preview_id_pattern = /^[0-9a-f-]{36}$/
 
 export function server_start(options: ServerOptions): Server<SocketData> {
   assert(options.static_files.has('/index.html'), 'the client has been built')
@@ -182,19 +170,19 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
 }
 
 // Bind the immutable page to its root once, before listening, not on each poll or reconnect.
-function native_page(options: ServerOptions): string | null {
+function native_page(options: ServerOptions): string {
   const generation = options.registry.generation
-  if (generation === null) return null
 
   const file = options.static_files.get('/index.html')!
   assert(fs.statSync(file).size <= 65536, 'the built entry page is small')
   const html = fs.readFileSync(file, 'utf8')
   assert(/<html[ >]/.test(html), 'the built page has a document element')
-  return html.replace(/<html(?=[ >])/, `<html data-board-generation="${generation}"`)
+  const fence = generation === null ? '' : ` data-board-generation="${generation}"`
+  return html.replace(/<html(?=[ >])/, `<html data-board-native="true"${fence}`)
 }
 
 function route(
-  request: Request, server: Server<SocketData>, options: ServerOptions, native_html: string | null,
+  request: Request, server: Server<SocketData>, options: ServerOptions, native_html: string,
 ): Route {
   const url = new URL(request.url)
   const pathname = url.pathname
@@ -240,7 +228,7 @@ function route(
 
   if (request.method !== 'GET') return text(405, 'Method not allowed.')
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
-  if (page === '/index.html' && native_html !== null) {
+  if (page === '/index.html') {
     return new Response(native_html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     })
@@ -254,6 +242,7 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
   assert(room === null || room.session === home, 'only the home stage is advertised')
   const status: DaemonStatus = {
     app: 'tldraw-sync', pid: process.pid, port, protocol: whiteboard_protocol, session: home,
+    native_only: true,
     ...(options.registry.generation ? { generation: options.registry.generation } : {}),
     draw_url: options.pairing.url, stage_url: `http://localhost:${port}`,
     stage_connected: (room?.sessions_count('stage') ?? 0) > 0,
@@ -289,35 +278,17 @@ function board_route(
   assert(board_id_pattern.test(id), 'a routed board id is well formed')
 
   const local = loopback_request(url, server, request)
-  const owner = registry.owner(id)
   if (pathname.startsWith(whiteboard_path)) {
     return whiteboard_route(request, registry, id, options.machine_key, local).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
     })
   }
-  if (owner && method === 'POST' &&
-      (pathname === path_cleaned_json || pathname === path_cleaned_restore)) {
-    if (!local || request.headers.has('origin') || !options.machine_key ||
-      !authorized(request, options.machine_key)) return denied(request)
-  }
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, registry)
-  if (pathname === path_preview_json || pathname === path_preview_png) {
-    return preview_route(request, url, registry, id, local)
-  }
   if (pathname === path_drawing_png) {
     if (method === 'GET') return board_with(registry, id, (board) => image_get(board))
     if (method === 'PUT') return image_put(request, url, registry, id)
     return text(405, 'Use GET to fetch the drawing.')
-  }
-  if (pathname === path_cleaned_json && method === 'POST') {
-    // The formats this address took are retired. Nothing is read and nothing changes.
-    return body_discard(request).then(() => json_error(410, 'retired',
-      'Shape proposals and semantic diagrams are retired. Link the board and publish a scene.'))
-  }
-  if (pathname === path_cleaned_restore) {
-    if (method === 'POST') return cleaned_restore_route(request, registry, id)
-    return text(405, 'Use POST to restore a cleaned revision.')
   }
   if (method !== 'GET') return text(405, 'Method not allowed.')
   if (pathname === path_pairing) {
@@ -328,15 +299,6 @@ function board_route(
   }
   return board_with(registry, id, (board) => {
     if (pathname === path_drawing_json) return Response.json(board.shapes())
-    if (pathname === path_cleaned_json || pathname === path_cleaned_status) {
-      const layer = url.searchParams.get('layer') ?? 'canvas'
-      if (layer !== 'canvas' && layer !== 'interpretation') {
-        return json_error(400, 'invalid_layer', 'Reload and use the unified Agent canvas.')
-      }
-      if (pathname === path_cleaned_json) return json_no_store(board.cleaned_document())
-      return public_canvas_status(board, owner !== null)
-    }
-    if (pathname === path_cleaned_view) return cleaned_view_response(board, url)
     if (pathname === path_status) {
       const home = !url.searchParams.has('session')
       return json_no_store(status_read(options, board, server.port, home))
@@ -372,68 +334,6 @@ async function board_pairing(
   if (options.hostname !== '0.0.0.0' && options.hostname !== address) return json_no_store(local)
 
   return json_no_store({ ...pairing_option(address, port, page, token), local })
-}
-
-// Anyone on the network may read this. It says where the newest request stands, never a word
-// of it or of the answer: the chat is read with the board's pairing, on its own route.
-function public_canvas_status(board: Board, linked: boolean) {
-  const event = board.events.latest()
-  const last_event = event && { id: event.id, kind: event.kind, state: event.state,
-    created_at_ms: event.created_at_ms }
-  if (last_event) {
-    assert(!('text' in last_event), 'the paired note is never a public status message')
-    assert(!('message' in last_event), 'the answer is never a public status message')
-    assert(!('request_id' in last_event), 'the replay key stays private')
-  }
-  return json_no_store({ ...board.cleaned_status(), linked, protocol: whiteboard_protocol,
-    last_event: last_event ?? null })
-}
-
-// A draft for the stage to render, and the stage's rendering of it. Only a stage on this Mac
-// is given a draft or heard on one: a draft is the agent's unpublished work.
-function preview_route(
-  request: Request,
-  url: URL,
-  registry: BoardRegistry,
-  id: string,
-  local: boolean,
-): Response | Promise<Response> {
-  const origin = request.headers.get('origin')
-  if (!local || (origin !== null && origin !== url.origin)) return denied(request)
-  if (url.pathname === path_preview_json) {
-    if (request.method !== 'GET') return text(405, 'Use GET to ask for a draft.')
-    const have = url.searchParams.get('have')
-    if (have !== null && !preview_id_pattern.test(have)) return text(400, 'Malformed draft id.')
-    return board_with(registry, id, (board) => json_no_store(board.preview_job(have)))
-  }
-  assert(url.pathname === path_preview_png, 'a preview route is one of two')
-  if (request.method !== 'PUT') return text(405, 'Use PUT to send a rendered draft.')
-  return preview_put(request, url, registry, id)
-}
-
-async function preview_put(
-  request: Request,
-  url: URL,
-  registry: BoardRegistry,
-  id: string,
-): Promise<Response> {
-  const preview = url.searchParams.get('id') ?? ''
-  if (!preview_id_pattern.test(preview)) return text(400, 'Malformed draft id.')
-  const size_declared = Number(request.headers.get('content-length') ?? 'NaN')
-  if (!Number.isInteger(size_declared)) return text(411, 'Content-Length is required.')
-  if (size_declared > image_size_bytes_max) return text(413, 'Image is too large.')
-
-  const bytes = new Uint8Array(await request.arrayBuffer())
-  if (bytes.byteLength > image_size_bytes_max) return text(413, 'Image is too large.')
-  if (!png_signed(bytes)) return text(415, 'Image is not a PNG.')
-  assert(bytes.byteLength <= image_size_bytes_max, 'image is bounded')
-  assert(bytes.byteLength > 0, 'a signed PNG is not empty')
-
-  // Looked up after the body has arrived: the board may have been set aside meanwhile.
-  return board_with(registry, id, (board) => {
-    if (!board.preview_put(preview, bytes)) return text(409, 'That draft was replaced.')
-    return new Response(null, { status: 204 })
-  })
 }
 
 function loopback_request(url: URL, server: Server<SocketData>, request: Request): boolean {
@@ -481,7 +381,6 @@ function status_read(
   assert(port > 0, 'the port is known once listening')
   const id = board.session
   const state = board.document_state()
-  const cleaned = board.cleaned_status()
   const stage_path = home ? '' : board_stage_path(id)
   return {
     app: 'tldraw-sync',
@@ -497,9 +396,7 @@ function status_read(
     document_hash: state.hash,
     linked: options.registry.owner(id) !== null,
     protocol: whiteboard_protocol,
-    agent_revision: cleaned.revision,
-    cleaned_revision: cleaned.revision,
-    cleaned_stale: cleaned.stale,
+    agent_revision: board.native.revision,
   }
 }
 

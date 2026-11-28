@@ -30,8 +30,7 @@ let out_directory: string
 let tools_directory: string
 let private_directory: string
 const ready_wait_ms = 20_000
-const generation = `n1-${'4'.repeat(32)}`
-const headers = { 'x-board-generation': generation }
+const headers = { 'content-type': 'application/json' }
 
 let port = 0
 let server: ChildProcess | null = null
@@ -159,9 +158,6 @@ function host_link(owner: string): Host {
 
 test.beforeEach(async () => {
   data_directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-sessions-e2e-')))
-  fs.writeFileSync(path.join(data_directory, 'native.generation'), generation, {
-    flag: 'wx',
-  })
   out_directory = path.join(data_directory, 'out')
   tools_directory = path.join(data_directory, 'tools')
   private_directory = path.join(data_directory, 'private')
@@ -508,11 +504,8 @@ async function boards_present_and_fetch(
   expect(fetched_two.json).toMatchObject({ session: two, document_hash: hash_two })
   expect(fetched_one.json.path).not.toBe(fetched_two.json.path)
 
-  // A board nobody linked has no way in for an agent's drawing: the commands that drew on
-  // one are gone, and the canvas commands ask for a binding.
-  expect(cli('cleanup-snapshot', '--session', one).json).toMatchObject({ code: 'usage_error' })
-  expect(cli('whiteboard-snapshot', '--session', one).json).toMatchObject({ status: 'failure' })
-  expect(await status(one)).toMatchObject({ cleaned_revision: 0 })
+  expect(cli('whiteboard-scene', '--session', one).json).toMatchObject({ code: 'usage_error' })
+  expect(await status(one)).toMatchObject({ agent_revision: 0 })
 }
 
 // The agent snapshots an unnamed board; the person names it before the agent publishes.
@@ -563,8 +556,8 @@ async function restart_and_default(
   await stages[0].reload()
   await expect(ipad).toHaveURL(new RegExp(`/s/${second.session}/draw$`))
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
-  expect(await status(one)).toMatchObject({ shapes_count: 1, cleaned_revision: 0 })
-  expect(await status(two)).toMatchObject({ shapes_count: 2, cleaned_revision: 0 })
+  expect(await status(one)).toMatchObject({ shapes_count: 1, agent_revision: 0 })
+  expect(await status(two)).toMatchObject({ shapes_count: 2, agent_revision: 0 })
   expect(await status(first.session)).toMatchObject({
     session_name: 'Payments',
     shapes_count: 1,
@@ -575,14 +568,14 @@ async function restart_and_default(
   // Each binding still speaks for its own board, and for no other.
   for (const host of hosts) {
     const polled = host.bound('poll', '--protocol', protocol)
-    expect(polled.json).toMatchObject({ code: 'polled', session: host.session, agent_revision: 0 })
+    expect(polled.json).toMatchObject({ code: 'polled', session: host.session, agent_revision: 1 })
   }
 
   // The default board: its own ink and its old addresses. It was never linked, so it has no
   // Agent canvas to publish to, and nothing published elsewhere reached it.
   await stages[1].goto(`http://127.0.0.1:${port}/`)
   await expect.poll(async () => (await status()).stage_connected).toBe(true)
-  expect(await status()).toMatchObject({ shapes_count: 1, session: 'default', cleaned_revision: 0 })
+  expect(await status()).toMatchObject({ shapes_count: 1, session: 'default', agent_revision: 0 })
   await rail_open(ipad)
   await rail(ipad).locator('a[href="/s/default/draw"]').click()
   await expect(ipad).toHaveURL(/\/draw$/)

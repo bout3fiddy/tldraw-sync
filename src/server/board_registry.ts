@@ -1,11 +1,11 @@
 // The board sessions: which boards exist, what each is called, and which are open in memory.
-// Every board is a whole `Board` of its own, with its own sync room, image and Agent canvas,
+// Every board is a whole `Board` of its own, with its own sync room, journal, chat and image,
 // so nothing one page or agent does to a board can reach another. There is no active board on
 // the server: every request names the board it is about.
 //
 // The registry is a small file in the data directory, written whole and atomically, before the
-// change it records is served. A data directory from before sessions has no registry, and holds
-// exactly one board: the default one, whose files stay where they always were.
+// change it records is served. A missing registry is safe only on a fresh root. Never invent a
+// list that might hide an existing board, its history or a binding.
 //
 // Boards are opened on first use. At most `boards_open_count_max` are in memory; to open another,
 // the least recently used idle board is saved and closed. The default board stays open, as it
@@ -19,18 +19,15 @@ import {
   board_namers,
   type BoardSession,
 } from '../shared/board_session'
-import type { SketchSnapshot } from '../shared/canvas_types'
 import {
   board_name_length_max,
   board_sessions_count_max,
-  board_title_length_max,
   boards_open_count_max,
 } from '../shared/constants'
-import { owner_pattern } from '../shared/whiteboard'
+import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
-import { Board, type PreviewResult } from './board'
+import { Board } from './board'
 import { generation_valid } from '../shared/generation'
-import type { PublishResult } from './cleaned'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export type RegistryEnvironment = {
@@ -44,7 +41,7 @@ export type RegistryEnvironment = {
 
   disk_remove(id: string): void
   disk_exists(id: string): boolean
-  root_unused?(): boolean
+  root_unused(): boolean
 
   // A new random id of sixteen hex digits. Replaceable, so a simulation can be replayed.
   id_create(): string
@@ -55,14 +52,8 @@ export type BoardLookupFailure =
   { kind: 'not_found' } | { kind: 'busy' } | { kind: 'damaged'; message: string }
 
 export type CreateResult = { kind: 'created'; session: BoardSession } | { kind: 'full' }
-export type LinkResult = CreateResult | { kind: 'not_native' } | BoardLookupFailure
+export type LinkResult = CreateResult
 export type RenameResult = { kind: 'renamed'; session: BoardSession } | { kind: 'not_found' }
-
-// A publish to a board, and whether its title named that board.
-export type RegistryPublish = (PublishResult & { title_applied: boolean }) | BoardLookupFailure
-
-// A draft handed to a board to be rendered. Nothing is published and no board is named.
-export type RegistryPreview = PreviewResult | BoardLookupFailure
 
 const file_name = 'sessions.registry'
 const native_format = 'tldraw-sync.sessions.v4'
@@ -126,33 +117,44 @@ export class BoardRegistry {
       bytes,
     )
 
-    if (generation && state.owners.size && !environment.disk.read('whiteboard.key')) {
+    const key = environment.disk.read('whiteboard.key')
+
+    if (key === null && state.owners.size !== 0) {
       throw new StorageError('Linked native root is missing its original whiteboard key.')
     }
 
-    if (generation && !state.generation) registry.adopt_native()
+    if (key !== null && !credential_pattern.test(new TextDecoder().decode(key))) {
+      throw new StorageError('Invalid whiteboard machine key.')
+    }
+
+    registry.prepare_rooms(generation !== null && !state.generation)
 
     registry.cleanup()
 
     if (registry.find(board_default_id) !== null) {
-      const board = Board.open({ time: environment.time, disk: environment.disk }, !!generation)
+      const board = Board.open({ time: environment.time, disk: environment.disk })
       registry.boards.set(board_default_id, board)
     }
 
     assert(registry.pending === null, 'retired files are cleaned before serving')
-    assert(registry.boards.size <= 1, 'only the legacy root board opens at start')
+    assert(registry.boards.size <= 1, 'only the default board opens at start')
     return registry
   }
 
-  private adopt_native(): void {
+  private prepare_rooms(activating: boolean): void {
     const env = this.environment
-    assert(this.generation !== null, 'adoption requires explicit offline intent')
+    assert(this.boards.size === 0, 'preflight precedes all room mutations')
+    assert(!activating || this.generation !== null, 'only an explicit marker can pin a fence')
 
-    if (this.pending !== null) throw new StorageError('Finish pending cleanup before activation.')
+    if (activating && this.pending !== null) {
+      throw new StorageError('Finish pending cleanup before activation.')
+    }
 
     if (this.saved === null) {
-      if (!env.root_unused?.()) throw new StorageError('Missing registry in nonempty native root.')
+      if (!env.root_unused()) throw new StorageError('Missing registry in nonempty native root.')
 
+      assert(this.sessions.length === 1, 'bootstrap lists exactly one room')
+      assert(this.sessions[0]?.id === board_default_id, 'bootstrap initializes the home directory')
       Board.initialize_native(env.disk, env.id_create(), env.id_create())
     } else {
       for (const { id } of this.sessions) {
@@ -161,12 +163,12 @@ export class BoardRegistry {
         }
 
         const disk = id === board_default_id ? env.disk : env.disk_board(id)
-        Board.verify_native(disk)
+        Board.verify_native(disk, activating)
       }
     }
 
-    // Record the marker in a format the pre-fence daemon cannot open or rewrite.
-    this.commit(this.sessions)
+    // Pin a new fence only after every listed room passes its read-only check.
+    if (this.saved === null || activating) this.commit(this.sessions)
   }
 
   list(): readonly BoardSession[] {
@@ -189,9 +191,8 @@ export class BoardRegistry {
     return owner
   }
 
-  // An owner has one board. A native link only ever makes a new native board: an owner whose
-  // board has an Agent canvas keeps it, and is told so, until boards can be migrated whole.
-  link(owner: string, native = false): LinkResult {
+  // An owner has exactly one board. Reopening a binding never allocates a replacement.
+  link(owner: string): LinkResult {
     assert(owner_pattern.test(owner), 'a link has a validated owner')
 
     for (const [id, bound] of this.owners) {
@@ -200,23 +201,21 @@ export class BoardRegistry {
       const session = this.find(id)
       assert(session !== null, 'a bound board is listed')
 
-      if (!native) return { kind: 'created', session }
-
-      const lookup = this.board(id)
-
-      if (lookup.kind !== 'board') return lookup
-
-      if (lookup.board.native === null) return { kind: 'not_native' }
-
       return { kind: 'created', session }
     }
 
-    return this.create(null, owner, native)
+    const result = this.create(null, owner)
+
+    if (result.kind === 'created') assert(this.owner(result.session.id) === owner, 'binding saved')
+
+    return result
   }
 
-  create(name: string | null, owner?: string, native = false): CreateResult {
+  create(name: string | null, owner?: string): CreateResult {
     assert(name === null || board_name_clean(name, board_name_length_max) === name, 'clean name')
-    assert(!native || owner !== undefined, 'an explicit native link names its owner')
+
+    assert(owner === undefined || owner_pattern.test(owner), 'a linked board has a valid owner')
+    assert(owner === undefined || !Array.from(this.owners.values()).includes(owner), 'unique owner')
 
     if (this.sessions.length === board_sessions_count_max) return { kind: 'full' }
 
@@ -225,12 +224,12 @@ export class BoardRegistry {
     if (next === null) throw new StorageError('No unused board address could be allocated.')
 
     const { id, serial } = next
+    assert(id !== this.pending, 'a new room never opens on a pending deletion')
+    assert(id !== board_default_id, 'allocation never reuses the root directory')
 
     // Written before the board is listed: a crash in between leaves an unlisted directory,
     // which `id_unused` never hands out again, and never a listed board that is half native.
-    if (native || this.generation !== null) {
-      Board.initialize_native(this.environment.disk_board(id), this.environment.id_create(), id)
-    }
+    Board.initialize_native(this.environment.disk_board(id), this.environment.id_create(), id)
 
     const session: BoardSession = {
       id,
@@ -258,12 +257,14 @@ export class BoardRegistry {
     return { kind: 'renamed', session }
   }
 
-  remove(id: string): 'removed' | 'not_found' {
+  remove(id: string): 'removed' | 'not_found' | 'busy' {
 
     // Retry the previous cleanup before recording another. One durable slot bounds recovery.
     const retry = this.pending === id
 
     if (!retry && this.find(id) === null) return 'not_found'
+
+    if (this.boards.get(id)?.native.idle() === false) return 'busy'
 
     this.cleanup()
 
@@ -278,6 +279,7 @@ export class BoardRegistry {
     )
     const board = this.boards.get(id)
     this.boards.delete(id)
+    assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()
     assert(this.find(id) === null, 'a deleted board cannot reopen')
@@ -303,6 +305,7 @@ export class BoardRegistry {
     if (open !== undefined) {
       this.boards.delete(id)
       this.boards.set(id, open)
+      assert(open.session === id, 'a cached lookup cannot cross a board boundary')
       return { kind: 'board', board: open }
     }
 
@@ -314,8 +317,10 @@ export class BoardRegistry {
     let board: Board
 
     try {
+      if (!this.environment.disk_exists(id)) throw new StorageError(`Missing board ${id}.`)
+
       const disk = this.environment.disk_board(id)
-      board = Board.open({ time: this.environment.time, disk, session: id }, !!this.generation)
+      board = Board.open({ time: this.environment.time, disk, session: id })
     } catch (error) {
       if (!(error instanceof StorageError)) throw error
 
@@ -341,52 +346,6 @@ export class BoardRegistry {
     return this.boards.size
   }
 
-  // The records of a board's sketch, and whether the agent is asked for a title.
-  sketch_snapshot(id: string, hash: string): SketchSnapshot | null | BoardLookupFailure {
-    const lookup = this.board(id)
-
-    if (lookup.kind !== 'board') return lookup
-
-    const snapshot = lookup.board.sketch_snapshot(hash)
-
-    if (snapshot === null) return null
-
-    const session = this.find(id)
-    assert(session !== null, 'an open board is listed')
-    assert(snapshot.session === id, 'the snapshot is of the board asked for')
-    return { ...snapshot, title_wanted: session.name === null }
-  }
-
-  // Publishes, then names the board with the proposal's title if, at that moment, the board is
-  // still unnamed. Both happen in one synchronous step, so no rename can come between them. A
-  // refused publish names nothing.
-  publish(id: string, input: unknown): RegistryPublish {
-    const lookup = this.board(id)
-
-    if (lookup.kind !== 'board') return lookup
-
-    const result = lookup.board.cleaned_publish(input)
-
-    if (result.kind !== 'published') return { ...result, title_applied: false }
-
-    const title_applied = result.title !== null && this.title_apply(id, result.title)
-    assert(!title_applied || this.find(id)?.named_by === 'agent', 'an applied title is listed')
-    return { ...result, title_applied }
-  }
-
-  // Hands a draft to a board to be rendered. A draft names no board: its title is not read.
-  preview(id: string, input: unknown, state: unknown = null): RegistryPreview {
-    const lookup = this.board(id)
-
-    if (lookup.kind !== 'board') return lookup
-
-    const named = this.find(id)?.name ?? null
-    const result = lookup.board.preview_create(input, state)
-    assert(this.find(id)?.name === named, 'a draft names no board')
-    assert(result.kind !== 'preview' || result.preview.length > 0, 'a draft is named')
-    return result
-  }
-
   // An orderly stop: every open board is saved.
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
@@ -402,30 +361,6 @@ export class BoardRegistry {
 
     this.boards.clear()
     assert(this.boards.size === 0, 'every board was destroyed')
-  }
-
-  private title_apply(id: string, title: string): boolean {
-    assert(board_name_clean(title, board_title_length_max) === title, 'a title is clean')
-    const session = this.find(id)
-    assert(session !== null, 'a published board is listed')
-
-    if (session.name !== null) return false
-
-    const named: BoardSession = { ...session, name: title, named_by: 'agent' }
-
-    try {
-      this.commit(this.sessions.map((candidate) => (candidate.id === id ? named : candidate)))
-    } catch (error) {
-
-      // The canvas is published already; a title that cannot be saved is left off, and the
-      // board stays unnamed, in memory and on disk. A broken invariant still stops the server.
-      if (error instanceof AssertionError) throw error
-
-      return false
-    }
-
-    assert(this.find(id)?.name === title, 'the title is listed')
-    return true
   }
 
   // The least recently used idle board, other than the default one, is saved and closed.
@@ -474,7 +409,14 @@ export class BoardRegistry {
     allocation = this.allocation,
   ): void {
     assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
-    assert(sessions.findIndex((s) => s.id === board_default_id) <= 0, 'legacy ink stays first')
+    const ids = new Set(sessions.map((session) => session.id))
+    assert(ids.size === sessions.length, 'a room must not have two registry entries')
+    assert(
+      [...owners.keys()].every((id) => ids.has(id)),
+      'all credentials name listed rooms',
+    )
+    assert(!owners.has(board_default_id), 'private links never claim the personal board')
+    assert(sessions.findIndex((s) => s.id === board_default_id) <= 0, 'the home room stays first')
     assert(allocation.serial >= this.allocation.serial, 'issued board identities never roll back')
 
     if (pending !== null) {

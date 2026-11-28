@@ -12,7 +12,13 @@ import {
 } from '../shared/constants'
 import { api_request, board_find, type ApiAnswer } from './board_client'
 import { data_directory } from './board_process'
-import { command_session_list, not_running, session_unknown, type Options } from './commands'
+import {
+  command_session_list,
+  daemon_upgrade,
+  not_running,
+  session_unknown,
+  type Options,
+} from './commands'
 import { failure, success, type Outcome } from './output'
 
 export async function session_list(): Promise<Outcome> {
@@ -43,6 +49,8 @@ export async function session_create(options: Options): Promise<Outcome> {
   const found = await board_find(data_directory())
 
   if (found.kind !== 'running') return not_running(found)
+
+  if (found.status.native_only !== true) return daemon_upgrade()
 
   const { port, generation } = found.status
   const body = JSON.stringify({ name: options.name })

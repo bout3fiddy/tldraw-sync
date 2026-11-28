@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { sketch_disk, sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
+import { machine_key } from './whiteboard_keys'
 import { BoardRegistry } from './board_registry'
 import { disk_open, session_storage, StorageError } from './storage'
 
@@ -15,8 +16,8 @@ test('restart during legacy root cleanup keeps the registry, siblings and issuin
   const square = sketch_disk([sketch_square('shape:legacy', 0)]).read('board.snapshot')!
 
   try {
-    disk.write_atomic('board.snapshot', square)
     const registry = BoardRegistry.open(env)
+    const key = machine_key(disk)
     const linked = registry.link('first-owner')
 
     if (linked.kind !== 'created') throw new Error('link failed')
@@ -25,7 +26,6 @@ test('restart during legacy root cleanup keeps the registry, siblings and issuin
     storage.disk_board(survivor).write_atomic('board.snapshot', square)
     const other = path.join(root, 'unrelated')
     fs.writeFileSync(other, 'keep')
-    fs.writeFileSync(path.join(root, 'whiteboard.key'), 'private fixture')
     fs.symlinkSync(other, path.join(root, 'drawing.image.tmp'))
     env.disk_remove = () => {
       fs.unlinkSync(path.join(root, 'board.snapshot'))
@@ -40,7 +40,7 @@ test('restart during legacy root cleanup keeps the registry, siblings and issuin
     expect(recovered.owner(survivor)).toBe('first-owner')
     expect(recovered.board('default')).toEqual({ kind: 'not_found' })
     expect(fs.readFileSync(other, 'utf8')).toBe('keep')
-    expect(fs.readFileSync(path.join(root, 'whiteboard.key'), 'utf8')).toBe('private fixture')
+    expect(fs.readFileSync(path.join(root, 'whiteboard.key'), 'utf8')).toBe(key)
     expect(fs.readdirSync(root)).not.toContain('drawing.image.tmp')
     const room = recovered.board(survivor)
 

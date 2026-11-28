@@ -10,7 +10,6 @@ import { board_default_id } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { test_pen_draw } from '../simulation/test_pen'
-import { scene_example } from '../simulation/test_sketch'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { pairing_create } from './pairing'
@@ -22,7 +21,10 @@ let server: ReturnType<typeof server_start>
 let origin: string
 
 beforeAll(() => {
-  fs.writeFileSync(path.join(directory, 'index.html'), '<!doctype html><title>Board</title>')
+  fs.writeFileSync(
+    path.join(directory, 'index.html'),
+    '<!doctype html><html><title>Board</title></html>',
+  )
 })
 
 afterAll(() => {
@@ -133,11 +135,17 @@ test('home reads follow registry order; stale syncs and writes never follow home
   for (const query of ['', '&session=default']) {
     const sync = await fetch(`${origin}/sync?role=draw&sessionId=stale${query}`)
     expect(sync.status).toBe(404)
-    const restore = await post(`/api/cleaned/restore?${query}`, { base_revision: 0 })
-    expect(await json(restore)).toMatchObject({ code: 'unknown_session' })
+    const upload = await fetch(
+      `${origin}/api/drawing.png?document_hash=${'1'.repeat(16)}${query}`,
+      {
+        method: 'PUT',
+        body: png,
+      },
+    )
+    expect(await json(upload)).toMatchObject({ code: 'unknown_session' })
   }
 
-  expect(await get(`/api/status?session=${one}`)).toMatchObject({ cleaned_revision: 0 })
+  expect(await get(`/api/status?session=${one}`)).toMatchObject({ agent_revision: 0 })
   expect((await post(endpoint, { session: one })).status).toBe(200)
   expect(await get('/api/status')).toMatchObject({ session: two })
   expect((await post(endpoint, { session: two })).status).toBe(200)
@@ -193,29 +201,5 @@ test('ink, images and canvases stay on their own board', async () => {
   expect((await fetch(`${origin}/api/drawing.png?session=${id}`)).status).toBe(200)
   expect((await fetch(`${origin}/api/drawing.png`)).status).toBe(404)
 
-  // The address the retired formats were sent to takes nothing, on any board.
-  const scene = { ...scene_example(hash, 0, 'Order flow', id), title: 'Order flow' }
-
-  for (const target of ['/api/cleaned.json', `/api/cleaned.json?session=${id}`]) {
-    const retired = await post(target, scene)
-    expect(retired.status).toBe(410)
-    expect(await json(retired)).toMatchObject({ code: 'retired' })
-  }
-
-  expect(await status(id)).toMatchObject({ session_name: null, cleaned_revision: 0 })
-
-  // The same scene is refused by the wrong board, then accepted by its own, and titles it.
-  expect(registry.publish(board_default_id, scene)).toMatchObject({ kind: 'session_mismatch' })
-  expect(registry.publish(id, scene)).toMatchObject({
-    kind: 'published',
-    revision: 1,
-    title_applied: true,
-  })
-  expect(await status(id)).toMatchObject({ session_name: 'Order flow', cleaned_revision: 1 })
-  expect(await status(board_default_id)).toMatchObject({ cleaned_revision: 0 })
-  const shown = await get(`/api/cleaned.json?session=${id}`)
-  expect((shown.records as unknown[]).length).toBe(6)
-  expect(((await get('/api/cleaned.json')).records as unknown[]).length).toBe(0)
-  const restored = await post(`/api/cleaned/restore?session=${id}`, { base_revision: 1 })
-  expect(restored.status).toBe(404)
+  expect(await status(id)).toMatchObject({ session_name: null, agent_revision: 0 })
 })

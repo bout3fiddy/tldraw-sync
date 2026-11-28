@@ -6,6 +6,7 @@ import { assert } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import type { Time } from '../shared/time'
 import type { RegistryEnvironment } from '../server/board_registry'
+import { file_names } from '../server/storage'
 import { SimulatedDisk } from './simulated_disk'
 
 export type SimulatedRegistryEnvironment = RegistryEnvironment & {
@@ -24,6 +25,9 @@ export function registry_environment_simulated(
     time,
     disk,
     disks,
+    root_unused: () =>
+      disks.size === 0 &&
+      file_names.every((name) => name === 'native.generation' || disk.read(name) === null),
     disk_board(id) {
       assert(board_id_pattern.test(id), 'a board disk is for a valid id')
       const existing = disks.get(id)

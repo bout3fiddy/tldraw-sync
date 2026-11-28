@@ -86,6 +86,7 @@ class Simulator {
   private unsaved_since_ms: number | null = null
 
   constructor(private readonly prng: Prng, private readonly time: VirtualTime) {
+    Board.initialize_native(this.disk, '0000000000000001', '0000000000000002')
     this.disk.on_write = (name, bytes) => {
       if (name === 'board.snapshot') this.board_written(bytes)
     }

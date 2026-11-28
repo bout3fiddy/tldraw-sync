@@ -21,7 +21,12 @@ const page = board_page_parse(window.location.pathname) ?? {
   id: null,
   role: 'stage' as const,
 }
-const native = generation_valid(page_generation)
+
+// Older daemons without either signal cannot safely host this client.
+const native =
+  page_generation === undefined
+    ? document.documentElement.dataset.boardNative === 'true'
+    : generation_valid(page_generation)
 
 if (native && page.role === 'draw' && page.id !== null) pair_arrival(page.id)
 
