@@ -29,9 +29,7 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneTap, ViewState } from '../shared/scene_controls'
-import type { BoxModel as SceneEnvelope } from 'tldraw'
 import {
-  shape_view_marked,
   shape_view_read,
   shape_view_shown,
   view_after_choice,
@@ -127,58 +125,19 @@ function arrow_end_hidden(editor: Editor, arrow: TLShape): boolean {
 export function NativeViews({ choice }: { choice: NativeViewChoice }) {
   const editor = useEditor()
   const effect = useValue('native view', () => choice.effect(editor), [editor, choice])
-  const envelope = use_envelope(editor, choice)
   use_hidden_released(editor)
   use_taps(editor, choice)
   const switched = useMemo((): SwitchChoice | null => {
     if (effect === null) return null
 
     const choose = (control: string, value: string) => choice.choose(editor, control, value)
-    return { controls: effect.controls, state: effect.state, envelope, choose }
-  }, [editor, choice, effect, envelope])
+    return { controls: effect.controls, state: effect.state, choose }
+  }, [editor, choice, effect])
 
   if (switched === null) return null
 
   const key = switched.controls.map((control) => control.id).join(' ')
   return <SwitchPlaced key={key} editor={editor} choice={switched} />
-}
-
-// Where the drawing's views lie on the page: the box round every shape a view shows or hides,
-// whether or not this view shows it, so the switch stays put while the views change.
-function use_envelope(editor: Editor, choice: NativeViewChoice): SceneEnvelope | null {
-  const text = useValue(
-    'native view envelope',
-    () => {
-      const effect = choice.effect(editor)
-
-      if (effect === null) return ''
-
-      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
-
-      for (const shape of editor.getCurrentPageShapes()) {
-        const bounds = shape_view_marked(shape_view_read(shape.meta, effect.controls))
-          ? editor.getShapePageBounds(shape)
-          : undefined
-
-        if (bounds === undefined) continue
-
-        x0 = Math.min(x0, bounds.minX)
-        y0 = Math.min(y0, bounds.minY)
-        x1 = Math.max(x1, bounds.maxX)
-        y1 = Math.max(y1, bounds.maxY)
-      }
-
-      return Number.isFinite(x0) ? [x0, y0, x1 - x0, y1 - y0].join(' ') : ''
-    },
-    [editor, choice],
-  )
-  return useMemo(() => {
-    if (text === '') return null
-
-    const [x, y, w, h] = text.split(' ').map(Number) as [number, number, number, number]
-    assert(w >= 0 && h >= 0, 'an envelope has no negative extent')
-    return { x, y, w, h }
-  }, [text])
 }
 
 // A shape a view hides is let go: never left selected, or open for typing, out of sight.

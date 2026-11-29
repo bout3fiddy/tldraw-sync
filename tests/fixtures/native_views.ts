@@ -12,6 +12,7 @@ import { disk_open, envelope_encode, session_storage } from '../../src/server/st
 import { machine_key } from '../../src/server/whiteboard_keys'
 import { time_real } from '../../src/shared/time'
 import { answers } from './interactive-authoring/answers'
+import { ink_sheet } from './ink_sheets'
 import { scene_controlled } from '../../src/simulation/test_sketch'
 
 const root = process.argv[2]
@@ -49,7 +50,8 @@ try {
   }
 
   const drawing = scene_controlled('0'.repeat(16), 0, session)
-  const answer = answers.find((candidate) => candidate.name === process.argv[3])
+  const name = process.argv[3]
+  const answer = ink_sheet(name) ?? answers.find((candidate) => candidate.name === name)
 
   if (answer?.form === 'drawing') {
     Object.assign(drawing, { controls: answer.controls, elements: answer.elements })

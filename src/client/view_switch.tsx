@@ -23,6 +23,7 @@ import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { use_board_menu } from './board_menu'
+import { native_view_envelope } from './native_view_envelope'
 import { icon_check_small, icon_step_back, icon_step_next } from './icons'
 import type { BoxModel as SceneEnvelope } from 'tldraw'
 
@@ -45,12 +46,10 @@ const scope_words = 'Changes this drawing on this screen only.'
 type Size = { w: number; h: number }
 type Place = { kind: 'hidden' } | { kind: 'folded' } | { kind: 'inline'; left: number; top: number }
 
-// What the switch shows and changes: a drawing's controls, the view chosen on this screen,
-// and where the drawing lies in every view.
+// What the switch shows and changes: a drawing's controls and the view chosen on this screen.
 export type SwitchChoice = {
   readonly controls: readonly SceneControl[]
   readonly state: ViewState
-  readonly envelope: SceneEnvelope | null
   readonly choose: (control: string, value: string) => boolean
 }
 
@@ -97,11 +96,12 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
 // A paged switch belongs in the scrollable panel. Only measure a drawing's ordinary inline tabs.
 function SwitchInline({ editor, choice }: { editor: Editor; choice: SwitchChoice }) {
   const measure = useRef<HTMLDivElement>(null)
-  const envelope = choice.envelope
+  const { controls } = choice
+  const envelope = useMemo(() => native_view_envelope(editor, controls), [editor, controls])
 
-  // One camera subscription per envelope. Measuring the controls during an animated fit
-  // must not replace the subscription that caused the measurement.
-  const seen = useValue('switch envelope', () => envelope_seen(editor, envelope), [
+  // Only an inline switch needs page geometry. A camera move projects the current bounds;
+  // neither measuring the controls nor choosing a view rebuilds that drawing-wide envelope.
+  const seen = useValue('switch envelope', () => envelope_seen(editor, envelope.get()), [
     editor,
     envelope,
   ])
