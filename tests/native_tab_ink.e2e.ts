@@ -9,7 +9,12 @@ import type { Editor } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { board_menu } from './one_canvas'
 import {
-  action_ms, command, ipad_portrait, navigation_ms, start_disposable, stroke,
+  action_ms,
+  command,
+  ipad_portrait,
+  navigation_ms,
+  start_disposable,
+  stroke,
 } from './whiteboard_board'
 
 type Shape = { id: string; meta: Record<string, unknown>; props: { isComplete?: boolean } }
@@ -33,8 +38,31 @@ async function records(url: string): Promise<Shape[]> {
   return (await response.json()) as Shape[]
 }
 
+// Read the mounted editor context like React DevTools. Do not expose a mutable editor from
+// production or mistake an unpainted, filtered record for one that Undo actually removed.
+async function stored(page: Page, id: string) {
+  return page.locator('.surface .tl-canvas').evaluate((canvas, id) => {
+    type Fiber = { return: Fiber | null; memoizedProps?: { value?: Editor } }
+    const key = Object.keys(canvas).find((key) => key.startsWith('__reactFiber$'))
+    let node = key && (Reflect.get(canvas, key) as Fiber | null)
+
+    for (let i = 0; node && i < 100; i++, node = node.return) {
+      const editor = node.memoizedProps?.value
+
+      if (typeof editor?.getShape === 'function')
+        return editor.store.get(id as `shape:${string}`) ?? null
+    }
+
+    throw new Error('Expected the canvas inside its editor provider.')
+  }, id)
+}
+
 async function draw_one(page: Page, url: string, y: number, previous: Shape[]) {
   await stroke(page, { x: 320, y }, { x: 24, y: 16 })
+  return created(page, url, previous)
+}
+
+async function created(page: Page, url: string, previous: Shape[]) {
   const added = async () => (await records(url)).filter((s) => !previous.some((p) => p.id === s.id))
   await expect.poll(async () => (await added()).map((s) => s.props.isComplete)).toEqual([true])
   const shape = (await added())[0]!
@@ -103,6 +131,77 @@ async function open_drawing(page: Page, url: string) {
 }
 
 test.use({ viewport: ipad_portrait, hasTouch: true })
+
+test('one finger tap removes one stroke, not the selection or the view', async ({
+  browser,
+  page,
+}) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'stroke-undo-'))
+  const root = path.join(parent, 'board')
+  const peer = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+
+  try {
+    const { scene, draw } = await board_start(root)
+    await Promise.all([open_drawing(page, draw), open_drawing(peer, draw)])
+    const before = await records(scene)
+    const box = (await button('Undo').boundingBox())!
+    const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await stroke(page, { x: 320, y: 500 }, { x: 24, y: 16 })
+    await tap()
+    await expect(page.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(0)
+    await button('Redo').tap()
+    const first = await created(page, scene, before)
+    const previous = [...before, first]
+    await stroke(page, { x: 320, y: 640 }, { x: 24, y: 16 })
+
+    // No auto-wait for enablement, sync, or animation frames between pen-up and finger-down.
+    await tap()
+    const sorted = (list: Shape[]) => list.slice().sort((a, b) => a.id.localeCompare(b.id))
+    await expect.poll(async () => sorted(await records(scene))).toEqual(sorted(previous))
+    await button('Redo').tap()
+    const second = await created(page, scene, previous)
+    const outline = (p: Page) => painted(p, second.id).locator('path').first()
+    const geometry = await outline(page).getAttribute('d')
+    expect(geometry).toBeTruthy()
+    await expect(outline(peer)).toHaveAttribute('d', geometry!)
+
+    // Select the second stroke, hide it (releases the selection), then return to its tab.
+    await button('Pen').tap()
+    await stroke(page, { x: 344, y: 656 }, { x: 0, y: 0 })
+    await choose(page, radio(page, 'WINTER'))
+    await expect(painted(page, second.id)).toHaveCount(0)
+    await choose(page, radio(page, 'SUMMER'))
+    await tap()
+    await expect(painted(page, second.id)).toHaveCount(0)
+    await expect(painted(peer, second.id)).toHaveCount(0)
+
+    for (const client of [page, peer]) {
+      expect(await stored(client, second.id)).toBeNull()
+      expect(await stored(client, first.id)).toEqual(first)
+    }
+
+    await expect.poll(async () => sorted(await records(scene))).toEqual(sorted(previous))
+    await choose(page, radio(page, 'WINTER'))
+    await button('Redo').tap()
+    await expect(outline(peer)).toHaveAttribute('d', geometry!)
+
+    for (const client of [page, peer]) expect(await stored(client, second.id)).toEqual(second)
+
+    await expect(painted(page, second.id)).toHaveCount(0)
+    await choose(page, radio(page, 'SUMMER'))
+    await expect(outline(page)).toHaveAttribute('d', geometry!)
+    await expect
+      .poll(async () => sorted(await records(scene)))
+      .toEqual(sorted([...previous, second]))
+  } finally {
+    await peer.close()
+
+    if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
+
+    fs.rmSync(parent, { recursive: true, force: true })
+  }
+})
 
 test('Pencil ink stays in its creation view through switches, sync, redo and reload', async ({
   browser,

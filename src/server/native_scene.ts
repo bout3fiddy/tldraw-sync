@@ -66,6 +66,7 @@ export type NativeOutcome =
         | 'not_authorized'
         | 'too_large'
         | 'diverged'
+        | 'stale_history'
         | 'rejected'
     }
   | { readonly kind: 'unavailable'; readonly reason: string }
@@ -110,7 +111,10 @@ export class NativeScene {
 
   // Settle a pending revision left by a crash before anyone connects.
   static open(
-    disk: Disk, room: Room, room_save: () => void, journal: RevisionJournal,
+    disk: Disk,
+    room: Room,
+    room_save: () => void,
+    journal: RevisionJournal,
   ): NativeScene {
     const scene = new NativeScene(disk, room, journal, room_save)
     const problem = journal.pending === null ? null : scene.recover()
@@ -180,10 +184,21 @@ export class NativeScene {
     })
   }
 
-  revert(sequence: number): Promise<NativeOutcome> {
+  revert(
+    sequence: number,
+    seen: number | undefined,
+    authorized: () => boolean,
+  ): Promise<NativeOutcome> {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a sequence was validated')
 
-    return this.serialized(async () => outcome(await this.write({ kind: 'revert', sequence })))
+    return this.serialized(async () => {
+      if (!authorized()) return { kind: 'not_authorized' }
+
+      // A disjoint later edit passes record CAS but is still the newer Undo step.
+      if (seen !== undefined && seen !== this.revision) return { kind: 'stale_history' }
+
+      return outcome(await this.write({ kind: 'revert', sequence }))
+    })
   }
 
   // Writes run one at a time, in arrival order. A full queue is refused, never grown.

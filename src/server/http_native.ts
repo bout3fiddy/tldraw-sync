@@ -88,10 +88,19 @@ export async function native_revert_route(
   if (!body.ok) return body.response
 
   const value = body.value as Record<string, unknown> | null
-  const keys = typeof value === 'object' && value !== null ? Object.keys(value) : null
+  const sequence = value?.sequence
+  const seen = value?.seen
 
-  if (keys === null || keys.length !== 1 || !sequence_valid(value?.sequence)) {
-    return json_error(400, 'invalid_request', 'Send {"sequence": n} naming one revision.')
+  if (
+    !value ||
+    !sequence_valid(sequence) ||
+    Object.keys(value).some((k) => k !== 'sequence' && k !== 'seen')
+  ) {
+    return json_error(400, 'invalid_request', 'Name the revision to take back.')
+  }
+
+  if (seen !== undefined && (!sequence_valid(seen) || seen < sequence)) {
+    return json_error(400, 'invalid_request', 'Name the last revision seen on this page.')
   }
 
   const lookup = registry.board(session)
@@ -103,7 +112,7 @@ export async function native_revert_route(
   }
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')
-  return outcome_response(session, await lookup.board.native.revert(value.sequence as number))
+  return outcome_response(session, await lookup.board.native.revert(sequence, seen, current))
 }
 
 function edit_invalid(errors: readonly string[]): Response {
@@ -140,6 +149,8 @@ function outcome_response(session: string, outcome: NativeOutcome): Response {
       return json_error(409, 'already_reverted', 'That revision was already taken back.', {
         sequence: outcome.sequence,
       })
+    case 'stale_history':
+      return json_error(409, 'stale_history', 'A newer revision arrived. Check the drawing.')
     case 'expired':
       return json_error(409, 'revision_expired', 'That revision is too old to take back.')
     case 'unknown':

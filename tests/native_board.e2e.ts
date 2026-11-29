@@ -12,6 +12,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { marker_write } from './native_marker'
 import { action_ms, board_linked, chat_send, navigation_ms, step } from './whiteboard_board'
 
 type Point = { x: number; y: number; z: number }
@@ -79,6 +80,182 @@ const arrow: PenPoint[] = [
   { x: 540, y: 640, force: 0.5 },
   { x: 512, y: 668, force: 0.4 },
 ]
+
+test('two finger taps undo two edits while the board answer is delayed', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage, origin, session, root, bound }) => {
+    await pen(ipad, rough_box)
+    const drawing = () => shapes(origin, session)
+    await expect.poll(async () => (await drawing())[0]?.props.isComplete).toBe(true)
+    const rough = (await drawing())[0]!
+    const outline = await painted(ipad, rough.id)
+    await expect.poll(() => painted(stage, rough.id)).toBe(outline)
+    const marker = marker_write(root, bound, 'Later', 200)
+    const visible = (page: Page, id: string) => page.locator(`.surface [data-shape-id="${id}"]`)
+    await expect(visible(ipad, marker).first()).toBeVisible()
+    const button = ipad.getByRole('button', { name: 'Undo', exact: true })
+    const box = (await button.boundingBox())!
+    const tap = () => ipad.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await ipad.route('**/native/revert?*', async (route) => {
+      const answer = await route.fetch()
+      await held
+      await route.fulfill({ response: answer })
+    })
+
+    try {
+      await tap()
+      await expect(visible(ipad, marker)).toHaveCount(0)
+      await expect(visible(stage, marker)).toHaveCount(0)
+      expect(await drawing()).toEqual([rough])
+      await tap()
+    } finally {
+      release()
+    }
+
+    await expect(visible(ipad, rough.id)).toHaveCount(0)
+    await expect(visible(stage, rough.id)).toHaveCount(0)
+    await expect.poll(drawing).toEqual([])
+    await ipad.getByRole('button', { name: 'Redo', exact: true }).tap()
+    await expect.poll(() => painted(ipad, rough.id)).toBe(outline)
+    await expect.poll(() => painted(stage, rough.id)).toBe(outline)
+    expect(await drawing()).toEqual([rough])
+  })
+})
+
+test('a delayed finger Undo cannot revert behind a newer CLI edit', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage, origin, session, root, bound }) => {
+    const older = marker_write(root, bound, 'Older', 200)
+    const shape = (page: Page, id: string) => page.locator(`.tl-shape[data-shape-id="${id}"]`)
+    await expect(shape(ipad, older)).toBeVisible()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const route = '**/native/revert?*'
+    await ipad.route(route, async (request) => {
+      await held
+      await request.continue()
+    })
+    const sent = ipad.waitForRequest(route)
+    const answered = ipad.waitForResponse(route)
+    const undo = ipad.getByRole('button', { name: 'Undo', exact: true })
+    let newer: string
+    let before: Shape[]
+
+    try {
+      await undo.tap()
+      await sent
+      newer = marker_write(root, bound, 'Newer', 400)
+      await expect(shape(ipad, newer)).toBeVisible()
+      before = await shapes(origin, session)
+    } finally {
+      release()
+    }
+
+    expect((await answered).status()).toBe(409)
+    expect(await shapes(origin, session)).toEqual(before)
+
+    for (const page of [ipad, stage]) {
+      await expect(shape(page, older)).toBeVisible()
+      await expect(shape(page, newer)).toBeVisible()
+    }
+
+    // The rejected tap is not retargeted. One fresh tap now means the newer revision.
+    await undo.tap()
+    await expect(shape(ipad, newer)).toHaveCount(0)
+    await expect(shape(stage, newer)).toHaveCount(0)
+    expect(await shapes(origin, session)).toEqual(before.filter((s) => s.id === older))
+  })
+})
+
+test('a disjoint agent edit during a pen stroke precedes the completed stroke', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, stage, root, bound, origin, session }) => {
+    const cdp = await ipad.context().newCDPSession(ipad)
+    const point = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y: 420,
+        button: 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        pointerType: 'pen',
+        force: 0.5,
+        clickCount: 1,
+      })
+    let marker: string
+
+    try {
+      await point('mousePressed', 320)
+      await point('mouseMoved', 360)
+      await expect
+        .poll(async () => (await shapes(origin, session))[0]?.props.isComplete)
+        .toBe(false)
+      marker = marker_write(root, bound, 'During', 200)
+      await expect(ipad.locator(`.tl-shape[data-shape-id="${marker}"]`)).toBeVisible()
+      await point('mouseMoved', 420)
+      await point('mouseReleased', 450)
+    } finally {
+      await cdp.detach()
+    }
+
+    const drawing = () => shapes(origin, session)
+    const ink = async () => (await drawing()).find((s) => s.type === 'draw')
+    await expect.poll(async () => (await ink())?.props.isComplete).toBe(true)
+    const before = await drawing()
+    const complete = (await ink())!
+    const outline = await painted(ipad, complete.id)
+    await expect.poll(() => painted(stage, complete.id)).toBe(outline)
+    await ipad.getByRole('button', { name: 'Undo', exact: true }).tap()
+    await expect.poll(drawing).toEqual(before.filter((s) => s.id === marker))
+
+    for (const page of [ipad, stage]) {
+      await expect(page.locator(`.tl-shape[data-shape-id="${complete.id}"]`)).toHaveCount(0)
+    }
+
+    await ipad.getByRole('button', { name: 'Redo', exact: true }).tap()
+    await expect.poll(drawing).toEqual(before)
+
+    for (const page of [ipad, stage]) {
+      await expect.poll(() => painted(page, complete.id)).toBe(outline)
+    }
+  })
+})
+
+test('after missed revisions a new pen stroke undoes without crossing the reconnect', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, stage, origin, session, root, bound, cli }) => {
+    const drawing = () => shapes(origin, session)
+    await pen(ipad, rough_box)
+    await expect.poll(async () => (await drawing())[0]?.props.isComplete).toBe(true)
+    const rough = (await drawing())[0]!
+    const outline = await painted(ipad, rough.id)
+    await ipad.context().setOffline(true)
+    expect(cli('stop').status).toBe('success')
+    expect(cli('start', '--port', new URL(origin).port, '--no-open').status).toBe('success')
+    const id = marker_write(root, bound, 'WhileAway', 200)
+    marker_write(root, bound, 'WhileAway', 400)
+    const before = await drawing()
+    await ipad.context().setOffline(false)
+    await expect(ipad.locator(`.tl-shape[data-shape-id="${id}"]`)).toBeVisible()
+    const undo = ipad.getByRole('button', { name: 'Undo', exact: true })
+    await expect(undo).toBeDisabled()
+    await pen(ipad, arrow)
+    const added = async () => (await drawing()).find((s) => !before.some((p) => p.id === s.id))
+    await expect.poll(async () => (await added())?.props.isComplete).toBe(true)
+    const latest = (await added())!
+    await expect.poll(() => painted(stage, latest.id)).toBe(await painted(ipad, latest.id))
+    await undo.tap()
+
+    for (const page of [ipad, stage]) {
+      await expect(page.locator(`.tl-shape[data-shape-id="${latest.id}"]`)).toHaveCount(0)
+      await expect.poll(() => painted(page, rough.id)).toBe(outline)
+    }
+
+    await expect.poll(drawing).toEqual(before)
+  })
+})
 
 test('the agent tidies the person’s box in place, and one Undo and Redo walk both back', async ({
   browser,

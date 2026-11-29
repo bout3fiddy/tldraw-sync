@@ -54,6 +54,7 @@ class Pad {
     const history = this.history
     const fake = {
       store: this.store,
+      complete: () => fake,
       history,
       undo: () => (history.undo(), fake),
       redo: () => (history.redo(), fake),
@@ -210,6 +211,105 @@ test('a new edit ends Redo, and a revision arriving out of order ends Undo below
   // Revision 4 arrives, but 3 was never seen: the order below it is unknown.
   pad.remote([stroke(pad, 'shape:other', tidy_points, 900)], { sequence: 4, reverts: null })
   expect(pad.editor.getCanUndo()).toBe(false)
+  pad.uninstall()
+})
+
+test('queued Undo waits for the room as well as the HTTP answer', async () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  pad.person('box', () => pad.store.put([rough]))
+  pad.remote([stroke(pad, rough.id, tidy_points)], { sequence: 1, reverts: null })
+  pad.answers = [{ kind: 'reverted', sequence: 2 }]
+  await pad.press('undo')
+  await pad.press('undo')
+  expect(pad.points(rough.id)).toEqual(tidy_points)
+  pad.remote([rough], { sequence: 2, reverts: 1 })
+  await Promise.resolve()
+  expect(pad.points(rough.id)).toBeNull()
+  await pad.press('redo')
+  expect(pad.points(rough.id)).toEqual(rough_points)
+  pad.uninstall()
+})
+
+test('a stroke drawn during a revert remains undoable, without an older Redo', async () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  pad.person('box', () => pad.store.put([rough]))
+  pad.remote([stroke(pad, rough.id, tidy_points)], { sequence: 1, reverts: null })
+  pad.answers = [{ kind: 'reverted', sequence: 2 }]
+  await pad.press('undo')
+  pad.person('arrow', () => pad.store.put([stroke(pad, 'shape:arrow', tidy_points)]))
+  await pad.press('undo')
+  pad.remote([rough], { sequence: 2, reverts: 1 })
+  await Promise.resolve()
+  expect(pad.points('shape:arrow')).toBeNull()
+  expect(pad.points(rough.id)).toEqual(rough_points)
+  await pad.press('redo')
+  expect(pad.points('shape:arrow')).toEqual(tidy_points)
+  expect(pad.editor.getCanRedo()).toBe(false)
+  expect(pad.asked).toEqual([1])
+  pad.uninstall()
+})
+
+test('the eight queued taps run in order; the ninth gets an overload notice', async () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  pad.person('box', () => pad.store.put([rough]))
+  pad.remote([stroke(pad, rough.id, tidy_points)], { sequence: 1, reverts: null })
+  pad.answers = [{ kind: 'reverted', sequence: 2 }]
+  pad.editor.undo()
+  pad.remote([rough], { sequence: 2, reverts: 1 })
+  const events: string[] = []
+  const effects = pad.store.sideEffects
+  const off_create = effects.registerAfterCreateHandler('shape', () => {
+    events.push('redo')
+  })
+  const off_remove = effects.registerAfterDeleteHandler('shape', () => {
+    events.push('undo')
+  })
+
+  for (let i = 0; i < 4; i++) {
+    pad.editor.undo()
+    pad.editor.redo()
+  }
+
+  pad.editor.undo()
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(pad.asked).toEqual([1])
+  expect(pad.points(rough.id)).toEqual(rough_points)
+  expect(events).toEqual(['undo', 'redo', 'undo', 'redo', 'undo', 'redo', 'undo', 'redo'])
+  expect(pad.notices).toEqual(['Too many pending taps. Wait for the board and try again.'])
+  off_create()
+  off_remove()
+  pad.uninstall()
+})
+
+test('an edit of the active stroke is not moved behind that stroke', async () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  const tidy = stroke(pad, rough.id, tidy_points)
+  assert(rough.typeName === 'shape' && rough.type === 'draw', 'fixture is ink')
+  const open = { ...rough, props: { ...rough.props, isComplete: false } }
+  pad.person('box', () => pad.store.put([open]))
+  pad.remote([tidy], { sequence: 1, reverts: null })
+  pad.store.put([{ ...tidy, x: 123 } as TLRecord])
+  pad.answers = [{ kind: 'refused', message: 'Changed since.' }]
+  await pad.press('undo')
+  expect(pad.asked).toEqual([1])
+  expect(pad.points(rough.id)).toEqual(tidy_points)
+  expect(pad.notices).toEqual(['Changed since.'])
+  pad.uninstall()
+})
+
+test('Undo never removes a stroke a peer has since changed', async () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  pad.person('box', () => pad.store.put([rough]))
+  pad.store.mergeRemoteChanges(() => pad.store.put([stroke(pad, rough.id, tidy_points)]))
+  await pad.press('undo')
+  expect(pad.points(rough.id)).toEqual(tidy_points)
+  expect(pad.notices).toHaveLength(1)
   pad.uninstall()
 })
 
