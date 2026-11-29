@@ -7,7 +7,7 @@
 //
 // The view a device shows is that device's alone (`src/client/native_views.ts`): it is never
 // sent, saved or published, so choosing one writes nothing, and an edit made in one view is the
-// same edit in every other. The board reads none of this: it has no meaning to the board.
+// same edit in every other. Native edits validate these references but never choose a view.
 
 import { assert } from './assert'
 import { scene_conditions_count_max } from './constants'

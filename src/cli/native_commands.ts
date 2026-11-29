@@ -31,7 +31,7 @@ export async function native_scene(port: number, binding: Binding, options: Opti
 
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer, scene_help)
 
-  const { session, base_sequence, records, hashes } = answer.body
+  const { session, base_sequence, records, hashes, view_controls } = answer.body
 
   if (
     session !== binding.session ||
@@ -48,7 +48,7 @@ export async function native_scene(port: number, binding: Binding, options: Opti
 
   const file = options.out ?? scene_path(binding.session, base_sequence)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  json_write_atomic(file, { session, base_sequence, records, hashes })
+  json_write_atomic(file, { session, base_sequence, records, hashes, view_controls })
   const data = { session, base_sequence, records_count: records.length, scene_path: file }
   const human = `Scene at base ${base_sequence}: ${records.length} records.\n${file}`
   return success('scene_read', human, file, data)

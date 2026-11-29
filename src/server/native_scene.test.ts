@@ -408,6 +408,10 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
     push(stroke('shape:rough', rough_points))
     timers_settle(native)
     const edit = await tidy_edit(native)
+    const config = (await scene(native)).view_controls
+    const controls = [{ id: 'labels', label: 'Labels', kind: 'toggle' }]
+    edit.view_controls = { ...config, controls }
+    edit.updates[0].record.meta = { view: { on_tap: { control: 'labels', value: 'on' } } }
     const disk = native.env.disks.get(native.session)!
     let writes = 0
     disk.on_write = () => {
@@ -425,6 +429,7 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
     const points = (record(board_of(native), 'shape:rough')!.props as Json).segments[0].points
     const landed = crash_at >= 2
     expect(points).toEqual(landed ? tidy_points : rough_points)
+    expect((await scene(native)).view_controls.controls).toEqual(landed ? controls : [])
     const retry = (await (
       await native.run(request('native/edit', native.host, edit))
     ).json()) as Json
@@ -433,6 +438,11 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
       tidy_points,
     )
     expect(board_of(native).shapes()).toHaveLength(1)
+    const reverted = await native.run(
+      request(`native/revert?session=${native.session}`, native.pad, { sequence: 1 }),
+    )
+    expect(reverted.status).toBe(200)
+    expect((await scene(native)).view_controls).toEqual(config)
   }
 })
 
@@ -490,6 +500,68 @@ test('a delete-only edit crashed before its settle is still known after a restar
     const marker = native_marker_read(board_of(native)['room'].getRecord(TLDOCUMENT_ID)?.meta)
     expect(marker).toEqual(landed ? { sequence: 1, reverts: null } : { sequence: 2, reverts: 1 })
   }
+})
+
+test('only the guarded controls field is editable; a later human tap pins its option', async () => {
+  const native = await native_linked()
+  const board = board_of(native)
+  const push = human(board)
+  const document = board['room'].getRecord(TLDOCUMENT_ID)!
+  push({ ...document, meta: { private_note: 'keep' } })
+  const blank = await scene(native)
+  expect(JSON.stringify(blank)).not.toContain('private_note')
+  const controls = [{ kind: 'toggle', id: 'extra', label: 'Extra' }]
+  const edit = { request_id: 'add-extra', base_sequence: blank.base_sequence,
+    adds: [], updates: [], deletes: [], view_controls: { ...blank.view_controls, controls } }
+  const send = (body: Json, token = native.host) => native.run(request('native/edit', token, body))
+
+  for (const extra of [
+    { document }, { view_controls: { ...edit.view_controls, meta: { bad: true } } },
+    { updates: [{ record: document, base_hash: blank.view_controls.base_hash }] },
+    { deletes: [{ id: TLDOCUMENT_ID, base_hash: blank.view_controls.base_hash }] },
+  ]) {
+    expect((await send({ ...edit, ...extra })).status).toBe(400)
+  }
+
+  expect((await send(edit, native.pad)).status).toBe(403)
+  expect(await scene(native)).toEqual(blank)
+  expect((await send(edit)).status).toBe(200)
+  const changed = await scene(native)
+  expect(changed.view_controls.controls).toEqual(controls)
+  const read_meta = () => board['room'].getRecord(TLDOCUMENT_ID)!.meta
+  expect(read_meta().private_note).toBe('keep')
+  expect(native_marker_read(read_meta())).toEqual({ sequence: 1, reverts: null })
+  const revert = () => native.run(request(`native/revert?session=${native.session}`, '', {
+    sequence: 1,
+  }))
+  const shape = stroke('shape:new-tap', rough_points)
+  push({ ...shape, meta: { view: { on_tap: { control: 'extra', value: 'on' } } } })
+  const pinned = await scene(native)
+  expect((await (await revert()).json()).conflicts[0].reason).toBe('invalid_view')
+  expect(await scene(native)).toEqual(pinned)
+  push(shape)
+  expect((await revert()).status).toBe(200)
+  expect(read_meta().private_note).toBe('keep')
+  expect(read_meta()).not.toHaveProperty('view_controls')
+  expect(native_marker_read(read_meta())).toEqual({ sequence: 2, reverts: 1 })
+})
+
+test('malformed page-authored controls cannot crash undo or leak document fields', async () => {
+  const native = await native_linked()
+  const board = board_of(native)
+  const read = await scene(native)
+  const edit = { request_id: 'add-toggle', base_sequence: read.base_sequence, adds: [],
+    updates: [], deletes: [], view_controls: { ...read.view_controls,
+      controls: [{ kind: 'toggle', id: 'extra', label: 'Extra' }] } }
+  expect((await native.run(request('native/edit', native.host, edit))).status).toBe(200)
+  const document = board['room'].getRecord(TLDOCUMENT_ID)!
+  human(board)({ ...document, meta: { view_controls: { private_note: 'keep' } } })
+  const broken = await scene(native)
+  expect(broken.view_controls).toBeNull()
+  expect(JSON.stringify(broken)).not.toContain('private_note')
+  const revert = request(`native/revert?session=${native.session}`, '', { sequence: 1 })
+  expect((await native.run(revert)).status).toBe(409)
+  expect(await scene(native)).toEqual(broken)
 })
 
 test('two edits read from the same bytes: one lands, the other is refused whole', async () => {

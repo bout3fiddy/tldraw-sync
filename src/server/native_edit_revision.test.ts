@@ -28,6 +28,7 @@ import {
   type RoomView,
   type SceneRecord,
 } from './native_scene_ledger'
+import { controls_project, controls_snapshot } from './native_view_edit'
 import { scene_request_parse, type SceneRequest } from './native_scene_plan'
 import {
   revision_apply,
@@ -196,6 +197,36 @@ function board_open(seed = board_seed): Board {
   boards_open.push(board)
   return board
 }
+
+test('a new tap after the controls scan diverges the entire write', async () => {
+  const board = board_open()
+  const controls = [{ kind: 'toggle', id: 'details', label: 'Details' }]
+  const document = board.record(TLDOCUMENT_ID)
+  board.human_put({ ...document, meta: { view_controls: controls } })
+  const config = controls_snapshot(controls_project(board.record(TLDOCUMENT_ID))!)
+  const parsed = scene_request_parse({ adds: [geo('shape:new-box')], deletes: [], updates: [],
+    view_controls: { ...config, controls: [] } })
+  assert(parsed.ok, 'the request removes the unused control and adds a shape')
+  let raced = false
+  const result = await revision_write({
+    room: board.room, room_epoch, journal: board.journal,
+    action: { kind: 'edit', request_id: 'race-extra', request: parsed.request },
+    saver: { save: (journal) => {
+      if (!journal.pending || raced) return
+
+      raced = true
+      board.human_put({ ...geo('shape:human'), meta: {
+        view: { on_tap: { control: 'details', value: 'on' } },
+      } })
+    } },
+  })
+  expect(result.kind).toBe('diverged')
+  expect(result.journal.entries).toHaveLength(0)
+  expect(board.record(TLDOCUMENT_ID).meta).toEqual({ view_controls: controls })
+  expect([...board.view().documents.keys()].filter((id) => id.startsWith('shape:'))).toEqual([
+    'shape:human',
+  ])
+})
 
 function snapshot_seeded(): RoomSnapshot {
   const records: TLRecord[] = [
@@ -652,7 +683,8 @@ test('a restart settles a pending revision from the room and never reuses minted
   assert(intended.ok, 'the plan is current')
   const saved_intent = revision_journal_encode(intended.journal)
   await board.room.updateStore((store) => {
-    expect(revision_apply(store, planned.plan)).toBe('applied')
+    const clock = board.room.getCurrentDocumentClock()
+    expect(revision_apply(store, planned.plan, clock)).toBe('applied')
   })
 
   // Crash after the write: only the intent was saved. Recovery reads the restarted room.
@@ -732,7 +764,8 @@ test('a delete-only revision is recognized after a restart by its exact marker o
   assert(intended.ok, 'the plan is current')
   const marker = revision_marker(room_epoch, planned.plan.entry)
   await board.room.updateStore((store) => {
-    expect(revision_apply(store, planned.plan)).toBe('applied')
+    const clock = board.room.getCurrentDocumentClock()
+    expect(revision_apply(store, planned.plan, clock)).toBe('applied')
     const document = store.get(TLDOCUMENT_ID)
     assert(document !== null && document.typeName === 'document', 'the room has its document')
     store.put({ ...document, meta: { ...document.meta, native_revision: marker } })
@@ -814,7 +847,8 @@ test('a failed intent save or a diverged write leaves the room and journal untou
   board.human_put({ ...board.record('shape:rough'), x: 7 })
   const raced = board.state()
   await board.room.updateStore((store) => {
-    expect(revision_apply(store, planned.plan)).toBe('diverged')
+    const clock = board.room.getCurrentDocumentClock()
+    expect(revision_apply(store, planned.plan, clock)).toBe('diverged')
   })
   expect(board.state()).toEqual(raced)
   const settled = revision_settle(intended.journal, board.view(), 'not_applied')

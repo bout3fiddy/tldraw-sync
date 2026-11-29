@@ -32,6 +32,7 @@ import {
   type RevisionWriteResult,
 } from './native_edit_revision'
 import { record_hash, room_view_create, type SceneRecord } from './native_scene_ledger'
+import { controls_project, controls_snapshot, type ControlsEdit } from './native_view_edit'
 import type { SceneRequest, SceneStore } from './native_scene_plan'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -62,6 +63,7 @@ export type NativeOutcome =
         | 'replay_expired'
         | 'base_unknown'
         | 'request_id_reused'
+        | 'not_authorized'
         | 'too_large'
         | 'diverged'
         | 'rejected'
@@ -69,6 +71,7 @@ export type NativeOutcome =
   | { readonly kind: 'unavailable'; readonly reason: string }
 
 export type NativeSceneRead = {
+  readonly view_controls: ControlsEdit | null
   readonly base_sequence: number
   readonly records: readonly SceneRecord[]
   readonly hashes: Readonly<Record<string, string>>
@@ -131,10 +134,16 @@ export class NativeScene {
 
   scene_read(): NativeSceneRead {
     const records: SceneRecord[] = []
+    let view_controls: ControlsEdit | null = null
     const hashes: Record<string, string> = {}
 
     for (const document of this.room.getCurrentSnapshot().documents) {
       const record = document.state as unknown as SceneRecord
+
+      if (record.id === TLDOCUMENT_ID) {
+        const image = controls_project(record)
+        view_controls = image && controls_snapshot(image)
+      }
 
       if (!scene_type_names.includes(record.typeName)) continue
 
@@ -143,13 +152,15 @@ export class NativeScene {
     }
 
     assert(records.length === Object.keys(hashes).length, 'every record has one hash')
-    return { base_sequence: this.journal.sequence_next, records, hashes }
+    return { base_sequence: this.journal.sequence_next, records, hashes, view_controls }
   }
 
-  edit(edit: NativeEdit): Promise<NativeOutcome> {
+  edit(edit: NativeEdit, authorized: () => boolean): Promise<NativeOutcome> {
     assert(edit.base_sequence >= 1, 'a base sequence was validated')
 
     return this.serialized(async () => {
+      if (!authorized()) return { kind: 'not_authorized' }
+
       const window = replay_window(this.journal, edit)
 
       if (window !== null) return { kind: window }

@@ -659,6 +659,12 @@ const hostile: { name: string; value: unknown }[] = [
     value: { adds: [], updates: [], deletes: [{ id: TLDOCUMENT_ID, base_hash: '0'.repeat(64) }] },
   },
   { name: 'oversize', value: adds({ ...geo('shape:new-o'), meta: { text: 'x'.repeat(70_000) } }) },
+  {
+    name: 'aggregate byte limit exceeded before the final record',
+    value: adds(...Array.from({ length: 19 }, (_, i) => ({
+      ...geo(`shape:new-${i}`), meta: { note: 'w'.repeat(60_000) },
+    }))),
+  },
   { name: 'deep', value: adds({ ...geo('shape:new-n'), meta: nested(40) }) },
   {
     name: 'proto key',

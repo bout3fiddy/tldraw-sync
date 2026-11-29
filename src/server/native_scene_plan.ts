@@ -43,6 +43,8 @@ import {
   type SceneRecord,
 } from './native_scene_ledger'
 
+import { controls_edit_read, type ControlsEdit } from './native_view_edit'
+
 export type SceneUpdate = { readonly record: SceneRecord; readonly base_hash: string }
 export type SceneDelete = { readonly id: string; readonly base_hash: string }
 
@@ -50,6 +52,7 @@ export type SceneDelete = { readonly id: string; readonly base_hash: string }
 // in the same request may reference. Updates and deletes name a record and the hash of the
 // version the agent read, as returned by `record_hash`.
 export type SceneRequest = {
+  readonly view_controls?: ControlsEdit
   readonly adds: readonly SceneRecord[]
   readonly updates: readonly SceneUpdate[]
   readonly deletes: readonly SceneDelete[]
@@ -127,21 +130,30 @@ export function scene_request_parse(value: unknown): SceneRequestParse {
 
   if (typeof value !== 'object' || value === null) return { ok: false, errors: ['not an object'] }
 
-  const input = value as { adds?: unknown; updates?: unknown; deletes?: unknown }
+  const input = value as Record<string, unknown>
   const { adds, updates, deletes } = input
 
   if (!Array.isArray(adds) || !Array.isArray(updates) || !Array.isArray(deletes)) {
     return { ok: false, errors: ['adds, updates and deletes must be arrays'] }
   }
 
-  const operations_count = adds.length + updates.length + deletes.length
+  const controls =
+    input.view_controls === undefined ? undefined : controls_edit_read(input.view_controls)
+
+  if (typeof controls === 'string') return { ok: false, errors: [controls] }
+
+  const records_count = adds.length + updates.length + deletes.length
+  const operations_count = records_count + Number(controls !== undefined)
 
   if (operations_count === 0 || operations_count > scene_operations_max) {
     return { ok: false, errors: [`operations must number 1 to ${scene_operations_max}`] }
   }
 
-  const reading: Reading = { errors, bytes: 0, ids: new Set(), placeholders: new Set() }
+  const bytes = controls === undefined ? 0 : Buffer.byteLength(JSON.stringify(controls))
+  assert(bytes <= scene_record_bytes_max, 'validated controls fit the single-record budget')
+  const reading: Reading = { errors, bytes, ids: new Set(), placeholders: new Set() }
   const request: SceneRequest = {
+    ...(controls && { view_controls: controls }),
     adds: adds_read(reading, adds as unknown[]),
     updates: updates_read(reading, updates as unknown[]),
     deletes: deletes_read(reading, deletes as unknown[]),
@@ -151,7 +163,7 @@ export function scene_request_parse(value: unknown): SceneRequestParse {
   if (errors.length > 0) return { ok: false, errors }
 
   assert(reading.bytes <= scene_request_bytes_max, 'the request is within its byte bound')
-  assert(reading.ids.size === operations_count, 'every operation names a distinct record')
+  assert(reading.ids.size === records_count, 'every operation names a distinct record')
   return { ok: true, request }
 }
 
@@ -322,13 +334,12 @@ function record_measured(reading: Reading, record: SceneRecord): SceneRecord | n
     return null
   }
 
-  reading.bytes += bytes
-
-  if (reading.bytes > scene_request_bytes_max) {
+  if (reading.bytes + bytes > scene_request_bytes_max) {
     error_add(reading, `the request is larger than ${scene_request_bytes_max} bytes`)
     return null
   }
 
+  reading.bytes += bytes
   assert(bytes > 0, 'a record has bytes')
   return record
 }
@@ -1071,6 +1082,7 @@ export function scene_plan_apply<R>(store: SceneStore<R>, plan: ScenePlan): 'app
 // The room surface a write needs; `TLSocketRoom` provides it. Calls must be serialized by the
 // caller: `updateStore` snapshots the room when called, so overlapping writes lose each other.
 export type SceneRoom<R> = {
+  getCurrentDocumentClock(): number
   getCurrentSnapshot(): RoomSnapshotLike
   updateStore(updater: (store: SceneStore<R>) => void): Promise<void>
 }

@@ -18,7 +18,7 @@ import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_plan'
 import type { NativeOutcome } from './native_scene'
 
-const edit_fields = ['request_id', 'base_sequence', 'adds', 'updates', 'deletes']
+const edit_fields = ['request_id', 'base_sequence', 'adds', 'updates', 'deletes', 'view_controls']
 
 export function native_scene_route(board: Board): Response {
   const scene = board.native.scene_read()
@@ -62,11 +62,7 @@ export async function native_edit_route(
     return edit_invalid(['base_sequence must be the base_sequence the scene was read at'])
   }
 
-  const parsed = scene_request_parse({
-    adds: value.adds,
-    updates: value.updates,
-    deletes: value.deletes,
-  })
+  const parsed = scene_request_parse(value)
 
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
@@ -78,7 +74,7 @@ export async function native_edit_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(lookup.board.session === session, 'the edit targets the authenticated room')
-  return outcome_response(session, await lookup.board.native.edit(edit))
+  return outcome_response(session, await lookup.board.native.edit(edit, current))
 }
 
 export async function native_revert_route(
@@ -135,7 +131,9 @@ function outcome_response(session: string, outcome: NativeOutcome): Response {
       })
     case 'refused': {
       const { conflicts, conflicts_count } = outcome
-      const message = 'Records changed since they were read. Nothing was written.'
+      const message = conflicts.some((conflict) => conflict.reason === 'invalid_view')
+        ? 'A shape view is invalid under the proposed controls. Nothing was written.'
+        : 'Records changed since they were read. Nothing was written.'
       return json_error(409, 'conflict', message, { conflicts, conflicts_count })
     }
     case 'already_reverted':
@@ -154,6 +152,8 @@ function outcome_response(session: string, outcome: NativeOutcome): Response {
       )
     case 'base_unknown':
       return json_error(400, 'invalid_base', 'base_sequence is newer than the scene.')
+    case 'not_authorized':
+      return json_error(403, 'not_authorized', 'The host assignment changed.')
     case 'request_id_reused':
       return json_error(409, 'request_id_reused', 'That request id was used for another edit.')
     case 'too_large':

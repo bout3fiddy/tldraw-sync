@@ -23,6 +23,12 @@
 
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert, AssertionError } from '../shared/assert'
+import { JsonReader, type Json } from '../shared/json_reader'
+import { view_shape_key } from '../shared/native_views'
+import { native_mark_read, scene_controls_read } from './scene_control_reader'
+import {
+  controls_image, controls_image_valid, controls_merge, controls_project,
+} from './native_view_edit'
 import { native_marker_key } from '../shared/native_scene'
 import {
   clock_valid,
@@ -91,6 +97,7 @@ export type RevisionConflictReason =
   | 'changed_since'
   | 'dependent_kept'
   | 'parent_invalid'
+  | 'invalid_view'
   | 'parent_cycle'
   | 'binding_endpoint_invalid'
 
@@ -112,6 +119,7 @@ export type RevisionGuard = { readonly id: string; readonly hash: string | null 
 export type RevisionMinted = { readonly placeholder: string; readonly id: string }
 
 export type RevisionPlan = {
+  readonly scan_clock: number | null
   readonly room_epoch: string
   readonly entry: RevisionEntry
   readonly guards: readonly RevisionGuard[]
@@ -210,7 +218,8 @@ export function request_hash(request: SceneRequest): string {
   const json = { id: 'request', typeName: 'revision_request', ...request }
   const hash = record_hash(json as unknown as SceneRecord)
   assert(record_hash_pattern.test(hash), 'a request hash is a record hash')
-  assert(request.adds.length + request.updates.length + request.deletes.length >= 1, 'non-empty')
+  const records_count = request.adds.length + request.updates.length + request.deletes.length
+  assert(records_count > 0 || request.view_controls !== undefined, 'a request has an operation')
   return hash
 }
 
@@ -256,6 +265,16 @@ export function revision_edit_plan(
   for (const update of updates) base_check(checking, update.record.id, update.base_hash, update)
 
   for (const removal of request.deletes) base_check(checking, removal.id, removal.base_hash, null)
+
+  if (request.view_controls) {
+    const { controls, base_hash } = request.view_controls
+    const before = guard_read(checking, TLDOCUMENT_ID)
+    const absent = !controls.length && before?.controls === undefined
+    const after = controls_image(absent ? undefined : controls)
+    checking.final.set(TLDOCUMENT_ID, after)
+    base_check(checking, TLDOCUMENT_ID, base_hash, { record: after })
+    updates.push({ record: after, base_hash })
+  }
 
   integrity_check(checking)
 
@@ -325,6 +344,9 @@ function journal_marks(journal: RevisionJournal, target: RevisionEntry): Map<str
   for (const entry of journal.entries) {
     if (entry.sequence < target.sequence) continue
 
+    // Every native revision writes the marker, even one that does not edit controls.
+    if (ids.has(TLDOCUMENT_ID)) marks.set(TLDOCUMENT_ID, entry.write_clock)
+
     for (const change of entry.changes) {
       if (ids.has(change.id)) marks.set(change.id, entry.write_clock)
     }
@@ -363,7 +385,8 @@ function guard_read(checking: Checking, id: string): SceneRecord | null {
   assert(id.length > 0, 'a guarded record is named')
 
   const document = checking.view.documents.get(id)
-  const state = document === undefined ? null : document.state
+  const raw = document?.state ?? null
+  const state = id === TLDOCUMENT_ID ? controls_project(raw) : raw
 
   if (!checking.guards.has(id)) checking.guards.set(id, state === null ? null : record_hash(state))
 
@@ -494,9 +517,12 @@ function unchanged_since_check(checking: Checking, change: RevisionChange, mark:
     return
   }
 
-  assert((document === undefined) === (state === null), 'the guard read the document')
+  // A page may have replaced the field with malformed metadata since this revision.
+  if (state === null) return conflict_add(checking, change.id, 'changed_since', null)
 
-  const same_clock = document !== undefined && document.lastChangedClock === mark
+  assert(document !== undefined, 'a readable guarded state has a room document')
+
+  const same_clock = document.lastChangedClock === mark
 
   if (!same_clock || checking.guards.get(change.id) !== record_hash(change.after)) {
     conflict_add(checking, change.id, 'changed_since', null)
@@ -513,11 +539,53 @@ function integrity_check(checking: Checking): void {
     if (record === null) continue
 
     if (record.typeName === 'binding') endpoints_check(checking, record)
-    else parent_check(checking, record)
+    else if (record.typeName === 'shape') parent_check(checking, record)
+    else assert(record.id === TLDOCUMENT_ID, 'the only other final image is the controls field')
   }
 
   dependents_check(checking)
+  views_check(checking)
   assert(checking.conflicts_count >= checking.conflicts.length, 'reported is a subset')
+}
+
+// Validate puts against the final controls. When controls change, unchanged shapes on every
+// page also matter. The room clock guards this scan, including shapes that did not exist yet.
+function views_check(checking: Checking): void {
+  const replacing = checking.final.has(TLDOCUMENT_ID)
+  const mark_of = (record: SceneRecord | null) => record?.typeName === 'shape'
+    ? (record.meta as Json | undefined)?.[view_shape_key] : undefined
+
+  if (!replacing && !Array.from(checking.final.values()).some((r) => mark_of(r) !== undefined)) {
+    return
+  }
+
+  const image = replacing ? checking.final.get(TLDOCUMENT_ID) : guard_read(checking, TLDOCUMENT_ID)
+
+  if (!image) return conflict_add(checking, TLDOCUMENT_ID, 'invalid_view', null)
+
+  const reader = new JsonReader()
+  const controls = scene_controls_read(reader, image.controls)
+  assert(!reader.problem, 'only validated controls images enter the planner')
+  const check = (record: SceneRecord | null) => {
+    const mark = mark_of(record)
+
+    if (record === null || mark === undefined) return
+
+    const reader = new JsonReader()
+    native_mark_read(reader, mark, controls)
+
+    if (reader.problem) conflict_add(checking, record.id, 'invalid_view', TLDOCUMENT_ID)
+  }
+
+  for (const record of checking.final.values()) check(record)
+
+  if (!replacing) return
+
+  assert(checking.guards.has(TLDOCUMENT_ID), 'a whole-room scan gets a room clock guard')
+
+  for (const [id, document] of checking.view.documents) {
+    if (!checking.final.has(id)) check(document.state)
+  }
 }
 
 // Walks planned parents; an existing unchanged shape or a page ends the walk, since the room
@@ -696,6 +764,7 @@ function plan_build(
     changes,
   }
   const plan: RevisionPlan = {
+    scan_clock: checking.final.has(TLDOCUMENT_ID) ? view.document_clock : null,
     room_epoch: view.room_epoch,
     entry,
     guards: [...checking.guards].map(([id, hash]) => ({ id, hash })),
@@ -712,19 +781,27 @@ function plan_build(
 export function revision_apply<R>(
   store: SceneStore<R>,
   plan: RevisionPlan,
+  document_clock: number,
 ): 'applied' | 'diverged' {
   assert(plan.entry.changes.length >= 1, 'a plan writes something')
   assert(plan.guards.length <= room_records_max + scene_operations_max, 'guards are bounded')
 
+  if (plan.scan_clock !== null && plan.scan_clock !== document_clock) return 'diverged'
+
   for (const guard of plan.guards) {
-    const current = store.get(guard.id) as SceneRecord | null
+    const raw = store.get(guard.id) as SceneRecord | null
+    const current = guard.id === TLDOCUMENT_ID ? controls_project(raw) : raw
     const hash = current === null ? null : record_hash(current)
 
     if (hash !== guard.hash) return 'diverged'
   }
 
   for (const change of plan.entry.changes) {
-    if (change.after === null) store.delete(change.id)
+    if (change.id === TLDOCUMENT_ID) {
+      const document = store.get(change.id) as SceneRecord | null
+      assert(document !== null && change.after !== null, 'patch an existing document')
+      store.put(controls_merge(document, change.after) as R)
+    } else if (change.after === null) store.delete(change.id)
     else store.put(change.after as unknown as R)
   }
 
@@ -968,7 +1045,7 @@ async function revision_store_update<R>(
 
   try {
     await room.updateStore((store) => {
-      result.applied = revision_apply(store, plan)
+      result.applied = revision_apply(store, plan, room.getCurrentDocumentClock())
 
       if (result.applied === 'applied' && annotate !== null) annotate(store, plan.entry)
     })
@@ -1275,9 +1352,11 @@ function changes_read(value: unknown): RevisionChange[] | string {
 }
 
 // The room validates every record against its schema when a revert puts it back; here a saved
-// record only has to be the shape or binding its change names.
+// record is either the shape or binding its change names, or a narrow controls image.
 function saved_record_valid(id: string, value: unknown): boolean {
   assert(id.length > 0, 'a change names a record')
+
+  if (id === TLDOCUMENT_ID) return controls_image_valid(value)
 
   if (value === null) return true
 

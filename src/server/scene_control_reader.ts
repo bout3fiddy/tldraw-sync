@@ -155,6 +155,28 @@ export function tap_read(reader: JsonReader, source: Json, path: string): SceneT
   return { control, value: chosen }
 }
 
+// Native marks use the same condition, tap and value vocabulary as scene elements. The page
+// fails open for an invalid mark; the edit planner instead refuses the entire revision.
+export function native_mark_read(
+  reader: JsonReader,
+  value: unknown,
+  controls: readonly SceneControl[],
+) {
+  assert(controls.length <= scene_controls_count_max, 'a mark is checked against bounded controls')
+  const source = reader.object(value, 'view', ['visible_when', 'on_tap'])
+  const when = conditions_read(reader, source, 'view')
+  const tap = tap_read(reader, source, 'view')
+  const control = (id: string) => controls.find((candidate) => candidate.id === id)
+
+  for (const condition of when) {
+    values_check(reader, control(condition.control), condition.values, 'view.visible_when')
+  }
+
+  if (tap) values_check(reader, control(tap.control), [tap.value], 'view.on_tap')
+
+  return { when, tap }
+}
+
 // Every condition and tap names a control of this scene, and values that control has.
 export function references_check(
   reader: JsonReader,
@@ -202,12 +224,12 @@ function values_check(
     return
   }
 
-  const known = control.options.map((option) => option.value)
-  assert(known.length <= scene_control_options_count_max, 'a control is bounded')
+  assert(control.options.length <= scene_control_options_count_max, 'a control is bounded')
 
-  if (!values.every((value) => known.includes(value))) {
+  if (!values.every((value) => control.options.some((option) => option.value === value))) {
+    const known = control.options.map((option) => option.value)
     reader.fail(path, `Expected values of "${control.id}": ${known.join(', ')}.`)
   }
 
-  assert(known.length >= 2, 'a control has at least two values')
+  assert(control.options.length >= 2, 'a control has at least two values')
 }

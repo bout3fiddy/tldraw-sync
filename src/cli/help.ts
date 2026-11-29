@@ -218,7 +218,8 @@ answer of 1 to ${text_code_points_max} characters. The board's chat shows that a
 ${request_workflow}`,
   'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file> [--out <file>] --json
 Read native pages, shapes and bindings. The private JSON file at scene_path includes session,
-records, hashes keyed by record id, and base_sequence. Use these values to prepare an edit.`,
+records, hashes keyed by record id, base_sequence and view_controls: {base_hash, controls}.
+The controls are shared; each screen chooses its own values. No document record is exported.`,
   'whiteboard-edit': `Usage: tldraw-sync whiteboard-edit --binding <file> --file <edit.json> --json
 Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes it back in one step.
 
@@ -226,7 +227,18 @@ Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes i
    "adds": [record, …],         shapes or bindings, using shape:new-<key> or binding:new-<key>
    "updates": [{"record": record, "base_hash": hash}, …],   keep each record's type and id
    "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
+   "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
    "request_id": "…"}           optional: 8 to 64 letters, digits, - or _
+
+Copy view_controls from the scene and edit its controls list; [] removes the controls.
+For example: {"id":"topic","kind":"choice","label":"Topic","options":[
+  {"value":"usd","label":"Open USD"},{"value":"tips","label":"TIPs"}]}.
+Use choice or steps with 2–12 options, or toggle with no options. Up to 8 controls.
+Retag a shape in updates via meta.view.visible_when: [{"control":"topic","values":["tips"]}].
+A meta.view.on_tap names {control,value}. Keep other fields; repair all references in this edit.
+Preserve unrelated topics, labels and values. Add a new value rather than repurposing one.
+Include authored canvas buttons and tap targets as needed; keep existing page navigation.
+Use empty adds, updates and deletes arrays for a controls-only edit.
 
 If request_id is omitted the file bytes identify the request. Retrying the same edit does not
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read

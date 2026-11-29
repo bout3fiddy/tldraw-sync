@@ -19,7 +19,7 @@ import {
   type SceneTap,
   type ViewState,
 } from '../shared/scene_controls'
-import { conditions_read, scene_controls_read, tap_read } from '../server/scene_control_reader'
+import { native_mark_read, scene_controls_read } from '../server/scene_control_reader'
 
 export type ShapeView = { readonly when: readonly SceneCondition[]; readonly tap: SceneTap | null }
 
@@ -27,7 +27,6 @@ export type ShapeView = { readonly when: readonly SceneCondition[]; readonly tap
 export type ViewInEffect = { readonly controls: readonly SceneControl[]; readonly state: ViewState }
 
 const shape_view_none: ShapeView = { when: [], tap: null }
-const shape_view_keys = ['visible_when', 'on_tap'] as const
 
 // Read once for each meta object: a record's meta is replaced, never changed, when it is edited.
 const controls_read_cache = new WeakMap<object, readonly SceneControl[] | null>()
@@ -63,17 +62,8 @@ export function shape_view_read(meta: unknown, controls: readonly SceneControl[]
   if (cached !== undefined && cached.controls === controls) return cached.view
 
   const reader = new JsonReader()
-  const source = reader.object((meta as Json)[view_shape_key], 'view', shape_view_keys)
-  const when = conditions_read(reader, source, 'view')
-  const tap = tap_read(reader, source, 'view')
-  const named = (control: string, values: readonly string[]) => {
-    const found = controls.find((candidate) => candidate.id === control)
-    return values.every((value) => found?.options.some((option) => option.value === value))
-  }
-  const known =
-    when.every((condition) => named(condition.control, condition.values)) &&
-    (tap === null || named(tap.control, [tap.value]))
-  const view = reader.problem === null && known ? { when, tap } : shape_view_none
+  const mark = native_mark_read(reader, (meta as Json)[view_shape_key], controls)
+  const view = reader.problem === null ? mark : shape_view_none
   shape_view_cache.set(meta, { controls, view })
   assert(view.when.length <= scene_conditions_count_max, 'conditions are bounded')
   return view
