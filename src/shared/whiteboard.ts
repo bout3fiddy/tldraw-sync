@@ -51,6 +51,7 @@ export type BoardEvent = {
   shapes_count?: number
   revision_sent?: number
   revision_answered?: number
+  prior_answers?: number
   answer_seq?: number
   answered_at_ms?: number
 }

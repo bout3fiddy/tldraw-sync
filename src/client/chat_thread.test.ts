@@ -105,6 +105,26 @@ test('the foot shows work in hand over a later request only received', () => {
   expect(thread_working([item(1, { state: 'updated', reply: 'Done.' }), item(2)])).toBeNull()
 })
 
+test('standalone sends interleave with requests and late answers even on a tied clock', () => {
+  const messages = [1, 2].map((seq) => ({
+    text: `Agent ${seq}`,
+    answer_seq: seq,
+    created_at_ms: 1,
+  }))
+  const first = item(1, { prior_answers: 1, state: 'updated', reply: 'Reply', answer_seq: 3 })
+  const second = item(2, { prior_answers: 3 })
+  const items = [first, second]
+  expect(thread_entries(items, [], 1, messages).map((entry) => entry.text)).toEqual([
+    'Agent 1',
+    'Message 1',
+    'Agent 2',
+    'Reply',
+    'Message 2',
+  ])
+  expect(unread_count(items, 1, messages)).toBe(2)
+  expect(thread_working(items)).toBeNull()
+})
+
 test('a retired request shows the board’s line under it, and no answer', () => {
   const retired = item(1, {
     kind: 'interpret_request',

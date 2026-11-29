@@ -4,7 +4,7 @@
 // remembers of it. An answer is shown under the request it answers.
 
 import { assert } from '../shared/assert'
-import type { ChatItem } from '../shared/board_chat'
+import type { AgentMessage, ChatItem } from '../shared/board_chat'
 import { event_kind_retired, event_state_terminal, type EventState } from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
 
@@ -75,15 +75,42 @@ export function thread_entries(
   items: readonly ChatItem[],
   locals: readonly Local[],
   read_seq: number | null,
+  messages: readonly AgentMessage[] = [],
 ): Entry[] {
-  const entries: Entry[] = []
+  const ordered: { order: number; entry: Entry }[] = []
 
   for (const item of items) {
-    entries.push(mine_of(item))
+
+    // An answer normally stays under its request. If a standalone send intervened, leave the
+    // answer after that send. Use journal counters, not clocks that can tie or run backwards.
+    const prior = item.prior_answers ?? 0
+    const order = prior * 2 + 1
+    ordered.push({ order, entry: mine_of(item) })
     const answer = answer_of(item, read_seq)
 
-    if (answer !== null) entries.push(answer)
+    if (answer !== null) {
+      const seq = item.answer_seq ?? 0
+      const split = messages.some((m) => prior < m.answer_seq && m.answer_seq < seq)
+      ordered.push({ order: split ? seq * 2 : order, entry: answer })
+    }
   }
+
+  for (const message of messages) {
+    ordered.push({
+      order: message.answer_seq * 2,
+      entry: {
+        type: 'answer',
+        key: `agent:${message.answer_seq}`,
+        text: message.text,
+        at_ms: message.created_at_ms,
+        canvas_revision: null,
+        failed: false,
+        unread: read_seq !== null && message.answer_seq > read_seq,
+      },
+    })
+  }
+
+  const entries = ordered.sort((a, b) => a.order - b.order).map(({ entry }) => entry)
 
   for (const local of locals) {
     const known = items.some((item) => item.request_id === local.send.request_id)
@@ -92,7 +119,7 @@ export function thread_entries(
     if (!known && !shown) entries.push(mine_local(local))
   }
 
-  assert(entries.length <= 2 * items.length + locals.length, 'one answer to each request')
+  assert(entries.length <= 2 * items.length + messages.length + locals.length, 'one row per send')
   assert(new Set(entries.map((entry) => entry.key)).size === entries.length, 'keys are unique')
   return entries
 }
@@ -153,7 +180,11 @@ function mine_local(local: Local): Mine {
 
 // How many answers this device has not yet seen on this board. Only answers count: a request
 // that moves from queued to working is the agent's business, not news.
-export function unread_count(items: readonly ChatItem[] | null, read_seq: number | null): number {
+export function unread_count(
+  items: readonly ChatItem[] | null,
+  read_seq: number | null,
+  messages: readonly AgentMessage[] = [],
+): number {
   if (items === null || read_seq === null) return 0
 
   const unread = items.filter((item) => item.answer_seq !== null && item.answer_seq > read_seq)
@@ -161,7 +192,7 @@ export function unread_count(items: readonly ChatItem[] | null, read_seq: number
     unread.every((item) => event_state_terminal(item.state)),
     'only an end is news',
   )
-  return unread.length
+  return unread.length + messages.filter((message) => message.answer_seq > read_seq).length
 }
 
 // The request the agent holds and has not ended, for the line at the foot of the chat: the

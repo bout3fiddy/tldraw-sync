@@ -17,6 +17,7 @@ import {
   owner_pattern,
   request_id_pattern,
   request_size_bytes_max,
+  reply_text_valid,
   request_text_valid,
   retired_message,
   whiteboard_path,
@@ -133,6 +134,12 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     authorized(request, registry.credential(key, session, owner))
 
   if (owner === null || !current()) return denied(request)
+
+  if (action === 'say') {
+    if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
+
+    return say_route(request, registry, session, current)
+  }
 
   if (action === 'wake' && wake && request.method === 'POST') {
     if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
@@ -417,13 +424,66 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const { changes_count, answers_count, events } = lookup.board.events.chat()
+  const { changes_count, answers_count, events, messages } = lookup.board.events.chat()
   const unchanged = since !== null && Number(since) === changes_count
   const items = unchanged ? null : events.map(chat_item)
-  const chat: ChatResponse = { session, changes_count, answers_count, items }
+  const chat: ChatResponse = {
+    session,
+    changes_count,
+    answers_count,
+    items,
+    ...(!unchanged &&
+      messages.length > 0 && {
+        messages: messages.map(({ text, created_at_ms, answer_seq }) => ({
+          text,
+          created_at_ms,
+          answer_seq,
+        })),
+      }),
+  }
   assert(lookup.board.session === session, 'a chat is read from its own board only')
   assert(items === null || items.length === events.length, 'every request is shown once')
   return json_no_store({ protocol: whiteboard_protocol, ...chat })
+}
+
+async function say_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
+  const body = await body_read(request, ack_body_bytes_max)
+
+  if (!body.ok) return body.response
+
+  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
+
+  const value = body.value as { key?: unknown; message?: unknown } | null
+
+  if (
+    !value ||
+    typeof value.key !== 'string' ||
+    !request_id_pattern.test(value.key) ||
+    !reply_text_valid(value.message) ||
+    Object.keys(value).length !== 2
+  )
+    return invalid()
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  assert(lookup.board.session === session, 'standalone sends stay on their board')
+  const sent = lookup.board.say(value.key, value.message)
+
+  if (sent === 'clock') return json_error(400, sent, 'Check the date on the Mac.')
+
+  if (sent === 'expired') return json_error(409, sent, 'Expired key. Check the board chat.')
+
+  if (sent === 'conflict') return json_error(409, sent, 'Key already used for a different text.')
+
+  assert(sent.key === value.key && sent.text === value.message, 'receipt matches durable words')
+  return json_no_store({ session, key: sent.key, answer_seq: sent.answer_seq })
 }
 
 async function ack_route(

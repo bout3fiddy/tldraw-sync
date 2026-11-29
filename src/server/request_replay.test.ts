@@ -43,6 +43,36 @@ test('dropped replies, replay conflicts and expiry never create another wake', (
   expect(disk.read('events.state')).toEqual(before)
 })
 
+test('standalone replay survives both rename outcomes, overwrite conflicts and retirement', () => {
+  for (const renamed of [false, true]) {
+    const disk = new SimulatedDisk()
+    let events = BoardEvents.open(disk)
+    disk.write_fault_armed = !renamed
+    disk.on_write = () => {
+      throw new SimulatedCrash()
+    }
+    const key = request(1).request_id
+    expect(() => events.say(key, 'Once', 1)).toThrow(renamed ? 'ambiguous event commit' : undefined)
+    disk.on_write = () => {}
+    events = BoardEvents.open(disk)
+    expect(events.chat().messages.length).toBe(Number(renamed))
+    const confirmed = events.say(key, 'Once', 1)
+    expect(confirmed).toMatchObject({ answer_seq: 1, text: 'Once' })
+    expect(events.say(key, 'Different', 2)).toBe('conflict')
+    expect(events.chat().changes_count).toBe(1)
+
+    for (let n = 2; n <= 65; n++) events.say(request(n).request_id, `Note ${n}`, n)
+
+    events = BoardEvents.open(disk)
+    const journal = disk.read('events.state')
+    expect(events.say(key, 'Once', 66)).toBe('expired')
+    expect(events.say(request(65).request_id, 'Note 65', 66)).toMatchObject({ answer_seq: 65 })
+    expect(disk.read('events.state')).toEqual(journal)
+    expect(events.chat().messages).toHaveLength(64)
+    expect(events.outstanding()).toEqual([])
+  }
+})
+
 test('failed exposure stays unpolled; reconnect replays only unfinished work', () => {
   const disk = new SimulatedDisk()
   let events = BoardEvents.open(disk)

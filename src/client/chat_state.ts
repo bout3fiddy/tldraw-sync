@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
-import type { ChatItem } from '../shared/board_chat'
+import type { AgentMessage, ChatItem } from '../shared/board_chat'
 import { chat_poll_interval_ms } from '../shared/constants'
 import {
   chat_fetch,
@@ -27,6 +27,7 @@ import { request_time_ms, unread_count, type Local } from './chat_thread'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
+  readonly messages: readonly AgentMessage[]
   readonly answers_count: number
   readonly denied: boolean
   readonly refresh: () => void
@@ -37,6 +38,7 @@ export type Chat = {
 export function use_chat(session: string, linked: boolean): Chat {
   const [chat, chat_set] = useState<Omit<Chat, 'refresh'>>({
     items: null,
+    messages: [],
     answers_count: 0,
     denied: false,
   })
@@ -69,13 +71,18 @@ export function use_chat(session: string, linked: boolean): Chat {
 
       if (read === 'denied') {
         since = null
-        return chat_set({ items: null, answers_count: 0, denied: true })
+        return chat_set({ items: null, messages: [], answers_count: 0, denied: true })
       }
 
       if (read.items === null) return
 
       since = read.changes_count
-      chat_set({ items: read.items, answers_count: read.answers_count, denied: false })
+      chat_set({
+        items: read.items,
+        messages: read.messages ?? [],
+        answers_count: read.answers_count,
+        denied: false,
+      })
     }
     wake.current = run
     run()
@@ -129,7 +136,7 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean) {
     read_store(key, chat.answers_count)
   }, [key, loaded, viewing, read_seq, chat.answers_count])
 
-  return { read_seq, unread: unread_count(chat.items, read_seq) }
+  return { read_seq, unread: unread_count(chat.items, read_seq, chat.messages) }
 }
 
 function read_stored(key: string): number | null {

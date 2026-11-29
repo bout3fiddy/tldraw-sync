@@ -19,7 +19,23 @@ import {
   type EventState,
 } from './whiteboard'
 
+// Standalone messages share the durable answer sequence, not the request queue. The replay key
+// stays in the journal; a visitor needs only the words, their order and the board's timestamp.
+export type AgentMessage = { text: string; answer_seq: number; created_at_ms: number }
+export const agent_messages_max = 64
+
+export const agent_message_valid = (value: unknown): value is AgentMessage => {
+  const message = value as Partial<AgentMessage> | null
+  return (
+    !!message &&
+    reply_text_valid(message.text) &&
+    count_valid(1)(message.answer_seq) &&
+    count_valid(0)(message.created_at_ms)
+  )
+}
+
 export type ChatItem = {
+  readonly prior_answers?: number
   readonly id: string
   readonly request_id: string | null
   readonly kind: EventKindStored
@@ -48,6 +64,7 @@ export type ChatResponse = {
   readonly session: string
   readonly changes_count: number
   readonly answers_count: number
+  readonly messages?: readonly AgentMessage[]
   readonly items: readonly ChatItem[] | null
 }
 
@@ -63,6 +80,7 @@ export function chat_item(event: BoardEvent): ChatItem {
   const moved = sent !== undefined && answered !== undefined && answered > sent
   const item: ChatItem = {
     id: event.id,
+    ...(event.prior_answers !== undefined && { prior_answers: event.prior_answers }),
     request_id: event.request_id ?? null,
     kind: event.kind,
     include_sketch: sketch,
@@ -106,6 +124,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
   return (
     typeof item.id === 'string' &&
     /^[0-9a-f-]{36}$/.test(item.id) &&
+    (item.prior_answers === undefined || count_valid(0)(item.prior_answers)) &&
     nullable(item.request_id, string_valid) &&
     (item.request_id === null || request_id_pattern.test(item.request_id as string)) &&
     event_kinds_stored.includes(item.kind as EventKindStored) &&

@@ -14,7 +14,12 @@ import {
   type Selection,
 } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
-import { chat_item_valid, type ChatResponse } from '../shared/board_chat'
+import {
+  agent_message_valid,
+  agent_messages_max,
+  chat_item_valid,
+  type ChatResponse,
+} from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
 import { document_hash_pattern, path_status } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
@@ -326,6 +331,21 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
   if (items !== null && (!Array.isArray(items) || items.length > events_count_max)) return null
 
   if (items !== null && !items!.every(chat_item_valid)) return null
+
+  const messages = chat.messages
+
+  if (
+    messages !== undefined &&
+    (items === null ||
+      !Array.isArray(messages) ||
+      messages.length > agent_messages_max ||
+      !messages.every(agent_message_valid))
+  )
+    return null
+
+  if (messages && new Set(messages.map((message) => message.answer_seq)).size !== messages.length) {
+    return null
+  }
 
   return chat as ChatResponse
 }

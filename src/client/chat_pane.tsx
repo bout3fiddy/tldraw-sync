@@ -44,7 +44,7 @@ const day_of = (ms: number) => day_format.format(ms)
 
 export function ChatPane(props: ChatProps) {
   const { chat, composer } = props
-  const entries = thread_entries(chat.items ?? [], composer.locals, props.read_seq)
+  const entries = thread_entries(chat.items ?? [], composer.locals, props.read_seq, chat.messages)
   const working = chat.items === null ? null : thread_working(chat.items)
   const log = use_follow(entries.length)
   const root = use_keyboard_inset()

@@ -17,6 +17,7 @@ import {
   text_code_points_max,
   request_id_pattern,
   request_text_valid,
+  reply_text_valid,
   type BoardEvent,
   message_length_max,
   owner_pattern,
@@ -41,6 +42,7 @@ export type BoardFlags = Partial<
     | 'owner'
     | 'event'
     | 'message'
+    | 'idempotency-key'
     | 'state'
     | 'binding'
     | 'target'
@@ -84,6 +86,8 @@ export async function whiteboard(command: string, options: Options): Promise<Out
 
     const binding = binding_read(options.binding)
 
+    if (command === 'whiteboard-say') return await say(binding, options)
+
     if (command === 'whiteboard-wake') return await wake_command(options, binding)
 
     if (command === 'whiteboard-scene' || command === 'whiteboard-edit') {
@@ -105,6 +109,41 @@ export async function whiteboard(command: string, options: Options): Promise<Out
       message: 'Check the binding path, owner and daemon version.',
     })
   }
+}
+
+async function say(binding: Binding, options: Options): Promise<Outcome> {
+  const key = options['idempotency-key']
+  const message = options.message
+
+  if (!key || !request_id_pattern.test(key) || !reply_text_valid(message)) {
+    return usage('whiteboard-say', 'Supply a UUIDv7 --idempotency-key and 1 to 4000 characters.')
+  }
+
+  const port = await board_port()
+
+  if (typeof port !== 'number') return port
+
+  const route = `${whiteboard_path}say?${board_query(binding.session)}`
+  const body = JSON.stringify({ key, message })
+  const reply = await api_request(port, route, body, binding_headers(binding))
+
+  if (reply.kind === 'answer' && reply.status >= 400 && reply.status < 500) return refusal(reply)
+
+  const receipt = reply.kind === 'answer' && reply.status === 200 ? reply.body : null
+  const seq = receipt?.answer_seq
+
+  if (
+    receipt?.key !== key || receipt.session !== binding.session ||
+    typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1
+  ) {
+    return failure('send_unconfirmed', 'The Mac did not confirm the send.', {
+      action: 'ask_human', message: 'Retry only with the same binding, key and exact text.',
+    })
+  }
+
+  return success('message_sent', 'Message sent to board chat.', key, {
+    session: binding.session, key, answer_seq: seq,
+  })
 }
 
 async function wake_command(options: Options, binding: Binding): Promise<Outcome> {

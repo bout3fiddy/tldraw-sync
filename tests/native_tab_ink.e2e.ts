@@ -91,7 +91,8 @@ function board_start(root: string) {
   })
   expect(made.status, made.stderr).toBe(0)
   const { session } = JSON.parse(made.stdout)
-  expect(command(root, 'start', '--no-open').status).toBe('success')
+  const started = command(root, 'start', '--no-open')
+  expect(started.status, `${started.code}: ${started.message ?? ''}`).toBe('success')
   const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
   return {
     scene: `${origin}/api/drawing.json?session=${session}`,

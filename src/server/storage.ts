@@ -57,7 +57,12 @@ const version = 1
 const registry_size_bytes_max = 128 * 1024
 const header_size_bytes_max = 256
 const payload_size_bytes_max = 1024 * 1024 * 1024
+
+// 64 requests with notes, selections and replies (4 MiB), plus 64 standalone replies (2 MiB).
+export const event_journal_bytes_max = 6 * 1024 * 1024
+
 const file_size_limits: Partial<Record<FileName, number>> = {
+  'events.state': event_journal_bytes_max,
   'native.generation': 36,
   'browser.pairings': 8192,
   'sessions.registry': registry_size_bytes_max,
@@ -161,10 +166,10 @@ export function disk_open(directory: string): Disk {
         }
       } else if (!fs.existsSync(file)) return null
 
-      if (name.endsWith('.state') || name.endsWith('.archive')) {
+      if (name !== 'events.state' && (name.endsWith('.state') || name.endsWith('.archive'))) {
 
-        // Nine normalized canvas versions, or sixty-four events including ACK messages.
-        const max_bytes = name === 'events.state' ? 2 * 1024 * 1024 : 32 * 1024 * 1024
+        // Nine normalized canvas versions.
+        const max_bytes = 32 * 1024 * 1024
         const stat = fs.statSync(file)
 
         if (!stat.isFile() || stat.size > max_bytes) throw new StorageError(`Invalid ${name} size.`)

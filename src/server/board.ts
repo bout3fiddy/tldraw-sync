@@ -308,6 +308,11 @@ export class Board {
     return result
   }
 
+  say(key: string, text: string) {
+    assert(!this.closed, 'board is open')
+    return this.events.say(key, text, this.environment.time.now_ms())
+  }
+
   event_ack(id: string, state: EventState, message?: string) {
     assert(!this.closed, 'board is open')
     const answered = { revision: this.native.revision, now_ms: this.environment.time.now_ms() }

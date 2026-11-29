@@ -47,6 +47,20 @@ data folder private: a board link or an ordinary host binding cannot authorize a
 For a command-running agent, `tldraw-sync whiteboard-directives --json` prints the versioned
 argument lists, including how to listen for one request with a deadline.
 
+The bound Mac agent can also send a message without waiting for a request. Generate a key once for
+that message, then send it to the board’s chat:
+
+```sh
+key=$(bun -e 'console.log(Bun.randomUUIDv7())')
+tldraw-sync whiteboard-say --binding "$binding" --idempotency-key "$key" \
+  --message 'Ready to review.'
+```
+
+Keep the key before sending. If confirmation is lost, repeat only the send command with the same
+binding, key and exact words. Don’t generate a new key for a retry. The board keeps the latest 64
+standalone messages and refuses expired keys. This sends text only; it doesn’t change the drawing or
+complete a request. Use `whiteboard-ack` for a reply to an event.
+
 ### Daemon wake (local operator only)
 
 `whiteboard-wake enable --binding <file> --codex-thread <uuid>` reserves a linked board for one

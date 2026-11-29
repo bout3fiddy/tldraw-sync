@@ -162,6 +162,23 @@ async function cli(action: string) {
   return result
 }
 
+test('a standalone send survives a crash without waking the registered receiver', async () => {
+  await linked()
+  expect((await cli('enable')).enabled).toBe(true)
+  const body = { key: request_id, message: 'Words from the Mac.' }
+  const post = () => api(route('say'), body, binding_headers(binding))
+  const receipt = await post()
+  expect(receipt).toMatchObject({ status: 200, body: { answer_seq: 1 } })
+  await stop(true)
+  await start()
+  expect(await post()).toEqual(receipt)
+  expect(await step()).toMatchObject({ calls: 0, timers: 0 })
+  expect(await cli('status')).toMatchObject({ oldest_pending: null, last_success_ms: null })
+  expect((await api(route('chat'))).body).toMatchObject({
+    answers_count: 1, items: [], messages: [{ text: body.message, answer_seq: 1 }],
+  })
+}, 20000)
+
 test('offline daemon recovers one durable reply without chat after pre-send crash', async () => {
   await linked()
   expect(await cli('enable')).toMatchObject({ enabled: true, receiver: 'simulated_receiver' })

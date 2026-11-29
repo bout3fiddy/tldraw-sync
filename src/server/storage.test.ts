@@ -5,7 +5,11 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { disk_open, envelope_decode, envelope_encode, session_storage } from './storage'
+import { document_hash } from '../shared/document_hash'
+import type { BoardEvent } from '../shared/whiteboard'
+import { BoardEvents } from './board_events'
+import { disk_open, envelope_decode, envelope_encode, event_journal_bytes_max } from './storage'
+import { session_storage } from './storage'
 
 const payload = new TextEncoder().encode('{"documents":[]}')
 const encoded = envelope_encode({ kind: 'board', label: '-', payload })
@@ -86,6 +90,38 @@ test('session cleanup never follows directory links or recursively removes unkno
     expect(fs.readFileSync(path.join(unrelated, 'board.snapshot'), 'utf8')).toBe('not board data')
   } finally {
     fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('a full journal with selected shapes and replies reopens on the real disk', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-chat-'))
+
+  try {
+    const disk = disk_open(directory)
+    const shapes = [{ id: 'shape:note', typeName: 'shape', words: 'a'.repeat(11000) }]
+    const hash = document_hash(shapes)
+    const text = '📝'.repeat(3900)
+    const events = Array.from({ length: 64 }, (_, n): BoardEvent => ({
+      id: n.toString(16).padStart(36, '0'), kind: 'sketch_notify', state: 'updated',
+      created_at_ms: n, include_sketch: false, sketch_hash: hash, text, message: text,
+      request_id: `00000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`,
+      selection: { session: 'default', ids: ['shape:note'], hash }, selected_shapes: shapes,
+    }))
+    const payload = new TextEncoder().encode(JSON.stringify({ events, retired_through_ms: -1 }))
+    expect(payload.length).toBeGreaterThan(2 * 1024 * 1024)
+    disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+    const board = BoardEvents.open(disk)
+    expect(board.chat().events).toEqual(events)
+    const key = '00000000-0000-7000-8000-000000000000'
+    const receipt = board.say(key, text, 0)
+    const reopened = BoardEvents.open(disk)
+    expect(reopened.say(key, text, 1)).toEqual(receipt)
+    expect(reopened.chat().events).toEqual(events)
+
+    fs.truncateSync(path.join(directory, 'events.state'), event_journal_bytes_max + 1)
+    expect(() => BoardEvents.open(disk)).toThrow('Invalid events.state file.')
+  } finally {
+    fs.rmSync(directory, { recursive: true })
   }
 })
 

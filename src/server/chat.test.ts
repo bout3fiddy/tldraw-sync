@@ -65,6 +65,102 @@ async function linked(owner = 'chat-owner') {
   return { env, registry, session, host, pad, poll, board, token: binding.token }
 }
 
+test('standalone text changes only its board chat, not scene, history or delivery', async () => {
+  const { env, registry, board, session, host, pad, poll } = await linked()
+  const other = registry.link('other')
+
+  if (other.kind !== 'created') throw Error('expected another board')
+
+  const scene = board.native.scene_read()
+  const disk = env.disk_board(session)
+  const history = disk.read('native.journal')
+  const notices: boolean[] = []
+  const unsubscribe = registry.subscribe(session, (detached) => notices.push(detached))!
+  const message = 'No request needed.\nHere is an update.'
+  const body = { key: request_id(1), message }
+  const say = () => host(`say?session=${session}`, body)
+  const receipt = { session, key: body.key, answer_seq: 1 }
+  expect(await (await say()).json()).toEqual(receipt)
+  const chat = await (await pad('chat')).json()
+  expect(chat.items).toEqual([])
+  expect(chat.messages).toEqual([
+    { text: message, created_at_ms: env.time.now_ms(), answer_seq: 1 },
+  ])
+  expect(chat.answers_count).toBe(1)
+  const journal = disk.read('events.state')
+  expect(await (await say()).json()).toEqual(receipt)
+  expect((await host(`say?session=${session}`, { ...body, message: 'Changed' })).status).toBe(409)
+  expect(disk.read('events.state')).toEqual(journal)
+  expect(await (await pad(`chat?since=${chat.changes_count}`)).json()).toEqual({
+    protocol,
+    session,
+    changes_count: chat.changes_count,
+    answers_count: 1,
+    items: null,
+  })
+  expect(notices).toEqual([])
+  expect((await poll()).events).toEqual([])
+  expect(board.events.stream_next(new Set())).toBeNull()
+  expect(board.native.scene_read()).toEqual(scene)
+  expect(disk.read('native.journal')).toEqual(history)
+  expect(env.disk_board(other.session.id).read('events.state')).toBeNull()
+  unsubscribe()
+  registry.close()
+})
+
+test('say checks current board authority again after the body read', async () => {
+  const { env, registry, session, token, host } = await linked()
+  const owner = 'chat-owner'
+  const other = registry.link('other')
+
+  if (other.kind !== 'created') throw Error('expected another board')
+
+  const target = other.session.id
+  const body = { key: request_id(1), message: 'Only to my board.' }
+  const send = (local: boolean, auth: string | null, destination: string, headers: Headers) =>
+    whiteboard_route(
+      request(`say?session=${destination}`, auth, body, headers),
+      registry,
+      destination,
+      key,
+      local,
+    )
+  const headers = { 'x-board-owner': owner }
+  expect((await send(false, token, session, headers)).status).toBe(403)
+  expect((await send(true, null, session, headers)).status).toBe(403)
+  expect((await send(true, token, target, { 'x-board-owner': 'other' })).status).toBe(403)
+  expect(
+    (await send(true, token, session, { ...headers, origin: 'http://mac.local' })).status,
+  ).toBe(403)
+  expect((await host('say', body)).status).toBe(403)
+
+  for (const invalid of [
+    { ...body, event: 'fake' },
+    { ...body, selection: {} },
+    { ...body, key: 'bad' },
+    { ...body, message: '\u0001' },
+    { ...body, message: '   ' },
+    { ...body, message: 'x'.repeat(4001) },
+  ]) {
+    expect((await host(`say?session=${session}`, invalid)).status).toBe(400)
+  }
+
+  // No timers: host_route has checked the old token and yielded to body_read. Transfer the
+  // board before that read resumes. Even reacquiring the same owner name cannot reuse its token.
+  const pending = send(true, token, session, headers)
+
+  for (const incoming of ['replacement', owner]) {
+    const plan = registry.inspect_deliveries(key, session, incoming)!.public
+    expect(registry.attach(key, session, incoming, { ...plan, interrupt: null })).toBe('attached')
+  }
+
+  expect((await pending).status).toBe(403)
+  expect((await send(true, token, session, headers)).status).toBe(403)
+  expect(env.disk_board(session).read('events.state')).toBeNull()
+  expect(env.disk_board(target).read('events.state')).toBeNull()
+  registry.close()
+})
+
 test('words alone queue without naming a sketch, and need words', async () => {
   const { pad, poll, board, registry } = await linked()
   const words = { kind: 'sketch_notify', request_id: request_id(1), include_sketch: false }

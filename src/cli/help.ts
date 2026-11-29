@@ -17,6 +17,7 @@ export const commands = [
   'whiteboard-attach',
   'whiteboard-poll',
   'whiteboard-listen',
+  'whiteboard-say',
   'whiteboard-ack',
   'whiteboard-scene',
   'whiteboard-edit',
@@ -54,6 +55,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-attach   Attach this host to the inspected board without moving any content
   whiteboard-poll   Read outstanding durable requests once
   whiteboard-listen Stream requests as JSON Lines, or wait for exactly one with --once
+  whiteboard-say    Send standalone text to this board's chat, without a user request
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
@@ -152,6 +154,13 @@ Exit 0 on SIGINT, SIGTERM or SIGHUP; 1 on usage, invalid/stale binding, takeover
 invalid frame or output failure; 2 when the seventh connection attempt ends in transport failure.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
+  'whiteboard-say': `Usage: tldraw-sync whiteboard-say --binding <file> --message <text>
+    --idempotency-key <uuidv7> [--json]
+Send 1 to ${text_code_points_max} characters from the agent. No sketch or event is read or changed.
+Generate a key once with bun -e 'console.log(Bun.randomUUIDv7())' and save it before sending.
+If confirmation is lost, retry with the same binding, key and exact text. Never generate a new key
+for a retry. An expired or conflicting key is not a confirmation; check the chat before acting.
+Use whiteboard-ack, not say, to answer a particular request.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text>] --json
 A working status may contain up to ${message_length_max} characters. A terminal state requires an

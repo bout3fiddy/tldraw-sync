@@ -45,6 +45,32 @@ function ack(bound: Cli, event: string, state: string, ...rest: string[]) {
   expect(bound('ack', '--event', event, '--state', state, ...rest).status).toBe('success')
 }
 
+test('a bound CLI send reaches the closed iPad chat exactly once without a request', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, stage, bound }) => {
+    const text = 'Ready when you are.'
+    const key = '00000000-0000-7000-8000-000000000001'
+    const say = (message: string) => bound('say', '--idempotency-key', key, '--message', message)
+    await sketch_open(ipad)
+    expect(bound('poll').events).toEqual([])
+    const receipt = say(text)
+    expect(receipt.code).toBe('message_sent')
+    expect(say(text)).toEqual(receipt)
+    expect(say('Different')).toMatchObject({ status: 'failure', code: 'conflict' })
+    await expect(unread(ipad)).toBeVisible()
+    await chat_open(ipad)
+    await expect(answers(ipad, text)).toBeVisible()
+    await expect(ipad.locator('.chat__mine')).toHaveCount(0)
+    await expect(unread(ipad)).toHaveCount(0)
+    await ipad.reload()
+    await expect(answers(ipad, text)).toHaveCount(1)
+    await chat_open(stage)
+    await expect(answers(stage, text)).toBeVisible()
+    expect(bound('poll').events).toEqual([])
+  })
+})
+
 test('the iPad and Mac share one board chat: words alone, the sketch, answers and news', async ({
   browser,
 }) => {

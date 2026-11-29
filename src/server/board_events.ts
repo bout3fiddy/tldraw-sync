@@ -20,7 +20,9 @@ import {
   type EventKind,
   type EventState,
 } from '../shared/whiteboard'
-import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
+import { agent_message_valid, agent_messages_max, type AgentMessage } from '../shared/board_chat'
+import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
+import type { Disk } from './storage'
 
 const file = 'events.state'
 const event_keys = new Set([
@@ -38,15 +40,16 @@ const event_keys = new Set([
   'shapes_count',
   'revision_sent',
   'revision_answered',
+  'prior_answers',
   'answer_seq',
   'answered_at_ms',
   'unpolled',
   'interrupted',
 ])
 
-// Sixty-four requests, each at most a 16 KiB note and a 16 KiB answer, escaped as JSON, with
-// room for the fields around them. A larger journal is not one this board wrote.
-const journal_size_bytes_max = 4 * 1024 * 1024
+type StoredMessage = AgentMessage & { key: string }
+type MessageLog = { messages: readonly StoredMessage[]; retired_through_ms: number }
+const empty_log: MessageLog = { messages: [], retired_through_ms: -1 }
 const count_max = 2 ** 48
 const terminal = event_state_terminal
 
@@ -64,6 +67,7 @@ export type EventContext = {
 export type EventsChat = {
   readonly changes_count: number
   readonly answers_count: number
+  readonly messages: readonly StoredMessage[]
   readonly events: readonly BoardEvent[]
 }
 
@@ -78,6 +82,7 @@ export class BoardEvents {
     private disk: Disk,
     private events: readonly BoardEvent[],
     private counts: Counts,
+    private log = empty_log,
   ) {}
 
   static open(disk: Disk, cut?: HandoffCut): BoardEvents {
@@ -95,7 +100,7 @@ export class BoardEvents {
       return new BoardEvents(disk, [], counts_empty())
     }
 
-    if (bytes.length > journal_size_bytes_max) throw new StorageError('Oversized event journal.')
+    if (bytes.length > event_journal_bytes_max) throw new StorageError('Oversized event journal.')
 
     const decoded = envelope_decode(bytes, 'events')
 
@@ -115,13 +120,20 @@ export class BoardEvents {
     const events = events_read(listed, legacy)
     const answered = events.flatMap((event) => (event.answer_seq ? [event.answer_seq] : []))
 
+    const log = messages_read((items as { agent_chat?: unknown }).agent_chat)
+    answered.push(...log.messages.map((message) => message.answer_seq))
+
+    if (events.some((event) => (event.prior_answers ?? 0) > counts.answers_count)) {
+      throw new StorageError('Request is ordered past the last answer.')
+    }
+
     if (answered.some((seq) => seq > counts.answers_count)) {
       throw new StorageError('An answer is numbered past the count.')
     }
 
     if (new Set(answered).size !== answered.length) throw new StorageError('Duplicate answer.')
 
-    const journal = new BoardEvents(disk, events, counts)
+    const journal = new BoardEvents(disk, events, counts, log)
 
     if (cut) journal.apply_handoff(cut)
 
@@ -266,7 +278,40 @@ export class BoardEvents {
     const { changes_count, answers_count } = this.counts
     assert(this.events.length <= events_count_max, 'the conversation fits the journal bound')
     assert(Number.isSafeInteger(changes_count) && changes_count >= 0, 'changes are counted')
-    return { changes_count, answers_count, events: this.events }
+    return { changes_count, answers_count, events: this.events, messages: this.log.messages }
+  }
+
+  say(key: string, text: string, now_ms: number) {
+    assert(request_id_pattern.test(key), 'a replay key carries its retirement time')
+    assert(reply_text_valid(text), 'only bounded standalone text enters the journal')
+    const prior = this.log.messages.find((message) => message.key === key)
+
+    if (prior) return prior.text === text ? prior : 'conflict'
+
+    const stamp = request_ms(key)
+    let watermark = this.log.retired_through_ms
+
+    if (stamp <= watermark) return 'expired'
+
+    if (stamp > now_ms + 300_000) return 'clock'
+
+    const messages = this.log.messages.slice()
+
+    if (messages.length === agent_messages_max) {
+      const oldest = messages.shift()!
+      watermark = Math.max(watermark, request_ms(oldest.key))
+    }
+
+    const answer_seq = this.counts.answers_count + 1
+    const message = { key, text, created_at_ms: now_ms, answer_seq }
+    assert(agent_message_valid(message), 'a new message is replayable')
+    messages.push(message)
+    this.commit(this.events, this.counts.retired_through_ms, answer_seq, {
+      messages,
+      retired_through_ms: watermark,
+    })
+    assert(this.log.messages.at(-1) === message, 'only acknowledge the durable message')
+    return message
   }
 
   // The receipt already given for this request, if it was made before. A retry gets the same
@@ -327,6 +372,10 @@ export class BoardEvents {
     }
 
     const event = event_create({ kind, hash, now_ms, id, request, context })
+
+    // Before the first standalone send the original request/reply grouping needs no extra field.
+    if (this.log.messages.length > 0) event.prior_answers = this.counts.answers_count
+
     assert(event_valid(event), 'new events are replayable')
     this.commit([...events, event], watermark)
     assert(this.latest() === event, 'the queued event is durable before delivery')
@@ -377,11 +426,14 @@ export class BoardEvents {
   }
 
   private commit(
-    next: BoardEvent[],
+    next: readonly BoardEvent[],
     watermark = this.counts.retired_through_ms,
     answers_count = this.counts.answers_count,
+    log = this.log,
   ): void {
-    assert(next.length > 0 && next.length <= events_count_max, 'event history fits')
+    assert(next.length > 0 || log.messages.length > 0, 'a commit retains a request or a message')
+    assert(next.length <= events_count_max, 'event history fits')
+    assert(log.messages.length <= agent_messages_max, 'agent messages fit their separate budget')
     assert(watermark >= this.counts.retired_through_ms, 'expired requests never become fresh')
     assert(answers_count >= this.counts.answers_count, 'answers are never unnumbered')
     const requests = next.flatMap((item) => (item.request_id ? [item.request_id] : []))
@@ -391,12 +443,13 @@ export class BoardEvents {
     const payload = new TextEncoder().encode(
       JSON.stringify({
         events: next,
+        ...(log.messages.length > 0 && { agent_chat: log }),
         retired_through_ms: watermark,
         answers_count,
         changes_count,
       }),
     )
-    assert(payload.length <= journal_size_bytes_max - 1024, 'the journal fits its own bound')
+    assert(payload.length <= event_journal_bytes_max - 1024, 'the journal fits its own bound')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
     let completed = false
 
@@ -420,6 +473,7 @@ export class BoardEvents {
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
     this.events = next
+    this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
   }
 }
@@ -458,6 +512,48 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
   assert(event.include_sketch !== false || event.shapes_count === undefined, 'no sketch, no count')
   assert(event.text === request.text, 'the words are kept exactly')
   return event
+}
+
+function messages_read(value: unknown): MessageLog {
+  if (value === undefined) return empty_log
+
+  const log = value as Partial<MessageLog> | null
+  const messages = log?.messages
+  const watermark = log?.retired_through_ms
+
+  if (
+    !Array.isArray(messages) ||
+    !messages.length ||
+    messages.length > agent_messages_max ||
+    watermark === undefined ||
+    !count_valid(watermark, -1)
+  ) {
+    throw new StorageError('Invalid agent chat journal.')
+  }
+
+  let previous = 0
+  const keys = new Set<string>()
+
+  for (const message of messages) {
+    const key = message?.key
+
+    if (
+      !agent_message_valid(message) ||
+      Object.keys(message).length !== 4 ||
+      message.answer_seq <= previous ||
+      typeof key !== 'string' ||
+      !request_id_pattern.test(key) ||
+      keys.has(key)
+    ) {
+      throw new StorageError('Invalid saved agent message.')
+    }
+
+    previous = message.answer_seq
+    keys.add(key)
+  }
+
+  assert(keys.size === messages.length, 'each saved send has one replay key')
+  return { messages, retired_through_ms: watermark }
 }
 
 function counts_empty(): Counts {
@@ -596,6 +692,7 @@ function event_valid(value: unknown): value is BoardEvent {
     count_valid(e.shapes_count, 0) &&
     count_valid(e.revision_sent, 0) &&
     count_valid(e.revision_answered, 0) &&
+    count_valid(e.prior_answers, 0) &&
     count_valid(e.answer_seq, 1) &&
     count_valid(e.answered_at_ms, 0) &&
     (e.answer_seq === undefined || terminal(e.state)) &&
