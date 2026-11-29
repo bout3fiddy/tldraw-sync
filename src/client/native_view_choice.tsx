@@ -204,12 +204,13 @@ type Press = { id: number; x: number; y: number; at_ms: number }
 function use_taps(editor: Editor, choice: NativeViewChoice): void {
   useEffect(() => {
     const container = editor.getContainer()
-    const pressed = new Set<number>()
+
+    const pressed = new Map<number, string>()
     let press: Press | null = null
 
     const down = (event: PointerEvent) => {
-      pressed.add(event.pointerId)
-      press = tap_possible(editor, choice, event, pressed.size)
+      const count = contact_down(pressed, event)
+      press = tap_possible(editor, choice, event, count)
         ? { id: event.pointerId, x: event.clientX, y: event.clientY, at_ms: event.timeStamp }
         : null
     }
@@ -220,11 +221,16 @@ function use_taps(editor: Editor, choice: NativeViewChoice): void {
     }
     const up = (event: PointerEvent) => {
       pressed.delete(event.pointerId)
-      const tapped = press !== null && press.id === event.pointerId
-      const quick = tapped && event.timeStamp - press!.at_ms <= tap_duration_ms_max
+      move(event)
+
+      if (press === null || press.id !== event.pointerId) return
+
+      const elapsed_ms = event.timeStamp - press.at_ms
       press = null
 
-      if (!quick) return
+      if (elapsed_ms > tap_duration_ms_max) return
+
+      if (!(event.target instanceof Node) || !container.contains(event.target)) return
 
       const tap = tap_find(editor, choice, { x: event.clientX, y: event.clientY })
 
@@ -232,21 +238,46 @@ function use_taps(editor: Editor, choice: NativeViewChoice): void {
     }
     const cancel = (event: PointerEvent) => {
       pressed.delete(event.pointerId)
+
+      if (press?.id === event.pointerId) press = null
+    }
+    const reset = () => {
+      pressed.clear()
       press = null
     }
-    const listeners = [
-      ['pointerdown', down],
-      ['pointermove', move],
-      ['pointerup', up],
-      ['pointercancel', cancel],
-    ] as const
+    const events = new AbortController()
+    const options = { capture: true, signal: events.signal }
+    window.addEventListener('pointerdown', down, options)
+    window.addEventListener('pointermove', move, options)
+    window.addEventListener('pointerup', up, options)
+    window.addEventListener('pointercancel', cancel, options)
+    window.addEventListener(
+      'lostpointercapture',
+      (event) => {
 
-    for (const [name, listener] of listeners) container.addEventListener(name, listener, true)
-
-    return () => {
-      for (const [name, listener] of listeners) container.removeEventListener(name, listener, true)
-    }
+        // Capture can transfer while still down (including when the canvas takes the Pencil).
+        if (event.buttons === 0) cancel(event)
+      },
+      options,
+    )
+    window.addEventListener('blur', reset, { signal: events.signal })
+    window.addEventListener('pagehide', reset, options)
+    document.addEventListener('visibilitychange', reset, options)
+    return () => events.abort()
   }, [editor, choice])
+}
+
+// A new primary begins a fresh set of contacts of its type, even if the preceding gesture
+// lost its terminal event. Contacts of another type (such as a resting Pencil) may be live.
+function contact_down(pressed: Map<number, string>, event: PointerEvent): number {
+  if (event.isPrimary) {
+    for (const [id, type] of pressed) {
+      if (type === event.pointerType) pressed.delete(id)
+    }
+  }
+
+  pressed.set(event.pointerId, event.pointerType)
+  return pressed.size
 }
 
 // A press no tool takes: the stage's hand, or anything but the Pencil while the Pencil holds
@@ -257,11 +288,15 @@ function tap_possible(
   event: PointerEvent,
   pressed_count: number,
 ): boolean {
-  if (pressed_count > 1 || event.button !== 0 || choice.effect(editor) === null) return false
+  if (!event.isPrimary || pressed_count !== 1 || event.button !== 0) return false
+
+  if (choice.effect(editor) === null) return false
 
   const target = event.target
 
-  if (!(target instanceof Element) || target.closest('.tl-canvas') === null) return false
+  if (!(target instanceof Element) || !editor.getContainer().contains(target)) return false
+
+  if (target.closest('.tl-canvas') === null) return false
 
   const hand = editor.getCurrentToolId() === 'hand'
   const beside_pen = editor.getInstanceState().isPenMode && event.pointerType !== 'pen'

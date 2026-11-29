@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { board_menu } from './one_canvas'
+import { at_rest, board_menu } from './one_canvas'
 import { action_ms, command, ipad_portrait, navigation_ms, soon, step } from './whiteboard_board'
 
 type Shape = { id: string; type: string; x: number; y: number; props: Record<string, unknown> }
@@ -72,16 +72,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
   }
 
   try {
-    const session = await step('serve a native drawing with views', async () => {
-      const made = spawnSync(process.env.BUN ?? 'bun', ['tests/fixtures/native_views.ts', native], {
-        encoding: 'utf8',
-        timeout: 30_000,
-      })
-      expect(made.status, made.stderr).toBe(0)
-      const id = String(JSON.parse(made.stdout).session)
-      expect(command(native, 'start', '--no-open').status).toBe('success')
-      return id
-    })
+    const session = await step('serve a native drawing with views', async () => serve_views(native))
 
     const listed = command(native, 'session-list').sessions as { id: string; stage_url: string }[]
     const stage_url = listed.find((board) => board.id === session)!.stage_url
@@ -234,6 +225,133 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     fs.rmSync(parent, { recursive: true, force: true })
   }
 })
+
+function serve_views(native: string): string {
+  const made = spawnSync(process.env.BUN ?? 'bun', ['tests/fixtures/native_views.ts', native], {
+    encoding: 'utf8',
+    timeout: 30_000,
+  })
+  expect(made.status, made.stderr).toBe(0)
+  const session = String(JSON.parse(made.stdout).session)
+  expect(command(native, 'start', '--no-open').status).toBe('success')
+  return session
+}
+
+// Chromium touch and pen emulation, not hardware iPad coverage.
+test('a missing pen lift cannot disable subsequent finger taps', async ({ browser }) => {
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-taps-')))
+  const native = path.join(parent, 'native')
+  const ipad = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  ipad.setDefaultTimeout(action_ms)
+  ipad.setDefaultNavigationTimeout(navigation_ms)
+
+  try {
+    const session = serve_views(native)
+    const listed = command(native, 'session-list').sessions as { id: string; stage_url: string }[]
+    const origin = new URL(listed.find((board) => board.id === session)!.stage_url).origin
+    await interrupt_second_pen_lift(ipad)
+    await ipad.goto(`${origin}/s/${session}/draw`)
+    await board_menu(ipad, 'Fit drawing')
+    await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
+    await ipad.mouse.move(...(await middle(ipad, 'house')))
+    await ipad.keyboard.down('Control')
+
+    try {
+      for (let i = 0; i < 8 && !(await switch_frame(ipad).isVisible()); i++) {
+        await ipad.mouse.wheel(0, -200)
+      }
+    } finally {
+      await ipad.keyboard.up('Control')
+    }
+
+    const button = radio(ipad, 'WINTER')
+    await expect(ipad.locator('.switch:not(.switch--measure, .switch--panel)')).toBeVisible()
+    await button.tap({ trial: true })
+    const box = (await button.boundingBox())!
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
+    await pen_drag(ipad, from, { x: 24, y: 0 })
+    await expect(ink).toHaveCount(1)
+    await expect.poll(async () => (await ink.boundingBox())?.width ?? 0).toBeGreaterThan(20)
+    await view_is(ipad, summer)
+
+    // The next finger down must hit the button on the first try, not re-enable it on lift.
+    await pen_drag(ipad, from, { x: 0, y: 20 })
+    await ipad.touchscreen.tap(from.x, from.y)
+    await view_is(ipad, winter)
+    await non_taps(ipad)
+    await ipad.touchscreen.tap(...(await middle(ipad, 'snow')))
+    await view_is(ipad, summer)
+  } finally {
+    await ipad.close()
+
+    if (fs.existsSync(native)) command(native, 'stop')
+
+    fs.rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+// Install before the app so neither its window nor its canvas listeners see the end of the
+// second pen stroke. Model a focus interruption; do not claim to suspend a physical device.
+async function interrupt_second_pen_lift(page: Page) {
+  await page.addInitScript(() => {
+    let pen_lifts = 0
+    let missing: number | null = null
+    window.addEventListener(
+      'pointerup',
+      (event) => {
+        if (event.pointerType !== 'pen') return
+
+        pen_lifts += 1
+
+        if (pen_lifts !== 2) return
+
+        missing = event.pointerId
+        event.stopImmediatePropagation()
+        window.dispatchEvent(new Event('blur'))
+      },
+      true,
+    )
+    window.addEventListener(
+      'lostpointercapture',
+      (event) => {
+        if (event.pointerId !== missing) return
+
+        missing = null
+        event.stopImmediatePropagation()
+      },
+      true,
+    )
+  })
+}
+
+// Neither a drag returning to its start nor two fingers lifting together chooses the snow.
+async function non_taps(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+
+  try {
+    const [x, y] = await middle(page, 'snow')
+    const start = { x, y, id: 1 }
+    const away = { ...start, x: x + 30 }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [away] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [start] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await view_is(page, winter)
+    const [next_x, next_y] = await middle(page, 'snow')
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: next_x, y: next_y, id: 1 },
+        { x: next_x + 30, y: next_y, id: 2 },
+      ],
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await view_is(page, winter)
+  } finally {
+    await cdp.detach()
+  }
+}
 
 // The Pencil pressed at `from`, carried by `by` in four steps, and lifted.
 async function pen_drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }) {

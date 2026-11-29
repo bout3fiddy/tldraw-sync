@@ -271,8 +271,8 @@ function canvas_focus(editor: Editor): void {
   container.focus({ preventScroll: true })
 }
 
-// The Pencil writes through the switch: its press is handed to whatever lies under the
-// switch, and the switch lets every press through until the Pencil lifts.
+// Hand the pen down to the canvas, which captures that pointer for the rest of the stroke.
+// Only the hit test needs to see through the switch; the browser may never deliver the lift.
 export function pen_through(event: ReactPointerEvent<HTMLElement>, frame: HTMLElement | null) {
   if (event.pointerType !== 'pen' || frame === null) return
 
@@ -285,15 +285,16 @@ export function pen_through(event: ReactPointerEvent<HTMLElement>, frame: HTMLEl
     target.releasePointerCapture(native.pointerId)
   }
 
+  const previous = frame.style.pointerEvents
+  let below: Element | null
   frame.style.pointerEvents = 'none'
-  const restore = () => {
-    frame.style.pointerEvents = ''
-    window.removeEventListener('pointerup', restore, true)
-    window.removeEventListener('pointercancel', restore, true)
+
+  try {
+    below = document.elementFromPoint(native.clientX, native.clientY)
+  } finally {
+    frame.style.pointerEvents = previous
   }
-  window.addEventListener('pointerup', restore, true)
-  window.addEventListener('pointercancel', restore, true)
-  const below = document.elementFromPoint(native.clientX, native.clientY)
+
   assert(below === null || !frame.contains(below), 'the press goes past the switch')
   below?.dispatchEvent(new PointerEvent('pointerdown', pointer_init(native)))
 }
