@@ -6,6 +6,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { createTLSchema, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { document_hash } from '../shared/document_hash'
+import { wake_frame } from './local_wake'
 import { request_frame, request_line } from '../shared/request_stream'
 import { native_marker_read } from '../shared/native_scene'
 import { whiteboard_protocol } from '../shared/whiteboard'
@@ -257,6 +258,10 @@ test('selected sends survive changes and restart without sharing other shapes', 
   ).toBe(409)
   const [event] = board_of(native).events.poll()
   const binding = { session, token: native.host, owner }
+  expect(JSON.parse(wake_frame(session, event!))).toEqual({
+    version: 1, session, id: event!.id, kind: send.kind, request_id: send.request_id,
+    include_sketch: false, selection, selected_shapes: [chosen],
+  })
   const frame = request_frame(session, owner, event!)
   const line = request_line(frame, binding)!
   expect(JSON.parse(line)).toMatchObject({

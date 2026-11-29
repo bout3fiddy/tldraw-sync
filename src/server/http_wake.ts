@@ -1,5 +1,5 @@
 import { assert } from '../shared/assert'
-import { wake_actions, wake_thread_valid } from '../shared/wake'
+import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import type { BoardRegistry } from './board_registry'
 import type { BoardWake } from './board_wake'
 import { body_read, json_error, lookup_error } from './http_body'
@@ -20,15 +20,15 @@ export async function wake_route(
 
   const value = body.value as Record<string, unknown> | null
   const action = wake_actions.find((name) => name === value?.action)
-  const thread = value?.thread
+  const receiver = value?.receiver
 
   if (
     !value ||
     !action ||
     Object.keys(value).length !== (action === 'enable' ? 2 : 1) ||
-    (action === 'enable' && !wake_thread_valid(thread))
+    (action === 'enable' && !wake_receiver_valid(receiver))
   ) {
-    return json_error(400, 'invalid_registration', 'Supply an exact wake action and thread.')
+    return json_error(400, 'invalid_registration', 'Supply an exact wake action and receiver name.')
   }
 
   const lookup = registry.board(session)
@@ -39,8 +39,8 @@ export async function wake_route(
   assert(current(), 'the decoded operation still holds the term')
 
   if (action === 'enable') {
-    assert(typeof thread === 'string', 'enable has a checked UUID')
-    const refusal = wake.enable(lookup.board, thread.toLowerCase())
+    assert(typeof receiver === 'string', 'enable has a checked receiver name')
+    const refusal = wake.enable(lookup.board, receiver)
 
     if (refusal) return json_error(409, 'wake_conflict', refusal)
   }

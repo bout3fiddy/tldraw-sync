@@ -29,7 +29,7 @@ const string_option = { type: 'string' } as const
 const bound = { ...options_common, binding: string_option }
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
-  'whiteboard-wake': { ...bound, 'codex-thread': string_option },
+  'whiteboard-wake': { ...bound, receiver: string_option },
   'whiteboard-directives': bound,
   'whiteboard-inspect': selection,
   'whiteboard-attach': {

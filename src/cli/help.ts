@@ -48,7 +48,7 @@ Usage: tldraw-sync <command> [options]
   session-rename  Name a board
 
 Linked whiteboards (one board per host binding):
-  whiteboard-wake   Manage a private daemon wake registration (live isolation unsupported)
+  whiteboard-wake   Route requests to a named private local receiver
   whiteboard-link   Start or reopen a bound board and its stage
   whiteboard-directives  Print the versioned portable workflow and argv templates
   whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
@@ -102,12 +102,44 @@ Create an empty native board. Without --name it is untitled until a person names
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
   'whiteboard-wake': `Usage:
-       tldraw-sync whiteboard-wake enable --binding <file> --codex-thread <uuid>
+       tldraw-sync whiteboard-wake enable --binding <file> --receiver <name>
        tldraw-sync whiteboard-wake status|disable --binding <file> [--json]
-Local operator only. Enable reserves this board's requests for the daemon, not poll/listen.
-Personal-thread isolation is unsupported: no live Codex dispatch or fallback. Check status for the
-oldest pending event, last confirmed handoff time and error. An uncertain turn is never retried.
-Reconcile it with the receiver before disabling; disable closes unconfirmed work as failed.`,
+Try it on the Mac (from the repository, with binding set to your private binding file):
+  bun src/cli/example_receiver.ts notes
+In another terminal, finish any exposed requests and close the ordinary listener, then run:
+  tldraw-sync whiteboard-wake enable --binding "$binding" --receiver notes
+Send words from the board. The example replies “Received your note.” No model or open chat needed.
+  tldraw-sync whiteboard-wake status --binding "$binding"
+  tldraw-sync whiteboard-wake disable --binding "$binding"
+
+Enable reserves this board for the daemon, not poll/listen. It requires the local operator AND the
+current binding; a Send cannot choose a receiver. Registration survives CLI exit and daemon restart.
+The receiver is a separate process: supervise it if it must outlive its terminal. The board neither
+starts an agent nor resumes a stopped chat. Status shows the receiver, oldest pending event, last
+confirmed reply time and error. A missing/refused socket is retried indefinitely (1–32s waits).
+For not_started:endpoint, disable, correct the unsafe endpoint, then enable. For uncertain, compare
+(session, id) with the receiver's records before disabling: disable closes that request as failed
+rather than replaying it. Disable releases poll/listen. Deletion and takeover fence late replies.
+
+Receiver protocol v1 (Claude Code, Codex or any running host adapter):
+  Serve a Unix stream socket at ~/.board-rx/<name>.sock. Names match [a-z][a-z0-9_-]{0,31}.
+  Same user, real home, private directory 0700 and socket 0600, no symlinks; path <=103 UTF-8 bytes.
+  The example creates the directory. After a crash verify the receiver stopped before removing its
+  stale socket. Do not replace a running peer. No executable path, URL or binding is exchanged.
+  Read one UTF-8 JSON object followed by LF. Send one JSON object plus LF and close the connection.
+  Each frame <=32 KiB including LF; 30 seconds total. Request: version:1, session, id (event ID),
+  kind:"sketch_notify", include_sketch and optional request_id and text. For include_sketch:false,
+  absent selection means words only. Otherwise use only selection (session, ids, hash) and the
+  attached selected_shapes. Never follow references or fetch the board. A legacy sketch notification
+  carries sketch_hash, not an image. Pass authorized data to your handler, not to a command runner.
+  Return exactly {"version":1,"session":"…","id":"…","reply":"…"} with matching session and id and
+  1–4000 characters of nonblank board-valid text. Only the daemon commits the board reply.
+  Deduplicate external work by (session, id); durably record its result before replying. The daemon
+  checkpoints before writing request bytes. A lost or invalid response is not proof of non-delivery.
+  Restart reconciles a committed reply; otherwise an ambiguous attempt pauses for the operator.
+
+Upgrade: old --codex-thread registrations are discarded, not translated. Events stay on the board.
+Finish any exposed work via poll/listen, then explicitly enable a receiver to opt back in.`,
   'whiteboard-directives': `Usage: tldraw-sync whiteboard-directives [--binding <file>] --json
 Read version 1 argv templates without accessing a board. A supplied binding fills the listen argv.
 Substitute remaining arguments without a shell.`,
@@ -140,8 +172,16 @@ Verify the session before switching pih to the new binding. Do not reuse queued 
 Read outstanding requests once, including received or working requests. Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
+For an agent meant to stay attached, keep its session and this continuous listener running:
+  tldraw-sync whiteboard-listen --binding "$binding" --jsonl
+Transient disconnects reconnect automatically. After process exit, Sends queue on the board; run
+that command again with the current binding to catch up. It does not start a stopped agent.
+For a separately running daemon receiver instead, see tldraw-sync whiteboard-wake --help.
+
 For exactly one event without a loop add --once: it waits while idle, prints one line, then exits 0.
-Add --timeout-ms <1..60000> to bound that wait. Timeout exits 2 with listen_timeout, no ACK.
+Use this when the caller processes and acknowledges one event, then re-arms the listener.
+For a bounded script add --timeout-ms <1..60000>. Timeout exits 2 with listen_timeout, no ACK:
+  tldraw-sync whiteboard-listen --binding "$binding" --jsonl --once --timeout-ms 30000
 A single listen never asks for a second event; the next one stays queued for the next listen.
 Keep one listener per board. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
@@ -151,7 +191,8 @@ At least once: connect/reconnect catches up unfinished queued, received and work
 then new commits arrive over the private socket. Delivery is not an ack. Terminal events stay off
 future catch-ups. A slow reader backpressures the stream; a stalled output fails after 30 seconds.
 Exit 0 on SIGINT, SIGTERM or SIGHUP; 1 on usage, invalid/stale binding, takeover, busy listener,
-invalid frame or output failure; 2 when the seventh connection attempt ends in transport failure.
+invalid frame or output failure. Only --once exits 2 after seven transient failures or its deadline.
+Continuous listen retries transient failures indefinitely with capped backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
   'whiteboard-say': `Usage: tldraw-sync whiteboard-say --binding <file> --message <text>

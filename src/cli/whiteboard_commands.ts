@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { wake_actions, wake_thread_valid } from '../shared/wake'
+import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { selection_delivery_valid } from '../shared/chat_selection'
@@ -37,7 +37,7 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 export type BoardFlags = Partial<
   Record<
     | 'wake_action'
-    | 'codex-thread'
+    | 'receiver'
     | 'protocol'
     | 'owner'
     | 'event'
@@ -148,10 +148,10 @@ async function say(binding: Binding, options: Options): Promise<Outcome> {
 
 async function wake_command(options: Options, binding: Binding): Promise<Outcome> {
   const action = wake_actions.find((name) => name === options.wake_action)
-  const thread = options['codex-thread']
+  const name = options.receiver
 
-  if (!action || (action === 'enable' ? !wake_thread_valid(thread) : thread !== undefined)) {
-    return usage('whiteboard-wake', 'Use enable with a thread UUID, status or disable.')
+  if (!action || (action === 'enable' ? !wake_receiver_valid(name) : name !== undefined)) {
+    return usage('whiteboard-wake', 'Use enable with --receiver <name>, status or disable.')
   }
 
   const port = await board_port()
@@ -159,7 +159,7 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
   if (typeof port !== 'number') return port
 
   const route = `${whiteboard_path}wake?${board_query(binding.session)}`
-  const answer = await api_request(port, route, JSON.stringify({ action, thread }), {
+  const answer = await api_request(port, route, JSON.stringify({ action, receiver: name }), {
     ...binding_headers(binding),
     'x-wake-operator': machine_headers().authorization,
   })
@@ -167,17 +167,15 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
 
   const { session, enabled, receiver, oldest_pending, last_success_ms, last_error } = answer.body
-  const bound_thread = answer.body.thread
 
   const pending = wake_pending(oldest_pending)
 
   if (
     session !== binding.session ||
     typeof enabled !== 'boolean' ||
-    (enabled ? !wake_thread_valid(bound_thread) : bound_thread !== null) ||
-    (action === 'enable' && bound_thread !== thread!.toLowerCase()) ||
+    (enabled ? !wake_receiver_valid(receiver) : receiver !== null) ||
+    (action === 'enable' && receiver !== name) ||
     (action === 'disable' && enabled) ||
-    (receiver !== 'live_isolation_unsupported' && receiver !== 'simulated_receiver') ||
     (last_error !== null &&
       (typeof last_error !== 'string' || !/^[a-z_:]{1,40}$/.test(last_error))) ||
     (last_success_ms !== null && !wake_time_valid(last_success_ms)) ||
@@ -185,14 +183,11 @@ async function wake_command(options: Options, binding: Binding): Promise<Outcome
   ) return invalid_reply()
 
   const data = {
-    session, enabled, receiver, thread: bound_thread, oldest_pending: pending,
+    session, enabled, receiver, oldest_pending: pending,
     last_success_ms, last_error,
   }
-  const capability = receiver === 'simulated_receiver'
-    ? 'Offline simulated receiver.' : 'Live Codex delivery is unsupported: isolation unavailable.'
   const human = [
-    enabled ? `Wake enabled for thread ${bound_thread}.` : 'Wake disabled.',
-    capability,
+    enabled ? `Wake enabled for local receiver ${receiver}.` : 'Wake disabled.',
     `Oldest pending: ${pending ? `${pending.event} at ${pending.created_at_ms} ms` : 'none'}.`,
     `Last confirmed handoff: ${last_success_ms === null ? 'none' : `${last_success_ms} ms`}.`,
     `Last error: ${last_error ?? 'none'}.`,

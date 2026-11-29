@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
 import type { Time, TimerHandle } from '../shared/time'
-import { wake_thread_valid } from '../shared/wake'
+import { wake_receiver_valid } from '../shared/wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { CodexWakeTransport } from './codex_wake'
+import { receiver_send, wake_frame } from './local_wake'
 import type { Disk } from './storage'
 import { tries_max, wake_read, wake_save, wake_slots, type WakeRecord } from './wake_store'
 
@@ -13,7 +13,6 @@ const unseen = new Set<string>()
 
 type Slot = {
   saved: WakeRecord
-  transport: CodexWakeTransport
   cancel: AbortController
   timer: TimerHandle | null
   detach: () => void
@@ -29,19 +28,12 @@ type Environment = {
   on_fatal: (error: AssertionError) => void
 }
 
-// Production has no selector for a different executable. Only compiled test code overrides this
-// factory. Never infer that an enabled registration means a live handoff is possible.
 export class BoardWake {
   private readonly slots = new Map<string, Slot>()
   private readonly flights = new Map<Promise<void>, Slot>()
   private closed = false
-  readonly receiver: string = 'live_isolation_unsupported'
 
   constructor(private readonly env: Environment) {}
-
-  protected transport(thread: string) {
-    return new CodexWakeTransport(thread)
-  }
 
   recover() {
     assert(this.slots.size === 0 && !this.closed, 'restore before admitting external requests')
@@ -76,11 +68,12 @@ export class BoardWake {
     return this.slots.has(session)
   }
 
-  enable(board: Board, thread: string) {
+  enable(board: Board, receiver: string) {
     const session = board.session
     const prior = this.slots.get(session)
 
-    if (prior) return prior.saved.thread === thread ? null : 'Disable the existing receiver first.'
+    if (prior)
+      return prior.saved.receiver === receiver ? null : 'Disable the existing receiver first.'
 
     const retiring = [...this.flights.values()].filter((s) => s.cancel.signal.aborted).length
 
@@ -90,7 +83,7 @@ export class BoardWake {
 
     const held = [...this.slots.values(), ...this.flights.values()]
 
-    if (held.some((s) => s.saved.thread === thread)) return 'Thread already reserved.'
+    if (held.some((s) => s.saved.receiver === receiver)) return 'Receiver already reserved.'
 
     if (board.events.outstanding().some((event) => !event.unpolled)) {
       return 'Resolve exposed requests with the current listener first.'
@@ -98,11 +91,11 @@ export class BoardWake {
 
     const scope = this.scope(session)
     assert(scope !== null, 'registration requires a live binding')
-    assert(wake_thread_valid(thread), 'register only an exact thread UUID')
+    assert(wake_receiver_valid(receiver), 'register only an exact local receiver name')
     const slot = this.reserve({
       session,
       scope,
-      thread,
+      receiver,
       attempt: null,
       tries: 0,
       last_success_ms: null,
@@ -146,7 +139,6 @@ export class BoardWake {
     const slot: Slot = {
       saved,
       detach,
-      transport: this.transport(saved.thread),
       cancel: new AbortController(),
       timer: null,
       working: false,
@@ -163,9 +155,8 @@ export class BoardWake {
     assert(!slot || slot.saved.scope === this.scope(board.session), 'report only the current term')
     return {
       session: board.session,
-      receiver: this.receiver,
+      receiver: slot?.saved.receiver ?? null,
       enabled: !!slot,
-      thread: slot?.saved.thread ?? null,
       oldest_pending: pending ? { event: pending.id, created_at_ms: pending.created_at_ms } : null,
       last_success_ms: slot?.saved.last_success_ms ?? null,
       last_error: slot?.fault ?? slot?.saved.last_error ?? null,
@@ -205,7 +196,7 @@ export class BoardWake {
     if (next) {
       assert(next.session === slot.saved.session, 'a commit never moves a registration')
       assert(next.scope === slot.saved.scope, 'a commit cannot renew authority')
-      assert(next.thread === slot.saved.thread, 'a receiver is immutable until disable')
+      assert(next.receiver === slot.saved.receiver, 'a receiver is immutable until disable')
       records.push(next)
     }
 
@@ -230,9 +221,9 @@ export class BoardWake {
 
     for (const slot of this.slots.values()) this.release(slot)
 
-    assert(this.slots.size === 0, 'shutdown unsubscribes before waiting for children')
+    assert(this.slots.size === 0, 'shutdown unsubscribes before waiting for dispatches')
     await Promise.all(this.flights.keys())
-    assert(this.flights.size === 0, 'all bounded child cleanup completed before shutdown')
+    assert(this.flights.size === 0, 'all socket cleanup completed before shutdown')
   }
 
   private schedule(slot: Slot) {
@@ -240,11 +231,11 @@ export class BoardWake {
 
     const { last_error, tries } = slot.saved
     assert(!this.closed, 'shutdown cannot schedule a new dispatch')
-    const retry = last_error === 'not_started:spawn' && tries < tries_max
+    const retry = last_error === 'not_started:unavailable'
 
     if (last_error && !retry) return
 
-    const delay_ms = retry ? 1000 * tries : 0
+    const delay_ms = retry ? 1000 * 2 ** (tries - 1) : 0
     slot.timer = this.env.time.timeout_set(() => {
       slot.timer = null
 
@@ -282,12 +273,12 @@ export class BoardWake {
   }
 
   private async dispatch(slot: Slot) {
-    assert(this.flights.size < wake_slots, 'cancelled children also consume a launch slot')
+    assert(this.flights.size < wake_slots, 'cancelled dispatches still consume a slot')
     const board = this.room(slot)
 
     if (!board) return
 
-    // A crash between dispatch fence and result is not evidence that resume never started.
+    // A crash between dispatch fence and result is not evidence that delivery never started.
     // Reconcile a committed ACK; otherwise leave the event for an explicit operator decision.
     if (slot.saved.attempt) {
       const event = board.events.chat().events.find((item) => item.id === slot.saved.attempt)
@@ -301,22 +292,30 @@ export class BoardWake {
       this.succeeded(slot, event.answered_at_ms!)
     }
 
-    const event = board.events.stream_next(unseen)
+    const event = board.events.outstanding()[0]
 
     if (!event) return
 
     assert(event.kind === 'sketch_notify', 'retired requests cannot reach a receiver')
-    assert(!event.unpolled, 'the journal fences takeover without claiming receipt')
     assert(event.state === 'queued', 'only an unacknowledged request can start a turn')
-    assert(slot.saved.attempt === null, 'an uncertain resume is never repeated')
-    this.save(slot, { ...slot.saved, attempt: event.id, last_error: null })
-    const prompt = event.text?.trim() ? event.text : 'Sketch notification (no image attached).'
-    const result = await slot.transport.send(prompt, slot.cancel.signal, 120_000)
+    assert(slot.saved.attempt === null, 'an uncertain delivery is never repeated')
+    const { receiver, session } = slot.saved
+    const result = await receiver_send(receiver, session, event.id, slot.cancel.signal, () => {
+      assert(this.room(slot) === board, 'prepare only under the original term')
+      const exposed = board.events.stream_next(unseen)
+      assert(exposed?.id === event.id, 'only the oldest event can be dispatched')
+      const frame = wake_frame(session, exposed)
+      this.save(slot, { ...slot.saved, attempt: event.id, last_error: null })
+      return frame
+    })
     const current = this.room(slot)
 
     if (!current) return
 
-    assert(slot.saved.attempt === event.id, 'one durable attempt per receiver')
+    assert(
+      slot.saved.attempt === (result.kind === 'not_started' ? null : event.id),
+      'every possible delivery has a durable attempt fence',
+    )
 
     if (result.kind === 'completed') {
       const receipt = current.event_ack(event.id, 'received')
@@ -326,9 +325,12 @@ export class BoardWake {
       this.succeeded(slot, ack.answered_at_ms!)
     } else {
       const attempt = result.kind === 'uncertain' ? event.id : null
-      const tries = slot.saved.tries + 1
+      const tries = Math.min(tries_max, slot.saved.tries + 1)
       const last_error = `${result.kind}:${result.reason}`
-      this.save(slot, { ...slot.saved, attempt, tries, last_error })
+
+      if (tries !== slot.saved.tries || last_error !== slot.saved.last_error) {
+        this.save(slot, { ...slot.saved, attempt, tries, last_error })
+      }
     }
 
     // Yield between committed events. While send awaited, further Sends coalesced in the journal.
