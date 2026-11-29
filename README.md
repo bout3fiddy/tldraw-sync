@@ -4,13 +4,15 @@ I sketch on an iPad with an Apple Pencil while I work with a coding agent on my 
 the agent see the sketch and draw back on it.
 
 <img
-  src="docs/images/ipad-add-sketch.png"
-  alt="iPad chat beside a sketch of a sign-up flow, with the sketch added to the message."
+  src="docs/images/ipad-one-canvas.png"
+  alt="A shared drawing on the iPad canvas."
 />
 
-Here I drew sign up, verify email and welcome, then asked what happens if the link expires. The
-agent answered in the chat and drew the flow back with a resend path. A message carries only your
-words unless you tap the sketch icon beside it. The Mac shows the same board and chat.
+Chat sends only your words by default. To share part of a drawing, tap the active pen or eraser to
+put it down, select the shapes, then open Chat and tap **Attach selection**. Check the count, or tap
+**Remove attachment** to start over. You can send the selection with or without words. The agent
+gets those shape records, not a picture of the board. If a shape changes before Send, remove the
+attachment and select it again. Each attachment can contain up to 16 shapes and 12 KiB of records.
 
 ## Try it
 
@@ -27,8 +29,8 @@ tldraw-sync start
 The board opens in a browser on the Mac. Tap the QR icon at the top right, scan it with the iPad
 camera and draw.
 
-Any agent that can run commands can look at the drawing: ask it to read `tldraw-sync --help`, and it
-will fetch a PNG when you mention your sketch.
+To share the whole drawing separately, explicitly ask a command-running agent to fetch a PNG of that
+board. `tldraw-sync fetch --help` explains how. Chat attachments do not authorize that fetch.
 
 To chat, run `/start_whiteboard` in a pih session and leave its Mac page open. Open that board’s
 link on the iPad, or scan its QR: anyone who can open the link can read the chat and send to the

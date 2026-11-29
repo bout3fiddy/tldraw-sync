@@ -16,7 +16,7 @@ import {
   send_event,
   send_prepare,
   SendError,
-  sketch_hash_read,
+  selection_capture,
   type Draft,
   type DraftStores,
   type Outcome,
@@ -173,8 +173,8 @@ type ComposerProps = {
 function draft_initial(session: string): { draft: Draft; readable: boolean } {
   try {
     const draft = draft_load(session, stores)
-    const moved = draft.pending !== null && draft.pending.text === draft.text
-    return { draft: moved ? { ...draft, text: '' } : draft, readable: true }
+    const moved = draft.pending !== null && (draft.pending.text ?? '') === draft.text
+    return { draft: moved ? { ...draft, text: '', selection: undefined } : draft, readable: true }
   } catch {
     return { draft: draft_empty, readable: false }
   }
@@ -250,10 +250,20 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
-  const attach = (on: boolean) => {
-    if (locked.current) return
+  const attach = () => {
+    if (locked.current || !initial.readable || draft.current.pending || !props.editor) return
 
-    keep({ ...draft.current, include_sketch: on })
+    try {
+      const selection = draft.current.selection
+        ? undefined
+        : selection_capture(props.editor, session)
+      keep({ ...draft.current, selection })
+      refusal_set(null)
+    } catch (error) {
+      if (!(error instanceof SendError)) throw error
+
+      refusal_set(error.message)
+    }
   }
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
@@ -319,12 +329,11 @@ type Flight = {
   sent_set: (sent: { send: Send; receipt: Receipt } | null) => void
 }
 
-// Whether the field's words can go now, and if not, why. Words alone need words; the sketch
-// needs this page's sketch to read.
+// A pinned selection is a complete message even without words or a live editor selection.
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
-  const { online, linked, editor } = props
+  const { online, linked } = props
   const words = composer.text.trim() !== ''
-  const content = composer.include_sketch ? editor !== null : words
+  const content = composer.selection !== undefined || words
   return (
     linked &&
     online &&
@@ -339,18 +348,15 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
 // The words in the field, saved as a request before a byte is sent, then sent once.
 async function composer_send(flight: Flight) {
   const { props, draft, locked } = flight
-  const { online, linked, editor, session } = props
+  const { online, linked, session } = props
   const current = draft.current
 
   if (locked.current || !online || !linked || current.pending !== null) return
 
-  if (current.include_sketch && editor === null) return
-
   let request: Send
 
   try {
-    const sketch = current.include_sketch && editor !== null ? () => sketch_hash_read(editor) : null
-    request = send_prepare(current.text, sketch)
+    request = send_prepare(current.text, current.selection)
   } catch (error) {
     if (error instanceof SendError) return flight.refusal_set(error.message)
 
@@ -421,11 +427,11 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
   const words = request.text ?? ''
   const sent_from_field = from_field && current.text === words
 
-  const include_sketch = from_field ? false : current.include_sketch
+  const selection = from_field ? undefined : current.selection
 
   if (outcome.ok === true) {
     const text = sent_from_field ? '' : current.text
-    flight.keep({ text, include_sketch, pending: null })
+    flight.keep({ text, selection, include_sketch: false, pending: null })
     flight.sent_set({ send: request, receipt: outcome.receipt })
     flight.doubt_set('')
     flight.props.chat.refresh()
@@ -437,13 +443,13 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     // From the field the words never left it. From above it, they are put back before what
     // has been written since, so nothing is lost.
     const back = from_field ? current.text : words_join(words, current.text)
-    flight.keep({ text: back, include_sketch: request.include_sketch, pending: null })
+    flight.keep({ text: back, selection: request.selection, include_sketch: false, pending: null })
     flight.refusal_set(outcome.message)
     return
   }
 
   flight.doubt_set(outcome.message)
-  flight.keep({ ...current, text: sent_from_field ? '' : current.text, include_sketch })
+  flight.keep({ ...current, text: sent_from_field ? '' : current.text, selection })
 }
 
 function words_join(earlier: string, later: string): string {

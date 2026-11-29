@@ -2,7 +2,7 @@
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
 import type { KeyboardEvent } from 'react'
-import { useValue, type Editor } from 'tldraw'
+import { useValue } from 'tldraw'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
 import { icon_boards, icon_send } from './icons'
@@ -43,13 +43,12 @@ export function ChatComposer(props: ChatProps) {
         )}
         <div
           className="chat__composer"
-          data-sketch={composer.include_sketch}
+          data-sketch={!!composer.selection}
           data-ready={ready}
           onKeyDown={(event) => event.stopPropagation()}
         >
-          {composer.include_sketch && <Attachment editor={composer_props.editor} />}
+          <AttachSelection {...props} />
           <div className="chat__plate">
-            <AddSketch {...props} />
             <span className="chat__field-box">
               <span className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
               <textarea
@@ -88,10 +87,22 @@ export function ChatComposer(props: ChatProps) {
   )
 }
 
-function AddSketch({ composer, composer_props }: ChatProps) {
-  const on = composer.include_sketch
-  const possible = composer_props.editor !== null && composer_props.linked && !composer.busy
-  const label = on ? 'Remove sketch' : 'Add sketch'
+function AttachSelection({ composer, composer_props, role }: ChatProps) {
+  const { editor } = composer_props
+  const count = useValue('selection size', () => editor?.getSelectedShapeIds().length ?? 0, [
+    editor,
+  ])
+  const on = composer.selection !== undefined
+  const size = composer.selection?.ids.length ?? count
+  const shapes = `${size} ${size === 1 ? 'shape' : 'shapes'}`
+  const possible = editor && composer_props.linked && !composer.pending && composer.readable
+  const label = on
+    ? `Remove attachment · ${shapes}`
+    : count
+      ? `Attach selection · ${shapes}`
+      : 'Select shapes to attach'
+
+  if (role !== 'draw' && !on) return null
 
   return (
     <button
@@ -100,21 +111,11 @@ function AddSketch({ composer, composer_props }: ChatProps) {
       aria-pressed={on}
       aria-label={label}
       title={label}
-      disabled={!possible}
-      onClick={() => composer.attach(!on)}
+      disabled={!possible || composer.busy || (!on && !count)}
+      onClick={composer.attach}
     >
-      {icon_boards}
+      {icon_boards} {label}
     </button>
-  )
-}
-
-function Attachment({ editor }: { editor: Editor | null }) {
-  const count = useValue('attached shapes', () => editor?.getCurrentPageShapeIds().size, [editor])
-
-  return (
-    <span className="chat__attached" role="status">
-      Sketch attached{count !== undefined && ` · ${count} ${count === 1 ? 'shape' : 'shapes'}`}
-    </span>
   )
 }
 

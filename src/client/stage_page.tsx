@@ -95,8 +95,7 @@ function StageFit({ following, editor }: { following: Atom<boolean>; editor: Edi
   )
 }
 
-// The stage's own sketch editor: it renders the image agents fetch, and is read when the
-// sketch is added to a message sent from the Mac.
+// The stage editor renders the image for a separately requested whole-board fetch.
 function use_stage_editor(
   session: string,
   following: Atom<boolean>,

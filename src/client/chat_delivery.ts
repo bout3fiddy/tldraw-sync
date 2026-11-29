@@ -1,10 +1,18 @@
 // What a pad sends to its board's chat and reads back from it. A draft and the one request not
 // yet confirmed are kept for each board on this device, so a reload, a lost Mac or a closed tab
 // loses no words and a retry is the same request, never a second one. Words alone never read
-// the sketch; a request with the sketch names the hash of the sketch as this page shows it.
+// shape content. Only an explicit Attach reads the records to pin the selection hash.
 
 import { page_generation, page_write } from './page_generation'
-import type { Editor } from 'tldraw'
+import type { Editor, TLShapeId } from 'tldraw'
+import {
+  selection_count_max,
+  selection_equal,
+  selection_read,
+  selection_too_large,
+  selection_valid,
+  type Selection,
+} from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { chat_item_valid, type ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
@@ -24,18 +32,23 @@ import {
   type EventKind,
 } from '../shared/whiteboard'
 
-// One request: the words, and the sketch's hash when the sketch goes with them.
+// New requests never set include_sketch. A pending whole-sketch send from an old page may.
 export type Send = {
   kind: EventKind
   request_id: string
   include_sketch: boolean
   sketch_hash?: string
+  selection?: Selection
   text?: string
 }
 
-// The words being written, whether the sketch is to go with them, and the request not yet
-// confirmed, if there is one.
-export type Draft = { text: string; include_sketch: boolean; pending: Send | null }
+// Keep the legacy draft flag false on disk, so an old page never upgrades this to a board share.
+export type Draft = {
+  text: string
+  include_sketch: boolean
+  selection?: Selection
+  pending: Send | null
+}
 
 // The parts of the browser's storage a draft uses: this device's, and the tab's own, where an
 // earlier page kept its note.
@@ -69,7 +82,7 @@ export function draft_load(session: string, stores: DraftStores): Draft {
   stores.tab.removeItem(`tldraw-sync.inbox.${session}`)
   const raw = stores.local.getItem(draft_key(session))
 
-  if (raw !== null) return draft_parse(raw, false)
+  if (raw !== null) return draft_parse(raw, false, session)
 
   if (page_generation) return draft_empty
 
@@ -77,7 +90,7 @@ export function draft_load(session: string, stores: DraftStores): Draft {
 
   if (legacy === null) return draft_empty
 
-  const draft = draft_parse(legacy, true)
+  const draft = draft_parse(legacy, true, session)
   stores.local.setItem(draft_key(session), JSON.stringify(draft))
   stores.tab.removeItem(draft_key_legacy(session))
   return draft
@@ -89,7 +102,7 @@ export function draft_save(session: string, stores: DraftStores, draft: Draft): 
   stores.local.setItem(draft_key(session), JSON.stringify(draft))
 }
 
-function draft_parse(raw: string, legacy: boolean): Draft {
+function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   const draft = JSON.parse(raw) as Partial<Draft> & { pending?: Partial<Send> | null }
   const text = draft.text
 
@@ -101,21 +114,33 @@ function draft_parse(raw: string, legacy: boolean): Draft {
 
   if (typeof include_sketch !== 'boolean') throw Error('Cannot read this board’s draft.')
 
+  const selection = draft.selection
+
+  if (
+    selection !== undefined &&
+    (!selection_valid(selection) || selection.session !== session || include_sketch)
+  ) {
+    throw Error('Cannot read this board’s attached selection.')
+  }
+
+  // Unsent old whole-board toggles do not authorize a new send. Exact pending retries survive.
+
+  const fields = { text, include_sketch: false, ...(selection && { selection }) }
   const pending = draft.pending ?? null
 
   // A request for an interpretation, left unconfirmed by a page from before the upgrade, is
   // dropped here and never sent again. The words that were written stay.
   if (pending === null || event_kind_retired(pending.kind)) {
-    return { text, include_sketch, pending: null }
+    return { ...fields, pending: null }
   }
 
   const send = legacy ? { ...pending, include_sketch: true } : pending
 
-  if (!send_valid(send)) {
+  if (!send_valid(send) || (send.selection && send.selection.session !== session)) {
     throw Error('Cannot read this board’s unsent message. Check the chat before sending.')
   }
 
-  return { text, include_sketch, pending: send }
+  return { ...fields, pending: send }
 }
 
 function send_valid(value: Partial<Send>): value is Send {
@@ -127,9 +152,10 @@ function send_valid(value: Partial<Send>): value is Send {
     request_id_pattern.test(value.request_id) &&
     typeof sketch === 'boolean' &&
     (text === undefined || (request_text_valid(text) && text.length > 0)) &&
+    (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
     (sketch
       ? typeof value.sketch_hash === 'string' && document_hash_pattern.test(value.sketch_hash)
-      : value.sketch_hash === undefined && text !== undefined && text.trim() !== '')
+      : value.sketch_hash === undefined && (value.selection !== undefined || !!text?.trim()))
   )
 }
 
@@ -153,31 +179,42 @@ function request_id(): string {
   )
 }
 
-// The hash of the sketch as this page shows it: read only when the sketch is to go.
-export function sketch_hash_read(editor: Editor): string {
-  const types = editor.store.scopedTypes.document
-  const records = editor.store.allRecords().filter((r) => types.has(r.typeName))
-  const hash = document_hash(records)
-  assert(document_hash_pattern.test(hash), 'a sketch hash is well formed')
-  return hash
+export function selection_capture(editor: Editor, session: string): Selection {
+  const selected = editor.getSelectedShapeIds()
+
+  if (!selected.length || selected.length > selection_count_max) {
+    throw new SendError(`Select between 1 and ${selection_count_max} shapes.`)
+  }
+
+  const ids = [...selected].sort()
+  const records = selection_read(ids, (id) => editor.getShape(id as TLShapeId))
+
+  if (records === 'selection_too_large') throw new SendError(selection_too_large)
+
+  if (records === 'stale_selection') throw new SendError('Select the shapes again.')
+
+  const selection = { session, ids, hash: document_hash(records) }
+
+  if (!selection_valid(selection)) throw new SendError('This selection cannot be attached.')
+
+  return selection
 }
 
-// A request ready to be saved and sent. Words alone take no editor, so they cannot read the
-// sketch; the sketch takes one, and is read here, once.
-export function send_prepare(text: string, sketch: (() => string) | null): Send {
+// Send and retry use the pinned reference, never the current editor selection.
+export function send_prepare(text: string, selection?: Selection): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
   }
 
-  if (sketch === null && text.trim() === '') {
-    throw new SendError('Write a message, or add the sketch to send it.')
+  if (!selection && text.trim() === '') {
+    throw new SendError('Write a message, or attach a selection.')
   }
 
   const body: Send = {
     kind: event_kinds[0],
     request_id: request_id(),
-    include_sketch: sketch !== null,
-    ...(sketch === null ? {} : { sketch_hash: sketch() }),
+    include_sketch: false,
+    ...(selection && { selection }),
     ...(text ? { text } : {}),
   }
 
@@ -240,6 +277,8 @@ function receipt_checked(value: unknown, send: Send): Receipt {
     e.kind !== send.kind ||
     e.text !== send.text ||
     !sketch ||
+    (e.selection !== undefined && !selection_valid(e.selection)) ||
+    !selection_equal(e.selection, send.selection) ||
     (send.include_sketch && e.sketch_hash !== send.sketch_hash) ||
     typeof e.id !== 'string' ||
     typeof e.sketch_hash !== 'string' ||

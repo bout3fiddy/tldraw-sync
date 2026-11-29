@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { wake_actions, wake_thread_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
+import { selection_delivery_valid } from '../shared/chat_selection'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
 import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
@@ -277,8 +278,10 @@ async function link_binding(
     `${whiteboard_path}link`,
     JSON.stringify({ protocol: whiteboard_protocol, owner }),
     {
-      ...machine_headers(), ...generation_headers(generation),
-      ...(proof ? { 'x-binding-proof': `Bearer ${proof.token}`, 'x-binding-session': proof.session }
+      ...machine_headers(),
+      ...generation_headers(generation),
+      ...(proof
+        ? { 'x-binding-proof': `Bearer ${proof.token}`, 'x-binding-session': proof.session }
         : {}),
     },
   )
@@ -430,14 +433,25 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       !['queued', 'received', 'working'].includes(state) ||
       (text !== undefined && (!request_text_valid(text) || !text.length)) ||
       (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
-      !event_request_complete({ text, include_sketch })
+      !selection_delivery_valid(event.selection, event.selected_shapes, include_sketch, session) ||
+      !event_request_complete(event)
     )
       return null
 
-    // Absent is the earlier meaning: the sketch goes with the words. False is words alone,
-    // and there is no snapshot to take for it.
+    // Preserve the old whole-sketch meaning only when the original event requested it.
     const sketch = include_sketch === undefined ? {} : { include_sketch }
-    pending.push({ id, kind, request_id, sketch_hash, created_at_ms, state, text, ...sketch })
+    const { selection, selected_shapes } = event
+    pending.push({
+      id,
+      kind,
+      request_id,
+      sketch_hash,
+      created_at_ms,
+      state,
+      text,
+      ...sketch,
+      ...(selection && { selection, selected_shapes }),
+    })
   }
 
   const protocol = whiteboard_protocol

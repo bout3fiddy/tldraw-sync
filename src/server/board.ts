@@ -10,6 +10,7 @@ import {
 } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
+import { selection_read } from '../shared/chat_selection'
 import type { SketchBounds } from '../shared/canvas_types'
 import {
   document_hash_pattern,
@@ -117,6 +118,12 @@ export class Board {
     const { journal, snapshot } = room_read(environment.disk)
     const image = image_read(environment.disk)
     const events = BoardEvents.open(environment.disk, cut)
+    const session = environment.session ?? board_default_id
+
+    if (events.chat().events.some((e) => e.selection && e.selection.session !== session)) {
+      throw new StorageError('Selected chat attachments belong to a different board.')
+    }
+
     return new Board(environment, snapshot, image, events, journal)
   }
 
@@ -259,18 +266,35 @@ export class Board {
     assert(!this.closed, 'an evicted board cannot queue chat')
     const sketch = request.include_sketch !== false
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
-    const current = this.document_state()
-    const named = hash ?? current.hash
+    const selection = request.selection
+    assert(!selection || !sketch, 'a scoped attachment never authorizes a whole sketch')
+    const named = selection?.hash ?? hash ?? this.document_state().hash
     const replay = this.events.replay('sketch_notify', named, request)
 
     if (replay !== null) return replay
 
-    if (current.hash !== named) return 'syncing'
+    if (selection && selection.session !== this.session) return 'stale_selection'
 
-    if (sketch && this.clock_saved !== current.clock) this.save()
+    const selected_shapes =
+      selection && selection_read(selection.ids, (id) => this.room.getRecord(id))
 
-    assert(!sketch || this.clock_saved === current.clock, 'the referenced sketch is durable')
-    const context = { revision_sent: this.native.revision, shapes_count: current.shapes_count }
+    if (typeof selected_shapes === 'string') return selected_shapes
+
+    if (selected_shapes && document_hash(selected_shapes) !== named) return 'stale_selection'
+
+    const current = sketch ? this.document_state() : null
+
+    if (current && current.hash !== named) return 'syncing'
+
+    if (current && this.clock_saved !== current.clock) this.save()
+
+    assert(!current || this.clock_saved === current.clock, 'the referenced sketch is durable')
+    assert(!current || !selected_shapes, 'a selection is independent of unrelated room changes')
+    const context = {
+      revision_sent: this.native.revision,
+      shapes_count: current?.shapes_count,
+      selected_shapes,
+    }
     const now = this.environment.time.now_ms()
     const result = this.events.queue(
       'sketch_notify',

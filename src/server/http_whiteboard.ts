@@ -3,10 +3,12 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { chat_item, type ChatResponse } from '../shared/board_chat'
 import { document_hash_pattern } from '../shared/constants'
 import {
+  delivery_text,
   event_kind_retired,
   event_kinds,
   event_message_valid,
@@ -48,6 +50,7 @@ export function event_public(event: BoardEvent) {
     ...(request_id === undefined ? {} : { request_id }),
     ...(text === undefined ? {} : { text }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
+    ...(event.selection && { selection: event.selection, selected_shapes: event.selected_shapes }),
   }
   assert(!('message' in shown) && !('answer_seq' in shown), 'a host sees only the request')
   assert(shown.text === text, 'the words reach the host exactly')
@@ -218,7 +221,10 @@ function poll_route(url: URL, board: Board, owner: string) {
   if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return upgrade()
 
   const session = board.session
-  const events = board.events.poll().map(event_public)
+  const events = board.events.poll().map((event) => ({
+    ...event_public(event),
+    text: delivery_text(event),
+  }))
   const sketch_hash = board.document_state().hash
   const agent_revision = board.native.revision
   const protocol = whiteboard_protocol
@@ -284,9 +290,8 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   })
 }
 
-// A Send from a page on the board: a replay key, the words in the person's own hand, and
-// whether the sketch goes with them. With the sketch it names the hash it shows, and the words
-// may be left out. Words alone name no sketch, and need words. There is one kind of request.
+// A Send names a replay key and carries words, a pinned selection, or both. Only legacy clients
+// request a whole sketch by hash. The server, not the client, supplies any selected records.
 async function event_route(
   request: Request,
   registry: BoardRegistry,
@@ -297,7 +302,23 @@ async function event_route(
 
   if (!body.ok) return body.response
 
-  const value = body.value as Record<string, unknown> | null
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  if (!current()) return json_error(403, 'not_linked', 'No agent is linked to this board.')
+
+  assert(registry.owner(session) !== null, 'a Send is queued only on a linked board')
+  assert(lookup.board.session === session, 'attachment lookup stays on the addressed board')
+  return event_submit(body.value as Record<string, unknown> | null, lookup.board, registry)
+}
+
+function event_submit(
+  value: Record<string, unknown> | null,
+  board: Board,
+  registry: BoardRegistry,
+) {
+  const session = board.session
   const hash = value?.sketch_hash
   const include_sketch = value?.include_sketch
 
@@ -313,16 +334,6 @@ async function event_route(
 
   if (!kind || (sketch ? !hash_valid : hash !== undefined)) return invalid()
 
-  const lookup = registry.board(session)
-
-  if (lookup.kind !== 'board') return lookup_error(lookup)
-
-  // Decided after the body and the lookup: a board deleted meanwhile is gone, one unlinked
-  // meanwhile has nobody to send to.
-  if (!current()) return json_error(403, 'not_linked', 'No agent is linked to this board.')
-
-  assert(registry.owner(session) !== null, 'a Send is queued only on a linked board')
-
   const request_id = value?.request_id
   const text = value?.text
 
@@ -332,22 +343,32 @@ async function event_route(
     return json_error(400, 'invalid_text', 'Use up to 4000 Unicode characters without controls.')
   }
 
-  const fields = ['text', 'kind', 'request_id', 'sketch_hash', 'include_sketch']
+  const selection = value?.selection
+
+  if (
+    selection !== undefined &&
+    (sketch || !selection_valid(selection) || selection.session !== session)
+  ) {
+    return json_error(400, 'invalid_selection', 'Attach a valid selection from this board.')
+  }
+
+  const fields = ['text', 'kind', 'request_id', 'sketch_hash', 'include_sketch', 'selection']
 
   if (Object.keys(value ?? {}).some((k) => !fields.includes(k))) {
     return invalid()
   }
 
-  if (!sketch && (typeof text !== 'string' || text.trim() === '')) {
-    return json_error(400, 'text_required', 'Write a message, or add the sketch to send it.')
+  if (!sketch && !selection && (typeof text !== 'string' || text.trim() === '')) {
+    return json_error(400, 'text_required', 'Write a message, or attach a selection.')
   }
 
   const fields_sent = {
     request_id,
+    selection,
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
-  const event = lookup.board.queue_event(sketch ? (hash as string) : null, fields_sent)
+  const event = board.queue_event(sketch ? (hash as string) : null, fields_sent)
 
   if (typeof event !== 'string') registry.request_committed(session)
 
@@ -361,6 +382,12 @@ function event_response(
   request_id: string,
   text: unknown,
 ) {
+  if (event === 'stale_selection') {
+    return json_error(409, event, 'Selected shapes changed or disappeared. Remove and reattach.')
+  }
+
+  if (event === 'selection_too_large') return json_error(413, event, selection_too_large)
+
   if (event === 'clock') return json_error(400, 'check_clock', 'Check the date on your iPad.')
 
   if (event === 'expired') return json_error(409, 'expired', 'Retry expired. Check board status.')

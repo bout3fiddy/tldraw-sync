@@ -1,7 +1,7 @@
 // The board's chat: a column of the person's messages and the agent's answers on the vellum,
 // at a reading measure, with the composer at its foot. Each message keeps a receipt of what
 // became of it, and an answer that drew on the Agent canvas offers a way there. Words go
-// alone unless the sketch is added, and then the sketch goes as it is at that moment.
+// alone unless the person has explicitly attached shapes to the message.
 
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
@@ -179,7 +179,7 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
   return (
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
       <div className="chat__slip">
-        {mine.include_sketch && <SketchSent mine={mine} />}
+        {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
         {mine.text !== null && <p className="chat__words">{mine.text}</p>}
       </div>
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
@@ -205,14 +205,15 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
 }
 
 function SketchSent({ mine }: { mine: Mine }) {
-  const shapes = mine.shapes_count
+  const shapes = mine.selected_count ?? mine.shapes_count
   const count = shapes === null ? '' : ` · ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}`
-  const label = `Attached sketch${count}`
+  const name = mine.selected_count ? 'Selection' : 'Sketch'
+  const label = `${name}${count}`
   const snapshot = mine.sketch_hash ? ` · ${mine.sketch_hash}` : ''
 
   return (
     <span className="chat__sketch" role="img" aria-label={label} title={label + snapshot}>
-      {icon_boards} Sketch
+      {icon_boards} {mine.selected_count ? label : name}
     </span>
   )
 }

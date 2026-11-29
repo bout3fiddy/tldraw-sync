@@ -5,7 +5,8 @@ import path from 'node:path'
 import { marker_write } from './native_marker'
 import { at_rest } from './one_canvas'
 import {
-  add_sketch,
+  selection_button,
+  select_stroke,
   board_linked,
   chat_open,
   chat_send,
@@ -37,11 +38,12 @@ test('native ink, an agent edit, Undo and the shared chat in pictures', async ({
   await board_linked(browser, async ({ ipad, stage, root, bound }) => {
     await draw(ipad)
     await at_rest(ipad, '.tl-shape[data-shape-type="draw"]')
+    await select_stroke(ipad)
     await chat_open(ipad)
     await field(ipad).fill('Mark the next step.')
-    await add_sketch(ipad).click()
-    await expect(ipad.locator('.chat__attached')).toContainText('1 shape')
-    await capture(ipad, 'ipad-add-sketch')
+    await selection_button(ipad).click()
+    await expect(selection_button(ipad)).toContainText('1 shape')
+    await capture(ipad, 'ipad-attach-selection')
     await chat_send(ipad, 'Mark the next step.', true)
     await sketch_open(ipad)
     const id = marker_write(root, bound, 'Next step', 420)

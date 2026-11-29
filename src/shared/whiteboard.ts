@@ -4,9 +4,11 @@
 
 import { assert } from './assert'
 
-// Protocol 4: every Send is still a `sketch_notify`. It says whether the sketch goes with it in
-// `include_sketch`: absent is the earlier meaning, the sketch as it is; false is words alone, and
-// the host takes no snapshot. The final acknowledgement carries the agent's answer to the pad.
+import type { Selection } from './chat_selection'
+import type { DocumentRecord } from './document_hash'
+
+// Protocol 4: every Send is a sketch_notify. Absent or true include_sketch retains the legacy
+// whole-board meaning. False never shares the board: only words and any explicit selection go.
 export const whiteboard_protocol = 4
 
 export const owner_pattern = /^[a-zA-Z0-9_-]{1,128}$/
@@ -44,6 +46,8 @@ export type BoardEvent = {
   text?: string
   request_id?: string
   include_sketch?: boolean
+  selection?: Selection
+  selected_shapes?: DocumentRecord[]
   shapes_count?: number
   revision_sent?: number
   revision_answered?: number
@@ -69,7 +73,7 @@ export const reply_text_valid = (value: unknown): value is string =>
   value.trim().length > 0 &&
   new TextEncoder().encode(value).length <= reply_size_bytes_max
 
-export type EventRequest = Pick<BoardEvent, 'request_id' | 'text' | 'include_sketch'>
+export type EventRequest = Pick<BoardEvent, 'request_id' | 'text' | 'include_sketch' | 'selection'>
 
 export const events_count_max = 64
 
@@ -94,8 +98,18 @@ export function event_message_valid(state: EventState, message: unknown): boolea
   return typeof message === 'string' && message.length <= message_length_max
 }
 
-// Words alone need words. A request with the sketch may have none.
+// An older protocol-4 host ignores selection fields and requires words for include_sketch:false.
+// Give it a safe attachment label rather than an unreadable stream or a whole-board fetch.
+// The receipt, journal and chat keep the actual note, including its absence.
+export const delivery_text = (event: BoardEvent) =>
+  event.selection && !event.text?.trim()
+    ? 'Selected shapes attached. If unavailable, ask for an updated host. Do not fetch the board.'
+    : event.text
+
+// Words alone need words. A request with a selection or a legacy sketch may have none.
 export function event_request_complete(request: EventRequest): boolean {
+  if (request.selection !== undefined) return request.include_sketch === false
+
   if (request.include_sketch !== false) return true
 
   return typeof request.text === 'string' && request.text.trim().length > 0

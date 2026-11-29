@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { document_hash_pattern } from '../shared/constants'
 import {
@@ -32,6 +33,8 @@ const event_keys = new Set([
   'request_id',
   'text',
   'include_sketch',
+  'selection',
+  'selected_shapes',
   'shapes_count',
   'revision_sent',
   'revision_answered',
@@ -49,7 +52,11 @@ const terminal = event_state_terminal
 
 // What the board knows when it queues a request: the canvas revision then, and how many
 // shapes the sketch held when the sketch goes with it.
-export type EventContext = { revision_sent: number; shapes_count?: number }
+export type EventContext = {
+  revision_sent: number
+  shapes_count?: number
+  selected_shapes?: BoardEvent['selected_shapes']
+}
 
 // The conversation of one board, for the private chat route. `changes_count` moves on every
 // write, so a reader can tell in one number whether anything changed. `answers_count` is the
@@ -280,6 +287,8 @@ export class BoardEvents {
 
     if ((prior.include_sketch !== false) !== sketch) return 'conflict'
 
+    if (!selection_equal(request.selection, prior.selection)) return 'conflict'
+
     if (sketch && prior.sketch_hash !== hash) return 'conflict'
 
     assert(prior.request_id === request.request_id, 'retry returns its own receipt')
@@ -321,6 +330,7 @@ export class BoardEvents {
     assert(event_valid(event), 'new events are replayable')
     this.commit([...events, event], watermark)
     assert(this.latest() === event, 'the queued event is durable before delivery')
+    assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     return event
   }
 
@@ -436,6 +446,10 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
     created_at_ms: now_ms,
     state: 'queued',
     unpolled: true,
+    ...(request.selection && {
+      selection: request.selection,
+      selected_shapes: context?.selected_shapes,
+    }),
     ...(context === null ? {} : { revision_sent: context.revision_sent }),
     ...(sketch && context?.shapes_count !== undefined
       ? { shapes_count: context.shapes_count }
@@ -564,12 +578,15 @@ function event_valid(value: unknown): value is BoardEvent {
       (e.request_id !== undefined && request_text_valid(e.text) && e.text.length > 0)) &&
     (e.include_sketch === undefined ||
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&
+    (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&
     event_request_complete(e) &&
+    selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch) &&
     (e.request_id === undefined ||
       Buffer.byteLength(
         JSON.stringify({
           kind: e.kind,
-          sketch_hash: e.sketch_hash,
+          sketch_hash: e.include_sketch === false ? undefined : e.sketch_hash,
+          selection: e.selection,
           request_id: e.request_id,
           text: e.text,
           include_sketch: e.include_sketch,

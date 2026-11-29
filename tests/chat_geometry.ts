@@ -1,7 +1,7 @@
 // Rendered geometry, on the disposable board that the chat journey has already opened.
 import { expect, type Locator, type Page } from '@playwright/test'
 import {
-  add_sketch,
+  selection_button,
   chat_open,
   field,
   ipad_narrow,
@@ -32,13 +32,13 @@ async function split(page: Page, width: number) {
 export async function compact_chat(page: Page, chip: Locator, screenshot: string) {
   await edge(page).press('Home')
   await split(page, 320)
-  const add = add_sketch(page)
-  await expect(add).toHaveAttribute('title', 'Add sketch')
-  await expect(add).toHaveText('')
+  const add = selection_button(page)
+  await expect(add).toHaveAccessibleName(/^(Select shapes to attach|Attach selection)/)
   await expect(add.locator('svg')).toBeVisible()
   const button = (await add.boundingBox())!
-  expect([button.width, button.height]).toEqual([44, 44])
-  await expect(chip).toHaveText('Sketch')
+  expect(button.height).toBeGreaterThanOrEqual(44)
+  expect(button.width).toBeLessThan(320)
+  await expect(chip).toHaveText('Selection · 1 shape')
   expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(32)
   await expect(chip.locator('svg')).toBeVisible()
 
@@ -46,15 +46,14 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   const single = (await input.boundingBox())!
   const plate = (await page.locator('.chat__plate').boundingBox())!
   expect(single.width).toBeGreaterThan(plate.width * 0.6)
-  await add.click()
   await input.fill('Which step comes first?\nAnd which one can wait?')
   const multi = (await input.boundingBox())!
   expect(multi.width).toBe(single.width)
   expect(multi.height).toBeGreaterThan(single.height)
   await page.screenshot({ path: screenshot })
   await input.fill('')
-  await add.click()
-  await expect(page.locator('.chat__attached, .chat__standing, .chat__caption')).toHaveCount(0)
+  await expect(add).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.chat__standing, .chat__caption')).toHaveCount(0)
 }
 
 async function mouse_drag(page: Page, to_x: number) {

@@ -5,6 +5,8 @@
 import { afterEach, expect, test } from 'bun:test'
 import { createTLSchema, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
+import { document_hash } from '../shared/document_hash'
+import { request_frame, request_line } from '../shared/request_stream'
 import { native_marker_read } from '../shared/native_scene'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import {
@@ -206,6 +208,68 @@ async function tidy_edit(native: Native, request_id = 'tidy-request-1'): Promise
     deletes: [],
   }
 }
+
+test('selected sends survive changes and restart without sharing other shapes', async () => {
+  const native = await native_linked()
+  const { session } = native
+  const push = human(board_of(native))
+  const chosen = stroke('shape:selected', tidy_points)
+  push(chosen)
+  push(stroke('shape:private', rough_points))
+  const selection = { session, ids: [chosen.id], hash: document_hash([chosen]) }
+  const send = {
+    kind: 'sketch_notify',
+    request_id: '00000000-0000-7000-8000-000000000001',
+    include_sketch: false,
+    selection,
+  }
+  const submit = (body: object) => native.run(request(`event/v2?session=${session}`, '', body))
+
+  for (const bad of [
+    null,
+    { ...selection, session: 'default' },
+    { ...selection, ids: [] },
+    { ...selection, ids: [chosen.id, chosen.id] },
+    { ...selection, ids: Array(17).fill(chosen.id) },
+    { ...selection, ids: ['page:page'] },
+  ]) {
+    expect((await submit({ ...send, selection: bad })).status).toBe(400)
+  }
+
+  expect((await submit({ ...send, selection: { ...selection, ids: ['shape:gone'] } })).status).toBe(
+    409,
+  )
+  const huge = { ...chosen, meta: { note: 'x'.repeat(12288) } }
+  push(huge)
+  expect((await submit(send)).status).toBe(413)
+  expect(board_of(native).events.latest()).toBeUndefined()
+  push(chosen)
+  const receipt = await (await submit(send)).json()
+  expect(receipt).toMatchObject({ selection, selected_shapes: [chosen] })
+  push({ ...chosen, x: 450 })
+  restart(native, true)
+  expect(await (await submit(send)).json()).toEqual(receipt)
+  expect(
+    (await submit({ ...send, request_id: '00000000-0000-7000-8000-000000000002' })).status,
+  ).toBe(409)
+  expect(
+    (await submit({ ...send, selection: { ...selection, ids: ['shape:private'] } })).status,
+  ).toBe(409)
+  const [event] = board_of(native).events.poll()
+  const binding = { session, token: native.host, owner }
+  const frame = request_frame(session, owner, event!)
+  const line = request_line(frame, binding)!
+  expect(JSON.parse(line)).toMatchObject({
+    selected_shapes: [chosen],
+    selection,
+    include_sketch: false,
+  })
+  expect(line).not.toContain('shape:private')
+  expect(JSON.parse(line).text).toContain('Do not fetch')
+  expect(
+    request_line(JSON.stringify({ ...JSON.parse(line), selected_shapes: [huge] }), binding),
+  ).toBeNull()
+})
 
 test('an ordinary link is native and the older host alias reopens it', async () => {
   const native = await native_linked()

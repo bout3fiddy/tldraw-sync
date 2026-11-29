@@ -11,7 +11,8 @@ import { marker_write } from './native_marker'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { at_rest } from './one_canvas'
 import {
-  add_sketch,
+  selection_button,
+  select_stroke,
   answers,
   board_linked,
   chat_button,
@@ -352,14 +353,14 @@ test('Sends from the board link reach the agent; both screens show the drawing',
   await board_linked(browser, async (board) => {
     const { root, file, cli, bound, stage, ipad, session, linked } = board
     const status = () => cli('status', '--session', session)
-    const ink_hash = await step('one pen stroke reaches the Mac', async () => {
+    await step('one pen stroke reaches the Mac', async () => {
       await draw(ipad)
       await expect.poll(() => status().shapes_count).toBe(1)
-      return status().document_hash as string
+      await select_stroke(ipad)
     })
     await step(
       'a refused send keeps its words; words alone and the sketch both reach the agent',
-      () => delivery(ipad, bound, ink_hash),
+      () => delivery(ipad, bound),
       step_long_ms,
     )
     const id = marker_write(root, bound, 'Request', 320)
@@ -384,19 +385,19 @@ test('Sends from the board link reach the agent; both screens show the drawing',
   })
 })
 
-async function delivery(ipad: Page, bound: Cli, hash: string) {
+async function delivery(ipad: Page, bound: Cli) {
   await chat_open(ipad)
+  const attach = selection_button(ipad)
 
   // Words alone need words: until there are some, Send stays quiet.
-  await expect(add_sketch(ipad)).toHaveAttribute('aria-pressed', 'false')
+  await expect(attach).toHaveAttribute('aria-pressed', 'false')
   await field(ipad).fill('   ')
   await expect(send_button(ipad)).toBeDisabled()
 
-  // A real refusal from the board: an unconfirmed sketch hash substituted in transit. The
-  // words stay in the field, the sketch stays added, and nothing is queued or shown as sent.
+  // Substitute a stale selection hash in transit. Keep the words and attachment, queue nothing.
   const question = 'Which way round is this?'
-  await add_sketch(ipad).click()
-  await expect(ipad.locator('.chat__attached')).toContainText('1 shape')
+  await attach.click()
+  await expect(attach).toContainText('1 shape')
   await field(ipad).fill(question)
   await ipad.route(
     '**/api/whiteboard/event/v2?*',
@@ -404,26 +405,26 @@ async function delivery(ipad: Page, bound: Cli, hash: string) {
       route.continue({
         postData: JSON.stringify({
           ...route.request().postDataJSON(),
-          sketch_hash: '0'.repeat(16),
+          selection: { ...route.request().postDataJSON().selection, hash: '0'.repeat(16) },
         }),
       }),
     { times: 1 },
   )
   await send_button(ipad).click()
-  await expect(ipad.locator('.chat__caption')).toContainText('Not sent: Ink is syncing.')
+  await expect(ipad.locator('.chat__caption')).toContainText('Not sent: Selected shapes changed')
   await expect(field(ipad)).toHaveValue(question)
-  await expect(add_sketch(ipad)).toHaveAttribute('aria-pressed', 'true')
+  await expect(attach).toHaveAttribute('aria-pressed', 'true')
   await expect(mine(ipad, question)).toHaveCount(0)
   expect(bound('poll').events).toEqual([])
 
-  // Sent again, the sketch goes as it is now, with the words, and comes off after.
+  // The original pinned selection succeeds without the injected fault.
   await send_button(ipad).click()
   await expect(field(ipad)).toHaveValue('')
-  await expect(add_sketch(ipad)).toHaveAttribute('aria-pressed', 'false')
-  await expect(mine(ipad, question).getByRole('img', { name: /Attached sketch/ })).toBeVisible()
+  await expect(attach).toHaveAttribute('aria-pressed', 'false')
+  await expect(mine(ipad, question).getByRole('img', { name: /Selection · 1 shape/ })).toBeVisible()
   await expect(mine(ipad, question).locator('.chat__receipt')).toContainText('Queued on the Mac')
   const words = await words_alone(ipad, bound)
-  await answered(ipad, bound, { hash, question, words })
+  await answered(ipad, bound, { question, words })
   await sketch_open(ipad)
 }
 
@@ -446,13 +447,17 @@ async function words_alone(ipad: Page, bound: Cli): Promise<string> {
   return words
 }
 
-type Sent = { hash: string; question: string; words: string }
+type Sent = { question: string; words: string }
 
 // The host sees both requests as they were sent, and its answers come back under each. A
 // status line is shown at the foot while the agent works, and is never the answer.
-async function answered(ipad: Page, bound: Cli, { hash, question, words }: Sent) {
+async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
   const [drawn, alone] = bound('poll').events
-  expect(drawn).toMatchObject({ include_sketch: true, sketch_hash: hash, text: question })
+  expect(drawn).toMatchObject({
+    include_sketch: false,
+    selected_shapes: [{ type: 'draw' }],
+    text: question,
+  })
   expect(alone).toMatchObject({ include_sketch: false, text: words })
 
   for (const event of [drawn, alone]) {

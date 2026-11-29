@@ -1,6 +1,6 @@
 // What the linked-board journeys share: a disposable board started through the real command
 // line, a Mac stage and an iPad page opened from the stage QR's plain link, and the handles a
-// person has on a board's chat: the Chat button, the field, Add sketch and Send. Nothing here
+// person has on a board's chat: the Chat button, the field, Attach selection and Send. Nothing here
 // touches a live board. Opening ends on the canvas, so every journey starts ready to draw.
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
@@ -138,13 +138,21 @@ export async function phases(settle: () => Promise<void>, list: readonly Phase[]
   throw first.error
 }
 
-// The board's chat: one button at the top right, a drawer over the canvas, a field, Add sketch
-// and Send.
+// Chat opens from the top right. The drawer holds the attachment control, field and Send.
 export const chat_button = (page: Page) => page.getByRole('button', { name: /^Chat/ })
 export const field = (page: Page) => page.getByRole('textbox', { name: 'Message to agent' })
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
-export const add_sketch = (page: Page) =>
-  page.getByRole('button', { name: /^(Add sketch|Remove sketch)$/ })
+export const selection_button = (page: Page) =>
+  page.getByRole('button', {
+    name: /^(Attach selection|Remove attachment|Select shapes to attach)/,
+  })
+
+// Put down the pen and tap the first stroke with the Pencil before opening the drawer.
+export async function select_stroke(ipad: Page) {
+  await ipad.getByRole('button', { name: 'Pen', exact: true }).click()
+  await stroke(ipad, { x: 300, y: 305 }, { x: 0, y: 0 })
+}
+
 export const messages = (page: Page) => page.getByRole('log', { name: 'Messages' })
 export const mine = (page: Page, text: string | RegExp) =>
   messages(page).locator('.chat__mine').filter({ hasText: text })
@@ -196,18 +204,18 @@ export async function sketch_open(page: Page) {
 
 // Writes `words` in the chat and sends them, the sketch with them if asked, and waits until the
 // Mac has them: the field is cleared only by a confirmed send.
-export async function chat_send(page: Page, words: string, with_sketch = false) {
+export async function chat_send(page: Page, words: string, with_selection = false) {
   await chat_open(page)
 
-  if (with_sketch && (await add_sketch(page).getAttribute('aria-pressed')) !== 'true') {
-    await add_sketch(page).click()
-  }
+  const attached = page.getByRole('button', { name: /^Remove attachment/ })
 
-  await expect(add_sketch(page)).toHaveAttribute('aria-pressed', String(with_sketch))
+  if (with_selection && !(await attached.count())) await selection_button(page).click()
+
+  await expect(attached).toHaveCount(with_selection ? 1 : 0)
   await field(page).fill(words)
   await send_button(page).click()
   await expect(field(page)).toHaveValue('')
-  await expect(add_sketch(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(attached).toHaveCount(0)
 }
 
 export type Rect = Box & { width: number; height: number }

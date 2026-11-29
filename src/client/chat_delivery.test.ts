@@ -89,31 +89,28 @@ test('a draft this page did not write is refused, never guessed at', () => {
 
   const kept = { text: 'Next', include_sketch: true, pending: words as never }
   draft_save(session, stores, kept)
-  expect(draft_load(session, stores)).toEqual(kept)
+  expect(draft_load(session, stores)).toEqual({ ...kept, include_sketch: false })
 })
 
-test('words alone never read the sketch, and need words; the sketch is read once', () => {
-  let reads = 0
-  const sketch = () => {
-    reads += 1
-    return 'a'.repeat(16)
-  }
-
-  const words = send_prepare('Say it times out', null)
+test('words alone take no canvas; a board selection alone is a complete request', () => {
+  const selection = { session, ids: ['shape:left'], hash: 'a'.repeat(16) }
+  const words = send_prepare('Say it times out')
   expect(words).toMatchObject({
     kind: 'sketch_notify',
     include_sketch: false,
     text: 'Say it times out',
   })
   expect(words).not.toHaveProperty('sketch_hash')
-  expect(reads).toBe(0)
-  expect(() => send_prepare('  ', null)).toThrow(SendError)
-  expect(() => send_prepare('🌱'.repeat(4001), sketch)).toThrow(SendError)
-  expect(reads).toBe(0)
+  expect(words).not.toHaveProperty('selection')
+  expect(() => send_prepare('  ')).toThrow(SendError)
+  expect(() => send_prepare('🌱'.repeat(4001), selection)).toThrow(SendError)
 
-  const with_sketch = send_prepare('', sketch)
-  expect(with_sketch).toMatchObject({ include_sketch: true, sketch_hash: 'a'.repeat(16) })
-  expect(with_sketch).not.toHaveProperty('text')
-  expect(reads).toBe(1)
-  expect(words.request_id).not.toBe(with_sketch.request_id)
+  const selected = send_prepare('', selection)
+  expect(selected).toMatchObject({ include_sketch: false, selection })
+  expect(selected).not.toHaveProperty('text')
+  const draft = { text: '', include_sketch: false, selection, pending: selected }
+  draft_save(session, stores, draft)
+  expect(draft_load(session, stores)).toEqual(draft)
+  local.set(draft_key('default'), JSON.stringify(draft))
+  expect(() => draft_load('default', stores)).toThrow()
 })

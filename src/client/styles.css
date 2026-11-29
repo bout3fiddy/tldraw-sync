@@ -851,8 +851,7 @@ button {
   padding: 0;
 }
 
-.chat__sketch,
-.chat__attached {
+.chat__sketch {
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
@@ -870,10 +869,6 @@ button {
 
 .chat__sketch + .chat__words {
   padding-top: 0;
-}
-
-.chat__attached {
-  padding-bottom: 0;
 }
 
 .chat__receipt {
@@ -1095,9 +1090,10 @@ button {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--control);
+  gap: 6px;
+  align-self: flex-start;
   height: var(--control);
-  padding: 0;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-inner);
   background: transparent;
@@ -1108,7 +1104,7 @@ button {
   cursor: pointer;
 }
 
-/* Added, the sketch is chosen: a square of solid ink, as every chosen control is. */
+/* An attached selection stays distinct from the current canvas selection. */
 .chat__add[aria-pressed='true'] {
   background: var(--ink);
   color: var(--vellum);

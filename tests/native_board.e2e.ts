@@ -12,7 +12,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { board_linked, chat_send, step } from './whiteboard_board'
+import { action_ms, board_linked, chat_send, navigation_ms, step } from './whiteboard_board'
 
 type Point = { x: number; y: number; z: number }
 type Shape = { id: string; type: string; x: number; y: number; props: Record<string, any> }
@@ -83,139 +83,147 @@ const arrow: PenPoint[] = [
 test('the agent tidies the person’s box in place, and one Undo and Redo walk both back', async ({
   browser,
 }) => {
-  await board_linked(
-    browser,
-    async ({ bound, ipad, stage, origin, session, root, linked }) => {
-      expect(linked.native).toBe(true)
-      const undo = ipad.getByRole('button', { name: 'Undo', exact: true })
-      const redo = ipad.getByRole('button', { name: 'Redo', exact: true })
-      let rough: Shape | null = null
-      let tidied_points: Point[] = []
-      let painted_rough = ''
-      let edit_file = ''
+  await board_linked(browser, async ({ bound, ipad, stage, origin, session, root, linked }) => {
+    expect(linked.native).toBe(true)
+    const undo = ipad.getByRole('button', { name: 'Undo', exact: true })
+    const redo = ipad.getByRole('button', { name: 'Redo', exact: true })
+    let rough: Shape | null = null
+    let tidied_points: Point[] = []
+    let painted_rough = ''
+    let edit_file = ''
 
-      await step('the person draws a rough box with the pen', async () => {
-        await pen(ipad, rough_box)
-        await expect
-          .poll(async () => (await shapes(origin, session))[0]?.props.isComplete)
-          .toBe(true)
-        rough = (await shapes(origin, session))[0]!
-        expect(rough.type).toBe('draw')
-        const pressures = new Set(points(rough)!.map((point) => point.z))
-        expect(pressures.size).toBeGreaterThan(1)
-        await expect.poll(() => painted(stage, rough!.id)).not.toBe('')
-        painted_rough = await painted(stage, rough.id)
-      })
+    await step('the person draws a rough box with the pen', async () => {
+      await pen(ipad, rough_box)
+      await expect.poll(async () => (await shapes(origin, session))[0]?.props.isComplete).toBe(true)
+      rough = (await shapes(origin, session))[0]!
+      expect(rough.type).toBe('draw')
+      const pressures = new Set(points(rough)!.map((point) => point.z))
+      expect(pressures.size).toBeGreaterThan(1)
 
-      await step('the agent reads the scene and tidies the same stroke', async () => {
-        const read = bound('scene')
-        expect(read.status).toBe('success')
-        const scene = JSON.parse(fs.readFileSync(read.scene_path, 'utf8'))
-        const record = scene.records.find((r: Shape) => r.id === rough!.id)
-        expect(record).toEqual(rough)
-        const { w, h } = { w: 200, h: 150 }
-        tidied_points = [
-          { x: 0, y: 0, z: 0.5 },
-          { x: w, y: 0, z: 0.5 },
-          { x: w, y: h, z: 0.5 },
-          { x: 0, y: h, z: 0.5 },
-          { x: 0, y: 0, z: 0.5 },
-        ]
-        const tidied = {
-          ...record,
-          props: { ...record.props, segments: [{ type: 'free', points: tidied_points }] },
-        }
-        edit_file = path.join(root, 'tidy.json')
-        const edit = {
-          base_sequence: scene.base_sequence,
-          adds: [],
-          updates: [{ record: tidied, base_hash: scene.hashes[record.id] }],
-          deletes: [],
-        }
-        fs.writeFileSync(edit_file, JSON.stringify(edit))
-        const written = bound('edit', '--file', edit_file)
-        expect([written.code, written.sequence]).toEqual(['edit_written', 1])
-        await expect
-          .poll(async () => points((await shapes(origin, session))[0]))
-          .toEqual(tidied_points)
-        await expect.poll(() => painted(stage, rough!.id)).not.toBe(painted_rough)
+      // The live stage may still show a prefix of the stroke. A stage joining after pen-up
+      // starts from the completed room record and cannot see that intermediate path.
+      const reference = await browser.newPage({ viewport: stage.viewportSize() })
 
-        // Running the same file again is a retry: answered, and nothing applied twice.
-        const again = bound('edit', '--file', edit_file)
-        expect([again.code, again.sequence]).toEqual(['edit_replayed', 1])
-      })
+      try {
+        reference.setDefaultTimeout(action_ms)
+        await reference.goto(stage.url(), { timeout: navigation_ms })
+        painted_rough = await painted(reference, rough.id)
+        expect(painted_rough).not.toBe('')
+      } finally {
+        await reference.close()
+      }
 
-      await step('an agent edit of bytes that have changed is refused whole', async () => {
-        const stale = JSON.parse(fs.readFileSync(edit_file, 'utf8'))
-        stale.request_id = 'stale-edit-0001'
-        stale.updates[0].record.x += 300
-        const stale_file = path.join(root, 'stale.json')
-        fs.writeFileSync(stale_file, JSON.stringify(stale))
-        const refused = bound('edit', '--file', stale_file)
-        expect([refused.status, refused.code]).toEqual(['failure', 'conflict'])
-        expect(refused.message).toContain('stale_base')
+      await expect.poll(() => painted(stage, rough!.id)).toBe(painted_rough)
+    })
+
+    await step('the agent reads the scene and tidies the same stroke', async () => {
+      const read = bound('scene')
+      expect(read.status).toBe('success')
+      const scene = JSON.parse(fs.readFileSync(read.scene_path, 'utf8'))
+      const record = scene.records.find((r: Shape) => r.id === rough!.id)
+      expect(record).toEqual(rough)
+      const { w, h } = { w: 200, h: 150 }
+      tidied_points = [
+        { x: 0, y: 0, z: 0.5 },
+        { x: w, y: 0, z: 0.5 },
+        { x: w, y: h, z: 0.5 },
+        { x: 0, y: h, z: 0.5 },
+        { x: 0, y: 0, z: 0.5 },
+      ]
+      const tidied = {
+        ...record,
+        props: { ...record.props, segments: [{ type: 'free', points: tidied_points }] },
+      }
+      edit_file = path.join(root, 'tidy.json')
+      const edit = {
+        base_sequence: scene.base_sequence,
+        adds: [],
+        updates: [{ record: tidied, base_hash: scene.hashes[record.id] }],
+        deletes: [],
+      }
+      fs.writeFileSync(edit_file, JSON.stringify(edit))
+      const written = bound('edit', '--file', edit_file)
+      expect([written.code, written.sequence]).toEqual(['edit_written', 1])
+      await expect
+        .poll(async () => points((await shapes(origin, session))[0]))
+        .toEqual(tidied_points)
+      await expect.poll(() => painted(stage, rough!.id)).not.toBe(painted_rough)
+
+      // Running the same file again is a retry: answered, and nothing applied twice.
+      const again = bound('edit', '--file', edit_file)
+      expect([again.code, again.sequence]).toEqual(['edit_replayed', 1])
+    })
+
+    await step('an agent edit of bytes that have changed is refused whole', async () => {
+      const stale = JSON.parse(fs.readFileSync(edit_file, 'utf8'))
+      stale.request_id = 'stale-edit-0001'
+      stale.updates[0].record.x += 300
+      const stale_file = path.join(root, 'stale.json')
+      fs.writeFileSync(stale_file, JSON.stringify(stale))
+      const refused = bound('edit', '--file', stale_file)
+      expect([refused.status, refused.code]).toEqual(['failure', 'conflict'])
+      expect(refused.message).toContain('stale_base')
+      expect(points((await shapes(origin, session))[0])).toEqual(tidied_points)
+    })
+
+    let arrow_shape: Shape | null = null
+
+    await step('the person draws an arrow', async () => {
+      await pen(ipad, arrow)
+      const drawn = async () =>
+        (await shapes(origin, session)).find((shape) => shape.id !== rough!.id)
+      await expect.poll(async () => (await drawn())?.props.isComplete).toBe(true)
+      arrow_shape = (await drawn())!
+    })
+
+    await step(
+      'Undo takes back the arrow, then the tidy, to the pen’s exact pressure',
+      async () => {
+        await undo.click()
+        await expect.poll(async () => (await shapes(origin, session)).length).toBe(1)
         expect(points((await shapes(origin, session))[0])).toEqual(tidied_points)
-      })
+        await undo.click()
+        await expect.poll(async () => (await shapes(origin, session))[0]).toEqual(rough)
+        await expect.poll(() => painted(stage, rough!.id)).toBe(painted_rough)
+      },
+    )
 
-      let arrow_shape: Shape | null = null
+    await step('Redo brings back the tidy, then the arrow, in order', async () => {
+      await redo.click()
+      await expect
+        .poll(async () => points((await shapes(origin, session))[0]))
+        .toEqual(tidied_points)
+      expect(await shapes(origin, session)).toHaveLength(1)
+      await redo.click()
+      await expect.poll(async () => (await shapes(origin, session)).length).toBe(2)
+      const now = await shapes(origin, session)
+      expect(now.find((shape) => shape.id === arrow_shape!.id)).toEqual(arrow_shape)
+      await expect(redo).toBeDisabled()
+    })
 
-      await step('the person draws an arrow', async () => {
-        await pen(ipad, arrow)
-        const drawn = async () =>
-          (await shapes(origin, session)).find((shape) => shape.id !== rough!.id)
-        await expect.poll(async () => (await drawn())?.props.isComplete).toBe(true)
-        arrow_shape = (await drawn())!
-      })
+    await step('a words-only request still names no sketch', async () => {
+      const sent = ipad.waitForRequest((request) => request.url().includes('/event/v2?'))
+      await chat_send(ipad, 'Use words only')
+      const fields = (await sent).postDataJSON()
+      expect(fields.include_sketch).toBe(false)
+      expect(fields.sketch_hash).toBeUndefined()
+      expect(bound('poll').events).toMatchObject([{ include_sketch: false }])
+    })
 
-      await step(
-        'Undo takes back the arrow, then the tidy, to the pen’s exact pressure',
-        async () => {
-          await undo.click()
-          await expect.poll(async () => (await shapes(origin, session)).length).toBe(1)
-          expect(points((await shapes(origin, session))[0])).toEqual(tidied_points)
-          await undo.click()
-          await expect.poll(async () => (await shapes(origin, session))[0]).toEqual(rough)
-          await expect.poll(() => painted(stage, rough!.id)).toBe(painted_rough)
-        },
+    await step('a page elsewhere, or naming no board, cannot take a revision back', async () => {
+      const before = await shapes(origin, session)
+      const generation = await stage.evaluate(
+        () => document.documentElement.dataset.boardGeneration!,
       )
-
-      await step('Redo brings back the tidy, then the arrow, in order', async () => {
-        await redo.click()
-        await expect
-          .poll(async () => points((await shapes(origin, session))[0]))
-          .toEqual(tidied_points)
-        expect(await shapes(origin, session)).toHaveLength(1)
-        await redo.click()
-        await expect.poll(async () => (await shapes(origin, session)).length).toBe(2)
-        const now = await shapes(origin, session)
-        expect(now.find((shape) => shape.id === arrow_shape!.id)).toEqual(arrow_shape)
-        await expect(redo).toBeDisabled()
-      })
-
-      await step('a words-only request still names no sketch', async () => {
-        const sent = ipad.waitForRequest((request) => request.url().includes('/event/v2?'))
-        await chat_send(ipad, 'Use words only')
-        const fields = (await sent).postDataJSON()
-        expect(fields.include_sketch).toBe(false)
-        expect(fields.sketch_hash).toBeUndefined()
-        expect(bound('poll').events).toMatchObject([{ include_sketch: false }])
-      })
-
-      await step('a page elsewhere, or naming no board, cannot take a revision back', async () => {
-        const before = await shapes(origin, session)
-        const generation = await stage.evaluate(
-          () => document.documentElement.dataset.boardGeneration!,
-        )
-        const revert = (route: string, from: string) =>
-          stage.request.post(`${origin}/api/whiteboard/${route}`, {
-            headers: { origin: from, 'x-board-generation': generation },
-            data: { sequence: 3 },
-          })
-        const foreign = await revert(`native/revert?session=${session}`, 'http://elsewhere')
-        expect(foreign.status()).toBe(403)
-        expect((await revert('native/revert', origin)).status()).toBe(403)
-        expect(await shapes(origin, session)).toEqual(before)
-      })
-    },
-  )
+      const revert = (route: string, from: string) =>
+        stage.request.post(`${origin}/api/whiteboard/${route}`, {
+          headers: { origin: from, 'x-board-generation': generation },
+          data: { sequence: 3 },
+        })
+      const foreign = await revert(`native/revert?session=${session}`, 'http://elsewhere')
+      expect(foreign.status()).toBe(403)
+      expect((await revert('native/revert', origin)).status()).toBe(403)
+      expect(await shapes(origin, session)).toEqual(before)
+    })
+  })
 })

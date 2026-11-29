@@ -12,7 +12,8 @@ import { compact_chat, resize_chat } from './chat_geometry'
 import { at_rest } from './one_canvas'
 import {
   action_ms,
-  add_sketch,
+  select_stroke,
+  selection_button,
   answers,
   board_linked,
   chat_open,
@@ -51,7 +52,9 @@ test('the iPad and Mac share one board chat: words alone, the sketch, answers an
     await step('one canvas and a Chat button, and none of the old controls', () =>
       canvas_only(board),
     )
-    await step('the sketch goes only when added; words alone name none', () => sends(board))
+    await step('only the attached stroke goes; words alone carry neither stroke', () =>
+      sends(board),
+    )
     await step('the left edge resizes only chat, by pointer and keyboard', () => resize_chat(board))
     await step('answers are read where seen and news where not, across reloads', () => news(board))
     await step(
@@ -94,22 +97,31 @@ const event_posted = (page: Page) =>
 async function sends({ ipad, bound, cli, session }: Linked) {
   await draw(ipad)
   await expect.poll(() => cli('status', '--session', session).shapes_count).toBe(1)
-  const hash = cli('status', '--session', session).document_hash as string
-
-  // With the sketch: the card says what goes, the request names the sketch as it is now.
+  const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
+  const id = await ink.getAttribute('data-shape-id')
+  await stroke(ipad, { x: 320, y: 420 }, { x: 25, y: -10 })
+  await expect(ink).toHaveCount(2)
   await chat_open(ipad)
-  await add_sketch(ipad).click()
-  await expect(ipad.locator('.chat__attached')).toContainText('Sketch attached')
-  await expect(ipad.locator('.chat__attached')).toContainText('1 shape')
-  expect((await ipad.locator('.chat__attached').boundingBox())!.height).toBeLessThanOrEqual(28)
-  await expect(add_sketch(ipad)).toHaveAttribute('aria-pressed', 'true')
-  await ipad.getByRole('button', { name: 'Remove sketch' }).click()
-  await expect(add_sketch(ipad)).toHaveAttribute('aria-pressed', 'false')
+  await expect(selection_button(ipad)).toBeDisabled()
+  await sketch_open(ipad)
+  await select_stroke(ipad)
+  await chat_open(ipad)
+  const attach = selection_button(ipad)
+  await attach.click()
+  await expect(attach).toHaveText('Remove attachment · 1 shape')
+  await attach.click()
+  await expect(attach).toHaveAttribute('aria-pressed', 'false')
+  await attach.click()
+  await ipad.reload()
+  await expect(attach).toHaveText('Remove attachment · 1 shape')
   const drawn = event_posted(ipad)
   await chat_send(ipad, 'Tidy this up.', true)
-  expect((await drawn).postDataJSON()).toMatchObject({ include_sketch: true, sketch_hash: hash })
-  const chip = mine(ipad, 'Tidy this up.').getByRole('img', { name: 'Attached sketch · 1 shape' })
-  await expect(chip).toHaveAttribute('title', `Attached sketch · 1 shape · ${hash}`)
+  expect((await drawn).postDataJSON()).toMatchObject({
+    include_sketch: false,
+    selection: { session, ids: [id] },
+  })
+  const chip = mine(ipad, 'Tidy this up.').getByRole('img', { name: 'Selection · 1 shape' })
+  await expect(chip).toBeVisible()
   await compact_chat(ipad, chip, test.info().outputPath('compact-chat.png'))
 
   // Words alone: no sketch in the request, and none in what the host is handed.
@@ -122,9 +134,10 @@ async function sends({ ipad, bound, cli, session }: Linked) {
   await expect(mine(ipad, 'And words alone.').locator('.chat__sketch')).toHaveCount(0)
   const events = bound('poll').events as Json[]
   expect(events).toMatchObject([
-    { include_sketch: true, sketch_hash: hash, text: 'Tidy this up.' },
+    { include_sketch: false, selected_shapes: [{ id, type: 'draw' }], text: 'Tidy this up.' },
     { include_sketch: false, text: 'And words alone.' },
   ])
+  expect(events[1]).not.toHaveProperty('selected_shapes')
 }
 
 async function news({ ipad, bound }: Linked) {
@@ -210,7 +223,7 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await expect(stage.locator('.chat__standing')).toHaveCount(0)
   await expect(answers(stage, 'Tidied: three boxes')).toBeVisible()
   await expect(mine(stage, 'Is the gateway the slow part?')).toBeVisible()
-  await expect(add_sketch(stage)).toBeEnabled()
+  await expect(selection_button(stage)).toHaveCount(0)
   const edge = stage.getByRole('separator', { name: 'Chat width' })
   await expect(edge).toHaveAttribute('aria-valuenow', '440')
   await chat_send(stage, 'From the Mac: and the retry?')
@@ -228,7 +241,7 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
 
   // A new stroke on the iPad is rendered by the stage, though it shows the chat.
   await stroke(ipad, { x: 320, y: 420 }, { x: 25, y: -10 })
-  await expect.poll(() => cli('status', '--session', session).shapes_count).toBe(2)
+  await expect.poll(() => cli('status', '--session', session).shapes_count).toBe(3)
   await expect.poll(() => cli('fetch', '--session', session).status).toBe('success')
   await sketch_open(stage)
 }
@@ -341,6 +354,12 @@ async function lost({ ipad, bound }: Linked) {
 // reload, while a new draft is written; Send waits for it. Send again sends it once.
 async function unreached({ ipad, bound }: Linked) {
   const words = 'Redraw it that way.'
+  await sketch_open(ipad)
+  await draw(ipad)
+  await select_stroke(ipad)
+  await chat_open(ipad)
+  await selection_button(ipad).click()
+  const original = event_posted(ipad)
   await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), { times: 1 })
   await field(ipad).fill(words)
   await send_button(ipad).click()
@@ -356,7 +375,10 @@ async function unreached({ ipad, bound }: Linked) {
   await ipad.reload()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'true')
   await expect(field(ipad)).toHaveValue('And label the retry with its timeout')
+  const replay = event_posted(ipad)
   await mine(ipad, words).getByRole('button', { name: 'Send again' }).click()
+  expect((await replay).postData()).toEqual((await original).postData())
+  await expect(mine(ipad, words).getByRole('img', { name: 'Selection · 1 shape' })).toBeVisible()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'false')
   await expect(mine(ipad, words)).toHaveCount(1)
   await expect.poll(() => bound('poll').events.length).toBe(2)

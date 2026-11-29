@@ -3,6 +3,7 @@
 // route serves this, to the pad and the Mac stage paired with the board. The board's public
 // status never carries a word of it.
 
+import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
 import { document_hash_pattern } from './constants'
 import {
@@ -23,6 +24,7 @@ export type ChatItem = {
   readonly request_id: string | null
   readonly kind: EventKindStored
   readonly include_sketch: boolean
+  readonly selected_count?: number
   readonly text: string | null
 
   // The sketch that went with the words, as it was: its hash and how many shapes it held.
@@ -64,6 +66,7 @@ export function chat_item(event: BoardEvent): ChatItem {
     request_id: event.request_id ?? null,
     kind: event.kind,
     include_sketch: sketch,
+    ...(event.selection && { selected_count: event.selection.ids.length }),
     text: event.text ?? null,
     sketch_hash: sketch ? event.sketch_hash : null,
     shapes_count: sketch ? (event.shapes_count ?? null) : null,
@@ -107,6 +110,10 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     (item.request_id === null || request_id_pattern.test(item.request_id as string)) &&
     event_kinds_stored.includes(item.kind as EventKindStored) &&
     typeof item.include_sketch === 'boolean' &&
+    (item.selected_count === undefined ||
+      (!item.include_sketch &&
+        count_valid(1)(item.selected_count) &&
+        item.selected_count <= selection_count_max)) &&
     (item.text === null || (request_text_valid(item.text) && (item.text as string).length > 0)) &&
     nullable(item.sketch_hash, string_valid) &&
     (item.sketch_hash === null || document_hash_pattern.test(item.sketch_hash as string)) &&
