@@ -80,6 +80,9 @@ export async function whiteboard_route(
   if (origin !== null && origin !== url.origin) return denied(request)
 
   const scoped = { request, url, registry, session, key, owner, action }
+
+  if (action === 'enroll' || action === 'forget') return enrollment_route(scoped)
+
   const paired = pad_route(scoped)
 
   if (paired !== null) return paired
@@ -175,6 +178,40 @@ type ScopedRequest = {
   action: string
 }
 
+function bearer(request: Request): string {
+  const header = request.headers.get('authorization') ?? ''
+  return header.startsWith('Bearer ') ? header.slice(7) : ''
+}
+
+function enrollment_route(scoped: ScopedRequest) {
+  const { action, request, registry, url, session, owner, key } = scoped
+  const token = bearer(request)
+
+  if (request.method !== 'POST' || request.body !== null || !credential_pattern.test(token)) {
+    return denied(request)
+  }
+
+  assert(action === 'enroll' || action === 'forget', 'only device lifecycle operations reach here')
+
+  if (action === 'forget') {
+    registry.browsers.revoke(key, url.origin, token)
+    return json_no_store({ forgotten: true })
+  }
+
+  if (owner === null || url.searchParams.get('session') !== session) return denied(request)
+
+  const result = registry.browsers.redeem(key, url.origin, session, token)
+
+  if (result === 'full') {
+    return json_error(409, 'devices_full', 'This Mac has reached its paired browser limit.')
+  }
+
+  if (result === null) return denied(request)
+
+  assert(result !== token, 'redemption returns a new credential, never the bootstrap')
+  return json_no_store({ token: result })
+}
+
 // What the pairing may do, from a pad or the Mac stage: send a request, and read the chat it
 // sends to. Null is any other route, for the host's credentials to decide.
 function pad_route(pad: ScopedRequest): Response | Promise<Response> | null {
@@ -187,19 +224,22 @@ function pad_route(pad: ScopedRequest): Response | Promise<Response> | null {
   assert(owner_pattern.test(owner), 'the pairing names a bound owner')
   assert(credential_pattern.test(pairing), 'a pairing is a whole credential')
 
+  const current = () =>
+    authorized(request, pairing) ||
+    (url.searchParams.get('session') === session &&
+      registry.browsers.accepts(key, url.origin, bearer(request)))
+
   if (notifying && request.method === 'POST') {
-    return authorized(request, pairing) ? event_route(request, registry, session) : denied(request)
+    return current() ? event_route(request, registry, session, current) : denied(request)
   }
 
   if (action === 'chat' && request.method === 'GET') {
-    return authorized(request, pairing) ? chat_route(url, registry, session) : denied(request)
+    return current() ? chat_route(url, registry, session) : denied(request)
   }
 
   // The iPad's Undo or Redo of an agent revision on a native board.
   if (action === native_route_revert && request.method === 'POST') {
-    return authorized(request, pairing)
-      ? native_revert_route(request, registry, session)
-      : denied(request)
+    return current() ? native_revert_route(request, registry, session, current) : denied(request)
   }
 
   return null
@@ -245,9 +285,12 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   const existing = registry.list().find(({ id }) => registry.owner(id) === owner)
 
   if (existing || source !== null) {
-    if (existing?.id !== source || !existing || !authorized(
-      request, registry.credential(key, 'host', existing.id, owner), 'x-binding-proof',
-    )) return json_error(403, 'binding_required', 'Supply the current private binding as proof.')
+    if (
+      existing?.id !== source ||
+      !existing ||
+      !authorized(request, registry.credential(key, 'host', existing.id, owner), 'x-binding-proof')
+    )
+      return json_error(403, 'binding_required', 'Supply the current private binding as proof.')
   }
 
   const result = registry.link(owner)
@@ -276,12 +319,20 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
 // A Send from a paired pad: a replay key, the words in the person's own hand, and whether the
 // sketch goes with them. With the sketch it names the hash it shows, and the words may be
 // left out. Words alone name no sketch, and need words. There is one kind of request.
-async function event_route(request: Request, registry: BoardRegistry, session: string) {
+async function event_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
   const body = await body_read(request, request_size_bytes_max)
 
   if (!body.ok) return body.response
 
   const value = body.value as Record<string, unknown> | null
+
+  if (!current()) return json_error(403, 'not_authorized', 'This board requires pairing.')
+
   const hash = value?.sketch_hash
   const include_sketch = value?.include_sketch
 

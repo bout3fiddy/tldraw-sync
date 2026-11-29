@@ -30,10 +30,14 @@ camera and draw.
 Any agent that can run commands can look at the drawing: ask it to read `tldraw-sync --help`, and it
 will fetch a PNG when you mention your sketch.
 
-To chat on the board, run `/start_whiteboard` in a pih session, scan the QR code on the Mac page
-again and leave that page open. Every board has one shared drawing. You and the agent edit the same
-shapes, and one tap on Undo can take back an agent edit. A linked session keeps its existing board
-and private binding.
+To chat, run `/start_whiteboard` in a pih session and leave its Mac page open. Scan that page’s QR
+once in Safari to pair with all linked boards on this Mac, including new ones. If you previously
+paired just one board, scan a fresh code to grant the wider access. Switch boards from **Boards**;
+each drawing and chat stays on its board. Pairing persists in the same browser at the same address.
+Clearing Safari’s website data for that address removes the pairing from this browser only.
+
+You and the agent edit the same shapes, and one tap on Undo can take back an agent edit. A linked
+session keeps its existing board and private binding.
 
 To move a host to another board, select the destination on the local Mac stage and choose **Move a
 host here**. Enter the incoming host id and select `takeover.key` from the Mac’s board data folder

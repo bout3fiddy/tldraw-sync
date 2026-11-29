@@ -118,7 +118,9 @@ function Attachment({ editor }: { editor: Editor | null }) {
   )
 }
 
-function field_hint({ title, linked, paired, role, composer }: ChatProps): string {
+function field_hint({ title, linked, paired, role, composer, online }: ChatProps): string {
+  if (!online) return 'Reconnect to the Mac to chat here'
+
   if (!linked) return 'Link an agent on the Mac to chat here'
 
   if (!composer.readable) return 'Cannot read this board’s draft. Check the chat.'

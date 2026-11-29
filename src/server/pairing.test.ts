@@ -76,7 +76,7 @@ test('an impossible port is a programmer error', () => {
 })
 
 const tail_ip = '100.70.1.2'
-const qr = { 'x-board-stage': 'qr' }
+const qr = { 'x-board-stage': 'browser-qr' }
 type Sheet = Pairing & { local?: Pairing }
 
 function stage_fixture(hostname: string, tailnet_address: () => Promise<string | null>) {
@@ -121,7 +121,7 @@ function stage_fixture(hostname: string, tailnet_address: () => Promise<string |
   }
 }
 
-test('both codes scan to the selected board with the same private pairing', async () => {
+test('both addresses carry the same one-time enrollment, never a board credential', async () => {
   let connected = true
   let now = 0
   const read = async () =>
@@ -156,17 +156,17 @@ test('both codes scan to the selected board with the same private pairing', asyn
       expect(pair.url === url).toBe(true)
       const scanned = new URL(decode(pair) ?? 'about:blank')
       expect(scanned.origin + scanned.pathname === url).toBe(true)
-      expect(/^#pair=[0-9a-f]{64}$/.test(scanned.hash)).toBe(true)
+      expect(/^#enroll=[0-9a-f]{64}$/.test(scanned.hash)).toBe(true)
 
       if (fragment) expect(scanned.hash === fragment).toBe(true)
 
       fragment = scanned.hash
 
       // Address the actual listener over loopback, as if our synthetic host resolved there.
-      const headers = { host: scanned.host, authorization: `Bearer ${fragment.slice(6)}` }
+      const headers = { host: scanned.host, authorization: `Bearer ${fragment.slice(8)}` }
 
       for (const [action, id, code] of [
-        ['chat', board.id, 200],
+        ['chat', board.id, 403],
         ['chat', 'default', 403],
         ['poll', board.id, 403],
       ] as const) {
@@ -182,10 +182,11 @@ test('both codes scan to the selected board with the same private pairing', asyn
     now += 3000
     const local = await board.sheet()
     expect(local.local).toBeUndefined()
-    expect(decode(local) === sheet.local.url + fragment).toBe(true)
+    expect(decode(local)?.split('#')[0] === sheet.local.url).toBe(true)
+    expect(new URL(decode(local)!).hash !== fragment).toBe(true)
     connected = true
     now += 3000
-    expect(decode(await board.sheet()) === sheet.url + fragment).toBe(true)
+    expect(decode(await board.sheet())?.split('#')[0] === sheet.url).toBe(true)
   } finally {
     board.close()
   }
@@ -201,6 +202,7 @@ test('public requests cannot probe or pair; a loopback listener stays local', as
   try {
     for (const headers of [
       {},
+      { 'x-board-stage': 'qr' },
       { ...qr, origin: 'https://elsewhere.example' },
       { ...qr, host: `${tail_ip}:${board.port}` },
     ] as Record<string, string>[]) {
@@ -209,6 +211,11 @@ test('public requests cannot probe or pair; a loopback listener stays local', as
       expect(decode(pair) === pair.url).toBe(true)
     }
 
+    const stale = await board.get(`/api/pairing?session=${board.id}`, {
+      ...qr,
+      'x-board-generation': `n1-${'7'.repeat(32)}`,
+    })
+    expect(stale.status).toBe(412)
     expect(probes).toBe(0)
 
     const pair = await board.sheet()
@@ -220,11 +227,90 @@ test('public requests cannot probe or pair; a loopback listener stays local', as
   }
 })
 
+test('only a fresh stage scan enrolls; even on loopback the grant cannot act as host', async () => {
+  const board = stage_fixture('127.0.0.1', async () => null)
+  const origin = `http://127.0.0.1:${board.port}`
+  const route = (action: string, id = board.id) =>
+    `${origin}/api/whiteboard/${action}?session=${id}`
+  const call = (url: string, token: string, method = 'GET', from?: string) =>
+    fetch(url, {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(from ? { origin: from } : {}) },
+    })
+
+  try {
+    const next = board.registry.link('second')
+
+    if (next.kind !== 'created') throw Error('Missing second board.')
+
+    const other = next.session.id
+    const stage = await fetch(route('stage'), { headers: { 'x-board-stage': 'chat' } })
+    const legacy = (await stage.json()).token
+    expect((await call(route('chat'), legacy)).status).toBe(200)
+    expect((await call(route('chat', other), legacy)).status).toBe(403)
+    expect((await call(route('enroll'), legacy, 'POST')).status).toBe(403)
+    const code = new URL(decode(await board.sheet())!).hash.slice(8)
+    expect((await call(route('enroll', other), code, 'POST')).status).toBe(403)
+    expect((await call(route('enroll'), code, 'POST', 'http://elsewhere')).status).toBe(403)
+    const redeemed = await call(route('enroll'), code, 'POST', origin)
+    expect(redeemed.status).toBe(200)
+    const token = (await redeemed.json()).token
+    expect((await call(route('enroll'), code, 'POST')).status).toBe(403)
+    expect((await call(route('enroll'), token, 'POST')).status).toBe(403)
+    expect((await call(route('chat', other), token)).status).toBe(200)
+    expect((await call(route('chat'), token, 'GET', 'http://elsewhere')).status).toBe(403)
+    expect((await call(route('chat', 'default'), token)).status).toBe(403)
+
+    for (const action of ['link', 'inspect', 'attach', 'ack', 'native/edit']) {
+      expect((await call(route(action), token, 'POST')).status).toBe(403)
+    }
+
+    for (const action of ['poll', 'binding', 'native/scene']) {
+      expect((await call(route(action), token)).status).toBe(403)
+    }
+
+    expect((await call(route('forget'), legacy, 'POST')).status).toBe(200)
+    expect((await call(route('chat'), token)).status).toBe(200)
+    expect((await call(route('forget'), token, 'POST')).status).toBe(200)
+    expect((await call(route('chat', other), token)).status).toBe(403)
+    expect((await call(route('chat'), legacy)).status).toBe(200)
+  } finally {
+    board.close()
+  }
+})
+
+test('a second daemon rejects the scan and grant even for the same board id', async () => {
+  const mac = stage_fixture('127.0.0.1', async () => null)
+  const other = stage_fixture('127.0.0.1', async () => null)
+  const post = (port: number | undefined, code: string) =>
+    fetch(`http://127.0.0.1:${port}/api/whiteboard/enroll?session=${mac.id}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${code}` },
+    })
+
+  try {
+    expect(mac.id).toBe(other.id)
+    const code = new URL(decode(await mac.sheet())!).hash.slice(8)
+    expect((await post(other.port, code)).status).toBe(403)
+    const result = await post(mac.port, code)
+    expect(result.status).toBe(200)
+    const { token } = await result.json()
+    const route = `/api/whiteboard/chat?session=${mac.id}`
+    const headers = { authorization: `Bearer ${token}`, host: `127.0.0.1:${mac.port}` }
+    expect((await mac.get(route, headers)).status).toBe(200)
+    expect((await other.get(route, headers)).status).toBe(403)
+  } finally {
+    mac.close()
+    other.close()
+  }
+})
+
 test('neither choice issues a credential for an unlinked board', async () => {
   const board = stage_fixture('0.0.0.0', async () => tail_ip)
 
   try {
     const pair = await board.sheet(qr, 'default')
+
     if (!pair.local) throw new Error('Missing local alternative.')
 
     for (const option of [pair, pair.local]) {

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
+import { page_write } from './page_generation'
 import { path_pairing } from '../shared/constants'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
@@ -17,7 +18,7 @@ import { StageTakeover } from './stage_takeover'
 import { stage_mount } from './stage_mount'
 import { Surface } from './surface'
 
-type Pairing = { modules: string[] }
+type Pairing = { modules: string[]; enrolling?: boolean }
 const offline_notice = 'The board has stopped. Start it again with “tldraw-sync start”.'
 
 // The sketch canvas stays mounted while the chat is open: it renders the image agents fetch.
@@ -160,8 +161,8 @@ function StagePair({ session }: { session: string }) {
           type="button"
           className="pair__button"
           ref={trigger}
-          title="Pair iPad"
-          aria-label="Pair iPad"
+          title="Pair iPad with this Mac"
+          aria-label="Pair iPad with this Mac"
           aria-expanded={open}
           aria-controls={pair_sheet_id}
           onClick={(event) => {
@@ -178,15 +179,20 @@ function StagePair({ session }: { session: string }) {
 }
 
 function PairSheet({ session }: { session: string }) {
-  const modules = use_pairing(session)
+  const pairing = use_pairing(session)
 
   return (
     <aside id={pair_sheet_id} className="pair__sheet" aria-label="Pair iPad" tabIndex={-1}>
-      {modules ? (
-        <QrCode modules={modules} />
+      {pairing ? (
+        <>
+          <QrCode modules={pairing.modules} />
+          {pairing.enrolling && (
+            <p className="pair__status">Pair this browser with all linked boards on this Mac.</p>
+          )}
+        </>
       ) : (
         <p className="pair__status">
-          {modules === undefined
+          {pairing === undefined
             ? 'Loading pairing code…'
             : 'Could not load the code. Close and reopen to retry.'}
         </p>
@@ -196,22 +202,22 @@ function PairSheet({ session }: { session: string }) {
 }
 
 // Each board has a QR code of its own, which leads the iPad to that board.
-function use_pairing(session: string): string[] | null | undefined {
-  const [modules, modules_set] = useState<string[] | null>()
+function use_pairing(session: string): Pairing | null | undefined {
+  const [pairing, pairing_set] = useState<Pairing | null>()
   useEffect(() => {
     const controller = new AbortController()
-    const headers = { 'x-board-stage': 'qr' }
-    fetch(`${path_pairing}?${board_query(session)}`, { headers, signal: controller.signal })
+    const headers = { 'x-board-stage': 'browser-qr' }
+    page_write(`${path_pairing}?${board_query(session)}`, { headers, signal: controller.signal })
       .then((response) => (response.ok ? (response.json() as Promise<Pairing>) : null))
       .then((loaded) => {
-        if (!controller.signal.aborted) modules_set(loaded?.modules ?? null)
+        if (!controller.signal.aborted) pairing_set(loaded)
       })
       .catch(() => {
-        if (!controller.signal.aborted) modules_set(null)
+        if (!controller.signal.aborted) pairing_set(null)
       })
     return () => controller.abort()
   }, [session])
-  return modules
+  return pairing
 }
 
 // One path for all dark modules. Crisp edges keep the squares exact, which scanners need.

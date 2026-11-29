@@ -85,6 +85,7 @@ export async function native_revert_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
+  current: () => boolean,
 ): Promise<Response> {
   const body = await body_read(request, native_revert_bytes_max)
 
@@ -101,8 +102,8 @@ export async function native_revert_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  if (registry.owner(session) === null) {
-    return json_error(403, 'not_authorized', 'This board no longer has a host.')
+  if (registry.owner(session) === null || !current()) {
+    return json_error(403, 'not_authorized', 'This board requires pairing.')
   }
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')

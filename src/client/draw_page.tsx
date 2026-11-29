@@ -19,14 +19,11 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
-  const { token, forget } = use_pair_token(session)
+  const { token, message } = use_pair_token(session)
   const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
   const [chat_open, chat_open_set] = use_chat_open('draw')
   const chat = { session, token, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  const forget_pairing = useCallback(() => {
-    if (!forget()) notice_show('Cannot clear device storage. Clear site data before sharing.')
-  }, [forget, notice_show])
   const mount = use_draw_mount(session, token, notice_show, editor_set)
   const views = useMemo(() => new NativeViewChoice(), [session])
   const [fit_pending, fit_pending_set] = useState(false)
@@ -49,8 +46,8 @@ export function DrawPage({ session, title }: { session: string; title: string })
         {editor !== null && <ToolStrip />}
         <NativeViews choice={views} />
       </Surface>
-      {notice && <Notice floating text={notice} />}
-      <DrawingMenu editor={editor} forget={token === null ? null : forget_pairing} />
+      {(notice || message) && <Notice floating text={notice || message} />}
+      <DrawingMenu editor={editor} />
       <DrawChat
         key={token === null ? 'unpaired' : 'paired'}
         chat={chat}
@@ -68,13 +65,18 @@ export function DrawPage({ session, title }: { session: string; title: string })
   )
 }
 
-function DrawChat({ chat, title, setOpen, onOpenCanvas }: {
+function DrawChat({
+  chat,
+  title,
+  setOpen,
+  onOpenCanvas,
+}: {
   chat: Parameters<typeof use_board_chat>[0]
   title: string
   setOpen: (open: boolean) => void
   onOpenCanvas: () => void
 }) {
-  const talk = use_board_chat(chat, chat.token !== null)
+  const talk = use_board_chat(chat, true)
   return (
     <>
       <div className="corner">
@@ -105,14 +107,11 @@ function fit(editor: Editor | null) {
   if (editor && box) camera_fit(editor, box)
 }
 
-function DrawingMenu({ editor, forget }: { editor: Editor | null; forget: (() => void) | null }) {
+function DrawingMenu({ editor }: { editor: Editor | null }) {
   const empty = useValue('empty', () => !editor?.getCurrentPageShapeIds().size, [editor])
   const items = useMemo(
-    () => [
-      { label: 'Fit drawing', run: () => fit(editor), disabled: empty },
-      ...(forget ? [{ label: 'Forget pairing', run: forget, disabled: false }] : []),
-    ],
-    [editor, empty, forget],
+    () => [{ label: 'Fit drawing', run: () => fit(editor), disabled: empty }],
+    [editor, empty],
   )
   use_board_menu(items)
   return null

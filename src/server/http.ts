@@ -35,15 +35,11 @@ import {
   sync_message_size_bytes_max,
   type Role,
 } from '../shared/constants'
-import { generation_header } from '../shared/generation'
+import { generation_header, generation_valid } from '../shared/generation'
 import { png_signed } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
-import {
-  body_discard,
-  json_error,
-  lookup_error,
-} from './http_body'
+import { body_discard, json_error, lookup_error } from './http_body'
 import {
   json_no_store,
   session_create_route,
@@ -95,7 +91,8 @@ export type BoardStatus = {
 }
 
 // Discovery is about the daemon even when it has no board (or home cannot open).
-export type DaemonStatus = Pick<BoardStatus,
+export type DaemonStatus = Pick<
+  BoardStatus,
   'app' | 'pid' | 'port' | 'protocol' | 'draw_url' | 'stage_url' | 'stage_connected'
 > & { readonly session: string | null; readonly generation?: string; readonly native_only?: true }
 
@@ -118,28 +115,47 @@ export function server_start(options: ServerOptions): Server<SocketData> {
   return Bun.serve<SocketData>({
     port: options.port,
     hostname: options.hostname,
+
     // The largest body any route accepts is an image upload.
     maxRequestBodySize: image_size_bytes_max,
     fetch: (request, server) => {
-      return guard(() => route(request, server, options, page), () => text(500, 'Internal error.'))
+      return guard(
+        () => route(request, server, options, page),
+        () => text(500, 'Internal error.'),
+      )
     },
     websocket: {
       maxPayloadLength: sync_message_size_bytes_max,
-      open: (socket) => guard(() => {
-        if (socket.data instanceof RequestListener) return socket.data.open(socket)
-        socket_open(registry, socket, socket.data)
-      }, () => undefined),
-      message: (socket, message) => guard(() => {
-        if (socket.data instanceof RequestListener) return socket.data.next(socket, message)
-        const message_text = typeof message === 'string' ? message : message.toString('utf8')
-        const board = registry.board_open(socket.data.board)
-        board?.session_message(socket.data.session_id, socket_minimal(socket), message_text)
-      }, () => undefined),
-      close: (socket) => guard(() => {
-        if (socket.data instanceof RequestListener) return socket.data.close()
-        const board = registry.board_open(socket.data.board)
-        board?.session_close(socket.data.session_id, socket_minimal(socket))
-      }, () => undefined),
+      open: (socket) =>
+        guard(
+          () => {
+            if (socket.data instanceof RequestListener) return socket.data.open(socket)
+
+            socket_open(registry, socket, socket.data)
+          },
+          () => undefined,
+        ),
+      message: (socket, message) =>
+        guard(
+          () => {
+            if (socket.data instanceof RequestListener) return socket.data.next(socket, message)
+
+            const message_text = typeof message === 'string' ? message : message.toString('utf8')
+            const board = registry.board_open(socket.data.board)
+            board?.session_message(socket.data.session_id, socket_minimal(socket), message_text)
+          },
+          () => undefined,
+        ),
+      close: (socket) =>
+        guard(
+          () => {
+            if (socket.data instanceof RequestListener) return socket.data.close()
+
+            const board = registry.board_open(socket.data.board)
+            board?.session_close(socket.data.session_id, socket_minimal(socket))
+          },
+          () => undefined,
+        ),
     },
   })
 }
@@ -149,13 +165,14 @@ export function server_start(options: ServerOptions): Server<SocketData> {
 function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData): void {
   assert(board_id_pattern.test(data.board), 'an upgraded socket names a valid board')
   const lookup = registry.board(data.board)
+
   if (lookup.kind !== 'board') {
     socket.close(1013, 'The board cannot be opened right now.')
     return
   }
-  const accepted = lookup.board.session_open(
-    data.session_id, data.role, socket_minimal(socket),
-  )
+
+  const accepted = lookup.board.session_open(data.session_id, data.role, socket_minimal(socket))
+
   if (!accepted) socket.close(1013, 'The board has too many connections.')
 }
 
@@ -172,6 +189,7 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
       return run()
     } catch (error) {
       if (error instanceof AssertionError) on_fatal(error)
+
       console.error(error)
       return recover()
     }
@@ -186,12 +204,35 @@ function native_page(options: ServerOptions): string {
   assert(fs.statSync(file).size <= 65536, 'the built entry page is small')
   const html = fs.readFileSync(file, 'utf8')
   assert(/<html[ >]/.test(html), 'the built page has a document element')
+  assert(
+    generation === null || generation_valid(generation),
+    'only a native generation enters HTML',
+  )
   const fence = generation === null ? '' : ` data-board-generation="${generation}"`
   return html.replace(/<html(?=[ >])/, `<html data-board-native="true"${fence}`)
 }
 
+// Read-only public routes need no fence. Issuing a one-time QR mutates the pairing ledger.
+function stale_generation(request: Request, url: URL, generation: string | null): boolean {
+  const sync = url.pathname === path_sync
+  const control = request.headers.has('x-board-owner')
+  const issuing =
+    url.pathname === path_pairing && request.headers.get('x-board-stage') === 'browser-qr'
+  const writing = url.pathname.startsWith('/api/') && (request.method !== 'GET' || control)
+
+  if (!sync && !issuing && !writing) return false
+
+  const supplied = sync
+    ? url.searchParams.get('generation')
+    : request.headers.get(generation_header)
+  return supplied !== generation
+}
+
 function route(
-  request: Request, server: Server<SocketData>, options: ServerOptions, native_html: string,
+  request: Request,
+  server: Server<SocketData>,
+  options: ServerOptions,
+  native_html: string,
 ): Route {
   const url = new URL(request.url)
   const pathname = url.pathname
@@ -199,49 +240,59 @@ function route(
 
   // Offline cutover restarts the daemon: no admitted request or socket spans generations.
   // Compare before lookup (opening a cold board persists its restart clock).
-  const sync = pathname === path_sync
-  const control = request.headers.has('x-board-owner')
-  if (sync || (pathname.startsWith('/api/') && (request.method !== 'GET' || control))) {
-    const supplied = sync ? url.searchParams.get('generation') :
-      request.headers.get(generation_header)
-    if (supplied !== options.registry.generation) {
-      return body_discard(request).then(() => json_error(412, 'generation_changed',
-        'Reload the board or refresh its host binding before writing.'))
-    }
+  if (stale_generation(request, url, options.registry.generation)) {
+    return body_discard(request).then(() =>
+      json_error(
+        412,
+        'generation_changed',
+        'Reload the board or refresh its host binding before writing.',
+      ),
+    )
   }
 
   if ([path_sessions, path_sessions_rename, path_sessions_delete].includes(pathname)) {
     return sessions_route(request, options.registry).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
+
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
     })
   }
 
   if (pathname.startsWith('/api/') || pathname === path_sync) {
     const target = url.searchParams.get('session')
+
     if (target !== null && !board_id_pattern.test(target)) {
       return json_error(400, 'malformed_session', 'A session id is 16 hex digits, or default.')
     }
+
     const home = options.registry.list()[0]?.id ?? null
     const reading = request.method === 'GET' && pathname !== path_sync
+
     if (reading && target === null) {
       if (pathname === path_status && url.searchParams.get('server') === '1') {
         return daemon_status(options, server.port, home)
       }
+
       if (pathname === path_pairing) return json_no_store(options.pairing)
     }
+
     const id = target ?? (reading ? home : board_default_id)
+
     if (id === null) return json_error(404, 'no_boards', 'Create a board to get started.')
+
     return board_route(request, url, id, server, options)
   }
 
   if (request.method !== 'GET') return text(405, 'Method not allowed.')
+
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
+
   if (page === '/index.html') {
     return new Response(native_html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     })
   }
+
   return static_response(options.static_files, page)
 }
 
@@ -250,10 +301,15 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
   const room = home === null ? null : options.registry.board_open(home)
   assert(room === null || room.session === home, 'only the home stage is advertised')
   const status: DaemonStatus = {
-    app: 'tldraw-sync', pid: process.pid, port, protocol: whiteboard_protocol, session: home,
+    app: 'tldraw-sync',
+    pid: process.pid,
+    port,
+    protocol: whiteboard_protocol,
+    session: home,
     native_only: true,
     ...(options.registry.generation ? { generation: options.registry.generation } : {}),
-    draw_url: options.pairing.url, stage_url: `http://localhost:${port}`,
+    draw_url: options.pairing.url,
+    stage_url: `http://localhost:${port}`,
     stage_connected: (room?.sessions_count('stage') ?? 0) > 0,
   }
   return json_no_store(status)
@@ -261,16 +317,21 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
 
 async function sessions_route(request: Request, registry: BoardRegistry): Promise<Response> {
   const pathname = new URL(request.url).pathname
+
   if (pathname === path_sessions_delete && request.method === 'POST') {
     return session_delete_route(request, registry)
   }
+
   if (request.method === 'POST') {
     if (pathname === path_sessions) return session_create_route(request, registry)
+
     return session_rename_route(request, registry)
   }
+
   if (request.method !== 'GET' || pathname !== path_sessions) {
     return text(405, 'Use GET to list boards, and POST to change one.')
   }
+
   return sessions_list_response(registry)
 }
 
@@ -287,50 +348,76 @@ function board_route(
   assert(board_id_pattern.test(id), 'a routed board id is well formed')
 
   const local = loopback_request(url, server, request)
+
   if (pathname === stream_path) {
     const data = RequestListener.admit(request, registry, options.machine_key, local)
+
     if (!data) return text(403, 'Not authorized.')
+
     return server.upgrade(request, { data }) ? undefined : text(400, 'Expected WebSocket.')
   }
+
   if (pathname.startsWith(whiteboard_path)) {
-    const result = whiteboard_route(request, registry, id, options.machine_key, local,
-      options.prepare_binding)
+    const result = whiteboard_route(
+      request,
+      registry,
+      id,
+      options.machine_key,
+      local,
+      options.prepare_binding,
+    )
     return result.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
+
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
     })
   }
+
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, registry)
+
   if (pathname === path_drawing_png) {
     if (method === 'GET') return board_with(registry, id, (board) => image_get(board))
+
     if (method === 'PUT') return image_put(request, url, registry, id)
+
     return text(405, 'Use GET to fetch the drawing.')
   }
+
   if (method !== 'GET') return text(405, 'Method not allowed.')
+
   if (pathname === path_pairing) {
     return board_pairing(options, id, local, request, server.port).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
+
       return text(503, 'Pairing unavailable.')
     })
   }
+
   return board_with(registry, id, (board) => {
     if (pathname === path_drawing_json) return Response.json(board.shapes())
+
     if (pathname === path_status) {
       const home = !url.searchParams.has('session')
       return json_no_store(status_read(options, board, server.port, home))
     }
+
     return text(404, 'Not found.')
   })
 }
 
 async function board_pairing(
-  options: ServerOptions, id: string, loopback: boolean, request: Request, port: number | undefined,
+  options: ServerOptions,
+  id: string,
+  loopback: boolean,
+  request: Request,
+  port: number | undefined,
 ): Promise<Response> {
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
 
   const page = board_draw_path(id)
   const origin = request.headers.get('origin')
-  const stage = loopback && request.headers.get('x-board-stage') === 'qr'
+  const stage = loopback && request.headers.get('x-board-stage') === 'browser-qr'
+
   if (!stage || (origin !== null && origin !== new URL(request.url).origin)) {
     return json_no_store(pairing_board(options.pairing, page))
   }
@@ -341,19 +428,27 @@ async function board_pairing(
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
 
   const owner = options.registry.owner(id)
-  const token = owner && options.machine_key
-    ? options.registry.credential(options.machine_key, 'event', id, owner) : null
+  const enrolling = owner !== null && options.machine_key !== undefined
+  const token = enrolling ? options.registry.browsers.issue(id) : null
+
+  if (enrolling && token === null) {
+    return json_error(429, 'too_many_codes', 'Too many open codes. Retry in five minutes.')
+  }
+
   const host = new URL(options.pairing.url).hostname
   assert(port !== undefined && port > 0, 'a stage pairs to the listening port')
-  const local = pairing_option(host, port, page, token)
+  const local = { ...pairing_option(host, port, page, token), enrolling }
+
   if (!address || address === host) return json_no_store(local)
+
   if (options.hostname !== '0.0.0.0' && options.hostname !== address) return json_no_store(local)
 
-  return json_no_store({ ...pairing_option(address, port, page, token), local })
+  return json_no_store({ ...pairing_option(address, port, page, token), enrolling, local })
 }
 
 function loopback_request(url: URL, server: Server<SocketData>, request: Request): boolean {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return false
+
   const address = server.requestIP(request)?.address ?? ''
   return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)
 }
@@ -365,7 +460,9 @@ function board_with(
   run: (board: Board) => Response | Promise<Response>,
 ): Response | Promise<Response> {
   const lookup = registry.board(id)
+
   if (lookup.kind !== 'board') return lookup_error(lookup)
+
   assert(lookup.board.session === id, 'the route runs on the board it named')
   return run(lookup.board)
 }
@@ -380,8 +477,11 @@ function sync_upgrade(
   assert(board_id_pattern.test(board), 'a sync connection names a valid board')
   const role = roles.find((candidate) => candidate === url.searchParams.get('role'))
   const session_id = url.searchParams.get('sessionId') ?? ''
+
   if (role === undefined) return text(400, 'Unknown role.')
+
   if (!session_id_pattern.test(session_id)) return text(400, 'Malformed session id.')
+
   if (registry.find(board) === null) return text(404, 'No board has that session id.')
 
   assert(session_id.length > 0, 'a session id that matched is not empty')
@@ -391,7 +491,10 @@ function sync_upgrade(
 }
 
 function status_read(
-  options: ServerOptions, board: Board, port: number | undefined, home: boolean,
+  options: ServerOptions,
+  board: Board,
+  port: number | undefined,
+  home: boolean,
 ): BoardStatus {
   assert(port !== undefined, 'a listening server has a port')
   assert(port > 0, 'the port is known once listening')
@@ -433,11 +536,17 @@ function image_response(result: ImageResult): Response {
       },
     })
   }
+
   if (result.kind === 'empty') return text(404, 'The board is empty. Nothing has been drawn.')
+
   if (result.reason === 'stage_absent') {
-    return text(503, 'The drawing has changed and the presentation page is not open to '
-      + 'render it. Open the board address in a browser on the Mac, then fetch again.')
+    return text(
+      503,
+      'The drawing has changed and the presentation page is not open to ' +
+        'render it. Open the board address in a browser on the Mac, then fetch again.',
+    )
   }
+
   return text(503, 'The drawing is still being rendered. Fetch again in a moment.')
 }
 
@@ -448,17 +557,25 @@ async function image_put(
   id: string,
 ): Promise<Response> {
   const hash = url.searchParams.get('document_hash') ?? ''
+
   if (!document_hash_pattern.test(hash)) return text(400, 'Malformed document hash.')
 
   const size_declared = Number(request.headers.get('content-length') ?? 'NaN')
+
   if (!Number.isInteger(size_declared)) return text(411, 'Content-Length is required.')
+
   if (size_declared > image_size_bytes_max) return text(413, 'Image is too large.')
 
   const bytes = new Uint8Array(await request.arrayBuffer())
+
   if (bytes.byteLength > image_size_bytes_max) return text(413, 'Image is too large.')
+
   if (!png_signed(bytes)) return text(415, 'Image is not a PNG.')
+
   const bounds = bounds_parse(url.searchParams.get('bounds'))
+
   if (bounds === 'malformed') return text(400, 'Malformed bounds.')
+
   assert(bytes.byteLength >= 8, 'a PNG is at least its signature')
   assert(bytes.byteLength <= image_size_bytes_max, 'image is bounded')
 
@@ -472,10 +589,13 @@ async function image_put(
 // Optional: `x,y,w,h` of the page area the stage rendered. Older stages send none.
 function bounds_parse(value: string | null): SketchBounds | null | 'malformed' {
   if (value === null) return null
+
   const numbers = value.length <= 128 ? value.split(',').map(Number) : []
   const [x, y, w, h] = numbers
   const bounds = { x, y, w, h }
+
   if (numbers.length !== 4 || !bounds_valid(bounds)) return 'malformed'
+
   assert(Number.isFinite(bounds.x) && Number.isFinite(bounds.y), 'bounds have a position')
   assert(bounds.w >= 0 && bounds.h >= 0, 'bounds have a size')
   return bounds
@@ -483,9 +603,12 @@ function bounds_parse(value: string | null): SketchBounds | null | 'malformed' {
 
 function static_response(static_files: StaticFiles, pathname: string): Response {
   const file = static_files.get(pathname)
+
   if (file === undefined) return text(404, 'Not found.')
+
   // Built assets carry a content hash in their name, so they can be cached forever. The page
   // itself is revalidated, which is what lets a new build reach the iPad.
+
   assert(pathname.startsWith('/'), 'a served path is absolute')
   assert(path.isAbsolute(file), 'a served file is an absolute path')
   const immutable = pathname.startsWith('/assets/')
@@ -514,17 +637,21 @@ export function static_files_load(directory: string): StaticFiles {
 
   while (pending.length > 0) {
     const current = pending.pop() as string
+
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       const file = path.join(current, entry.name)
+
       if (entry.isDirectory()) {
         pending.push(file)
       } else {
         static_files.set(`/${path.relative(directory, file).split(path.sep).join('/')}`, file)
       }
+
       assert(static_files.size <= static_files_count_max, 'static files are bounded')
       assert(pending.length <= static_files_count_max, 'static directories are bounded')
     }
   }
+
   assert(static_files.size > 0, 'the static directory is not empty')
   return static_files
 }

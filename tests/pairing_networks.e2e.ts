@@ -31,7 +31,7 @@ test('the sheet shows only the recommended QR, including after a retry or local 
 
     await stage.route('**/api/pairing?*', async (route) => {
       expect(new URL(route.request().url()).searchParams.get('session')).toBe(session)
-      expect(route.request().headers()['x-board-stage']).toBe('qr')
+      expect(route.request().headers()['x-board-stage']).toBe('browser-qr')
       requests += 1
 
       if (requests === 1) {

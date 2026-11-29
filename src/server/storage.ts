@@ -18,17 +18,30 @@ export type Disk = {
 // they were when the board moved on from them. `agent_canvas.archive` is the Agent canvas of a
 // converted board, preserved byte for byte. The native server never opens it.
 export const board_file_names = [
-  'board.snapshot', 'drawing.image', 'drawing.frame', 'cleaned.state', 'ideas.state',
-  'events.state', 'interpretation.archive', 'ideas.archive', 'canvas.archive', 'native.journal',
+  'board.snapshot',
+  'drawing.image',
+  'drawing.frame',
+  'cleaned.state',
+  'ideas.state',
+  'events.state',
+  'interpretation.archive',
+  'ideas.archive',
+  'canvas.archive',
+  'native.journal',
   'agent_canvas.archive',
 ] as const
 export const file_names = [
-  ...board_file_names, 'sessions.registry', 'native.generation', 'whiteboard.key', 'takeover.key',
+  ...board_file_names,
+  'sessions.registry',
+  'native.generation',
+  'whiteboard.key',
+  'takeover.key',
+  'browser.pairings',
 ] as const
 export type FileName = (typeof file_names)[number]
 
 export type EnvelopeKind =
-  'board' | 'image' | 'frame' | 'cleaned' | 'registry' | 'events' | 'native'
+  'board' | 'image' | 'frame' | 'cleaned' | 'registry' | 'events' | 'native' | 'devices'
 
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.
@@ -38,12 +51,14 @@ export type Decoded = { ok: true; envelope: Envelope } | { ok: false; reason: st
 
 const magic = 'tldraw-sync'
 const version = 1
+
 // 64 named boards, their owners, legacy ids, and a single pending deletion fit comfortably.
 const registry_size_bytes_max = 128 * 1024
 const header_size_bytes_max = 256
 const payload_size_bytes_max = 1024 * 1024 * 1024
 const file_size_limits: Partial<Record<FileName, number>> = {
   'native.generation': 36,
+  'browser.pairings': 8192,
   'sessions.registry': registry_size_bytes_max,
   'native.journal': 24 * 1024 * 1024 + header_size_bytes_max,
   'board.snapshot': payload_size_bytes_max + header_size_bytes_max,
@@ -71,26 +86,41 @@ export function envelope_encode(envelope: Envelope): Uint8Array {
 // Decoding never throws: a damaged file is an operating condition, not a programmer error.
 export function envelope_decode(bytes: Uint8Array, kind: EnvelopeKind): Decoded {
   const header_end = bytes.subarray(0, header_size_bytes_max).indexOf(newline)
+
   if (header_end < 0) return { ok: false, reason: 'header line is missing' }
 
   const header = new TextDecoder().decode(bytes.subarray(0, header_end))
   const fields = header.split(' ')
+
   if (fields.length !== 6) return { ok: false, reason: 'header has the wrong field count' }
 
   const [magic_found, version_found, kind_found, label, size_text, checksum] = fields as [
-    string, string, string, string, string, string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
   ]
+
   if (magic_found !== magic) return { ok: false, reason: 'not a tldraw-sync file' }
+
   if (version_found !== String(version)) return { ok: false, reason: 'unknown file version' }
+
   if (kind_found !== kind) return { ok: false, reason: `expected a ${kind} file` }
+
   if (!label_pattern.test(label)) return { ok: false, reason: 'label is malformed' }
+
   if (!/^[0-9]{1,12}$/.test(size_text)) return { ok: false, reason: 'size is malformed' }
 
   const payload = bytes.subarray(header_end + 1)
+
   if (payload.byteLength !== Number(size_text)) {
     return { ok: false, reason: 'payload is truncated or padded' }
   }
+
   if (checksum_hex(payload) !== checksum) return { ok: false, reason: 'checksum mismatch' }
+
   assert(payload.byteLength <= bytes.byteLength, 'payload lies inside the file')
   assert(header_end < header_size_bytes_max, 'header fits its bound')
   return { ok: true, envelope: { kind, label, payload } }
@@ -114,22 +144,30 @@ export function disk_open(directory: string): Disk {
       assert(file_names.includes(name), 'file name is known')
       const file = path.join(directory, name)
       assert(path.dirname(file) === directory, 'files live directly in the data directory')
+
       if (name === 'whiteboard.key') return key_read(file)
+
       if (name in file_size_limits) {
         const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+
         if (!stat) return null
+
         const limit = file_size_limits[name]!
+
         if (!stat.isFile() || stat.size > limit) {
           throw new StorageError(`Invalid ${name} file.`)
         }
       } else if (!fs.existsSync(file)) return null
 
       if (name.endsWith('.state') || name.endsWith('.archive')) {
+
         // Nine normalized canvas versions, or sixty-four events including ACK messages.
         const max_bytes = name === 'events.state' ? 2 * 1024 * 1024 : 32 * 1024 * 1024
         const stat = fs.statSync(file)
+
         if (!stat.isFile() || stat.size > max_bytes) throw new StorageError(`Invalid ${name} size.`)
       }
+
       return new Uint8Array(fs.readFileSync(file))
     },
     write_atomic(name, bytes) {
@@ -143,6 +181,7 @@ export function disk_open(directory: string): Disk {
       // opening it: an old symlink must never be followed, nor can partials grow without bound.
       fs.rmSync(file_temporary, { force: true })
       const descriptor = fs.openSync(file_temporary, 'wx', 0o600)
+
       try {
         try {
           fs.writeFileSync(descriptor, bytes)
@@ -150,11 +189,14 @@ export function disk_open(directory: string): Disk {
         } finally {
           fs.closeSync(descriptor)
         }
+
         fs.renameSync(file_temporary, file)
       } finally {
         fs.rmSync(file_temporary, { force: true })
       }
+
       directory_sync(directory)
+
       // Pair assertion: the file now on disk is as long as the bytes it was given.
       assert(fs.statSync(file).size === bytes.byteLength, 'the whole file was written')
       assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
@@ -170,22 +212,33 @@ export function session_storage(root: string) {
   const parent = path.join(root, 'sessions')
   const location = (id: string) => {
     assert(board_id_pattern.test(id) && id !== board_default_id, 'a separate session id')
+
     for (const directory of [parent, path.join(parent, id)]) {
       const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+
       if (stat && !stat.isDirectory()) throw new StorageError('Unsafe board directory.')
     }
+
     return path.join(parent, id)
   }
 
   return {
-    root_unused: () => [
-      'sessions', 'whiteboard.key', 'takeover.key', 'bindings', 'sessions.registry.tmp',
-      ...board_file_names,
-      ...board_file_names.map((name) => `${name}.tmp`),
-    ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
+    root_unused: () =>
+      [
+        'sessions',
+        'whiteboard.key',
+        'takeover.key',
+        'bindings',
+        'sessions.registry.tmp',
+        'browser.pairings',
+        'browser.pairings.tmp',
+        ...board_file_names,
+        ...board_file_names.map((name) => `${name}.tmp`),
+      ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
     disk_remove(id: string) {
+
       // The original board shares its directory with registry, keys, and unrelated files.
       // Unlink only the known board files. Never remove or enumerate the root directory.
       try {
@@ -193,10 +246,13 @@ export function session_storage(root: string) {
 
         const directory = location(id)
         assert(path.dirname(directory) === parent, 'cleanup stays in the session namespace')
+
         if (fs.existsSync(directory)) session_files_remove(directory)
+
         if (fs.existsSync(parent)) directory_sync(parent)
       } catch (error) {
         if (error instanceof AssertionError || error instanceof StorageError) throw error
+
         throw new StorageError('Cannot finish deleted board cleanup. Check session storage.')
       }
     },
@@ -205,6 +261,7 @@ export function session_storage(root: string) {
 
 function session_files_remove(directory: string): void {
   board_files_unlink(directory)
+
   try {
     fs.rmdirSync(directory)
   } catch (error) {
@@ -217,6 +274,7 @@ function board_files_unlink(directory: string): void {
     for (const suffix of ['', '.tmp']) {
       const file = path.join(directory, name + suffix)
       assert(path.dirname(file) === directory, 'only direct board files are removed')
+
       if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) {
         fs.rmSync(file, { force: true })
       }
@@ -231,20 +289,33 @@ function board_files_unlink(directory: string): void {
 function key_read(file: string): Uint8Array | null {
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
   let fd: number
+
   try {
     fd = fs.openSync(file, flags)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+
     throw new StorageError('Cannot open the private whiteboard key.')
   }
+
   try {
     const stat = fs.fstatSync(fd)
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 64 || stat.uid !== process.getuid?.() ||
-      (stat.mode & 0o777) !== 0o600) throw new StorageError('Unsafe whiteboard key file.')
+
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1 ||
+      stat.size !== 64 ||
+      stat.uid !== process.getuid?.() ||
+      (stat.mode & 0o777) !== 0o600
+    )
+      throw new StorageError('Unsafe whiteboard key file.')
+
     const bytes = new Uint8Array(64)
+
     if (fs.readSync(fd, bytes) !== bytes.length) {
       throw new StorageError('Incomplete whiteboard key.')
     }
+
     return bytes
   } finally {
     fs.closeSync(fd)
@@ -255,6 +326,7 @@ function key_read(file: string): Uint8Array | null {
 function directory_sync(directory: string): void {
   assert(fs.statSync(directory).isDirectory(), 'the data directory is a directory')
   const descriptor = fs.openSync(directory, 'r')
+
   try {
     fs.fsyncSync(descriptor)
   } finally {

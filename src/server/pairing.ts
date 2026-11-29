@@ -27,6 +27,7 @@ export function pairing_create(host: string, port: number): Pairing {
 export function pairing_board(pairing: Pairing, draw_path: string): Pairing {
   assert(pairing.url.endsWith(path_draw), 'a pairing leads to a draw page')
   assert(draw_path.startsWith('/'), 'a draw path is absolute')
+
   if (draw_path === path_draw) return pairing
 
   const origin = pairing.url.slice(0, pairing.url.length - path_draw.length)
@@ -38,7 +39,8 @@ export function pairing_option(host: string, port: number, page: string, token: 
   assert(page.startsWith('/s/'), 'a stage pairs to one specific session')
   assert(!page.includes('#'), 'the public address has no fragment')
   const url = `http://${host}:${port}${page}`
-  const { modules } = pairing_encode(token === null ? url : `${url}#pair=${token}`)
+  assert(token === null || !url.includes(token), 'the displayed address is never a credential')
+  const { modules } = pairing_encode(token === null ? url : `${url}#enroll=${token}`)
   return { url, modules }
 }
 
@@ -53,13 +55,17 @@ function pairing_encode(url: string): Pairing {
   assert(count <= modules_count_max, 'QR code is at most version 40')
 
   const modules: string[] = []
+
   for (let row = 0; row < count; row += 1) {
     let line = ''
+
     for (let column = 0; column < count; column += 1) {
       line += code.isDark(row, column) ? '1' : '0'
     }
+
     modules.push(line)
   }
+
   assert(modules.length === count, 'QR code is square')
   return { url, modules }
 }
@@ -68,6 +74,7 @@ function pairing_encode(url: string): Pairing {
 // made once keeps working. The IP address is the fallback when the name cannot be read.
 export function pairing_host(): string {
   const host_bonjour = host_bonjour_read()
+
   if (host_bonjour !== null) {
     assert(host_bonjour.endsWith('.local'), 'a Bonjour host is in the local domain')
     return host_bonjour
@@ -81,15 +88,21 @@ export function pairing_host(): string {
       }
     }
   }
+
   return 'localhost'
 }
 
 function host_bonjour_read(): string | null {
   if (process.platform !== 'darwin') return null
+
   const result = Bun.spawnSync(['scutil', '--get', 'LocalHostName'], { timeout: 2000 })
+
   if (result.exitCode !== 0) return null
+
   const name = result.stdout.toString().trim()
+
   if (!/^[A-Za-z0-9-]{1,63}$/.test(name)) return null
+
   assert(!name.includes('.'), 'a Bonjour name is a single label')
   return `${name}.local`
 }
@@ -106,19 +119,24 @@ export function pairing_terminal(pairing: Pairing): string {
   }
 
   const lines: string[] = []
+
   for (let row = 0; row < size; row += 2) {
     let line = ''
+
     for (let column = 0; column < size; column += 1) {
       const top = dark(row, column)
       const bottom = dark(row + 1, column)
+
       if (top) {
         line += bottom ? '█' : '▀'
       } else {
         line += bottom ? '▄' : ' '
       }
     }
+
     lines.push(`  \x1b[30;47m${line}\x1b[0m`)
   }
+
   assert(lines.length === Math.ceil(size / 2), 'every module row is drawn')
   return lines.join('\n')
 }

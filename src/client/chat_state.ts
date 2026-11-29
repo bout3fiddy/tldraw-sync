@@ -24,6 +24,7 @@ import {
   type Receipt,
   type Send,
 } from './chat_delivery'
+import { remembered } from './board_pair'
 import { request_time_ms, unread_count, type Local } from './chat_thread'
 
 export type Chat = {
@@ -68,7 +69,10 @@ export function use_chat(session: string, token: string | null): Chat {
 
       if (stopped || read === null) return
 
-      if (read === 'denied') return chat_set({ items: null, answers_count: 0, denied: true })
+      if (read === 'denied') {
+        since = null
+        return chat_set({ items: null, answers_count: 0, denied: true })
+      }
 
       if (read.items === null) return
 
@@ -209,21 +213,21 @@ type BoardChatProps = {
 
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
 // stays current on the tabs, and a message in flight settles even after the chat is left.
-export function use_board_chat(props: BoardChatProps, load_draft = true) {
+export function use_board_chat(props: BoardChatProps, browser = false) {
   const { session, token, viewing } = props
   const chat = use_chat(session, token)
   const { read_seq, unread } = use_chat_read(session, chat, viewing)
   const composer_props = { ...props, chat }
-  const composer = use_composer(composer_props, load_draft)
+  const composer = use_composer(composer_props, browser)
   return { chat, read_seq, unread, composer, composer_props }
 }
 
 export type Composer = ReturnType<typeof use_composer>
 
-export function use_composer(props: ComposerProps, load_draft: boolean) {
-  const { session } = props
+function use_composer(props: ComposerProps, browser: boolean) {
+  const { session, token } = props
   const [initial] = useState(() =>
-    load_draft ? draft_initial(session) : { draft: draft_empty, readable: true },
+    !browser || token !== null ? draft_initial(session) : { draft: draft_empty, readable: true },
   )
   const mounted = useRef(false)
   useLayoutEffect(() => {
@@ -245,8 +249,8 @@ export function use_composer(props: ComposerProps, load_draft: boolean) {
   const keep = useCallback(
     (next: Draft) => {
 
-      // A late receipt must not restore private words after Forget pairing unmounts this chat.
-      if (!mounted.current) return
+      // A late receipt cannot restore private words after clearing this browser’s site data.
+      if (!mounted.current || (browser && remembered(session) !== token)) return
 
       draft.current = next
       shown_set(next)
@@ -260,7 +264,7 @@ export function use_composer(props: ComposerProps, load_draft: boolean) {
         stored_set(false)
       }
     },
-    [session],
+    [session, token, browser],
   )
 
   use_pending_settled(props.chat.items, busy, draft, keep)
@@ -352,6 +356,7 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
     linked &&
     online &&
     token !== null &&
+    !props.chat.denied &&
     composer.readable &&
     !composer.busy &&
     composer.pending === null &&

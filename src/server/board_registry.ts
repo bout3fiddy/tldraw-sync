@@ -30,6 +30,7 @@ import {
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board } from './board'
+import { BrowserPairings } from './browser_pairings'
 import { generation_valid } from '../shared/generation'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -115,6 +116,8 @@ export class BoardRegistry {
     this.listener_activity.set(id, next)
   }
 
+  readonly browsers: BrowserPairings
+
   private constructor(
     private readonly environment: RegistryEnvironment,
     readonly generation: string | null,
@@ -125,7 +128,9 @@ export class BoardRegistry {
     private saved: Uint8Array | null,
     private terms: Terms,
     private readonly incarnation = environment.id_create(),
-  ) {}
+  ) {
+    this.browsers = new BrowserPairings(environment.disk, environment.time)
+  }
 
   // Reads the registry and opens the default board. Damage to either is a StorageError: the
   // caller refuses to start, as it does for a damaged board.

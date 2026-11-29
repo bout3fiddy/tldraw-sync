@@ -55,7 +55,11 @@ export function ChatPane(props: ChatProps) {
     <div className="chat" ref={root}>
       <header className="chat__head">
         <h2 className="visually-hidden">Chat for {props.title}</h2>
-        {standing && <p className="chat__standing" role="status">{standing}</p>}
+        {standing && (
+          <p className="chat__standing" role="status">
+            {standing}
+          </p>
+        )}
       </header>
       <div className="chat__scroll" ref={log}>
         <div className="chat__lane">
@@ -142,9 +146,9 @@ function use_keyboard_inset() {
 }
 
 function standing_text({ linked, online, paired, chat, role }: ChatProps): string | null {
-  if (!linked) return 'No agent linked. Link one on the Mac to chat here.'
-
   if (!online) return role === 'draw' ? 'Lost the Mac' : 'The board has stopped'
+
+  if (!linked) return 'No agent linked. Link one on the Mac to chat here.'
 
   if (chat.denied) return 'This pairing has ended. Scan the Mac stage QR again.'
 

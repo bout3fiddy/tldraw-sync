@@ -72,7 +72,7 @@ export function draft_load(session: string, stores: DraftStores): Draft {
 
   if (raw !== null) return draft_parse(raw, false)
 
-  if (page_generation) return draft_empty
+  if (page_generation || stores.local.getItem('board.pair.browser') !== null) return draft_empty
 
   const legacy = stores.tab.getItem(draft_key_legacy(session))
 
