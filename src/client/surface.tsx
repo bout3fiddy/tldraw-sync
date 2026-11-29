@@ -9,10 +9,11 @@ type SurfaceProps = {
   store: TLStore
   onMount: (editor: Editor) => void | (() => void)
   visibility: NativeViewChoice['visibility']
+  tools?: React.ComponentProps<typeof Tldraw>['tools']
   children?: ReactNode
 }
 
-export function Surface({ store, onMount, visibility, children }: SurfaceProps) {
+export function Surface({ store, onMount, visibility, tools, children }: SurfaceProps) {
   return (
     <section className="surface" aria-label="Canvas">
       <Tldraw
@@ -20,6 +21,7 @@ export function Surface({ store, onMount, visibility, children }: SurfaceProps) 
         hideUi
         assetUrls={asset_urls}
         components={surface_components}
+        tools={tools}
         onMount={onMount}
         getShapeVisibility={visibility}
       >

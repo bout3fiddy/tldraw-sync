@@ -12,6 +12,8 @@ import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
 import { pencil_contact_install } from './pencil_contact'
+import { pencil_tools } from './pencil_selection'
+import { selection_navigation_install } from './selection_navigation'
 import { Surface } from './surface'
 import { camera_fit } from './surface_fit'
 import { pen_ink_set, ToolStrip } from './tool_strip'
@@ -42,7 +44,12 @@ export function DrawPage({ session, title }: { session: string; title: string })
 
   return (
     <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
-      <Surface store={board.store} onMount={mount} visibility={views.visibility}>
+      <Surface
+        store={board.store}
+        onMount={mount}
+        visibility={views.visibility}
+        tools={pencil_tools}
+      >
         {editor !== null && <ToolStrip />}
         <NativeViews choice={views} />
       </Surface>
@@ -129,7 +136,8 @@ function use_draw_mount(
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
       editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
       const revert = revert_request(session)
-      const unlisten = pencil_contact_install(editor)
+      const stop_contact = pencil_contact_install(editor)
+      const stop_navigation = selection_navigation_install(editor)
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show)
 
@@ -138,7 +146,8 @@ function use_draw_mount(
       return () => {
         uninstall()
         unscope()
-        unlisten()
+        stop_navigation()
+        stop_contact()
         editor_set(null)
       }
     },

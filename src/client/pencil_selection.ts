@@ -1,0 +1,130 @@
+import { DrawShapeTool, EraserTool, StateNode, type TLPointerEventInfo } from 'tldraw'
+import { assert } from '../shared/assert'
+
+// A selection survives picking the pen or eraser back up. Only a blank Pencil press with
+// an existing selection is ambiguous. All other presses take the SDK's ordinary path.
+function blank_press(tool: StateNode, info: TLPointerEventInfo) {
+  const { editor } = tool
+
+  if (!info.isPen || info.button !== 0) return
+
+  // A fresh tip replaces an unfinished tap without committing ink or dismissing selection.
+  if (tool.getCurrent()?.id === BlankPress.id) tool.transition('idle')
+
+  if (info.target !== 'canvas') return
+
+  if (info.shiftKey || info.altKey || info.ctrlKey || info.metaKey) return
+
+  if (!editor.getSelectedShapeIds().length || tool.getCurrent()?.id !== 'idle') return
+
+  const hit = editor.getShapeAtPoint(editor.inputs.currentPagePoint, {
+    renderingOnly: true,
+    hitInside: true,
+    hitFrameInside: true,
+    hitLabels: true,
+    hitLocked: true,
+    margin: editor.options.hitTestMargin / editor.getZoomLevel(),
+  })
+
+  if (!hit) tool.transition(BlankPress.id, info)
+}
+
+class BlankPress extends StateNode {
+  static override id = 'blank_press'
+  private down!: TLPointerEventInfo
+
+  override onEnter(info: TLPointerEventInfo) {
+    this.down = info
+    window.addEventListener('pointercancel', this.cancel_pointer, true)
+    window.addEventListener('blur', this.cancel_press)
+    this.editor.disposables.add(this.release)
+  }
+
+  private cancel_pointer = (event: PointerEvent) => {
+    if (event.pointerId === this.down.pointerId) this.cancel_press()
+  }
+
+  private cancel_press = () => this.parent.transition('idle')
+
+  private release = () => {
+    window.removeEventListener('pointercancel', this.cancel_pointer, true)
+    window.removeEventListener('blur', this.cancel_press)
+    this.editor.disposables.delete(this.release)
+  }
+
+  override onExit = this.release
+
+  override onPointerUp(info: TLPointerEventInfo) {
+    if (info.pointerId !== this.down.pointerId) return
+
+    const dx = info.point.x - this.down.point.x
+    const dy = info.point.y - this.down.point.y
+    const { coarseDragDistanceSquared, dragDistanceSquared } = this.editor.options
+    const coarse = this.editor.getInstanceState().isCoarsePointer
+
+    // Some devices deliver the final displacement only on release.
+    if (dx * dx + dy * dy > (coarse ? coarseDragDistanceSquared : dragDistanceSquared)) {
+      this.start_tool()
+      this.parent.getCurrent()?.onPointerMove?.(info)
+      this.parent.getCurrent()?.onPointerUp?.(info)
+      return
+    }
+
+    this.parent.transition('idle')
+    this.editor.run(
+      () => {
+        this.editor.selectNone()
+        this.editor.setHoveredShape(null)
+      },
+      { history: 'ignore' },
+    )
+  }
+
+  override onPointerMove(info: TLPointerEventInfo) {
+    if (info.pointerId !== this.down.pointerId || !this.editor.inputs.isDragging) return
+
+    this.start_tool()
+    this.parent.getCurrent()?.onPointerMove?.(info)
+  }
+
+  override onLongPress(info: TLPointerEventInfo) {
+    if (info.pointerId === this.down.pointerId) this.start_tool()
+  }
+
+  // Start at the original pen-down with its pressure, never at the drag threshold.
+  private start_tool() {
+    this.parent.transition('idle')
+    const idle = this.parent.getCurrent()
+    assert(typeof idle?.onPointerDown === 'function', 'the native idle tool takes a press')
+    idle.onPointerDown(this.down)
+  }
+
+  override onCancel() {
+    this.parent.transition('idle')
+  }
+
+  override onInterrupt = this.onCancel
+  override onComplete = this.onCancel
+}
+
+class BoardPen extends DrawShapeTool {
+  static override children() {
+    return [...super.children(), BlankPress]
+  }
+
+  override onPointerDown(info: TLPointerEventInfo) {
+    blank_press(this, info)
+  }
+}
+
+class BoardEraser extends EraserTool {
+  static override children() {
+    return [...super.children(), BlankPress]
+  }
+
+  override onPointerDown(info: TLPointerEventInfo) {
+    blank_press(this, info)
+  }
+}
+
+export const pencil_tools = [BoardPen, BoardEraser]
