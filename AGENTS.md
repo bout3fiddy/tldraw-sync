@@ -19,8 +19,9 @@ invariants in executable tests. Don't add a design or status document by default
 - Every Send is one `sketch_notify` with an optional note, and publishes nothing by itself. A
   retired request kind is never queued, replayed or handed to a host. Revisions published in a
   retired format stay shown and restorable, and are never authored again.
-- Keep linked control credentials private and on loopback. Pair browser events separately via the
-  Mac stage QR. Persist event and layer changes before acknowledging. The app doesn't call a model.
+- Anyone who can reach a board link can read and send chat on that board. The QR opens the same URL;
+  it does not enroll a device. Chat access grants no host control. Keep linked control credentials
+  private and on loopback. Persist changes before acknowledging. The app calls no model.
 - When a bug escapes, add a regression at the boundary that missed it. For visual defects, inspect
   the rendered board, not just its records. Keep a failing seed or fixture when useful.
 - Run `bun test`, `bun run typecheck`, `bun run simulate`, and `bun run test:browser` for product
