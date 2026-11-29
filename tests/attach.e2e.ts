@@ -2,10 +2,10 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { answers, board_linked, chat_send, mine, protocol } from './whiteboard_board'
 
-// Pairing and private binding material must not enter a Playwright trace.
+// Private binding material must not enter a Playwright trace.
 test.use({ trace: 'off' })
 
-test('a paired iPad stays in its tab and gets a reply from the replacement host', async ({
+test('an open iPad stays in its tab and gets a reply from the replacement host', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ ipad, cli, bound, root, session }) => {

@@ -344,14 +344,14 @@ async function delete_current(page: Page, origin: string) {
   await expect(list.locator('a[href="/s/default/draw"]')).toHaveAttribute('aria-current', 'page')
 }
 
-test('unlinked pairing retries on request and stays closed when the pen disconnects', async ({
+test('an unlinked board QR retries on request and stays closed when the pen leaves', async ({
   page: stage,
   context,
 }) => {
   const origin = `http://127.0.0.1:${port}`
   await stage.goto(origin)
   await expect(stage.locator('.surface .tl-canvas')).toBeVisible()
-  const pair = stage.getByRole('button', { name: 'Pair iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on iPad' })
   const qr = stage.locator('.guide__code, .guide__address')
   await expect(qr).toHaveCount(0)
   await stage.route('**/api/pairing?*', (route) => route.fulfill({ status: 503 }), { times: 1 })

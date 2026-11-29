@@ -30,11 +30,9 @@ camera and draw.
 Any agent that can run commands can look at the drawing: ask it to read `tldraw-sync --help`, and it
 will fetch a PNG when you mention your sketch.
 
-To chat, run `/start_whiteboard` in a pih session and leave its Mac page open. Scan that page’s QR
-once in Safari to pair with all linked boards on this Mac, including new ones. If you previously
-paired just one board, scan a fresh code to grant the wider access. Switch boards from **Boards**;
-each drawing and chat stays on its board. Pairing persists in the same browser at the same address.
-Clearing Safari’s website data for that address removes the pairing from this browser only.
+To chat, run `/start_whiteboard` in a pih session and leave its Mac page open. Open that board’s
+link on the iPad, or scan its QR: anyone who can open the link can read the chat and send to the
+agent. Switch boards from **Boards**; each drawing and chat stays on its board.
 
 You and the agent edit the same shapes, and one tap on Undo can take back an agent edit. A linked
 session keeps its existing board and private binding.
@@ -42,8 +40,8 @@ session keeps its existing board and private binding.
 To move a host to another board, select the destination on the local Mac stage and choose **Move a
 host here**. Enter the incoming host id and select `takeover.key` from the Mac’s board data folder
 (`BOARD_DATA_DIR`, normally `data/`). Inspect the consequences, then confirm or cancel. The stage
-shows where the private replacement binding is saved. Keep the operator key private: a visitor, chat
-pairing, or ordinary host binding cannot authorize a move.
+shows where the private replacement binding is saved. Keep the operator key private: a visitor with
+the board link or an ordinary host binding cannot authorize a move.
 
 From a terminal, use `tldraw-sync whiteboard-inspect --help` and `whiteboard-attach --help` instead.
 Either route works on its own. For a command-running agent,
@@ -52,7 +50,7 @@ listen for one request with a deadline.
 
 ## Privacy
 
-The board runs on your Mac and doesn't call a model. It serves plain HTTP with no password, so use
-it on a network you trust and don't forward its port. Over Tailscale, the iPad can reach it from
-elsewhere if your tailnet allows the port. Anything you send to an agent goes to that agent's model
-provider.
+The board runs on your Mac and doesn't call a model. It serves plain HTTP with no password: anyone
+who can reach a board can draw on it and chat with its agent. Use it on a network you trust and
+don't forward its port. Over Tailscale, the iPad can reach it from elsewhere if your tailnet allows
+the port. Anything you send to an agent goes to that agent's model provider.

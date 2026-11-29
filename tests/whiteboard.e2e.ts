@@ -1,4 +1,4 @@
-// A linked board end to end on the one canvas: an iPad paired by the stage QR sends words alone
+// A linked board end to end on the one canvas: an iPad opened from the stage QR sends words alone
 // and its sketch from chat. The answers arrive under their questions; an agent edit arrives
 // on both screens. Sending a message alone never writes to the drawing.
 //
@@ -30,8 +30,7 @@ import {
   type Cli,
 } from './whiteboard_board'
 
-// Disposable pairing material belongs neither in traces nor in screenshots. Capture the agent
-// surface only after the paired iPad has removed the QR fragment from its history.
+// Disposable host bindings belong neither in traces nor in screenshots.
 test.use({ trace: 'off' })
 
 type Target = {
@@ -148,7 +147,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
 }
 
 // What the Mac stage is made of. It only presents: the same canvas from edge to edge, and its
-// one action, pairing an iPad, beside Chat at the top right.
+// one action, opening the board on an iPad, beside Chat at the top right.
 type StageSeen = {
   screen: { width: number; height: number }
   footers_count: number
@@ -163,7 +162,7 @@ function stage_problems(seen: StageSeen): string[] {
 
   if (seen.footers_count > 0) problems.push('a band lies under the canvas')
 
-  if (seen.pair.length !== 1) problems.push(`${seen.pair.length} Pair iPad buttons, not 1`)
+  if (seen.pair.length !== 1) problems.push(`${seen.pair.length} Open on iPad buttons, not 1`)
 
   if (surface === null) return [...problems, 'the canvas is missing']
 
@@ -173,11 +172,11 @@ function stage_problems(seen: StageSeen): string[] {
 
   for (const button of seen.pair) {
     if (button.top > 24 || screen.width - button.right > 200) {
-      problems.push('Pair iPad is not at the top right')
+      problems.push('Open on iPad is not at the top right')
     }
   }
 
-  if (!seen.pair_pressed) problems.push('a press on Pair iPad lands on something else')
+  if (!seen.pair_pressed) problems.push('a press on Open on iPad lands on something else')
 
   return problems
 }
@@ -200,12 +199,12 @@ async function stage_seen(stage: Page): Promise<StageSeen> {
   }
 }
 
-// Pressing Pair iPad shows the QR on a sheet over the canvas without moving or shrinking it.
+// Pressing Open on iPad shows the QR on a sheet over the canvas without moving or shrinking it.
 // Escape puts it away.
 async function geometry_stage(stage: Page, info: TestInfo, name: string) {
   await expect.poll(async () => stage_problems(await stage_seen(stage))).toEqual([])
-  const pair = stage.getByRole('button', { name: 'Pair iPad' })
-  const sheet = stage.getByRole('complementary', { name: 'Pair iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on iPad' })
+  const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
   const canvas = await surface(stage).boundingBox()
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
   await expect(sheet).toHaveCount(0)
@@ -335,11 +334,11 @@ test('the stage check passes the one canvas and names the old footer', () => {
   expect(stage_problems(footed)).toEqual([
     'a band lies under the canvas',
     'the canvas stops short of the bottom of the screen',
-    'Pair iPad is not at the top right',
+    'Open on iPad is not at the top right',
   ])
-  expect(stage_problems({ ...sound, pair: [] })).toEqual(['0 Pair iPad buttons, not 1'])
+  expect(stage_problems({ ...sound, pair: [] })).toEqual(['0 Open on iPad buttons, not 1'])
   expect(stage_problems({ ...sound, pair_pressed: false })).toEqual([
-    'a press on Pair iPad lands on something else',
+    'a press on Open on iPad lands on something else',
   ])
   expect(stage_problems({ ...sound, pair: [target(1176, 20, 124, 40)] })).toEqual([
     'control 0 is under 44px',
@@ -347,7 +346,7 @@ test('the stage check passes the one canvas and names the old footer', () => {
   expect(stage_problems({ ...sound, surface: null })).toEqual(['the canvas is missing'])
 })
 
-test('paired Sends reach the agent; both screens show the shared drawing', async ({
+test('Sends from the board link reach the agent; both screens show the drawing', async ({
   browser,
 }, info) => {
   await board_linked(browser, async (board) => {

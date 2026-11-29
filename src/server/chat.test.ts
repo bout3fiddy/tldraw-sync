@@ -1,17 +1,17 @@
 // A board's chat at the routes a pad, the Mac stage and a host use: words alone or with the
-// sketch, the host's view of each request, the agent's answer, and who may read any of it.
+// sketch, the host's view of each request, the agent's answer, and who may read any of it:
+// anyone with the board's address, and no further.
 // Method: drive `whiteboard_route` on a simulated registry, as the network edge would.
 
 import { expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
-import { header_board_stage, retired_message, whiteboard_protocol } from '../shared/whiteboard'
+import { retired_message, whiteboard_protocol } from '../shared/whiteboard'
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
 import { envelope_encode } from './storage'
-import { scoped_key } from './whiteboard_keys'
 
 const key = '2'.repeat(64)
 const protocol = whiteboard_protocol
@@ -22,7 +22,7 @@ type Headers = Record<string, string>
 
 function request(action: string, token: string | null, data?: object, headers: Headers = {}) {
   const body = data ? JSON.stringify(data) : undefined
-  return new Request(`http://127.0.0.1/api/whiteboard/${action}`, {
+  return new Request(`http://mac.local/api/whiteboard/${action}`, {
     method: data ? 'POST' : 'GET',
     body,
     headers: {
@@ -50,16 +50,19 @@ async function linked(owner = 'chat-owner') {
       key,
       true,
     )
-  const pad_key = scoped_key(key, 'event', session, owner)
-  const pad = (action: string, data?: object, token: string | null = pad_key) =>
-    whiteboard_route(request(action, token, data), registry, session, key, false)
+
+  // A page that opened the board's link from another machine: no credential, nothing local.
+  const pad = (action: string, data?: object, token: string | null = null) => {
+    const address = `${action}${action.includes('?') ? '&' : '?'}session=${session}`
+    return whiteboard_route(request(address, token, data), registry, session, key, false)
+  }
   const poll = async () => (await (await host(`poll?protocol=${protocol}`)).json()) as any
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') throw Error('the linked board did not open')
 
   const board = lookup.board
-  return { env, registry, session, host, pad, pad_key, poll, board, token: binding.token }
+  return { env, registry, session, host, pad, poll, board, token: binding.token }
 }
 
 test('words alone queue without naming a sketch, and need words', async () => {
@@ -166,8 +169,8 @@ test('a status line is short; the answer is the final acknowledgement and is kep
   registry.close()
 })
 
-test('only the pairing reads the chat, and it reads every word and receipt', async () => {
-  const { pad, host, pad_key, token, board, registry, session } = await linked()
+test('any page with the link reads the chat, every word and receipt', async () => {
+  const { pad, host, token, board, registry, session } = await linked()
   const text = 'Good. How long should the hold be?'
   const sketch_hash = board.document_state().hash
   await pad('event/v2', { kind: 'sketch_notify', request_id: request_id(6), sketch_hash })
@@ -178,15 +181,22 @@ test('only the pairing reads the chat, and it reads every word and receipt', asy
 
   await host('ack', { event: id, state: 'updated', message: 'Two minutes.' })
 
-  // Nobody else: no key, the host's key, another board's pairing, a page from elsewhere.
-  const other = scoped_key(key, 'event', 'abcdabcdabcdabcd', 'chat-owner')
-  expect((await pad('chat', undefined, null)).status).toBe(403)
-  expect((await pad('chat', undefined, token)).status).toBe(403)
-  expect((await pad('chat', undefined, other)).status).toBe(403)
-  const foreign = request('chat', pad_key, undefined, { origin: 'http://elsewhere' })
+  // Not a page from elsewhere, nor one that does not name this board in its address.
+  const foreign = request(`chat?session=${session}`, null, undefined, {
+    origin: 'http://elsewhere',
+  })
   expect((await whiteboard_route(foreign, registry, session, key, false)).status).toBe(403)
+  const unnamed = request('chat', null)
+  expect((await whiteboard_route(unnamed, registry, session, key, false)).status).toBe(403)
+  const other = request('chat?session=abcdabcdabcdabcd', null)
+  expect((await whiteboard_route(other, registry, session, key, false)).status).toBe(403)
 
+  // A bearer of any kind changes nothing: the host's own token reads what a stranger reads.
   const chat = await (await pad('chat')).json()
+  expect(await (await pad('chat', undefined, token)).json()).toEqual(chat)
+  const same_origin = { origin: 'http://mac.local' }
+  const page = request(`chat?session=${session}`, null, undefined, same_origin)
+  expect(await (await whiteboard_route(page, registry, session, key, false)).json()).toEqual(chat)
   expect(chat).toMatchObject({ protocol, session, answers_count: 1 })
   expect(chat.items).toMatchObject([
     { include_sketch: true, text: null, sketch_hash, shapes_count: 0, state: 'queued' },
@@ -211,19 +221,73 @@ test('only the pairing reads the chat, and it reads every word and receipt', asy
   registry.close()
 })
 
-test('the Mac stage is handed the pairing only on this Mac, by a page of its own', async () => {
-  const { registry, session, pad_key } = await linked()
-  const stage = (headers: Headers, local = true) =>
-    whiteboard_route(request('stage', null, undefined, headers), registry, session, key, local)
-  const asked = { [header_board_stage]: 'chat' }
-  expect(await (await stage(asked)).json()).toEqual({ session, token: pad_key })
-  expect((await stage(asked, false)).status).toBe(403)
-  expect((await stage({})).status).toBe(403)
-  expect((await stage({ ...asked, origin: 'http://127.0.0.1' })).status).toBe(403)
+test('a visitor gains no host control, and retired pairing routes hand out nothing', async () => {
+  const { registry, session, pad, poll, board } = await linked()
+  const words = { kind: 'sketch_notify', request_id: request_id(8), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Hi' })).json()
+  const before = await poll()
+  const scene = board.native.scene_read()
+  const edit = { request_id: 'visitor_edit', base_sequence: 1, adds: [], updates: [], deletes: [] }
 
-  // An unlinked board has no pairing to hand out.
-  const unlinked = request('stage', null, undefined, asked)
-  expect((await whiteboard_route(unlinked, registry, 'default', key, true)).status).toBe(403)
+  // Neither a stranger nor this board's own page, from this Mac or not, with the owner named.
+  for (const local of [false, true]) {
+    const as_visitor = (action: string, data?: object) => {
+      const address = `${action}${action.includes('?') ? '&' : '?'}session=${session}`
+      const owner = { 'x-board-owner': 'chat-owner' }
+      return whiteboard_route(request(address, null, data, owner), registry, session, key, local)
+    }
+
+    for (const [action, data] of [
+      [`poll?protocol=${protocol}`, undefined],
+      ['binding', undefined],
+      ['native/scene', undefined],
+      ['native/edit', edit],
+      ['ack', { event: id, state: 'updated', message: 'Taken over.' }],
+      ['inspect', { owner: 'visitor', protocol, session }],
+      ['attach', { owner: 'visitor', protocol, session }],
+      ['stage-inspect', { owner: 'visitor', protocol, session }],
+      ['stage-attach', { owner: 'visitor', protocol, session }],
+      ['link', { owner: 'visitor', protocol }],
+      ['stage', undefined],
+      ['enroll', undefined],
+      ['forget', undefined],
+    ] as const) {
+      const response = await as_visitor(action, data)
+      expect(response.status, `${action} from local=${local}`).toBe(403)
+      expect(JSON.stringify(await response.json())).not.toMatch(/token/)
+    }
+  }
+
+  // Nothing moved: the queue, the scene, the owner and the event's state are as they were.
+  expect(await poll()).toEqual(before)
+  expect(board.native.scene_read()).toEqual(scene)
+  expect(registry.owner(session)).toBe('chat-owner')
+  expect(registry.list().filter((row) => registry.owner(row.id) === 'visitor')).toEqual([])
+  expect(board.events.latest()).toMatchObject({ id, state: 'queued' })
+  registry.close()
+})
+
+test('an unlinked board has no chat: reads and sends are refused without mutation', async () => {
+  const env = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(env)
+  const visit = (action: string, data?: object) =>
+    whiteboard_route(
+      request(`${action}?session=default`, null, data),
+      registry,
+      'default',
+      key,
+      false,
+    )
+  const words = { kind: 'sketch_notify', request_id: request_id(9), include_sketch: false }
+  const sent = await visit('event/v2', { ...words, text: 'Anyone there?' })
+  expect(sent.status).toBe(403)
+  expect(await sent.json()).toMatchObject({ code: 'not_linked' })
+  expect(await (await visit('chat')).json()).toMatchObject({ code: 'not_linked' })
+  const lookup = registry.board('default')
+
+  if (lookup.kind !== 'board') throw Error('the default board did not open')
+
+  expect(lookup.board.events.latest()).toBeUndefined()
   registry.close()
 })
 

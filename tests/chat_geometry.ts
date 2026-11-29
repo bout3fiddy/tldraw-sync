@@ -1,4 +1,4 @@
-// Rendered geometry, on the disposable board that the chat journey has already paired.
+// Rendered geometry, on the disposable board that the chat journey has already opened.
 import { expect, type Locator, type Page } from '@playwright/test'
 import {
   add_sketch,

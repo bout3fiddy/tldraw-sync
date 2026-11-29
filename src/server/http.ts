@@ -47,7 +47,7 @@ import {
   session_rename_route,
   sessions_list_response,
 } from './http_sessions'
-import { whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
+import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import type { PrepareBinding } from './http_attach'
 import { whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
@@ -212,15 +212,13 @@ function native_page(options: ServerOptions): string {
   return html.replace(/<html(?=[ >])/, `<html data-board-native="true"${fence}`)
 }
 
-// Read-only public routes need no fence. Issuing a one-time QR mutates the pairing ledger.
+// Read-only public routes need no fence.
 function stale_generation(request: Request, url: URL, generation: string | null): boolean {
   const sync = url.pathname === path_sync
   const control = request.headers.has('x-board-owner')
-  const issuing =
-    url.pathname === path_pairing && request.headers.get('x-board-stage') === 'browser-qr'
   const writing = url.pathname.startsWith('/api/') && (request.method !== 'GET' || control)
 
-  if (!sync && !issuing && !writing) return false
+  if (!sync && !writing) return false
 
   const supplied = sync
     ? url.searchParams.get('generation')
@@ -389,7 +387,7 @@ function board_route(
     return board_pairing(options, id, local, request, server.port).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
-      return text(503, 'Pairing unavailable.')
+      return text(503, 'QR code unavailable.')
     })
   }
 
@@ -416,34 +414,26 @@ async function board_pairing(
 
   const page = board_draw_path(id)
   const origin = request.headers.get('origin')
-  const stage = loopback && request.headers.get('x-board-stage') === 'browser-qr'
+  const stage = loopback && request.headers.get(header_board_stage) === 'browser-qr'
 
   if (!stage || (origin !== null && origin !== new URL(request.url).origin)) {
     return json_no_store(pairing_board(options.pairing, page))
   }
 
+  // Only the Mac's own stage learns the tailnet address. The QR is the board's plain draw link.
   const address = await options.tailnet_address?.()
 
-  // A board can disappear while status is pending. Decide whether to issue a token only now.
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
 
-  const owner = options.registry.owner(id)
-  const enrolling = owner !== null && options.machine_key !== undefined
-  const token = enrolling ? options.registry.browsers.issue(id) : null
-
-  if (enrolling && token === null) {
-    return json_error(429, 'too_many_codes', 'Too many open codes. Retry in five minutes.')
-  }
-
   const host = new URL(options.pairing.url).hostname
-  assert(port !== undefined && port > 0, 'a stage pairs to the listening port')
-  const local = { ...pairing_option(host, port, page, token), enrolling }
+  assert(port !== undefined && port > 0, 'a stage shows the listening port')
+  const local = pairing_option(host, port, page)
 
   if (!address || address === host) return json_no_store(local)
 
   if (options.hostname !== '0.0.0.0' && options.hostname !== address) return json_no_store(local)
 
-  return json_no_store({ ...pairing_option(address, port, page, token), enrolling, local })
+  return json_no_store({ ...pairing_option(address, port, page), local })
 }
 
 function loopback_request(url: URL, server: Server<SocketData>, request: Request): boolean {

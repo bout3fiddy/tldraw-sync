@@ -6,7 +6,6 @@ import { createRoot } from 'react-dom/client'
 import 'tldraw/tldraw.css'
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
-import { pair_arrival } from './board_pair'
 import { App } from './app'
 import { generation_valid } from '../shared/generation'
 import { page_generation } from './page_generation'
@@ -28,13 +27,41 @@ const native =
     ? document.documentElement.dataset.boardNative === 'true'
     : generation_valid(page_generation)
 
-if (native && page.role === 'draw' && page.id !== null) pair_arrival(page.id)
+if (native) {
+  pairing_retired()
+  window.addEventListener('hashchange', pairing_retired)
+}
 
 document.documentElement.dataset.role = page.role
 
 // Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
 
 if (native && page.role === 'stage') hidden_frames_install()
+
+// Earlier QR codes put a pairing credential in the address, and earlier pages kept one in this
+// browser. Neither grants anything now: the link alone opens the board and its chat. Both are
+// taken away before the page renders, so neither lingers in history or storage.
+function pairing_retired(): void {
+  if (/(^|[#&])(enroll|pair)=/.test(location.hash)) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+  }
+
+  try {
+    for (const store of [localStorage, sessionStorage]) {
+
+      // Backwards, so a removal does not skip its neighbour. Bounded by the store's length.
+      for (let i = store.length - 1; i >= 0; i--) {
+        const name = store.key(i)
+
+        if (name?.startsWith('board.pair.')) store.removeItem(name)
+      }
+    }
+  } catch {
+    // Restricted storage holds nothing this page could have written.
+  }
+
+  assert(!/(^|[#&])enroll=/.test(location.hash), 'no enrollment code stays in the address')
+}
 
 createRoot(root).render(
   <StrictMode>

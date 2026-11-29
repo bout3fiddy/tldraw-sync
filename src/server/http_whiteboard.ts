@@ -1,19 +1,17 @@
-// The routes of a linked board. An iPad paired by the stage QR may send a request and read the
-// board's chat, and nothing else. The Mac stage, on this machine, is handed the same pairing.
-// The host, on this machine and holding the board's own token, may poll, acknowledge, read a
-// native scene and submit an edit. Every body is untrusted and bounded.
+// The routes of a linked board. Any page that can open the board's link, the iPad or the Mac
+// stage, may send a request, read the board's chat and take back an agent revision, and
+// nothing else. The host, on this machine and holding the board's own token, may poll,
+// acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
 import { assert } from '../shared/assert'
 import { chat_item, type ChatResponse } from '../shared/board_chat'
 import { document_hash_pattern } from '../shared/constants'
 import {
-  credential_pattern,
   event_kind_retired,
   event_kinds,
   event_message_valid,
   event_state_terminal,
   event_states,
-  header_board_stage,
   owner_pattern,
   request_id_pattern,
   request_size_bytes_max,
@@ -56,7 +54,11 @@ export function event_public(event: BoardEvent) {
 
 export const denied = async (request: Request) => {
   await body_discard(request)
-  return json_error(403, 'not_authorized', 'This board requires pairing.')
+  return json_error(403, 'not_authorized', 'Not authorized for this board.')
+}
+const unlinked = async (request: Request) => {
+  await body_discard(request)
+  return json_error(403, 'not_linked', 'No agent is linked to this board.')
 }
 const upgrade = () =>
   json_error(409, 'upgrade_required', `Upgrade the host and use protocol ${whiteboard_protocol}.`)
@@ -81,11 +83,9 @@ export async function whiteboard_route(
 
   const scoped = { request, url, registry, session, key, owner, action }
 
-  if (action === 'enroll' || action === 'forget') return enrollment_route(scoped)
+  const visited = visitor_route(scoped)
 
-  const paired = pad_route(scoped)
-
-  if (paired !== null) return paired
+  if (visited !== null) return visited
 
   if (action === 'stage-inspect' || action === 'stage-attach') {
     if (!prepare || !local || origin !== url.origin || request.method !== 'POST') {
@@ -99,16 +99,6 @@ export async function whiteboard_route(
   }
 
   if (!local || origin !== null) return denied(request)
-
-  // The Mac stage shows the pairing QR already. Asked from this machine, by a page of this
-  // board's own and not across origins, it is handed the same key to read and send the chat.
-  if (action === 'stage' && request.method === 'GET') {
-    if (owner === null || request.headers.get(header_board_stage) !== 'chat') {
-      return denied(request)
-    }
-
-    return json_no_store({ session, token: registry.credential(key, 'event', session, owner) })
-  }
 
   if (['inspect', 'attach', 'link'].includes(action) && request.method === 'POST') {
     if (!authorized(request, key)) return denied(request)
@@ -134,7 +124,7 @@ async function host_route(scoped: ScopedRequest) {
     owner !== null &&
     registry.owner(session) === owner &&
     owner === request.headers.get('x-board-owner') &&
-    authorized(request, registry.credential(key, 'host', session, owner))
+    authorized(request, registry.credential(key, session, owner))
 
   if (owner === null || !current()) return denied(request)
 
@@ -178,71 +168,33 @@ type ScopedRequest = {
   action: string
 }
 
-function bearer(request: Request): string {
-  const header = request.headers.get('authorization') ?? ''
-  return header.startsWith('Bearer ') ? header.slice(7) : ''
-}
+// What anyone who can open the board's link may do, from an iPad or the Mac stage: send a
+// request, read the chat it sends to, and take back an agent revision of the drawing the page
+// already edits. The page names its board in the address; no credential is asked for or
+// granted. Null is any other route, for the host's credentials to decide.
+function visitor_route(visit: ScopedRequest): Response | Promise<Response> | null {
+  const { request, url, registry, session, owner, action } = visit
+  const notifying = (action === 'event/v2' || action === 'event') && request.method === 'POST'
+  const reading = action === 'chat' && request.method === 'GET'
+  const reverting = action === native_route_revert && request.method === 'POST'
 
-function enrollment_route(scoped: ScopedRequest) {
-  const { action, request, registry, url, session, owner, key } = scoped
-  const token = bearer(request)
+  if (!notifying && !reading && !reverting) return null
 
-  if (request.method !== 'POST' || request.body !== null || !credential_pattern.test(token)) {
-    return denied(request)
-  }
+  if (url.searchParams.get('session') !== session) return denied(request)
 
-  assert(action === 'enroll' || action === 'forget', 'only device lifecycle operations reach here')
+  if (owner === null) return unlinked(request)
 
-  if (action === 'forget') {
-    registry.browsers.revoke(key, url.origin, token)
-    return json_no_store({ forgotten: true })
-  }
+  assert(owner_pattern.test(owner), 'a visited board names a bound owner')
+  assert(registry.find(session) !== null, 'only a listed board is visited')
 
-  if (owner === null || url.searchParams.get('session') !== session) return denied(request)
+  // Rechecked after each await: a board unlinked meanwhile takes nothing more.
+  const current = () => registry.owner(session) !== null
 
-  const result = registry.browsers.redeem(key, url.origin, session, token)
+  if (notifying) return event_route(request, registry, session, current)
 
-  if (result === 'full') {
-    return json_error(409, 'devices_full', 'This Mac has reached its paired browser limit.')
-  }
+  if (reading) return chat_route(url, registry, session)
 
-  if (result === null) return denied(request)
-
-  assert(result !== token, 'redemption returns a new credential, never the bootstrap')
-  return json_no_store({ token: result })
-}
-
-// What the pairing may do, from a pad or the Mac stage: send a request, and read the chat it
-// sends to. Null is any other route, for the host's credentials to decide.
-function pad_route(pad: ScopedRequest): Response | Promise<Response> | null {
-  const { request, url, registry, session, key, owner, action } = pad
-
-  if (owner === null) return null
-
-  const pairing = registry.credential(key, 'event', session, owner)
-  const notifying = action === 'event/v2' || action === 'event'
-  assert(owner_pattern.test(owner), 'the pairing names a bound owner')
-  assert(credential_pattern.test(pairing), 'a pairing is a whole credential')
-
-  const current = () =>
-    authorized(request, pairing) ||
-    (url.searchParams.get('session') === session &&
-      registry.browsers.accepts(key, url.origin, bearer(request)))
-
-  if (notifying && request.method === 'POST') {
-    return current() ? event_route(request, registry, session, current) : denied(request)
-  }
-
-  if (action === 'chat' && request.method === 'GET') {
-    return current() ? chat_route(url, registry, session) : denied(request)
-  }
-
-  // The iPad's Undo or Redo of an agent revision on a native board.
-  if (action === native_route_revert && request.method === 'POST') {
-    return current() ? native_revert_route(request, registry, session, current) : denied(request)
-  }
-
-  return null
+  return native_revert_route(request, registry, session, current)
 }
 
 // The requests still waiting, as a host is handed them.
@@ -288,7 +240,7 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
     if (
       existing?.id !== source ||
       !existing ||
-      !authorized(request, registry.credential(key, 'host', existing.id, owner), 'x-binding-proof')
+      !authorized(request, registry.credential(key, existing.id, owner), 'x-binding-proof')
     )
       return json_error(403, 'binding_required', 'Supply the current private binding as proof.')
   }
@@ -300,7 +252,7 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   const session = result.session.id
   assert(registry.owner(session) === owner, 'the board is durably bound before issuing a token')
   registry.listener_seen(session)
-  const token = registry.credential(key, 'host', session, owner)
+  const token = registry.credential(key, session, owner)
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
@@ -316,9 +268,9 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   })
 }
 
-// A Send from a paired pad: a replay key, the words in the person's own hand, and whether the
-// sketch goes with them. With the sketch it names the hash it shows, and the words may be
-// left out. Words alone name no sketch, and need words. There is one kind of request.
+// A Send from a page on the board: a replay key, the words in the person's own hand, and
+// whether the sketch goes with them. With the sketch it names the hash it shows, and the words
+// may be left out. Words alone name no sketch, and need words. There is one kind of request.
 async function event_route(
   request: Request,
   registry: BoardRegistry,
@@ -330,9 +282,6 @@ async function event_route(
   if (!body.ok) return body.response
 
   const value = body.value as Record<string, unknown> | null
-
-  if (!current()) return json_error(403, 'not_authorized', 'This board requires pairing.')
-
   const hash = value?.sketch_hash
   const include_sketch = value?.include_sketch
 
@@ -352,9 +301,11 @@ async function event_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  if (registry.owner(session) === null) {
-    return json_error(403, 'not_authorized', 'This board no longer has a host.')
-  }
+  // Decided after the body and the lookup: a board deleted meanwhile is gone, one unlinked
+  // meanwhile has nobody to send to.
+  if (!current()) return json_error(403, 'not_linked', 'No agent is linked to this board.')
+
+  assert(registry.owner(session) !== null, 'a Send is queued only on a linked board')
 
   const request_id = value?.request_id
   const text = value?.text
@@ -412,8 +363,8 @@ function event_response(
   return json_no_store(event_public(event))
 }
 
-// The board's conversation, for a paired reader. `since` is the change count the reader last
-// saw: when nothing has changed since, the answer is that number alone.
+// The board's conversation, for any reader of the board. `since` is the change count the
+// reader last saw: when nothing has changed since, the answer is that number alone.
 function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const since = url.searchParams.get('since')
 

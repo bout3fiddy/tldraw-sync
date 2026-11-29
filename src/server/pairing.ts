@@ -34,14 +34,14 @@ export function pairing_board(pairing: Pairing, draw_path: string): Pairing {
   return pairing_encode(`${origin}${draw_path}`)
 }
 
-// The credential belongs only in the scannable fragment, never in either displayed address.
-export function pairing_option(host: string, port: number, page: string, token: string | null) {
-  assert(page.startsWith('/s/'), 'a stage pairs to one specific session')
-  assert(!page.includes('#'), 'the public address has no fragment')
-  const url = `http://${host}:${port}${page}`
-  assert(token === null || !url.includes(token), 'the displayed address is never a credential')
-  const { modules } = pairing_encode(token === null ? url : `${url}#enroll=${token}`)
-  return { url, modules }
+// One board's QR on one network: exactly the draw address a person could type. It enrolls
+// nothing and carries no fragment, so a scan and a typed or shared link are the same visit.
+export function pairing_option(host: string, port: number, page: string): Pairing {
+  assert(page.startsWith('/s/'), 'a stage QR leads to one specific board')
+  assert(!page.includes('#') && !page.includes('?'), 'the board address is plain')
+  const option = pairing_encode(`http://${host}:${port}${page}`)
+  assert(option.url.endsWith(page), 'the QR encodes the board draw page')
+  return option
 }
 
 function pairing_encode(url: string): Pairing {

@@ -153,7 +153,8 @@ async function link(options: Options): Promise<Outcome> {
     )
   }
 
-  return success('linked', `Scan the stage QR code to pair your iPad.\n${draw_url}`, draw_url, {
+  const opened = `Open this link on the iPad, or scan the stage QR code.\n${draw_url}`
+  return success('linked', opened, draw_url, {
     session,
     owner,
     draw_url,
@@ -252,7 +253,7 @@ async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
   if (present) {
     return failure('not_authorized', 'The board exists but rejected this host binding.', {
       action: 'ask_human',
-      message: 'Check the host owner and private binding file. The iPad QR pairs only the iPad.',
+      message: 'Check the host owner and binding file. The board link grants no host control.',
     })
   }
 

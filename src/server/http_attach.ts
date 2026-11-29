@@ -140,7 +140,7 @@ const commit_attach = (
   return json_no_store({
     owner,
     session,
-    token: registry.credential(key, 'host', session, owner),
+    token: registry.credential(key, session, owner),
     ...generation,
   })
 }

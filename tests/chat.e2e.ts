@@ -1,8 +1,9 @@
 // A board's chat in real browsers, on a disposable linked board: the iPad and the Mac stage,
 // words alone and the sketch, the agent's answers under what they answer, news that waits on
 // the Chat button of its own board only, history that outlives a reload, and recovery from a
-// lost reply, an old Mac and a refusal without a word lost or a request sent twice. A page that
-// is not paired reads nothing. The board's earlier note, bell, tabs and Side by side are gone.
+// lost reply, an old Mac and a refusal without a word lost or a request sent twice. A fresh
+// browser with only the link chats too, and gains no host control. The board's earlier note,
+// bell, tabs and Side by side are gone.
 //
 // Run: bun run build && npx playwright test tests/chat.e2e.ts
 
@@ -32,7 +33,7 @@ import {
   type Linked,
 } from './whiteboard_board'
 
-// Disposable pairing material belongs neither in traces nor in screenshots.
+// Disposable host bindings belong neither in traces nor in screenshots.
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
 type Json = Record<string, any>
@@ -41,14 +42,6 @@ const unread = (page: Page) => page.getByTestId('chat-unread')
 
 function ack(bound: Cli, event: string, state: string, ...rest: string[]) {
   expect(bound('ack', '--event', event, '--state', state, ...rest).status).toBe('success')
-}
-
-// The pairing a Mac stage is handed for its own board, asked for as the stage asks.
-async function pad_token({ stage, origin, session }: Linked): Promise<string> {
-  const url = `${origin}/api/whiteboard/stage?session=${session}`
-  const response = await stage.request.get(url, { headers: { 'x-board-stage': 'chat' } })
-  expect(response.status()).toBe(200)
-  return String(((await response.json()) as Json).token)
 }
 
 test('the iPad and Mac share one board chat: words alone, the sketch, answers and news', async ({
@@ -69,7 +62,9 @@ test('the iPad and Mac share one board chat: words alone, the sketch, answers an
     await step('the Mac stage reads the same chat, sends, and keeps rendering the sketch', () =>
       stage_chat(board),
     )
-    await step('a page that is not paired reads nothing of the chat', () => unpaired(board))
+    await step('a fresh browser with only the link reads, sends and sees the reply', () =>
+      stranger_chats(board),
+    )
   })
 })
 
@@ -208,7 +203,7 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
   await sketch_open(ipad)
 }
 
-// The stage is paired with its own board on the Mac. It shows what the iPad sent and what the
+// The stage opens its own board's link on the Mac. It shows what the iPad sent and what the
 // agent answered, sends words alone, and renders the sketch for the agent while it does.
 async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await chat_open(stage)
@@ -238,31 +233,71 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await sketch_open(stage)
 }
 
-async function unpaired(board: Linked) {
-  const { ipad, origin, session } = board
-  const token = await pad_token(board)
-  const stranger = await ipad.context().browser()!.newPage({ viewport: ipad.viewportSize()! })
+// A browser that never saw the stage or its QR opens the board's plain link in a fresh profile:
+// it reads the history, sends, and sees the agent's answer. It holds no credential, and the
+// host's routes still refuse it.
+async function stranger_chats({ ipad, origin, session, bound }: Linked) {
+  const profile = await ipad.context().browser()!.newContext({
+    viewport: ipad.viewportSize()!,
+    hasTouch: true,
+  })
 
   try {
+    const stranger = await profile.newPage()
     await stranger.goto(`${origin}/s/${session}/draw`)
+    expect(new URL(stranger.url()).hash).toBe('')
     await chat_open(stranger)
-    await expect(stranger.locator('.chat__standing')).toContainText('Not paired')
-    await expect(stranger.locator('.chat__mine, .chat__answer')).toHaveCount(0)
-    await expect(send_button(stranger)).toBeDisabled()
-    await stranger.waitForTimeout(2_000)
-    await expect(stranger.locator('body')).not.toContainText('Tidy this up.')
-    const chat_url = `${origin}/api/whiteboard/chat?session=${session}`
-    expect((await stranger.request.get(chat_url)).status()).toBe(403)
+    await expect(stranger.locator('.chat__standing')).toHaveCount(0)
+    await expect(mine(stranger, 'Tidy this up.')).toBeVisible()
+    await expect(answers(stranger, 'Tidied: three boxes')).toBeVisible()
+    await chat_send(stranger, 'From a browser that never paired.')
+    const sent = (bound('poll').events as Json[]).at(-1)!
+    expect(sent).toMatchObject({ include_sketch: false, text: 'From a browser that never paired.' })
+    ack(bound, sent.id, 'received')
+    ack(bound, sent.id, 'updated', '--message', 'Heard you, stranger.')
+    await expect(answers(stranger, 'Heard you, stranger.')).toBeVisible()
+    const stored = await stranger.evaluate(() => Object.keys(localStorage).join(' '))
+    expect(stored).not.toContain('board.pair')
 
-    // The pairing is what reads it, and what the stage holds is that pairing.
-    const paired = { authorization: `Bearer ${token}` }
-    const read = await stranger.request.get(chat_url, { headers: paired })
-    expect(read.status()).toBe(200)
-    expect(JSON.stringify(await read.json())).toContain('Tidy this up.')
-    const status = await stranger.request.get(`${origin}/api/status?session=${session}`)
-    expect(await status.text()).not.toContain('Tidied')
+    // Same origin, this page's generation, the host's owner named, no credential: every host
+    // operation is still refused, and nothing it answers carries a token.
+    const generation = await stranger.evaluate(
+      () => document.documentElement.dataset.boardGeneration,
+    )
+    const host = (action: string) => `${origin}/api/whiteboard/${action}?session=${session}`
+    const headers = { 'x-board-owner': 'e2e', 'x-board-generation': String(generation), origin }
+    const bodies: Json = {
+      ack: { event: sent.id, state: 'failed', message: 'Taken over.' },
+      'stage-attach': {
+        session,
+        owner: 'stranger',
+        protocol: 4,
+        workflow_version: 1,
+        revision: '0'.repeat(64),
+        leave: null,
+        displace: null,
+        interrupt: null,
+      },
+    }
+
+    for (const action of ['poll', 'binding', 'native/scene', 'stage']) {
+      const read = await stranger.request.get(host(action), { headers })
+      expect(read.status(), action).toBe(403)
+      expect(await read.text()).not.toContain('token')
+    }
+
+    for (const action of ['ack', 'native/edit', 'link', 'stage-attach', 'enroll']) {
+      const data = bodies[action] ?? {}
+      const posted = await stranger.request.post(host(action), { headers, data })
+      expect(posted.status(), action).toBe(403)
+      expect(await posted.text()).not.toContain('token')
+    }
+
+    await expect(answers(stranger, 'Heard you, stranger.')).toHaveCount(1)
+    await expect(answers(stranger, 'Taken over.')).toHaveCount(0)
+    await sketch_open(stranger)
   } finally {
-    await stranger.close()
+    await profile.close()
   }
 }
 

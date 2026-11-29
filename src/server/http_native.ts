@@ -1,6 +1,6 @@
 // The routes of a native board's shared scene. The host, with its binding, reads the scene with
-// the hash of every record and edits it; a paired pad reverts one revision, which is how the
-// iPad's Undo and Redo reach the agent's work. Bodies are untrusted, bounded and fully checked
+// the hash of every record and edits it; a page on the board reverts one revision, which is how
+// the iPad's Undo and Redo reach the agent's work. Bodies are untrusted, bounded and fully checked
 // before the board sees them; the board decides every write against the room as it is.
 
 import { assert } from '../shared/assert'
@@ -103,7 +103,7 @@ export async function native_revert_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   if (registry.owner(session) === null || !current()) {
-    return json_error(403, 'not_authorized', 'This board requires pairing.')
+    return json_error(403, 'not_linked', 'No agent is linked to this board.')
   }
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')

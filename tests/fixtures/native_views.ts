@@ -42,7 +42,7 @@ try {
     binding_install(path.join(root, 'old.binding'), {
       owner,
       session,
-      token: registry.credential(key, 'host', session, owner),
+      token: registry.credential(key, session, owner),
     })
   }
 

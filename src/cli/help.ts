@@ -22,7 +22,7 @@ export const commands = [
 ] as const
 export type Command = (typeof commands)[number]
 
-const request_workflow = `A paired sketch_notify is an intentional user request.
+const request_workflow = `A sketch_notify is an intentional user request from the board's chat.
 Answer or act within the user's authorization.
 Use whiteboard-ack with the same --binding and --event <id>. From queued, ack received, then working
 before acting. Ack updated or failed with the reply in --message so it reaches that board.
@@ -44,7 +44,7 @@ Usage: tldraw-sync <command> [options]
   session-rename  Name a board
 
 Linked whiteboards (one board per host binding):
-  whiteboard-link   Start or reopen a bound board and its pairing stage
+  whiteboard-link   Start or reopen a bound board and its stage
   whiteboard-directives  Print the versioned portable workflow and argv templates
   whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
   whiteboard-attach   Attach this host to the inspected board without moving any content
@@ -106,7 +106,7 @@ Cancel here to keep both boards as they are.`,
     --revision <inspected-revision> --leave <current-id|~> --displace <previous-owner|~>
     --interrupt <inspected-recovery-token|~> --out <new-private-file> --json
 Review every consequence, including none (pass a literal '~'). Never reuse an old file.
-Already paired iPads keep their board and pairing. If not yet paired, scan the target stage QR.
+An iPad keeps the board link it has open. To chat on the target, open its link or stage QR.
 Unpolled work stays queued on its own board. A possibly delivered, unfinished request blocks a move.
 Only pass the recovery token if you intend to interrupt the listed deliveries on both boards.
 It marks exposed unfinished messages interrupted, without answering or replaying them.
@@ -138,7 +138,7 @@ ${request_workflow}`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text>] --json
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
-answer of 1 to ${text_code_points_max} characters. The paired chat shows that answer.
+answer of 1 to ${text_code_points_max} characters. The board's chat shows that answer.
 ${request_workflow}`,
   'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file> [--out <file>] --json
 Read native pages, shapes and bindings. The private JSON file at scene_path includes session,

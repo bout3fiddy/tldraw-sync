@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import { createHmac } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,7 +62,7 @@ function link(owner: string) {
   if (result.kind !== 'created') throw Error('link refused')
 
   const session = result.session.id
-  return { owner, session, token: registry.credential(key, 'host', session, owner) }
+  return { owner, session, token: registry.credential(key, session, owner) }
 }
 
 beforeEach(() => {
@@ -106,10 +107,11 @@ function listener(host = binding, flags = ['--jsonl']) {
 
 async function send(text: string, host = binding, request_id = Bun.randomUUIDv7()) {
   const { session } = host
-  const token = registry.credential(key, 'event', session, registry.owner(session)!)
+
+  // Any page with the board's link sends; it holds no credential.
   const response = await fetch(`${origin}/api/whiteboard/event/v2?session=${session}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ kind: 'sketch_notify', text, request_id, include_sketch: false }),
   })
   expect(response.status).toBe(200)
@@ -256,10 +258,14 @@ test('idle listener stays connected without polling; help teaches the workflow',
   expect((await reader.lines.next()).done).toBe(true)
 })
 
-test('socket admission checks board, owner, pairing, origin and generation', async () => {
+test('socket admission checks board, owner, bearer, origin and generation', async () => {
   const other = link('other')
   const headers = binding_headers(binding)
-  const pad = registry.credential(key, 'event', binding.session, binding.owner)
+
+  // The chat credential earlier boards issued is retired: on the socket it is just wrong.
+  const pad = createHmac('sha256', key)
+    .update(`event:${binding.session}:${binding.owner}`)
+    .digest('hex')
   const endpoint = `${origin}${stream_path}?protocol=${protocol}`
 
   for (const [session, extra] of [

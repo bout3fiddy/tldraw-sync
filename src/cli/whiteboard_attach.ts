@@ -155,7 +155,7 @@ function installed(
 
   return success(
     'attached',
-    `Attached to ${session}. Existing iPad pairings still work.`,
+    `Attached to ${session}. Anyone with its link can chat with this host.`,
     session,
     { session },
   )

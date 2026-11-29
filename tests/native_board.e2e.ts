@@ -1,5 +1,5 @@
 // A native board, end to end: the real command line links it and edits it as a host does, the
-// Mac stage shows it, and a paired iPad draws on it with a pen and undoes with its own Undo and
+// Mac stage shows it, and an iPad with its link draws on it with a pen and undoes with its Undo and
 // Redo. The person draws a rough box; the agent tidies that same stroke in place; the person
 // draws an arrow; Undo takes back the arrow, then the tidy, to the exact pressure the pen left;
 // Redo brings both back in order. A stale agent edit is refused without touching the scene.
@@ -201,21 +201,19 @@ test('the agent tidies the person’s box in place, and one Undo and Redo walk b
         expect(bound('poll').events).toMatchObject([{ include_sketch: false }])
       })
 
-      await step('a page without the pairing cannot take an agent revision back', async () => {
+      await step('a page elsewhere, or naming no board, cannot take a revision back', async () => {
         const before = await shapes(origin, session)
-        const status = await stage.evaluate(async (board) => {
-          const response = await fetch(`/api/whiteboard/native/revert?session=${board}`, {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              authorization: `Bearer ${'0'.repeat(64)}`,
-              'x-board-generation': document.documentElement.dataset.boardGeneration!,
-            },
-            body: JSON.stringify({ sequence: 3 }),
+        const generation = await stage.evaluate(
+          () => document.documentElement.dataset.boardGeneration!,
+        )
+        const revert = (route: string, from: string) =>
+          stage.request.post(`${origin}/api/whiteboard/${route}`, {
+            headers: { origin: from, 'x-board-generation': generation },
+            data: { sequence: 3 },
           })
-          return response.status
-        }, session)
-        expect(status).toBe(403)
+        const foreign = await revert(`native/revert?session=${session}`, 'http://elsewhere')
+        expect(foreign.status()).toBe(403)
+        expect((await revert('native/revert', origin)).status()).toBe(403)
         expect(await shapes(origin, session)).toEqual(before)
       })
     },

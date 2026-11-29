@@ -36,12 +36,12 @@ export class RequestListener {
 
     if (!owner || owner !== request.headers.get('x-board-owner')) return null
 
-    const term = registry.credential(key, 'host', session, owner)
+    const term = registry.credential(key, session, owner)
 
     if (!authorized(request, term)) return null
 
     const current = () =>
-      registry.owner(session) === owner && registry.credential(key, 'host', session, owner) === term
+      registry.owner(session) === owner && registry.credential(key, session, owner) === term
     return new RequestListener(registry, session, owner, current)
   }
 

@@ -15,7 +15,6 @@ import {
   event_kinds,
   event_states,
   events_count_max,
-  header_board_stage,
   request_id_pattern,
   request_size_bytes_max,
   request_text_valid,
@@ -72,7 +71,7 @@ export function draft_load(session: string, stores: DraftStores): Draft {
 
   if (raw !== null) return draft_parse(raw, false)
 
-  if (page_generation || stores.local.getItem('board.pair.browser') !== null) return draft_empty
+  if (page_generation) return draft_empty
 
   const legacy = stores.tab.getItem(draft_key_legacy(session))
 
@@ -190,21 +189,21 @@ export function send_prepare(text: string, sketch: (() => string) | null): Send 
   return body
 }
 
-const fetch_options = (token: string | null) =>
+// The board's link is all a page needs: no request carries a credential.
+const fetch_options = () =>
   ({
     redirect: 'error',
     cache: 'no-store',
     signal: AbortSignal.timeout(request_timeout_ms),
-    ...(token === null ? {} : { headers: { authorization: `Bearer ${token}` } }),
   }) as const
 
 export type Receipt = Pick<BoardEvent, 'id' | 'state' | 'created_at_ms' | 'sketch_hash'>
 export type Outcome =
   { ok: true; receipt: Receipt } | { ok: false; message: string } | { ok: null; message: string }
 
-export async function send_event(session: string, token: string, send: Send): Promise<Outcome> {
+export async function send_event(session: string, send: Send): Promise<Outcome> {
   const query = `?${board_query(session)}`
-  const status = await fetch(path_status + query, fetch_options(null))
+  const status = await fetch(path_status + query, fetch_options())
 
   if (!status.ok) throw new SendError('Cannot confirm the board version. Reconnect and retry.')
 
@@ -216,10 +215,10 @@ export async function send_event(session: string, token: string, send: Send): Pr
 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
   const response = await page_write(`${whiteboard_path}event/v2${query}`, {
-    ...fetch_options(token),
+    ...fetch_options(),
     method: 'POST',
     body: JSON.stringify(send),
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    headers: { 'content-type': 'application/json' },
   })
   const body = await response.json()
 
@@ -253,17 +252,16 @@ function receipt_checked(value: unknown, send: Send): Receipt {
   return { id: e.id, state: e.state!, created_at_ms: e.created_at_ms!, sketch_hash: e.sketch_hash }
 }
 
-// The board's chat, read with the pairing. `since` is the change count last seen: an answer
-// with no items means nothing changed. 'denied' means this page is not paired with the board.
+// The board's chat. `since` is the change count last seen: an answer with no items means
+// nothing changed. 'denied' means the board has no linked agent to chat with.
 export async function chat_fetch(
   session: string,
-  token: string,
   since: number | null,
 ): Promise<ChatResponse | 'denied' | null> {
   const after = since === null ? '' : `&since=${since}`
   const response = await fetch(
     `${whiteboard_path}chat?${board_query(session)}${after}`,
-    fetch_options(token),
+    fetch_options(),
   )
 
   if (response.status === 403) return 'denied'
@@ -291,23 +289,4 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
   if (items !== null && !items!.every(chat_item_valid)) return null
 
   return chat as ChatResponse
-}
-
-// The Mac stage's pairing with its own board, handed only to a page on this Mac.
-export async function stage_token_fetch(session: string): Promise<string | null> {
-  const response = await fetch(`${whiteboard_path}stage?${board_query(session)}`, {
-    ...fetch_options(null),
-    headers: { [header_board_stage]: 'chat' },
-  })
-
-  if (!response.ok) return null
-
-  const body = (await response.json()) as { session?: unknown; token?: unknown }
-  const token = body.token
-
-  if (body.session !== session || typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) {
-    return null
-  }
-
-  return token
 }

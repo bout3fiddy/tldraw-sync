@@ -26,7 +26,6 @@ export type ChatProps = {
   title: string
   linked: boolean
   online: boolean
-  paired: boolean
   chat: Chat
   read_seq: number | null
   composer: Composer
@@ -145,18 +144,10 @@ function use_keyboard_inset() {
   return root
 }
 
-function standing_text({ linked, online, paired, chat, role }: ChatProps): string | null {
+function standing_text({ linked, online, chat, role }: ChatProps): string | null {
   if (!online) return role === 'draw' ? 'Lost the Mac' : 'The board has stopped'
 
-  if (!linked) return 'No agent linked. Link one on the Mac to chat here.'
-
-  if (chat.denied) return 'This pairing has ended. Scan the Mac stage QR again.'
-
-  if (!paired) {
-    return role === 'draw'
-      ? 'Not paired. Scan the Mac stage QR to read and send.'
-      : 'Reload this page to open the chat.'
-  }
+  if (!linked || chat.denied) return 'No agent linked. Link one on the Mac to chat here.'
 
   return null
 }
@@ -184,10 +175,7 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
 
 function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Mine }) {
   const retry_possible =
-    mine.state === 'unconfirmed' &&
-    !composer.busy &&
-    composer_props.online &&
-    composer_props.token !== null
+    mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
   return (
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
       <div className="chat__slip">

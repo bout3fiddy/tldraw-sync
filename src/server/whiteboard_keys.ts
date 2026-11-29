@@ -4,8 +4,8 @@ import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import { StorageError, type Disk } from './storage'
 
-// Only the local CLI reads the machine key. Board credentials survive a daemon restart, and
-// one board's browser token cannot be promoted to a control token or transferred to another.
+// Only the local CLI reads the machine key. A host credential survives a daemon restart and
+// cannot be transferred to another board or owner. Browsers are issued no credential.
 export function machine_key(disk: Disk): string {
   let bytes = disk.read('whiteboard.key')
 
@@ -26,14 +26,16 @@ export function machine_key(disk: Disk): string {
 
 export function takeover_key(key: string, generation: string | null) {
   assert(credential_pattern.test(key), 'the operator key derives from private machine authority')
-  const token = createHmac('sha256', key).update(`operator:v1:${generation ?? ''}`).digest('hex')
+  const token = createHmac('sha256', key)
+    .update(`operator:v1:${generation ?? ''}`)
+    .digest('hex')
   assert(token !== key, 'operator and machine credentials have distinct purposes')
   return token
 }
 
 export function scoped_key(
   key: string,
-  scope: 'event' | 'host',
+  scope: 'host',
   session: string,
   owner: string,
   epoch?: string,

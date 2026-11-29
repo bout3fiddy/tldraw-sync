@@ -194,11 +194,9 @@ async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner:
   expect(linked.code).toBe('linked')
   const session = String(linked.session)
   const base = `${board.origin}/api/whiteboard`
-  const stage = await fetch(`${base}/stage?session=${session}`, {
-    headers: { 'x-board-stage': 'chat' },
-  })
-  const { token } = await stage.json()
-  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+
+  // A page with the board's link: it reads and sends without any credential.
+  const headers = { 'content-type': 'application/json' }
   const chat = async (id = session) => fetch(`${base}/chat?session=${id}`, { headers })
   const send = async (digit = '1') =>
     fetch(`${base}/event/v2?session=${session}`, {
@@ -438,16 +436,11 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
   const { dir, run, origin, start, file, args, session, binding, bound } = await host_link()
   const poll = () => bound('poll', '--protocol', protocol)
   const base = `${origin}/api/whiteboard`
-  const { token } = await (
-    await fetch(`${base}/stage?session=${session}`, {
-      headers: { 'x-board-stage': 'chat' },
-    })
-  ).json()
   const pad = (action: string, body?: Json) =>
     fetch(`${base}/${action}?session=${session}`, {
       method: body ? 'POST' : 'GET',
       body: JSON.stringify(body),
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json' },
     })
   const text = 'Say the gateway times out instead'
   const kind = 'sketch_notify'

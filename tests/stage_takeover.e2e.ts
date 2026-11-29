@@ -4,7 +4,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { answers, board_linked, chat_send, mine, protocol } from './whiteboard_board'
 
-// No trace, screenshot or persistent browser context may retain operator or pairing material.
+// No trace, screenshot or persistent browser context may retain operator or binding material.
 test.use({ trace: 'off' })
 
 test('local stage operator reviews, cancels and re-inspects before taking a board', async ({
@@ -33,14 +33,17 @@ test('local stage operator reviews, cancels and re-inspects before taking a boar
       await sheet.getByRole('button', { name: 'Confirm move' }).click()
     }
     await open()
+
+    // The retired stage chat route hands out nothing; a well-formed wrong key signs nothing.
     const response = await fetch(`${origin}/api/whiteboard/stage?session=${session}`, {
       headers: { 'x-board-stage': 'chat' },
     })
-    const paired = await response.json()
+    expect(response.status).toBe(403)
+    expect(await response.text()).not.toContain('token')
     await key.setInputFiles({
       name: 'wrong.key',
       mimeType: 'text/plain',
-      buffer: Buffer.from(paired.token),
+      buffer: Buffer.from('c'.repeat(64)),
     })
     await sheet.getByRole('button', { name: 'Inspect' }).click()
     await expect(sheet.getByRole('status')).toContainText('Not authorized')

@@ -1,15 +1,15 @@
 // The Mac follows the whole board until the viewer navigates. Nothing can be drawn on or taken.
-// The pairing sheet opens only when the viewer asks for it.
+// The QR sheet opens only when the viewer asks for it.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
-import { page_write } from './page_generation'
+import { header_board_stage } from '../shared/whiteboard'
 import { path_pairing } from '../shared/constants'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
-import { use_board_chat, use_stage_token } from './chat_state'
+import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
 import { icon_pair, icon_recenter } from './icons'
 import { Notice } from './notice'
@@ -18,11 +18,11 @@ import { StageTakeover } from './stage_takeover'
 import { stage_mount } from './stage_mount'
 import { Surface } from './surface'
 
-type Pairing = { modules: string[]; enrolling?: boolean }
+type Pairing = { url: string; modules: string[] }
 const offline_notice = 'The board has stopped. Start it again with “tldraw-sync start”.'
 
 // The sketch canvas stays mounted while the chat is open: it renders the image agents fetch.
-// Chat uses the same board pairing as the iPad.
+// The stage reads and sends chat as the iPad does, by the board's link alone.
 export function StagePage({ session, title }: { session: string; title: string }) {
   const board = use_board_store('stage', session)
   const [chat_open, chat_open_set] = use_chat_open('stage')
@@ -33,9 +33,8 @@ export function StagePage({ session, title }: { session: string; title: string }
   const views = useMemo(() => new NativeViewChoice(), [session])
   const [editor, mount] = use_stage_editor(session, following, views)
 
-  const token = use_stage_token(session, linked)
   const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
-  const talk = use_board_chat({ session, token, linked, online, editor, viewing: chat_open })
+  const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
 
@@ -65,7 +64,6 @@ export function StagePage({ session, title }: { session: string; title: string }
           title={title}
           linked={linked}
           online={online}
-          paired={token !== null}
           {...talk}
           onOpenCanvas={() => chat_open_set(false)}
         />
@@ -123,8 +121,9 @@ function use_stage_editor(
 
 const pair_sheet_id = 'stage-pair'
 
-// Pairing an iPad with a linked board: one instrument at the top right, beside Chat. Pressed,
-// it shows the stage's QR on a sheet under it; pressed again, or Escape, puts the sheet away.
+// Opening this board on an iPad: one instrument at the top right, beside Chat. Pressed, it
+// shows the board's draw link as a QR on a sheet under it; pressed again, or Escape, puts the
+// sheet away. The QR is the plain link: scanning it grants nothing a typed link does not.
 function StagePair({ session }: { session: string }) {
   const [open, open_set] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -161,8 +160,8 @@ function StagePair({ session }: { session: string }) {
           type="button"
           className="pair__button"
           ref={trigger}
-          title="Pair iPad with this Mac"
-          aria-label="Pair iPad with this Mac"
+          title="Open on iPad"
+          aria-label="Open on iPad"
           aria-expanded={open}
           aria-controls={pair_sheet_id}
           onClick={(event) => {
@@ -182,18 +181,13 @@ function PairSheet({ session }: { session: string }) {
   const pairing = use_pairing(session)
 
   return (
-    <aside id={pair_sheet_id} className="pair__sheet" aria-label="Pair iPad" tabIndex={-1}>
+    <aside id={pair_sheet_id} className="pair__sheet" aria-label="Open on iPad" tabIndex={-1}>
       {pairing ? (
-        <>
-          <QrCode modules={pairing.modules} />
-          {pairing.enrolling && (
-            <p className="pair__status">Pair this browser with all linked boards on this Mac.</p>
-          )}
-        </>
+        <QrCode modules={pairing.modules} />
       ) : (
         <p className="pair__status">
           {pairing === undefined
-            ? 'Loading pairing code…'
+            ? 'Loading QR code…'
             : 'Could not load the code. Close and reopen to retry.'}
         </p>
       )}
@@ -201,13 +195,14 @@ function PairSheet({ session }: { session: string }) {
   )
 }
 
-// Each board has a QR code of its own, which leads the iPad to that board.
+// Each board has a QR code of its own, which leads the iPad to that board's draw page.
 function use_pairing(session: string): Pairing | null | undefined {
   const [pairing, pairing_set] = useState<Pairing | null>()
   useEffect(() => {
     const controller = new AbortController()
-    const headers = { 'x-board-stage': 'browser-qr' }
-    page_write(`${path_pairing}?${board_query(session)}`, { headers, signal: controller.signal })
+    const headers = { [header_board_stage]: 'browser-qr' }
+    const init = { headers, cache: 'no-store', signal: controller.signal } as const
+    fetch(`${path_pairing}?${board_query(session)}`, init)
       .then((response) => (response.ok ? (response.json() as Promise<Pairing>) : null))
       .then((loaded) => {
         if (!controller.signal.aborted) pairing_set(loaded)

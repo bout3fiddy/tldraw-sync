@@ -171,8 +171,7 @@ test('an attach crash commits both interruptions, assignments and the writer ter
     exposed(registry, source, false)
     exposed(registry, target, true)
     const plan = confirmed(registry, key, target)
-    const old = registry.credential(key, 'host', target, 'second')
-    const pair = registry.credential(key, 'event', target, 'second')
+    const old = registry.credential(key, target, 'second')
     expect(plan).toMatchObject({ leave: source, displace: 'second' })
     env.disk.write_fault_armed = cut === 'before'
 
@@ -190,7 +189,7 @@ test('an attach crash commits both interruptions, assignments and the writer ter
     if (cut === 'before') {
       expect(restored.owner(source)).toBe('first')
       expect(restored.owner(target)).toBe('second')
-      expect(restored.credential(key, 'host', target, 'second') === old).toBe(true)
+      expect(restored.credential(key, target, 'second') === old).toBe(true)
       expect(restored.attach(key, target, 'first', plan)).toBe('assignment_changed')
       const retry = confirmed(restored, key, target)
       expect(restored.attach(key, target, 'first', retry)).toBe('attached')
@@ -199,8 +198,7 @@ test('an attach crash commits both interruptions, assignments and the writer ter
     expect(restored.owner(source)).toBeNull()
     expect(restored.owner(target)).toBe('first')
     expect(restored.attach(key, target, 'first', plan)).toBe('assignment_changed')
-    expect(restored.credential(key, 'host', target, 'first') === old).toBe(false)
-    expect(restored.credential(key, 'event', target, 'first') === pair).toBe(true)
+    expect(restored.credential(key, target, 'first') === old).toBe(false)
 
     for (const id of [source, target]) {
       const events = room(restored, id).events

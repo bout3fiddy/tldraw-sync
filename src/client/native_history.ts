@@ -2,8 +2,8 @@
 // newest first. The person's edits stay in tldraw's own history. An agent revision arrives
 // from the board, already saved, with a marker in the document's meta (`native_scene.ts`); it
 // is placed in time by how many undo steps tldraw held when it arrived. Undo takes the newest:
-// a step of tldraw's above that point, or else the revision, which the board reverts through
-// this page's pairing. Redo is the same, the other way. The board checks every revert against
+// a step of tldraw's above that point, or else the revision, which the board reverts at this
+// page's request. Redo is the same, the other way. The board checks every revert against
 // the room as it is, so nothing here can overwrite work it has not seen.
 //
 // Where the order cannot be known, Undo and Redo stop rather than guess: a revision the board
@@ -15,7 +15,7 @@ import { assert } from '../shared/assert'
 import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { native_marker_read, native_route_revert, type NativeMarker } from '../shared/native_scene'
-import { credential_pattern, whiteboard_path } from '../shared/whiteboard'
+import { whiteboard_path } from '../shared/whiteboard'
 
 // `at` is tldraw's undo count when a revision was applied, or its redo count when one was taken
 // back: steps above it are newer.
@@ -184,14 +184,9 @@ export type RevertAnswer =
 export type Revert = (sequence: number) => Promise<RevertAnswer>
 
 // Asks the board to take one revision back. A refusal is final; anything else may be retried.
-export function revert_request(session: string, token: () => string | null): Revert {
+export function revert_request(session: string): Revert {
   return async (sequence) => {
-    const credential = token()
-
-    if (credential === null || !credential_pattern.test(credential)) {
-      return { kind: 'failed', message: 'Scan the Mac stage QR to undo the agent’s changes.' }
-    }
-
+    assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a revert names one revision')
     let response: Response
 
     try {
@@ -201,7 +196,7 @@ export function revert_request(session: string, token: () => string | null): Rev
         redirect: 'error',
         cache: 'no-store',
         signal: AbortSignal.timeout(10_000),
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${credential}` },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ sequence }),
       })
     } catch {

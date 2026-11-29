@@ -1,4 +1,4 @@
-// Camera ownership on the real read-only route. Only the paired fixture iPad writes ink.
+// Camera ownership on the real read-only route. Only the fixture iPad writes ink.
 import { expect, test, type Page } from '@playwright/test'
 import { marker_write } from './native_marker'
 import { expect_framed } from './one_canvas'
@@ -82,7 +82,7 @@ async function expect_corner(stage: Page) {
   await expect(button).toHaveText('')
   await expect(button).toHaveAttribute('title', 'Recenter board')
   const center = (await button.boundingBox())!
-  const pair = (await stage.getByRole('button', { name: 'Pair iPad' }).boundingBox())!
+  const pair = (await stage.getByRole('button', { name: 'Open on iPad' }).boundingBox())!
   const chat = (await stage.locator('.chat-toggle__button').boundingBox())!
   expect(center.width).toBeGreaterThanOrEqual(44)
   expect(center.height).toBeGreaterThanOrEqual(44)

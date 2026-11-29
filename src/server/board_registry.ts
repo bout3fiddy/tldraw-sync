@@ -30,7 +30,6 @@ import {
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board } from './board'
-import { BrowserPairings } from './browser_pairings'
 import { generation_valid } from '../shared/generation'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -62,6 +61,9 @@ export type RenameResult = { kind: 'renamed'; session: BoardSession } | { kind: 
 const file_name = 'sessions.registry'
 const attached_format = 'tldraw-sync.sessions.v5'
 const interrupted_format = 'tldraw-sync.sessions.v6'
+
+// `pairing` names the owner a retired chat credential was signed for. Registries keep it so
+// that older and newer daemons read and write the same assignment history.
 type Term = { epoch: string; pairing: string; cut?: HandoffCut }
 type Terms = ReadonlyMap<string, Term>
 type Confirmation = { revision?: unknown; leave?: unknown; displace?: unknown; interrupt?: unknown }
@@ -116,8 +118,6 @@ export class BoardRegistry {
     this.listener_activity.set(id, next)
   }
 
-  readonly browsers: BrowserPairings
-
   private constructor(
     private readonly environment: RegistryEnvironment,
     readonly generation: string | null,
@@ -128,9 +128,7 @@ export class BoardRegistry {
     private saved: Uint8Array | null,
     private terms: Terms,
     private readonly incarnation = environment.id_create(),
-  ) {
-    this.browsers = new BrowserPairings(environment.disk, environment.time)
-  }
+  ) {}
 
   // Reads the registry and opens the default board. Damage to either is a StorageError: the
   // caller refuses to start, as it does for a damaged board.
@@ -241,12 +239,10 @@ export class BoardRegistry {
     return owner
   }
 
-  credential(key: string, scope: 'event' | 'host', id: string, owner: string): string {
+  // Only a host is issued a credential. Chat on a board needs none.
+  credential(key: string, id: string, owner: string): string {
     assert(this.owner(id) === owner, 'only the current binding issues credentials')
-    const term = this.terms.get(id)
-    return scope === 'event'
-      ? scoped_key(key, scope, id, term?.pairing ?? owner)
-      : scoped_key(key, scope, id, owner, term?.epoch)
+    return scoped_key(key, 'host', id, owner, this.terms.get(id)?.epoch)
   }
 
   private inspect(key: string, session: string, owner: string) {

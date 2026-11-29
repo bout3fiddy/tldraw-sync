@@ -8,7 +8,7 @@ test.use({ trace: 'off' })
 
 // Compare in memory: a failed scan must not print an address or attach a screenshot.
 async function expect_code(stage: Page, expected: string) {
-  const sheet = stage.getByRole('complementary', { name: 'Pair iPad' })
+  const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
   await expect(sheet.getByRole('img', { name: 'QR code for the draw page' })).toBeVisible()
   await expect(sheet.locator(':scope > *')).toHaveCount(1)
   expect(await sheet.innerText()).toBe('')
@@ -22,11 +22,11 @@ test('the sheet shows only the recommended QR, including after a retry or local 
   browser,
 }) => {
   await board_linked(browser, async ({ stage, session }) => {
-    const path = `/s/${session}/draw#pair=fixture-only`
+    const path = `/s/${session}/draw`
     const recommended = pairing_board(pairing_create('100.64.0.2', 4000), path)
     const local = pairing_board(pairing_create('fixture.local', 4000), path)
-    const pair = stage.getByRole('button', { name: 'Pair iPad' })
-    const sheet = stage.getByRole('complementary', { name: 'Pair iPad' })
+    const pair = stage.getByRole('button', { name: 'Open on iPad' })
+    const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
     let requests = 0
 
     await stage.route('**/api/pairing?*', async (route) => {
@@ -35,7 +35,7 @@ test('the sheet shows only the recommended QR, including after a retry or local 
       requests += 1
 
       if (requests === 1) {
-        await expect(sheet.getByText('Loading pairing code…')).toBeVisible()
+        await expect(sheet.getByText('Loading QR code…')).toBeVisible()
         await route.fulfill({ status: 503 })
       } else {
         await route.fulfill({ json: requests === 2 ? { ...recommended, local } : local })

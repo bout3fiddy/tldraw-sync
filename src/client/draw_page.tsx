@@ -1,7 +1,6 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
-import { use_pair_token } from './board_pair'
 import { use_board_menu } from './board_menu'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
@@ -19,12 +18,11 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
-  const { token, message } = use_pair_token(session)
   const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
   const [chat_open, chat_open_set] = use_chat_open('draw')
-  const chat = { session, token, linked, online, editor, viewing: chat_open }
+  const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  const mount = use_draw_mount(session, token, notice_show, editor_set)
+  const mount = use_draw_mount(session, notice_show, editor_set)
   const views = useMemo(() => new NativeViewChoice(), [session])
   const [fit_pending, fit_pending_set] = useState(false)
   useLayoutEffect(() => {
@@ -46,10 +44,9 @@ export function DrawPage({ session, title }: { session: string; title: string })
         {editor !== null && <ToolStrip />}
         <NativeViews choice={views} />
       </Surface>
-      {(notice || message) && <Notice floating text={notice || message} />}
+      {notice && <Notice floating text={notice} />}
       <DrawingMenu editor={editor} />
       <DrawChat
-        key={token === null ? 'unpaired' : 'paired'}
         chat={chat}
         title={title}
         setOpen={chat_open_set}
@@ -76,7 +73,7 @@ function DrawChat({
   setOpen: (open: boolean) => void
   onOpenCanvas: () => void
 }) {
-  const talk = use_board_chat(chat, true)
+  const talk = use_board_chat(chat)
   return (
     <>
       <div className="corner">
@@ -92,7 +89,6 @@ function DrawChat({
           title={title}
           linked={chat.linked}
           online={chat.online}
-          paired={chat.token !== null}
           {...talk}
           onOpenCanvas={onOpenCanvas}
         />
@@ -119,12 +115,9 @@ function DrawingMenu({ editor }: { editor: Editor | null }) {
 
 function use_draw_mount(
   session: string,
-  token: string | null,
   notice_show: (text: string) => void,
   editor_set: (editor: Editor | null) => void,
 ) {
-  const token_current = useRef(token)
-  token_current.current = token
   return useCallback(
     (editor: Editor) => {
       editor.user.updateUserPreferences({ colorScheme: 'light', isDynamicSizeMode: true })
@@ -132,7 +125,7 @@ function use_draw_mount(
       editor.setCurrentTool('draw')
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
       editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
-      const revert = revert_request(session, () => token_current.current)
+      const revert = revert_request(session)
       const uninstall = native_history_install(editor, revert, notice_show)
 
       // The strip's reactive availability checks must subscribe to the shared history.

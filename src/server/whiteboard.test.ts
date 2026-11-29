@@ -10,7 +10,7 @@ import { events_count_max, retired_message, whiteboard_protocol } from '../share
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
-import { scoped_key, takeover_key } from './whiteboard_keys'
+import { takeover_key } from './whiteboard_keys'
 
 const key = '1'.repeat(64)
 const hash = '1'.repeat(16)
@@ -49,12 +49,17 @@ async function linked() {
   const binding = await (await link(request('link', key, { owner, protocol }))).json()
   const session = String(binding.session)
   const host = String(binding.token)
-  const pad = scoped_key(key, 'event', session, owner)
+
+  // The chat credential earlier boards issued. It is retired and grants nothing; a visitor needs
+  // only the board's address, and any bearer a visitor sends is ignored.
+  const pad = createHmac('sha256', key).update(`event:${session}:${owner}`).digest('hex')
+  const visit = (action: string, value?: object | string, origin?: string) =>
+    request(`${action}?session=${session}`, pad, value, origin)
   const run = (req: Request, local = true) => whiteboard_route(req, registry, session, key, local)
   const poll = request(`poll?protocol=${protocol}`, host)
   const { sketch_hash } = await (await run(poll)).json()
   const data = { kind: 'sketch_notify', sketch_hash, text: '筆\n 📝\t ', request_id }
-  return { env, registry, session, host, pad, run, poll, data }
+  return { env, registry, session, host, pad, visit, run, poll, data }
 }
 
 test('local links require protocol 4, persist before replying and retry safely', async () => {
@@ -78,8 +83,8 @@ test('local links require protocol 4, persist before replying and retry safely',
   registry.close()
 })
 
-test('event authority cannot control the room; paired requests survive restart', async () => {
-  const { env, registry, session, host, pad, run, poll, data } = await linked()
+test('link access cannot control the room; visitor requests survive restart', async () => {
+  const { env, registry, session, host, pad, visit, run, poll, data } = await linked()
 
   for (const action of ['binding', 'poll', 'ack', 'native/scene', 'native/edit']) {
     expect((await run(request(action, pad))).status).toBe(403)
@@ -89,20 +94,22 @@ test('event authority cannot control the room; paired requests survive restart',
   expect((await run(request('poll', host))).status).toBe(409)
   expect((await run(request(`poll?protocol=${protocol - 1}`, host))).status).toBe(409)
   expect((await run(poll, false)).status).toBe(403)
-  expect((await run(request('event', pad, data, 'http://other'))).status).toBe(403)
+  expect((await run(visit('event', data, 'http://other'))).status).toBe(403)
+
+  // A Send that does not name its board in the address is refused, its body drained.
   const refused = request('event', host, data)
   expect((await run(refused)).status).toBe(403)
   expect(refused.bodyUsed).toBe(true)
-  expect((await run(request('event', pad, { ...data, sketch_hash: hash }))).status).toBe(409)
+  expect((await run(visit('event', { ...data, sketch_hash: hash }))).status).toBe(409)
   expect((await (await run(poll)).json()).events).toEqual([])
-  expect((await run(request('event', pad, data), false)).status).toBe(200)
+  expect((await run(visit('event', data), false)).status).toBe(200)
   registry.close()
   const reopened = BoardRegistry.open(env)
   const again = (req: Request) => whiteboard_route(req, reopened, session, key, true)
   expect(reopened.owner(session)).toBe(owner)
   const recovered = await (await again(poll)).json()
   expect(recovered.events).toMatchObject([{ state: 'queued', ...data }])
-  expect((await (await again(request('event', pad, data))).json()).id).toBe(recovered.events[0].id)
+  expect((await (await again(visit('event', data))).json()).id).toBe(recovered.events[0].id)
   const ink = reopened.board_open(session)!.document_state()
 
   for (const state of ['received', 'working', 'updated']) {
@@ -173,7 +180,7 @@ test('stage proofs bind the exact request and never return host tokens', async (
 })
 
 test('a poll before ACK fences both boards across restart', async () => {
-  const { registry, env, session, pad, host, run, poll, data } = await linked()
+  const { registry, env, session, pad, visit, host, run, poll, data } = await linked()
   const second = registry.link('other')
 
   if (second.kind !== 'created') throw Error(second.kind)
@@ -195,7 +202,7 @@ test('a poll before ACK fences both boards across restart', async () => {
     workflow_version: 1,
   })
   const confirmed = () => request('attach', key, { ...fields, ...confirm(plan) })
-  expect((await run(request('event', pad, data))).status).toBe(200)
+  expect((await run(visit('event', data))).status).toBe(200)
   expect((await (await run(poll)).json()).events).toHaveLength(1)
   const before = env.disk.read('sessions.registry')
   expect(await (await run(confirmed())).json()).toMatchObject({ code: 'assignment_changed' })
@@ -215,8 +222,8 @@ test('a poll before ACK fences both boards across restart', async () => {
 })
 
 test('body reads and old credentials are fenced even when the original owner returns', async () => {
-  const { registry, session, pad, host, run, poll, data } = await linked()
-  const receipt = await (await run(request('event', pad, data))).json()
+  const { registry, session, visit, host, run, poll, data } = await linked()
+  const receipt = await (await run(visit('event', data))).json()
   expect((await (await run(poll)).json()).events).toHaveLength(1)
   const waiting = run(request('ack', host, { event: receipt.id, state: 'received' }))
   const edit = run(
@@ -241,10 +248,10 @@ test('body reads and old credentials are fenced even when the original owner ret
   expect((await run(poll)).status).toBe(403)
   expect((await run(request('native/scene', host))).status).toBe(403)
   expect((await run(request('native/edit', host, {}))).status).toBe(403)
-  const next = registry.credential(key, 'host', session, owner)
+  const next = registry.credential(key, session, owner)
   expect(next === host).toBe(false)
   expect((await (await run(request(`poll?protocol=${protocol}`, next))).json()).events).toEqual([])
-  expect((await (await run(request('chat', pad))).json()).items[0]).toMatchObject({
+  expect((await (await run(visit('chat'))).json()).items[0]).toMatchObject({
     id: receipt.id,
     status: 'Interrupted by handoff',
     reply: null,
@@ -253,9 +260,9 @@ test('body reads and old credentials are fenced even when the original owner ret
 })
 
 test('an authorized send awaiting its body cannot cross deletion and relinking', async () => {
-  const { registry, session, pad, run, poll, data } = await linked()
+  const { registry, session, visit, run, poll, data } = await linked()
   expect(registry.remove('default')).toBe('removed')
-  const waiting = run(request('event/v2', pad, data))
+  const waiting = run(visit('event/v2', data))
   expect(registry.remove(session)).toBe('removed')
   const next = registry.link(owner)
 
@@ -274,8 +281,8 @@ test('an authorized send awaiting its body cannot cross deletion and relinking',
 })
 
 test('only supported requests within the text and UTF-8 body limits are queued', async () => {
-  const { registry, pad, run, poll, data } = await linked()
-  const send = (value: object | string) => run(request('event/v2', pad, value))
+  const { registry, visit, run, poll, data } = await linked()
+  const send = (value: object | string) => run(visit('event/v2', value))
   const retired = await send({ ...data, kind: 'interpret_request' })
   expect(retired.status).toBe(409)
   expect(await retired.json()).toEqual({ code: 'retired', message: retired_message })

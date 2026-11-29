@@ -1,6 +1,6 @@
-// A board's chat as one page holds it: the conversation read from the Mac with the pairing, a
-// mark of the answers this device has seen, and the draft with its one request in flight. Each
-// belongs to one board: a page for another board starts afresh with that board's own.
+// A board's chat as one page holds it: the conversation read from the Mac, a mark of the answers
+// this device has seen, and the draft with its one request in flight. Any page with the board's
+// link reads and sends. Each belongs to one board: another board's page starts with its own.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
@@ -17,14 +17,12 @@ import {
   send_prepare,
   SendError,
   sketch_hash_read,
-  stage_token_fetch,
   type Draft,
   type DraftStores,
   type Outcome,
   type Receipt,
   type Send,
 } from './chat_delivery'
-import { remembered } from './board_pair'
 import { request_time_ms, unread_count, type Local } from './chat_thread'
 
 export type Chat = {
@@ -36,7 +34,7 @@ export type Chat = {
 
 // Polled one request at a time while the page is shown. A reply that says nothing changed is
 // a few dozen bytes; the whole conversation is fetched only when it has.
-export function use_chat(session: string, token: string | null): Chat {
+export function use_chat(session: string, linked: boolean): Chat {
   const [chat, chat_set] = useState<Omit<Chat, 'refresh'>>({
     items: null,
     answers_count: 0,
@@ -45,7 +43,7 @@ export function use_chat(session: string, token: string | null): Chat {
   const wake = useRef<() => void>(() => undefined)
 
   useEffect(() => {
-    if (token === null) return
+    if (!linked) return
 
     let stopped = false
     let timer = 0
@@ -65,7 +63,7 @@ export function use_chat(session: string, token: string | null): Chat {
       })
     }
     const poll = async (): Promise<void> => {
-      const read = window.document.hidden ? null : await chat_read(session, token, since)
+      const read = window.document.hidden ? null : await chat_read(session, since)
 
       if (stopped || read === null) return
 
@@ -86,39 +84,20 @@ export function use_chat(session: string, token: string | null): Chat {
       window.clearTimeout(timer)
       wake.current = () => undefined
     }
-  }, [session, token])
+  }, [session, linked])
 
   const refresh = useCallback(() => wake.current(), [])
   return { ...chat, refresh }
 }
 
-async function chat_read(session: string, token: string, since: number | null) {
+async function chat_read(session: string, since: number | null) {
   try {
-    return await chat_fetch(session, token, since)
+    return await chat_fetch(session, since)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
     return null
   }
-}
-
-// The Mac stage reads its board's chat with the pairing the board hands a page on this Mac.
-export function use_stage_token(session: string, linked: boolean): string | null {
-  const [token, token_set] = useState<string | null>(null)
-  useEffect(() => {
-    if (!linked) return
-
-    let cancelled = false
-    stage_token_fetch(session)
-      .then((loaded) => {
-        if (!cancelled) token_set(loaded)
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [session, linked])
-  return linked ? token : null
 }
 
 const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
@@ -183,7 +162,6 @@ const stores: DraftStores = {
 
 type ComposerProps = {
   session: string
-  token: string | null
   online: boolean
   linked: boolean
   editor: Editor | null
@@ -204,7 +182,6 @@ function draft_initial(session: string): { draft: Draft; readable: boolean } {
 
 type BoardChatProps = {
   session: string
-  token: string | null
   linked: boolean
   online: boolean
   editor: Editor | null
@@ -213,22 +190,20 @@ type BoardChatProps = {
 
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
 // stays current on the tabs, and a message in flight settles even after the chat is left.
-export function use_board_chat(props: BoardChatProps, browser = false) {
-  const { session, token, viewing } = props
-  const chat = use_chat(session, token)
+export function use_board_chat(props: BoardChatProps) {
+  const { session, linked, viewing } = props
+  const chat = use_chat(session, linked)
   const { read_seq, unread } = use_chat_read(session, chat, viewing)
   const composer_props = { ...props, chat }
-  const composer = use_composer(composer_props, browser)
+  const composer = use_composer(composer_props)
   return { chat, read_seq, unread, composer, composer_props }
 }
 
 export type Composer = ReturnType<typeof use_composer>
 
-function use_composer(props: ComposerProps, browser: boolean) {
-  const { session, token } = props
-  const [initial] = useState(() =>
-    !browser || token !== null ? draft_initial(session) : { draft: draft_empty, readable: true },
-  )
+function use_composer(props: ComposerProps) {
+  const { session } = props
+  const [initial] = useState(() => draft_initial(session))
   const mounted = useRef(false)
   useLayoutEffect(() => {
     mounted.current = true
@@ -248,9 +223,7 @@ function use_composer(props: ComposerProps, browser: boolean) {
   // Lenient: an edit is kept for this visit even when the device cannot save it.
   const keep = useCallback(
     (next: Draft) => {
-
-      // A late receipt cannot restore private words after clearing this browser’s site data.
-      if (!mounted.current || (browser && remembered(session) !== token)) return
+      if (!mounted.current) return
 
       draft.current = next
       shown_set(next)
@@ -264,7 +237,7 @@ function use_composer(props: ComposerProps, browser: boolean) {
         stored_set(false)
       }
     },
-    [session, token, browser],
+    [session],
   )
 
   use_pending_settled(props.chat.items, busy, draft, keep)
@@ -349,13 +322,12 @@ type Flight = {
 // Whether the field's words can go now, and if not, why. Words alone need words; the sketch
 // needs this page's sketch to read.
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
-  const { token, online, linked, editor } = props
+  const { online, linked, editor } = props
   const words = composer.text.trim() !== ''
   const content = composer.include_sketch ? editor !== null : words
   return (
     linked &&
     online &&
-    token !== null &&
     !props.chat.denied &&
     composer.readable &&
     !composer.busy &&
@@ -367,10 +339,10 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
 // The words in the field, saved as a request before a byte is sent, then sent once.
 async function composer_send(flight: Flight) {
   const { props, draft, locked } = flight
-  const { token, online, linked, editor, session } = props
+  const { online, linked, editor, session } = props
   const current = draft.current
 
-  if (locked.current || token === null || !online || !linked || current.pending !== null) return
+  if (locked.current || !online || !linked || current.pending !== null) return
 
   if (current.include_sketch && editor === null) return
 
@@ -402,7 +374,7 @@ async function composer_retry(flight: Flight) {
   const { props, draft, locked } = flight
   const pending = draft.current.pending
 
-  if (locked.current || pending === null || props.token === null || !props.online) return
+  if (locked.current || pending === null || !props.linked || !props.online) return
 
   await composer_fly(flight, pending, false)
 }
@@ -410,14 +382,14 @@ async function composer_retry(flight: Flight) {
 // One request in flight at a time. A second tap or key while it flies does nothing.
 async function composer_fly(flight: Flight, request: Send, from_field: boolean) {
   const { props, locked } = flight
-  assert(props.token !== null, 'only a paired page sends')
+  assert(!locked.current, 'one request flies at a time')
   locked.current = true
   flight.busy_set(true)
   flight.refusal_set(null)
   let outcome: Outcome
 
   try {
-    outcome = await request_fly(props.session, props.token, request)
+    outcome = await request_fly(props.session, request)
   } finally {
     locked.current = false
     flight.busy_set(false)
@@ -427,9 +399,9 @@ async function composer_fly(flight: Flight, request: Send, from_field: boolean) 
 }
 
 // `ok: null` means nobody knows whether the Mac has the request: it stays, to be sent again.
-async function request_fly(session: string, token: string, request: Send): Promise<Outcome> {
+async function request_fly(session: string, request: Send): Promise<Outcome> {
   try {
-    return await send_event(session, token, request)
+    return await send_event(session, request)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 

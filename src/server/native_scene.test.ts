@@ -17,7 +17,7 @@ import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
 import { record_canonical, type SceneRecord } from './native_scene_ledger'
 import { revisions_retained_max } from './native_edit_revision'
-import { scoped_key } from './whiteboard_keys'
+import { createHmac } from 'node:crypto'
 
 const key = '2'.repeat(64)
 const owner = 'native-owner'
@@ -123,7 +123,9 @@ async function native_linked(name = owner): Promise<Native> {
   const binding = (await response.json()) as Json
   expect(binding.native).toBe(true)
   const session = String(binding.session)
-  const pad = scoped_key(key, 'event', session, name)
+
+  // The chat credential earlier boards issued: retired, it is only a stray bearer now.
+  const pad = createHmac('sha256', key).update(`event:${session}:${name}`).digest('hex')
   const native: Native = { env, registry, session, host: String(binding.token), pad, run: null! }
   native.run = (request: Request) => whiteboard_route(request, native.registry, session, key, true)
   return native
@@ -230,14 +232,14 @@ test('a host edit awaiting its body cannot write a deleted room', async () => {
   expect(native.env.disk_exists(native.session)).toBe(false)
 })
 
-test('the iPad takes an agent tidy of its own stroke back exactly, and only it can', async () => {
+test('a page on the board takes an agent tidy of a stroke back exactly', async () => {
   const native = await native_linked()
   const push = human(board_of(native))
   push(stroke('shape:rough', rough_points))
   const original = record_canonical(record(board_of(native), 'shape:rough')!)
   const edit = await tidy_edit(native)
 
-  // Only the host's binding edits: not the pairing, nor a page of another origin.
+  // Only the host's binding edits: not a visitor's stray bearer, nor a page of another origin.
   expect((await native.run(request('native/edit', native.pad, edit))).status).toBe(403)
   const crossing = request('native/edit', native.host, edit, 'http://elsewhere')
   expect((await native.run(crossing)).status).toBe(403)
@@ -250,15 +252,17 @@ test('the iPad takes an agent tidy of its own stroke back exactly, and only it c
   const document = board_of(native)['room'].getRecord(TLDOCUMENT_ID)
   expect(native_marker_read(document?.meta)).toEqual({ sequence: 1, reverts: null })
 
-  // Only the pairing reverts: not the host, a stranger, or another board's pairing.
-  const revert = (token: string, sequence: number) =>
-    native.run(request('native/revert', token, { sequence }))
-  expect((await revert(native.host, 1)).status).toBe(403)
-  expect((await revert('3'.repeat(64), 1)).status).toBe(403)
-  expect((await revert(scoped_key(key, 'event', 'abcdabcdabcdabcd', owner), 1)).status).toBe(403)
+  // A page on this board reverts by naming it, with or without a bearer of any kind. Not a
+  // page of another origin, one naming another board, or one naming none.
+  const address = `native/revert?session=${native.session}`
+  const revert = (token: string, sequence: number, route = address, origin?: string) =>
+    native.run(request(route, token, { sequence }, origin))
+  expect((await revert(native.pad, 1, address, 'http://elsewhere')).status).toBe(403)
+  expect((await revert(native.pad, 1, 'native/revert?session=abcdabcdabcdabcd')).status).toBe(403)
+  expect((await revert(native.pad, 1, 'native/revert')).status).toBe(403)
   expect(record(board_of(native), 'shape:rough')).toEqual(tidied)
 
-  const undone = (await (await revert(native.pad, 1)).json()) as Json
+  const undone = (await (await revert('3'.repeat(64), 1)).json()) as Json
   expect([undone.sequence, undone.reverts]).toEqual([2, 1])
   expect(record_canonical(record(board_of(native), 'shape:rough')!)).toBe(original)
   const redone = (await (await revert(native.pad, 2)).json()) as Json
@@ -405,7 +409,9 @@ test('a delete-only edit crashed before its settle is still known after a restar
     // again since: that revert is refused and nothing is resurrected. A delete made in this
     // lifetime still reverts, under the next sequence, so no sequence is ever named twice.
     const undone = (await (
-      await native.run(request('native/revert', native.pad, { sequence: 1 }))
+      await native.run(
+        request(`native/revert?session=${native.session}`, native.pad, { sequence: 1 }),
+      )
     ).json()) as Json
     const changed_since = [{ id: 'shape:rough', reason: 'changed_since', related_id: null }]
     expect(landed ? [undone.code, undone.conflicts] : [undone.sequence, undone.reverts]).toEqual(

@@ -1,7 +1,7 @@
 // What the linked-board journeys share: a disposable board started through the real command
-// line, a Mac stage and a paired iPad page, and the handles a person has on a board's chat:
-// the Chat button, the field, Add sketch and Send. Nothing here touches a live board. Pairing
-// ends on the canvas, so every journey starts on a board that can be drawn on.
+// line, a Mac stage and an iPad page opened from the stage QR's plain link, and the handles a
+// person has on a board's chat: the Chat button, the field, Add sketch and Send. Nothing here
+// touches a live board. Opening ends on the canvas, so every journey starts ready to draw.
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
@@ -295,11 +295,11 @@ export async function expect_marks_clear(page: Page, count: number): Promise<Mar
 }
 
 export async function scan(stage: Page) {
-  const pair = stage.getByRole('button', { name: 'Pair iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on iPad' })
   const qr = stage.locator('.guide__code')
   await expect(pair).toBeVisible()
   await expect(pair).toHaveText('')
-  await expect(pair).toHaveAttribute('title', 'Pair iPad with this Mac')
+  await expect(pair).toHaveAttribute('title', 'Open on iPad')
   await expect(qr).toHaveCount(0)
   await expect(stage.locator('.guide__address')).toHaveCount(0)
   await pair.press('Enter')
@@ -353,11 +353,11 @@ export async function stroke(
   }
 }
 
-// Link a board as a pih host does, then pair the iPad by scanning the stage QR. Before the
-// scan the chat can be written in but neither read nor sent, and says why. The scan is read
-// with the chat open, and a reload keeps the pairing and drops it from the address. Pairing
-// ends with the chat closed, on the canvas, where a pen stroke draws.
-export async function pair(
+// Link a board as a pih host does, then open it on the iPad from the stage QR. The QR is the
+// board's ordinary draw address, exactly as the command line prints it: no fragment, nothing
+// to enroll. A fresh profile that never paired can write and send at once, and a reload keeps
+// the words. Opening ends with the chat closed, on the canvas, where a pen stroke draws.
+export async function open_link(
   root: string,
   file: string,
   stage: Page,
@@ -385,24 +385,23 @@ export async function pair(
   expect(link().session).toBe(linked.session)
   expect(fs.readFileSync(path.join(root, 'opened'), 'utf8')).toBe(linked.stage_url)
   await stage.goto(linked.stage_url)
-  const paired = await scan(stage)
-  expect(paired.pathname).toBe(`/s/${linked.session}/draw`)
-  expect(paired.hash.startsWith('#enroll=')).toBe(true)
-  await ipad.goto(new URL(linked.stage_url).origin + paired.pathname)
+  const scanned = await scan(stage)
+  const printed = new URL(String(linked.draw_url))
+
+  // The host may be the tailnet address the stage prefers; the address is otherwise the same.
+  expect(scanned.href).toBe(`${scanned.origin}${printed.pathname}`)
+  expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
+  expect(scanned.pathname).toBe(`/s/${linked.session}/draw`)
+  expect(scanned.hash + scanned.search + scanned.username).toBe('')
+  await ipad.goto(new URL(linked.stage_url).origin + scanned.pathname)
   await chat_open(ipad)
-  await expect(field(ipad)).toHaveAttribute('placeholder', 'Scan the Mac stage QR to chat here')
-  await expect(ipad.locator('.chat__standing')).toContainText('Not paired')
-  await field(ipad).fill('Hello')
-  await expect(send_button(ipad)).toBeDisabled()
-  await ipad.evaluate((hash) => {
-    location.hash = hash
-  }, paired.hash)
-  await expect(send_button(ipad)).toBeEnabled()
   await expect(ipad.locator('.chat__standing')).toHaveCount(0)
   await expect(field(ipad)).toHaveAttribute('placeholder', /^Message the agent about /)
+  await field(ipad).fill('Hello')
+  await expect(send_button(ipad)).toBeEnabled()
   await ipad.reload()
 
-  // The words, the pairing and the open chat outlive the reload; the pairing leaves the address.
+  // The words and the open chat outlive the reload.
   await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
   await expect(field(ipad)).toHaveValue('Hello')
   await expect(send_button(ipad)).toBeEnabled()
@@ -450,8 +449,8 @@ export async function board_linked(
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
     fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
 
-    const linked = await step('link a disposable board and pair the iPad by the stage QR', () =>
-      pair(root, file, stage, ipad, flags),
+    const linked = await step('link a disposable board and open it from the stage QR', () =>
+      open_link(root, file, stage, ipad, flags),
     )
     const origin = new URL(linked.stage_url).origin
     const session = String(linked.session)
