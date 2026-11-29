@@ -4,6 +4,16 @@ import { success } from './output'
 const argv = (command: string, ...args: string[]) => ['tldraw-sync', command, ...args]
 const selection = ['--target', '<board-id>', '--owner', '<incoming-owner>']
 
+const stream_instructions = [
+  'Spawn argv.stream directly under the session with no runtime deadline. Idle is normal.',
+  'External command or line-watch limits are not stream deadlines. Parent exit stops it.',
+  'Closing a chat window need not stop a process. Behind a broker, add --session-stdin.',
+  'Pass a dedicated stdin pipe. Only the session holds the writer; close it without writing.',
+  'For child-exit notification, a session-owned adapter may preserve one complete JSON line,',
+  'terminate and wait for its listener, then exit. Propagate cancellation and wait there too.',
+  'Process and ACK before starting it again. Sends queue in the gap; listening is not continuous.',
+]
+
 // Argument vectors, not shell snippets. A caller substitutes one value per placeholder;
 // user-controlled names and request text must never become executable instructions.
 export function directives(file = '<private-file>') {
@@ -17,7 +27,7 @@ export function directives(file = '<private-file>') {
       'Substitute whole arguments and run without a shell. Select a board explicitly.',
       'Review target, leave, displace and delivery counts. Stop here to cancel.',
       'Confirm exact inspected values; use ~ for null. On conflict inspect again.',
-      'Keep one argv.stream process running. Read JSON lines as they arrive; idle is normal.',
+      ...stream_instructions,
       'Reconnect is automatic. Reads are not ACKs. To stop, send SIGTERM and wait for exit.',
       'If the stream fails, report its stderr code; do not start a competing listener.',
       'Reconcile (session, id) durably before acting; never act twice on replay.',

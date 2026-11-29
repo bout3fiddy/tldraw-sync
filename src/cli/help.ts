@@ -186,15 +186,28 @@ Verify the session before switching pih to the new binding. Do not reuse queued 
 Read outstanding requests once, including received or working requests. Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
-For an agent meant to stay attached, keep its session and this continuous listener running:
+Spawn this command directly as a child of the owning session process, with no runtime deadline:
   tldraw-sync whiteboard-listen --binding "$binding" --jsonl
-Transient disconnects reconnect automatically. After process exit, Sends queue on the board; run
-that command again with the current binding to catch up. It does not start a stopped agent.
+There is no application session or idle deadline. A foreground command or a line-watching tool
+can expire independently; the CLI cannot override that limit. Use a session-owned subprocess.
+Losing the spawning parent stops the listener. Closing a chat window need not end a process.
+If a shell, broker or supervisor stands between them, add --session-stdin and pass a dedicated
+pipe as stdin instead. Only the session owns the write end: keep it open, write nothing, close it
+on session end. Do not let intermediaries inherit a writer. Without this flag stdin is ignored.
+Use the pipe if adoption could happen before startup or the real owner is PID 1; an already
+orphaned child cannot identify its original parent. On session_owner_unavailable, check the pipe.
+
+Transient disconnects reconnect automatically. After exit, Sends queue until the next listener.
+For runtimes notified on child exit, a session-owned adapter can read and preserve one complete
+JSON line, send SIGTERM to its listener, wait for exit, then exit to wake the caller. Forward
+cancellation and wait on that path too. Process and ACK the event before starting the adapter
+again. The queue bridges the gap; this is not uninterrupted listening. Deduplicate by session
+and event ID on replay. This does not start a stopped agent.
 For a separately running daemon receiver instead, see tldraw-sync whiteboard-wake --help.
 
 Read stdout line by line. Silence is normal: a caller's read timeout does not mean the stream died.
-When finished, send SIGTERM and wait for exit. Closing a pipe alone may go unnoticed until
-another write. Reads and cancellation do not acknowledge events.
+When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed until another
+write. Reads and cancellation do not acknowledge events.
 Keep one listener per board. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
 include_sketch, crop or selection and selected_shapes; sketch_hash only for legacy shared sketches.
@@ -202,8 +215,9 @@ A selection gives session, ids and hash; selected_shapes contains those records 
 At least once: connect/reconnect catches up unfinished queued, received and working requests;
 then new commits arrive over the private socket. Delivery is not an ack. Terminal events stay off
 future catch-ups. A slow reader backpressures the stream; a stalled output fails after 30 seconds.
-Exit 0 on SIGINT, SIGTERM or SIGHUP; 1 on usage, invalid/stale binding, takeover, busy listener,
-invalid frame or output failure. Report terminal failures; do not silently retry them.
+Exit 0 on owner loss, session pipe EOF, SIGINT, SIGTERM or SIGHUP; 1 on usage, owner setup,
+invalid/stale binding, takeover, busy listener, invalid frame or output failure.
+Report terminal failures; do not silently retry them.
 Transient failures retry indefinitely with capped, jittered backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,

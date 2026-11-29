@@ -88,18 +88,29 @@ afterEach(async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-function listener(host = binding, flags = ['--jsonl']) {
+function listener(
+  host = binding,
+  flags = ['--jsonl'],
+  launch: 'direct' | 'owner' | 'adapter' | 'virtual_clock' = 'direct',
+) {
   const file = path.join(root, crypto.randomUUID())
   fs.writeFileSync(file, JSON.stringify(host), { mode: 0o600 })
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, ...flags]
+
+  if (launch !== 'direct') args.unshift('--preload', './tests/fixtures/listener_clock.ts')
+
+  if (launch === 'owner') args.unshift('tests/fixtures/listener_owner.ts')
+
+  if (launch === 'adapter') args.unshift('tests/fixtures/listener_adapter.ts')
+
   const child = spawn(process.execPath, args, {
-    env: { ...process.env, BOARD_DATA_DIR: root },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, BOARD_DATA_DIR: root, TEST_LISTENER_CLOCK: launch },
+    stdio: [flags.includes('--session-stdin') ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   })
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  const lines = createInterface({ input: child.stdout! })[Symbol.asyncIterator]()
   const exited = new Promise<number | null>((resolve) => child.once('close', resolve))
   let diagnostic = ''
-  child.stderr.on('data', (chunk) => {
+  child.stderr!.on('data', (chunk) => {
     diagnostic += chunk
   })
   const reader = { process: child, lines, exited, diagnostic: () => diagnostic }
@@ -371,6 +382,124 @@ async function sockets_open(count: number) {
 
   expect(server.pendingWebSockets).toBe(count)
 }
+
+test('losing only the spawning parent releases an idle listener without ACK', async () => {
+  const pending = await send('keep for the next session')
+  const owner = listener(binding, ['--jsonl'], 'owner')
+  expect((await read(owner)).id).toBe(pending.id)
+
+  // The grandchild inherits these output pipes; EOF needs its exit, not just its parent's.
+  owner.process.kill('SIGKILL')
+  await sockets_open(0)
+  expect((await owner.lines.next()).done).toBe(true)
+  expect(owner.diagnostic()).toBe('')
+  const next = listener()
+  expect(await read(next)).toMatchObject({ id: pending.id, state: 'queued' })
+}, 12_000)
+
+test('a live parent can receive a Send after 31 virtual minutes of silence', async () => {
+  const first = await send('before the idle interval')
+  const events = registry.board_open(binding.session)!.events
+  const next_event = events.stream_next.bind(events)
+  const idle = Promise.withResolvers<void>()
+
+  // Seeing a line on the pipe can precede the write callback. Wait for the returned transport
+  // credit before advancing time, or the test can trip the legitimate blocked-write deadline.
+  spyOn(events, 'stream_next').mockImplementation((seen) => {
+    const event = next_event(seen)
+
+    if (!event && seen.has(first.id)) idle.resolve()
+
+    return event
+  })
+  const reader = listener(binding, ['--jsonl'], 'virtual_clock')
+  expect((await read(reader)).id).toBe(first.id)
+  await idle.promise
+  const advanced = new Promise((resolve) => reader.process.stderr!.once('data', resolve))
+  reader.process.kill('SIGUSR2')
+  expect(String(await advanced)).toBe('clock advanced\n')
+  const next = await send('after the idle interval')
+  expect((await read(reader)).id).toBe(next.id)
+  reader.process.kill('SIGTERM')
+  expect(await reader.exited).toBe(0)
+})
+
+test('session pipe EOF releases an idle listener while the launcher stays alive', async () => {
+  const reader = listener(binding, ['--jsonl', '--session-stdin'])
+  await sockets_open(1)
+  reader.process.stdin!.end()
+  expect(await reader.exited).toBe(0)
+  expect((await reader.lines.next()).done).toBe(true)
+  expect(reader.diagnostic()).toBe('')
+  await sockets_open(0)
+})
+
+test('an exit adapter waits on cancel and preserves an unacked line on exit', async () => {
+  const idle = listener(binding, ['--jsonl'], 'adapter')
+  await sockets_open(1)
+  idle.process.kill('SIGTERM')
+  expect(await idle.exited).toBe(0)
+  expect((await idle.lines.next()).done).toBe(true)
+  await sockets_open(0)
+
+  const pending = await send('between adapter invocations')
+  const adapter = listener(binding, ['--jsonl'], 'adapter')
+  expect(await adapter.exited).toBe(0)
+  expect(await read(adapter)).toMatchObject({ id: pending.id, text: 'between adapter invocations' })
+  expect((await adapter.lines.next()).done).toBe(true)
+  await sockets_open(0)
+  expect(await read(listener())).toMatchObject({ id: pending.id, state: 'queued' })
+})
+
+test('an invalid session pipe fails rather than falling back to parent monitoring', async () => {
+  const bad = listener(binding, ['--jsonl', '--session-stdin'])
+  bad.process.stdin!.end('not a lifetime signal')
+  expect(await bad.exited).toBe(1)
+  expect(bad.diagnostic()).toBe('session_owner_unavailable\n')
+  expect((await bad.lines.next()).done).toBe(true)
+  await sockets_open(0)
+})
+
+test('session pipe loss interrupts a pending binding check', async () => {
+  const dialing = Promise.withResolvers<void>()
+  const response = Promise.withResolvers<Response>()
+  const dial = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request, peer) {
+      if (new URL(request.url).pathname === '/api/status') {
+        return Response.json({
+          app: 'tldraw-sync',
+          port: peer.port,
+          pid: process.pid,
+          protocol,
+          session: null,
+        })
+      }
+
+      dialing.resolve()
+      return response.promise
+    },
+  })
+
+  try {
+    fs.writeFileSync(
+      path.join(root, 'server.json'),
+      JSON.stringify({
+        port: dial.port,
+        pid: process.pid,
+      }),
+    )
+    const reader = listener(binding, ['--jsonl', '--session-stdin'])
+    await dialing.promise
+    reader.process.stdin!.end()
+    expect(await reader.exited).toBe(0)
+    expect(reader.diagnostic()).toBe('')
+  } finally {
+    response.resolve(new Response(null, { status: 503 }))
+    await dial.stop(true)
+  }
+})
 
 test('cancelling an idle stream is silent and clean', async () => {
   const cancelled = listener()

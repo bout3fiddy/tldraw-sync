@@ -7,6 +7,7 @@ import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/wh
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
 import { help_commands } from './help'
+import { owner_unavailable, watch_owner } from './listen_owner'
 import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
 import { binding_headers } from './whiteboard_scope'
@@ -23,8 +24,8 @@ const fail = (code: string) => {
 
 const usage = () =>
   fail(
-    'usage_error: use whiteboard-listen --binding <file> --jsonl; ' +
-      'read lines as needed and cancel the process on your own deadline.',
+    'usage_error: use whiteboard-listen --binding <file> --jsonl [--session-stdin]; ' +
+      'read complete lines and cancel the process with SIGTERM.',
   )
 
 export async function listen_main(args: string[]): Promise<number> {
@@ -35,6 +36,7 @@ export async function listen_main(args: string[]): Promise<number> {
       args,
       options: {
         binding: { type: 'string' },
+        'session-stdin': { type: 'boolean' },
         jsonl: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -60,12 +62,21 @@ export async function listen_main(args: string[]): Promise<number> {
     return fail('invalid_binding')
   }
 
-  return listen(binding)
+  return listen(binding, values['session-stdin'] === true)
 }
 
-async function listen(binding: Binding) {
+async function listen(binding: Binding, session_stdin: boolean) {
   const controller = new AbortController()
   const stop = () => controller.abort()
+  let release
+
+  try {
+    release = watch_owner(session_stdin, controller)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    return fail(owner_unavailable)
+  }
 
   // Bun's stdout.write may report success on a closed pipe. Check the descriptor write before
   // granting credit so EPIPE stops delivery instead of silently consuming more requests.
@@ -78,8 +89,13 @@ async function listen(binding: Binding) {
   try {
     const { signal } = controller
     const result = await listen_retry(signal, () => attempt_stream(binding, signal, write))
+
+    if (signal.reason === owner_unavailable) return fail(owner_unavailable)
+
     return result === 'stopped' ? 0 : fail(result)
   } finally {
+    release()
+
     for (const signal of signals) process.off(signal, stop)
 
     stdout.end()

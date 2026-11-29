@@ -126,6 +126,7 @@ async function begin(page: Page) {
 async function cancel_and_rotate(page: Page) {
   await begin(page)
   await drag(page, 200, 180, 160, 140, 4)
+  await expect(page.locator('.crop output')).toHaveText('160 × 140')
   await page.setViewportSize({ width: 650, height: 900 })
   await expect(page.locator('.crop output')).toHaveText('Drag to crop')
   await expect(page.getByRole('button', { name: 'Attach', exact: true })).toBeDisabled()
@@ -188,10 +189,22 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
     const wall = page.locator('.tl-shape[data-shape-id="shape:scene-wall"]')
     await cancel_and_rotate(page)
     const before = (await wall.boundingBox())!
-    await page.mouse.move(before.x + 75, before.y + 40)
-    await page.keyboard.down('Control')
-    await page.mouse.wheel(0, -30)
-    await page.keyboard.up('Control')
+
+    // Finish the two-finger gesture before choosing screen coordinates. A wheel zoom can
+    // deliver a trailing camera update during the drag, correctly invalidating the crop.
+    const client = await page.context().newCDPSession(page)
+
+    try {
+      await client.send('Input.synthesizePinchGesture', {
+        x: before.x + 75,
+        y: before.y + 40,
+        scaleFactor: 1.4,
+        gestureSourceType: 'touch',
+      })
+    } finally {
+      await client.detach()
+    }
+
     await expect.poll(async () => (await wall.boundingBox())!.width).toBeGreaterThan(before.width)
     const b = (await wall.boundingBox())!
     const x = Math.round(b.x + 42),
