@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
+import { listen_retry, type StreamResult } from '../src/cli/listen_retry'
+import { Prng } from '../src/simulation/prng'
 import { stream_session } from '../src/cli/whiteboard_listen'
 import { binding_headers } from '../src/cli/whiteboard_scope'
 import { BoardRegistry } from '../src/server/board_registry'
@@ -192,33 +194,131 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
   expect(successor.diagnostic()).toBe('')
 }, 15_000)
 
+test('continuous retries back off through consecutive failures and reset on recovery', async () => {
+  const rng = new Prng(Number(process.env.LISTEN_SEED ?? 7))
+  const failures = rng.between(9, 24)
+  const signal = new AbortController().signal
+  const schedule: StreamResult[] = Array(failures).fill('retry')
+  schedule.push('retry_after_healthy', 'retry', 'retry_after_healthy', 'binding_rejected')
+  let dials = 0
+  const waits: number[] = []
+  const result = await listen_retry(
+    false,
+    signal,
+    async () => {
+      expect(dials).toBe(waits.length)
+      expect(dials).toBeLessThan(schedule.length)
+      return schedule[dials++]!
+    },
+    async (ms, cancel) => {
+      expect(cancel).toBe(signal)
+      waits.push(ms)
+    },
+    () => rng.fraction(),
+  )
+  expect(result).toBe('binding_rejected')
+  expect(dials).toBe(schedule.length)
+  expect(waits.length).toBe(dials - 1)
+  const windows = [100, 200, 400, 800, 1600, ...Array<number>(failures - 5).fill(2000)]
+  windows.push(100, 200, 100)
+
+  for (const [index, ceiling] of windows.entries()) {
+    expect(waits[index]).toBeGreaterThanOrEqual(ceiling / 2)
+    expect(waits[index]).toBeLessThanOrEqual(ceiling)
+  }
+
+  expect(new Set(waits.slice(5, failures)).size).toBeGreaterThan(1)
+})
+
+test('single listen keeps its transport limit; an abort interrupts a pending retry', async () => {
+  const controller = new AbortController()
+  const { signal } = controller
+  const waits: number[] = []
+  let dials = 0
+  const unavailable = async () => {
+    dials++
+    expect(dials).toBeLessThanOrEqual(7)
+    return 'retry' as const
+  }
+  const once = await listen_retry(true, signal, unavailable, async (ms) => {
+    waits.push(ms)
+  })
+  expect(once).toBe('listener_unavailable')
+  expect(waits).toEqual([100, 200, 400, 800, 1600, 2000])
+  expect(dials).toBe(7)
+
+  dials = 0
+  const waiting = Promise.withResolvers<void>()
+  const run = listen_retry(false, signal, unavailable, (_ms, cancel) => {
+    return new Promise<void>((_resolve, reject) => {
+      cancel.addEventListener('abort', () => reject(new DOMException('stop', 'AbortError')), {
+        once: true,
+      })
+      waiting.resolve()
+    })
+  })
+  await waiting.promise
+  controller.abort()
+  expect(await run).toBe('stopped')
+  expect(dials).toBe(1)
+})
+
+test('continuous CLI still delivers after eight healthy connections disconnect', async () => {
+  const pending = await send('replay after restart')
+  const reader = listener()
+  expect((await read(reader)).id).toBe(pending.id)
+
+  for (let restart = 0; restart < 8; restart++) {
+    await server.stop(true)
+    registry.close()
+    start()
+    expect((await read(reader)).id).toBe(pending.id)
+  }
+
+  const next = await send('after the eighth restart')
+  expect((await read(reader)).id).toBe(next.id)
+  reader.process.kill('SIGHUP')
+  expect(await reader.exited).toBe(0)
+  expect(reader.diagnostic()).toBe('')
+}, 15_000)
+
 test('portable listen argv times out idle or emits one words-only line without more credit',
   async () => {
-    const cmd = Bun.spawnSync([
-      process.execPath, 'src/cli/main.ts', 'whiteboard-directives', '--json',
-    ])
-    expect(cmd.exitCode).toBe(0)
-    const workflow = JSON.parse(cmd.stdout.toString())
-    expect(workflow.version).toBe(1)
-    const [bin, command, flag, file, ...args] = workflow.argv.listen
-    expect([bin, command, flag, file]).toEqual([
-      'tldraw-sync', 'whiteboard-listen', '--binding', '<private-file>',
-    ])
-    const idle = listener(binding, ['--jsonl', '--once', '--timeout-ms', '250'])
-    expect(await idle.exited).toBe(2)
-    expect(idle.diagnostic()).toBe('listen_timeout\n')
-    expect((await idle.lines.next()).done).toBe(true)
-    const first = await send('one')
-    await send('two')
-    const reader = listener(binding, args)
-    const line = await read(reader)
-    expect(line).toMatchObject({ id: first.id, include_sketch: false })
-    expect(line).not.toHaveProperty('sketch_hash')
-    expect(await reader.exited).toBe(0)
-    expect((await reader.lines.next()).done).toBe(true)
-    expect(registry.board_open(binding.session)!.events.handoff().counts)
-      .toEqual({ queued: 1, unpolled: 1, received: 0, working: 0 })
+  const cmd = Bun.spawnSync([
+    process.execPath,
+    'src/cli/main.ts',
+    'whiteboard-directives',
+    '--json',
+  ])
+  expect(cmd.exitCode).toBe(0)
+  const workflow = JSON.parse(cmd.stdout.toString())
+  expect(workflow.version).toBe(1)
+  const [bin, command, flag, file, ...args] = workflow.argv.listen
+  expect([bin, command, flag, file]).toEqual([
+    'tldraw-sync',
+    'whiteboard-listen',
+    '--binding',
+    '<private-file>',
+  ])
+  const idle = listener(binding, ['--jsonl', '--once', '--timeout-ms', '250'])
+  expect(await idle.exited).toBe(2)
+  expect(idle.diagnostic()).toBe('listen_timeout\n')
+  expect((await idle.lines.next()).done).toBe(true)
+  const first = await send('one')
+  await send('two')
+  const reader = listener(binding, args)
+  const line = await read(reader)
+  expect(line).toMatchObject({ id: first.id, include_sketch: false })
+  expect(line).not.toHaveProperty('sketch_hash')
+  expect(await reader.exited).toBe(0)
+  expect((await reader.lines.next()).done).toBe(true)
+  expect(registry.board_open(binding.session)!.events.handoff().counts).toEqual({
+    queued: 1,
+    unpolled: 1,
+    received: 0,
+    working: 0,
   })
+})
 
 // Wait for a condition, not a fixed delay: the bound only limits a broken run.
 async function sockets_open(count: number) {
@@ -232,12 +332,18 @@ async function sockets_open(count: number) {
 test('wait argv without a timeout idles until one delayed event, then exits leaving the next',
   async () => {
   const cmd = Bun.spawnSync([
-    process.execPath, 'src/cli/main.ts', 'whiteboard-directives', '--json',
+    process.execPath,
+    'src/cli/main.ts',
+    'whiteboard-directives',
+    '--json',
   ])
   const workflow = JSON.parse(cmd.stdout.toString())
   const [bin, command, flag, file, ...args] = workflow.argv.wait
   expect([bin, command, flag, file]).toEqual([
-    'tldraw-sync', 'whiteboard-listen', '--binding', '<private-file>',
+    'tldraw-sync',
+    'whiteboard-listen',
+    '--binding',
+    '<private-file>',
   ])
   expect(args).toEqual(['--once', '--jsonl'])
   expect(workflow.argv.listen).toContain('--timeout-ms')
@@ -268,8 +374,12 @@ test('wait argv without a timeout idles until one delayed event, then exits leav
   expect(await reader.exited).toBe(0)
   expect(reader.diagnostic()).toBe('')
   expect((await reader.lines.next()).done).toBe(true)
-  expect(registry.board_open(binding.session)!.events.handoff().counts)
-    .toEqual({ queued: 1, unpolled: 1, received: 0, working: 0 })
+  expect(registry.board_open(binding.session)!.events.handoff().counts).toEqual({
+    queued: 1,
+    unpolled: 1,
+    received: 0,
+    working: 0,
+  })
 }, 15_000)
 
 test('a deadline needs --once and stays within 1..60000 ms', async () => {
@@ -323,6 +433,87 @@ test('idle listener stays connected without polling; help teaches the workflow',
   reader.process.kill('SIGINT')
   expect(await reader.exited).toBe(0)
   expect((await reader.lines.next()).done).toBe(true)
+})
+
+test.each([
+  [4999, 'disconnect', 'retry'],
+  [5000, 'disconnect', 'retry_after_healthy'],
+  [5000, 'bad_credit', 'invalid_frame'],
+  [0, 'deliver', 'retry_after_healthy'],
+] as const)('socket at %i ms with %s reports %s', async (age_ms, action, result) => {
+  const clock = spyOn(performance, 'now').mockReturnValue(100)
+  const controller = new AbortController()
+  const query = `?protocol=${protocol}&session=${binding.session}`
+  const endpoint = origin.replace('http:', 'ws:') + stream_path + query
+
+  try {
+    const socket = new WebSocket(endpoint, { headers: binding_headers(binding) })
+    const delivered = Promise.withResolvers<void>()
+    const run = stream_session(socket, binding, controller.signal, (_line, done) => {
+      done()
+      delivered.resolve()
+    })
+    await new Promise<void>((resolve) => socket.addEventListener('open', () => resolve()))
+    clock.mockReturnValue(100 + age_ms)
+
+    if (action === 'deliver') {
+      await send('productive connection')
+      await delivered.promise
+    }
+
+    if (action === 'bad_credit') socket.send('not a credit')
+    else socket.close()
+
+    expect(await run).toBe(result)
+  } finally {
+    controller.abort()
+    clock.mockRestore()
+  }
+})
+
+test('deleting the board terminates its live listener', async () => {
+  await send('before deletion')
+  const reader = listener()
+  await read(reader)
+  expect(registry.remove(binding.session)).toBe('removed')
+  expect(await reader.exited).toBe(1)
+  expect(reader.diagnostic()).toBe('binding_rejected\n')
+  expect((await reader.lines.next()).done).toBe(true)
+})
+
+test('protocol mismatch stops discovery before sending a credential', async () => {
+  const calls: string[] = []
+  const incompatible = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request, peer) {
+      calls.push(new URL(request.url).pathname)
+      expect(request.headers.has('authorization')).toBe(false)
+      return Response.json({
+        app: 'tldraw-sync',
+        port: peer.port,
+        pid: process.pid,
+        protocol: -1,
+        session: null,
+      })
+    },
+  })
+
+  try {
+    fs.writeFileSync(
+      path.join(root, 'server.json'),
+      JSON.stringify({
+        pid: process.pid,
+        port: incompatible.port,
+      }),
+    )
+    const reader = listener()
+    expect(await reader.exited).toBe(1)
+    expect(reader.diagnostic()).toBe('upgrade_required\n')
+    expect(calls).toEqual(['/api/status'])
+  } finally {
+    await incompatible.stop(true)
+  }
 })
 
 test('socket admission checks board, owner, bearer, origin and generation', async () => {

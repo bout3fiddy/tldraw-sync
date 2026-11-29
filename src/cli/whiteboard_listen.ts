@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { AssertionError, assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -7,10 +6,12 @@ import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/wh
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
 import { help_commands } from './help'
+import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
 import { binding_headers } from './whiteboard_scope'
 
-const attempts_max = 7
+// An idle socket is healthy too; do not reset backoff for a flapping upgrade alone.
+const healthy_open_ms = 5000
 const connect_timeout_ms = 5000
 const stdout_timeout_ms = 30_000
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -84,32 +85,17 @@ async function listen(binding: Binding, once: boolean, timeout_ms: number | null
   for (const signal of signals) process.once(signal, stop)
 
   try {
-    for (let attempt = 0; attempt < attempts_max; attempt++) {
-      if (attempt > 0) {
-        await delay(Math.min(100 * 2 ** (attempt - 1), 2000), null, { signal: controller.signal })
-      }
+    const { signal } = controller
+    const result = await listen_retry(once, signal, () => attempt_stream(binding, signal, once))
 
-      if (controller.signal.aborted) return stopped()
+    if (result === 'stopped') return stopped()
 
-      const result = await attempt_stream(binding, controller.signal, once)
-
-      if (controller.signal.aborted) return stopped()
-
-      if (result === 'one_event') {
-        assert(once, 'only a single listen ends after one event')
-        return 0
-      }
-
-      if (result !== 'retry') return fail(result)
+    if (result === 'one_event') {
+      assert(once, 'only a single listen ends after one event')
+      return 0
     }
 
-    return fail('listener_unavailable', 2)
-  } catch (error) {
-    if (!controller.signal.aborted || !(error instanceof Error) || error.name !== 'AbortError') {
-      throw error
-    }
-
-    return stopped()
+    return fail(result, result === 'listener_unavailable' ? 2 : 1)
   } finally {
     if (deadline !== null) clearTimeout(deadline)
 
@@ -156,8 +142,17 @@ async function attempt_stream(binding: Binding, signal: AbortSignal, once: boole
   return stream_session(new HostSocket(url, { headers }), binding, signal, undefined, once)
 }
 
-const close_reason = (code: number) =>
-  code === stream_detached ? 'binding_rejected' : code === stream_busy ? 'listener_busy' : 'retry'
+function close_reason(code: number): StreamResult {
+  if (code === stream_detached) return 'binding_rejected'
+
+  if (code === stream_busy) return 'listener_busy'
+
+  return code === 1002 ? 'invalid_frame' : 'retry'
+}
+
+function stdout_write(line: string, done: (error?: Error | null) => void): void {
+  process.stdout.write(line, done)
+}
 
 // One transport credit per completed stdout write. Never start a second write (even after a
 // disconnect) until the previous line has finished. Only the HTTP ack advances request state.
@@ -165,35 +160,40 @@ export function stream_session(
   socket: WebSocket,
   binding: Binding,
   signal: AbortSignal,
-  write: (line: string, done: (error?: Error | null) => void) => void = (line, done) => {
-    process.stdout.write(line, done)
-  },
+  write = stdout_write,
   once = false,
-): Promise<string> {
+): Promise<StreamResult> {
   return new Promise((resolve) => {
-    let closed: string | null = null
+    let closed: StreamResult | null = null
     let writing = false
-    const finish = (result: string) => {
-      if (closed === null || result === 'output_failed') closed = result
+    let delivered = false
+    let opened_ms: number | undefined
+    const finish = (result: StreamResult) => {
+      if (closed === null || closed === 'retry' || result === 'output_failed') closed = result
 
       if (socket.readyState < WebSocket.CLOSING) socket.close()
 
-      if (!writing) {
+      if (!writing || closed !== 'retry') {
         clearTimeout(timer)
         signal.removeEventListener('abort', stop)
-        resolve(closed)
+        const stable = opened_ms !== undefined && performance.now() - opened_ms >= healthy_open_ms
+        resolve(closed === 'retry' && (delivered || stable) ? 'retry_after_healthy' : closed)
       }
     }
     const stop = () => {
       closed = 'stopped'
-      writing = false
       clearTimeout(timer)
       timer = setTimeout(() => finish('stopped'), 500)
       socket.close()
     }
     let timer = setTimeout(() => finish('retry'), connect_timeout_ms)
     signal.addEventListener('abort', stop, { once: true })
-    socket.onopen = () => clearTimeout(timer)
+    socket.onopen = () => {
+      if (closed !== null) return
+
+      opened_ms = performance.now()
+      clearTimeout(timer)
+    }
     socket.onerror = () => finish('retry')
     socket.onclose = ({ code }) => finish(close_reason(code))
     socket.onmessage = ({ data }) => {
@@ -204,15 +204,14 @@ export function stream_session(
       if (writing || line === null) return finish('invalid_frame')
 
       writing = true
-      timer = setTimeout(() => {
-        writing = false
-        finish('output_failed')
-      }, stdout_timeout_ms)
+      timer = setTimeout(() => finish('output_failed'), stdout_timeout_ms)
       write(line, (error) => {
         clearTimeout(timer)
         writing = false
 
         if (error) return finish('output_failed')
+
+        delivered = true
 
         if (once && (closed === null || closed === 'retry')) {
           closed = 'one_event'
