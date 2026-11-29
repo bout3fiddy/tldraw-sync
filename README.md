@@ -45,6 +45,21 @@ data folder private: a board link or an ordinary host binding cannot authorize a
 For a command-running agent, `tldraw-sync whiteboard-directives --json` prints the versioned
 argument lists, including how to listen for one request with a deadline.
 
+### Daemon wake (local operator only)
+
+`whiteboard-wake enable --binding <file> --codex-thread <uuid>` reserves a linked board for one
+receiver. Run it on the Mac with `tldraw-sync`; use `whiteboard-wake status --binding <file>` to see
+its thread, oldest pending event, last confirmed handoff time and last error. A board link or
+binding alone cannot register a receiver. Close the ordinary listener and finish any exposed
+requests first.
+
+**Live delivery to a personal Codex thread is unsupported.** There is no verified isolated,
+idle-only resume mode. Registration is not delivery: the daemon does not launch Codex or fall back
+to another model. A pending request stays on the board. Only the offline test receiver demonstrates
+the reply path. Use `whiteboard-wake disable --binding <file>` to return to poll/listen. If status
+says `uncertain`, reconcile with the receiver before disabling: disable closes that request as
+failed rather than risk a second turn. Deleting or reassigning the board revokes its registration.
+
 ## Privacy
 
 The board runs on your Mac and doesn't call a model. It serves plain HTTP with no password: anyone

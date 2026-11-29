@@ -21,6 +21,8 @@ import {
   whiteboard_protocol,
   type BoardEvent,
 } from '../shared/whiteboard'
+import { wake_route } from './http_wake'
+import type { BoardWake } from './board_wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
@@ -71,6 +73,7 @@ export async function whiteboard_route(
   key: string | undefined,
   local: boolean,
   prepare?: PrepareBinding,
+  wake?: BoardWake,
 ): Promise<Response> {
   if (!key) return denied(request)
 
@@ -115,10 +118,10 @@ export async function whiteboard_route(
     return link_route(request, registry, key)
   }
 
-  return host_route(scoped)
+  return host_route(scoped, wake)
 }
 
-async function host_route(scoped: ScopedRequest) {
+async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const current = () =>
     owner !== null &&
@@ -127,6 +130,19 @@ async function host_route(scoped: ScopedRequest) {
     authorized(request, registry.credential(key, session, owner))
 
   if (owner === null || !current()) return denied(request)
+
+  if (action === 'wake' && wake && request.method === 'POST') {
+    if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
+      return denied(request)
+    }
+
+    return wake_route(request, registry, session, wake, current)
+  }
+
+  if (wake?.owns(session) && (action === 'poll' || action === 'ack')) {
+    await body_discard(request)
+    return json_error(409, 'wake_enabled', 'Disable daemon wake before consuming requests.')
+  }
 
   registry.listener_seen(session)
 
@@ -140,7 +156,7 @@ async function host_route(scoped: ScopedRequest) {
   }
 
   if (action === 'ack' && request.method === 'POST') {
-    return ack_route(request, registry, session, current)
+    return ack_route(request, registry, session, () => current() && !wake?.owns(session))
   }
 
   if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {

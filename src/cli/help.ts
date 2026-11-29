@@ -11,6 +11,7 @@ export const commands = [
   'session-create',
   'session-rename',
   'whiteboard-link',
+  'whiteboard-wake',
   'whiteboard-directives',
   'whiteboard-inspect',
   'whiteboard-attach',
@@ -44,6 +45,7 @@ Usage: tldraw-sync <command> [options]
   session-rename  Name a board
 
 Linked whiteboards (one board per host binding):
+  whiteboard-wake   Manage a private daemon wake registration (live isolation unsupported)
   whiteboard-link   Start or reopen a bound board and its stage
   whiteboard-directives  Print the versioned portable workflow and argv templates
   whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
@@ -94,6 +96,13 @@ List boards oldest first. The first one opens at / and /draw. Only the original 
 Create an empty native board. Without --name it is untitled until a person names it.`,
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
+  'whiteboard-wake': `Usage:
+       tldraw-sync whiteboard-wake enable --binding <file> --codex-thread <uuid>
+       tldraw-sync whiteboard-wake status|disable --binding <file> [--json]
+Local operator only. Enable reserves this board's requests for the daemon, not poll/listen.
+Personal-thread isolation is unsupported: no live Codex dispatch or fallback. Check status for the
+oldest pending event, last confirmed handoff time and error. An uncertain turn is never retried.
+Reconcile it with the receiver before disabling; disable closes unconfirmed work as failed.`,
   'whiteboard-directives': `Usage: tldraw-sync whiteboard-directives [--binding <file>] --json
 Read version 1 argv templates without accessing a board. A supplied binding fills the listen argv.
 Substitute remaining arguments without a shell.`,

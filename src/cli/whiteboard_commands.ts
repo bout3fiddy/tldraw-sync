@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { wake_actions, wake_thread_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { AssertionError } from '../shared/assert'
@@ -33,6 +34,8 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 
 export type BoardFlags = Partial<
   Record<
+    | 'wake_action'
+    | 'codex-thread'
     | 'protocol'
     | 'owner'
     | 'event'
@@ -80,6 +83,8 @@ export async function whiteboard(command: string, options: Options): Promise<Out
 
     const binding = binding_read(options.binding)
 
+    if (command === 'whiteboard-wake') return await wake_command(options, binding)
+
     if (command === 'whiteboard-scene' || command === 'whiteboard-edit') {
       const port = await board_port()
 
@@ -99,6 +104,73 @@ export async function whiteboard(command: string, options: Options): Promise<Out
       message: 'Check the binding path, owner and daemon version.',
     })
   }
+}
+
+async function wake_command(options: Options, binding: Binding): Promise<Outcome> {
+  const action = wake_actions.find((name) => name === options.wake_action)
+  const thread = options['codex-thread']
+
+  if (!action || (action === 'enable' ? !wake_thread_valid(thread) : thread !== undefined)) {
+    return usage('whiteboard-wake', 'Use enable with a thread UUID, status or disable.')
+  }
+
+  const port = await board_port()
+
+  if (typeof port !== 'number') return port
+
+  const route = `${whiteboard_path}wake?${board_query(binding.session)}`
+  const answer = await api_request(port, route, JSON.stringify({ action, thread }), {
+    ...binding_headers(binding),
+    'x-wake-operator': machine_headers().authorization,
+  })
+
+  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer)
+
+  const { session, enabled, receiver, oldest_pending, last_success_ms, last_error } = answer.body
+  const bound_thread = answer.body.thread
+
+  const pending = wake_pending(oldest_pending)
+
+  if (
+    session !== binding.session ||
+    typeof enabled !== 'boolean' ||
+    (enabled ? !wake_thread_valid(bound_thread) : bound_thread !== null) ||
+    (action === 'enable' && bound_thread !== thread!.toLowerCase()) ||
+    (action === 'disable' && enabled) ||
+    (receiver !== 'live_isolation_unsupported' && receiver !== 'simulated_receiver') ||
+    (last_error !== null &&
+      (typeof last_error !== 'string' || !/^[a-z_:]{1,40}$/.test(last_error))) ||
+    (last_success_ms !== null && !wake_time_valid(last_success_ms)) ||
+    pending === false
+  ) return invalid_reply()
+
+  const data = {
+    session, enabled, receiver, thread: bound_thread, oldest_pending: pending,
+    last_success_ms, last_error,
+  }
+  const capability = receiver === 'simulated_receiver'
+    ? 'Offline simulated receiver.' : 'Live Codex delivery is unsupported: isolation unavailable.'
+  const human = [
+    enabled ? `Wake enabled for thread ${bound_thread}.` : 'Wake disabled.',
+    capability,
+    `Oldest pending: ${pending ? `${pending.event} at ${pending.created_at_ms} ms` : 'none'}.`,
+    `Last confirmed handoff: ${last_success_ms === null ? 'none' : `${last_success_ms} ms`}.`,
+    `Last error: ${last_error ?? 'none'}.`,
+  ].join('\n')
+  return success('wake_registration', human, JSON.stringify(data), data)
+}
+
+const wake_time_valid = (ms: unknown): ms is number =>
+  typeof ms === 'number' && Number.isSafeInteger(ms) && ms >= 0
+
+function wake_pending(value: unknown) {
+  if (value === null) return null
+
+  const { event, created_at_ms } = (value ?? {}) as Record<string, unknown>
+
+  if (typeof event !== 'string' || !/^[0-9a-f-]{36}$/.test(event)) return false
+
+  return wake_time_valid(created_at_ms) ? { event, created_at_ms } : false
 }
 
 async function link(options: Options): Promise<Outcome> {

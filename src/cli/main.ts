@@ -29,6 +29,7 @@ const string_option = { type: 'string' } as const
 const bound = { ...options_common, binding: string_option }
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
+  'whiteboard-wake': { ...bound, 'codex-thread': string_option },
   'whiteboard-directives': bound,
   'whiteboard-inspect': selection,
   'whiteboard-attach': {
@@ -114,6 +115,7 @@ type Parsed = { options: Options; help: boolean } | { outcome: Outcome }
 
 function arguments_parse(command: Exclude<Command, 'whiteboard-listen'>, rest: string[]): Parsed {
   const help_command = `tldraw-sync ${command} --help`
+  const action = command === 'whiteboard-wake' && !rest[0]?.startsWith('-') ? rest.shift() : null
   let values: Record<string, string | boolean | undefined>
 
   try {
@@ -155,6 +157,7 @@ function arguments_parse(command: Exclude<Command, 'whiteboard-listen'>, rest: s
   }
 
   const options: Options = {
+    ...(action ? { wake_action: action } : {}),
     ...Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')),
     port,
     no_open: values['no-open'] === true,

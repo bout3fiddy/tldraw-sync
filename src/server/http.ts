@@ -56,6 +56,7 @@ import { pairing_board, pairing_option, type Pairing } from './pairing'
 
 export type ServerOptions = {
   readonly registry: BoardRegistry
+  readonly wake?: import('./board_wake').BoardWake
   readonly machine_key?: string
   readonly prepare_binding?: PrepareBinding
   readonly port: number
@@ -363,6 +364,7 @@ function board_route(
       options.machine_key,
       local,
       options.prepare_binding,
+      options.wake,
     )
     return result.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)

@@ -9,6 +9,7 @@ import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { StorageError } from './board'
+import { BoardWake } from './board_wake'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
@@ -54,6 +55,13 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
   assert(Number.isInteger(options.port), 'port is an integer')
   let registry: BoardRegistry
   let key: string
+  let wake: BoardWake
+  const on_fatal = (error: Error) => {
+    server_state_release(options.data_directory)
+    console.error(error.stack ?? error.message)
+    process.exit(1)
+  }
+
   try {
     const disk = disk_open(options.data_directory)
     registry = BoardRegistry.open({
@@ -63,16 +71,21 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
       id_create: board_id_random,
     })
     key = machine_key(disk)
+    wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
+    wake.recover()
   } catch (error) {
     if (!(error instanceof StorageError)) throw error
     return { kind: 'storage_damaged', message: error.message }
   }
 
   const pairing = pairing_create(pairing_host(), options.port)
+  let server
+
   try {
-    server_start({
+    server = server_start({
       registry,
+      wake,
       machine_key: key,
       prepare_binding: binding_archive(options.data_directory),
       port: options.port,
@@ -81,27 +94,41 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
       static_files: static_files_load(options.static_directory),
       pairing,
       tailnet_address: tailnet_discovery(),
-      on_fatal: (error) => {
-        server_state_release(options.data_directory)
-        console.error(error.stack ?? error.message)
-        process.exit(1)
-      },
+      on_fatal,
     })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+    void wake.close().catch(on_fatal)
     registry.close()
     return { kind: 'port_busy' }
   }
 
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-    process.on(signal, () => {
-      registry.close()
-      server_state_release(options.data_directory)
-      process.exit(0)
-    })
-  }
+  shutdown_install(options.data_directory, server, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
+}
+
+function shutdown_install(
+  root: string,
+  server: ReturnType<typeof server_start>,
+  wake: BoardWake,
+  registry: BoardRegistry,
+  on_fatal: (error: Error) => void,
+) {
+  let stopping = false
+  const stop = async () => {
+    if (stopping) return
+
+    stopping = true
+    await Promise.all([server.stop(true), wake.close()])
+    registry.close()
+    server_state_release(root)
+    process.exit(0)
+  }
+
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => void stop().catch(on_fatal))
+  }
 }
 
 // Retain private, immutable files across lost responses. Never recycle a pathname that an old
