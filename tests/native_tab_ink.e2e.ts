@@ -1,12 +1,14 @@
 // New Pencil ink belongs to the view where the pen touched down. Exercise the real room and
 // two independently chosen views; neither a sync push nor a redo is a new pen stroke.
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Editor } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
+import { canvas_editor } from './canvas_editor'
+import { handwriting_history } from './handwriting'
 import { board_menu } from './one_canvas'
 import {
   action_ms,
@@ -38,23 +40,15 @@ async function records(url: string): Promise<Shape[]> {
   return (await response.json()) as Shape[]
 }
 
-// Read the mounted editor context like React DevTools. Do not expose a mutable editor from
-// production or mistake an unpainted, filtered record for one that Undo actually removed.
+// A hidden stroke isn't necessarily gone from the store.
 async function stored(page: Page, id: string) {
-  return page.locator('.surface .tl-canvas').evaluate((canvas, id) => {
-    type Fiber = { return: Fiber | null; memoizedProps?: { value?: Editor } }
-    const key = Object.keys(canvas).find((key) => key.startsWith('__reactFiber$'))
-    let node = key && (Reflect.get(canvas, key) as Fiber | null)
+  const editor = await canvas_editor(page)
 
-    for (let i = 0; node && i < 100; i++, node = node.return) {
-      const editor = node.memoizedProps?.value
-
-      if (typeof editor?.getShape === 'function')
-        return editor.store.get(id as `shape:${string}`) ?? null
-    }
-
-    throw new Error('Expected the canvas inside its editor provider.')
-  }, id)
+  try {
+    return await editor.evaluate((e, id) => e.store.get(id as `shape:${string}`) ?? null, id)
+  } finally {
+    await editor.dispose()
+  }
 }
 
 async function draw_one(page: Page, url: string, y: number, previous: Shape[]) {
@@ -107,11 +101,15 @@ test('the creation hook keeps every active condition', () => {
   uninstall()
 })
 
-async function board_start(root: string) {
-  const made = spawnSync(process.env.BUN ?? 'bun', ['tests/fixtures/native_views.ts', root], {
-    encoding: 'utf8',
-    timeout: 10_000,
-  })
+async function board_start(root: string, sheet = 'seasons') {
+  const made = spawnSync(
+    process.env.BUN ?? 'bun',
+    ['tests/fixtures/native_views.ts', root, sheet],
+    {
+      encoding: 'utf8',
+      timeout: 10_000,
+    },
+  )
   expect(made.status, made.stderr).toBe(0)
   const { session } = JSON.parse(made.stdout)
   await start_disposable(root)
@@ -131,6 +129,36 @@ async function open_drawing(page: Page, url: string) {
 }
 
 test.use({ viewport: ipad_portrait, hasTouch: true })
+
+for (const mode of ['active tab', 'no tabs', 'missed pen-up'] as const) {
+  test(`finger Undo walks uninterrupted handwriting: ${mode}`, async ({ browser, page: peer }) => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'handwriting-'))
+    const root = path.join(parent, 'board')
+
+    // Also exercise the pinned SDK's iOS branch, which does not unpack coalesced pen moves.
+    const page = await browser.newPage({ ...devices['iPad (gen 7)'], viewport: ipad_portrait })
+
+    try {
+      const { scene, draw } = await board_start(root, mode === 'no tabs' ? 'ink-plain' : 'seasons')
+
+      for (const client of [page, peer]) {
+        await client.goto(draw)
+        await expect(client.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        )
+      }
+
+      await handwriting_history(page, peer, scene, mode)
+    } finally {
+      await page.close()
+
+      if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
+
+      fs.rmSync(parent, { recursive: true, force: true })
+    }
+  })
+}
 
 test('one finger tap removes one stroke, not the selection or the view', async ({
   browser,

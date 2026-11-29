@@ -56,6 +56,10 @@ export function ToolStrip() {
         aria-label="Drawing tools"
         data-tool={tool}
         onPointerDown={(event) => event.stopPropagation()}
+
+        // The editor cancels edge touches (including taps on SVG children of buttons).
+        // Leave strip touches to the browser: one click on release, never one on pen-up too.
+        onTouchStartCapture={(event) => event.stopPropagation()}
       >
         <StripButton
           label="Pen"

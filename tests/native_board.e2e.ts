@@ -12,6 +12,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { canvas_editor } from './canvas_editor'
 import { marker_write } from './native_marker'
 import { action_ms, board_linked, chat_send, navigation_ms, step } from './whiteboard_board'
 
@@ -80,6 +81,53 @@ const arrow: PenPoint[] = [
   { x: 540, y: 640, force: 0.5 },
   { x: 512, y: 668, force: 0.4 },
 ]
+
+test('one finger tap undoes an agent move of two pen strokes together', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage, origin, session, root, bound }) => {
+    await pen(ipad, rough_box)
+    await pen(ipad, arrow)
+    const drawing = () => shapes(origin, session)
+    await expect
+      .poll(async () => (await drawing()).map((s) => s.props.isComplete))
+      .toEqual([true, true])
+    const before = await drawing()
+    const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
+    const moved = before.map((s) => ({ ...s, x: s.x + 100 }))
+    const file = path.join(root, 'move-pair.json')
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        base_sequence: scene.base_sequence,
+        adds: [],
+        deletes: [],
+        updates: moved.map((record) => ({ record, base_hash: scene.hashes[record.id] })),
+      }),
+    )
+    expect(bound('edit', '--file', file).code).toBe('edit_written')
+    const check = async (expected: Shape[]) => {
+      await expect.poll(drawing).toEqual(expected)
+
+      for (const client of [ipad, stage]) {
+        const editor = await canvas_editor(client)
+
+        try {
+          for (const shape of expected) {
+            await expect
+              .poll(() => editor.evaluate((e, id) => e.getShape(id), shape.id as `shape:${string}`))
+              .toEqual(shape)
+          }
+        } finally {
+          await editor.dispose()
+        }
+      }
+    }
+    await check(moved)
+    await ipad.getByRole('button', { name: 'Undo', exact: true }).tap()
+    await check(before)
+    await ipad.getByRole('button', { name: 'Redo', exact: true }).tap()
+    await check(moved)
+  })
+})
 
 test('two finger taps undo two edits while the board answer is delayed', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, origin, session, root, bound }) => {

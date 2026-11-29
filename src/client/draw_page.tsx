@@ -11,6 +11,7 @@ import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
+import { pencil_contact_install } from './pencil_contact'
 import { Surface } from './surface'
 import { camera_fit } from './surface_fit'
 import { pen_ink_set, ToolStrip } from './tool_strip'
@@ -128,6 +129,7 @@ function use_draw_mount(
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
       editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
       const revert = revert_request(session)
+      const unlisten = pencil_contact_install(editor)
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show)
 
@@ -136,6 +138,7 @@ function use_draw_mount(
       return () => {
         uninstall()
         unscope()
+        unlisten()
         editor_set(null)
       }
     },
