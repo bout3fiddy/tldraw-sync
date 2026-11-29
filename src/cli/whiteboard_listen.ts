@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { AssertionError } from '../shared/assert'
+import { AssertionError, assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { request_line, stream_busy, stream_detached, stream_path } from '../shared/request_stream'
 import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
@@ -44,11 +44,15 @@ export async function listen_main(args: string[]): Promise<number> {
 
   if (!values.jsonl || !values.binding) return fail('usage_error')
 
+  // --once alone waits on a healthy connection for exactly one event. A deadline needs --once.
+  const once = values.once === true
   const timeout = values['timeout-ms']
-  const timeout_ms = Number(timeout)
+  let timeout_ms: number | null = null
 
-  if (values.once || timeout !== undefined) {
-    if (!values.once || !timeout || !/^[1-9][0-9]{0,4}$/.test(timeout) || timeout_ms > 60000) {
+  if (timeout !== undefined) {
+    timeout_ms = Number(timeout)
+
+    if (!once || !/^[1-9][0-9]{0,4}$/.test(timeout) || timeout_ms > 60000) {
       return fail('usage_error')
     }
   }
@@ -63,10 +67,12 @@ export async function listen_main(args: string[]): Promise<number> {
     return fail('invalid_binding')
   }
 
-  return listen(binding, values.once ? timeout_ms : null)
+  return listen(binding, once, timeout_ms)
 }
 
-async function listen(binding: Binding, timeout_ms: number | null) {
+async function listen(binding: Binding, once: boolean, timeout_ms: number | null) {
+  assert(once || timeout_ms === null, 'only a single listen has a deadline')
+  assert(timeout_ms === null || (timeout_ms >= 1 && timeout_ms <= 60000), 'a deadline is bounded')
   const controller = new AbortController()
   const deadline =
     timeout_ms === null ? null : setTimeout(() => controller.abort('deadline'), timeout_ms)
@@ -85,11 +91,14 @@ async function listen(binding: Binding, timeout_ms: number | null) {
 
       if (controller.signal.aborted) return stopped()
 
-      const result = await attempt_stream(binding, controller.signal, timeout_ms !== null)
+      const result = await attempt_stream(binding, controller.signal, once)
 
       if (controller.signal.aborted) return stopped()
 
-      if (result === 'one_event') return 0
+      if (result === 'one_event') {
+        assert(once, 'only a single listen ends after one event')
+        return 0
+      }
 
       if (result !== 'retry') return fail(result)
     }

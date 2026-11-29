@@ -1,6 +1,7 @@
 // The commands. Each one returns a single outcome; printing it is the caller's job.
 
 import fs from 'node:fs'
+import { isIPv4 } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
@@ -221,21 +222,42 @@ export function not_running(found: Found): Outcome {
     { action: 'run', command: command_start }, exit_codes.not_running)
 }
 
-export async function status(options: Options): Promise<Outcome> {
-  const found = await session_find(options.session)
+// The selected board's draw page on this Mac's Tailscale address: same port and path, no query
+// or fragment, so it can never carry a credential. Null when Tailscale is not active.
+export function draw_url_tailnet(draw_url: string, address: string | null): string | null {
+  if (address === null) return null
+
+  assert(isIPv4(address), "a tailnet address is this machine's IPv4")
+  const url = new URL(draw_url)
+  assert(url.protocol === 'http:', 'a draw page is plain HTTP')
+  assert(url.search === '' && url.hash === '', 'a draw page address carries no credential')
+  url.hostname = address
+  assert(url.pathname === new URL(draw_url).pathname, 'the same board is drawn on')
+  return url.href
+}
+
+// Discovery runs beside the board lookup and is bounded by its own status probe timeout. Only
+// the command line asks; the browser's status polling never waits for it.
+export async function status(
+  options: Options,
+  tailnet_address: () => Promise<string | null>,
+): Promise<Outcome> {
+  const [found, address] = await Promise.all([session_find(options.session), tailnet_address()])
   if ('kind' in found) return found
   const board = found.status
+  const tailnet_draw_url = draw_url_tailnet(board.draw_url, address)
   const name = board.session_name === null ? 'untitled' : `“${board.session_name}”`
   const human = [
     `The board is running on port ${board.port} (pid ${board.pid}).`,
     `  Board     ${board.session} (${name})`,
     `  Draw      ${board.draw_url}  ${board.pen_connected ? 'iPad connected' : 'no iPad'}`,
+    ...(tailnet_draw_url === null ? [] : [`  Tailnet   ${tailnet_draw_url}`]),
     `  Present   ${board.stage_url}  ${board.stage_connected ? 'open' : 'not open'}`,
     `  Drawing   ${board.shapes_count} ${board.shapes_count === 1 ? 'shape' : 'shapes'}`,
     `  Agent edits    Revision ${board.agent_revision}`,
   ].join('\n')
   const { app: _, ...data } = board
-  return success('running', human, board.draw_url, data)
+  return success('running', human, board.draw_url, { ...data, tailnet_draw_url })
 }
 
 export async function stop(): Promise<Outcome> {

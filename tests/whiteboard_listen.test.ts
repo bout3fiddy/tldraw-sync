@@ -220,6 +220,73 @@ test('portable listen argv times out idle or emits one words-only line without m
       .toEqual({ queued: 1, unpolled: 1, received: 0, working: 0 })
   })
 
+// Wait for a condition, not a fixed delay: the bound only limits a broken run.
+async function sockets_open(count: number) {
+  for (let tries = 0; tries < 500 && server.pendingWebSockets !== count; tries++) {
+    await Bun.sleep(10)
+  }
+
+  expect(server.pendingWebSockets).toBe(count)
+}
+
+test('wait argv without a timeout idles until one delayed event, then exits leaving the next',
+  async () => {
+  const cmd = Bun.spawnSync([
+    process.execPath, 'src/cli/main.ts', 'whiteboard-directives', '--json',
+  ])
+  const workflow = JSON.parse(cmd.stdout.toString())
+  const [bin, command, flag, file, ...args] = workflow.argv.wait
+  expect([bin, command, flag, file]).toEqual([
+    'tldraw-sync', 'whiteboard-listen', '--binding', '<private-file>',
+  ])
+  expect(args).toEqual(['--once', '--jsonl'])
+  expect(workflow.argv.listen).toContain('--timeout-ms')
+  expect(workflow.instructions.join('\n')).toContain('without a loop or timeout')
+
+  // Cancellation of an idle single listen is clean: exit 0, no line, no diagnostic.
+  const cancelled = listener(binding, args)
+  await sockets_open(1)
+  cancelled.process.kill('SIGTERM')
+  expect(await cancelled.exited).toBe(0)
+  expect(cancelled.diagnostic()).toBe('')
+  expect((await cancelled.lines.next()).done).toBe(true)
+  await sockets_open(0)
+
+  const reader = listener(binding, args)
+  await sockets_open(1)
+
+  // Useful work is the idle window: help must teach the no-loop wait.
+  const help = Bun.spawnSync([process.execPath, 'src/cli/main.ts', 'whiteboard-listen', '--help'])
+  expect(help.stdout.toString()).toContain('For exactly one event without a loop add --once')
+  expect(reader.process.exitCode).toBeNull()
+  expect(server.pendingWebSockets).toBe(1)
+
+  const delayed = await send('delayed')
+  await send('next')
+  const line = await read(reader)
+  expect(line).toMatchObject({ id: delayed.id, text: 'delayed', state: 'queued' })
+  expect(await reader.exited).toBe(0)
+  expect(reader.diagnostic()).toBe('')
+  expect((await reader.lines.next()).done).toBe(true)
+  expect(registry.board_open(binding.session)!.events.handoff().counts)
+    .toEqual({ queued: 1, unpolled: 1, received: 0, working: 0 })
+}, 15_000)
+
+test('a deadline needs --once and stays within 1..60000 ms', async () => {
+  for (const flags of [
+    ['--jsonl', '--timeout-ms', '250'],
+    ['--jsonl', '--once', '--timeout-ms', '0'],
+    ['--jsonl', '--once', '--timeout-ms', '60001'],
+    ['--jsonl', '--once', '--timeout-ms', ''],
+    ['--once'],
+  ]) {
+    const reader = listener(binding, flags)
+    expect(await reader.exited).toBe(1)
+    expect(reader.diagnostic()).toBe('usage_error\n')
+    expect((await reader.lines.next()).done).toBe(true)
+  }
+})
+
 test('idle listener stays connected without polling; help teaches the workflow', async () => {
   await send('leave unresolved')
   const reader = listener()

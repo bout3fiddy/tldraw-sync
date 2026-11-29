@@ -49,7 +49,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
   whiteboard-attach   Attach this host to the inspected board without moving any content
   whiteboard-poll   Read outstanding durable requests once
-  whiteboard-listen Stream outstanding and new requests to a host as JSON Lines
+  whiteboard-listen Stream requests as JSON Lines, or wait for exactly one with --once
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
@@ -85,7 +85,9 @@ Save the current drawing. If its PNG is stale, the Mac stage must render it; --n
 opening that page automatically. JSON reports path, session, document_hash and bytes_count.
 An empty board returns board_empty. A missing stage returns stage_closed with --no-open.`,
   status: `Usage: tldraw-sync status [--session <id>] [--json | --quiet]
-Report addresses, connections, shape count, document hash, link status and agent revision.`,
+Report addresses, connections, shape count, document hash, link status and agent revision.
+When Tailscale is active, also the same board's draw page on this Mac's tailnet address
+(JSON tailnet_draw_url, otherwise null).`,
   'session-list': `Usage: tldraw-sync session-list [--json | --quiet]
 List boards oldest first. The first one opens at / and /draw. Only the original board is default.`,
   'session-create': `Usage: tldraw-sync session-create [--name <name>] [--json | --quiet]
@@ -124,7 +126,9 @@ Verify the session before switching pih to the new binding. Do not reuse queued 
 Read outstanding requests once, including received or working requests. Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
-For one event add --once --timeout-ms <1..60000>. Timeout exits 2 with listen_timeout, no ACK.
+For exactly one event without a loop add --once: it waits while idle, prints one line, then exits 0.
+Add --timeout-ms <1..60000> to bound that wait. Timeout exits 2 with listen_timeout, no ACK.
+A single listen never asks for a second event; the next one stays queued for the next listen.
 Keep one listener per board. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
 include_sketch, and sketch_hash only for shared sketches. No stdout while idle.

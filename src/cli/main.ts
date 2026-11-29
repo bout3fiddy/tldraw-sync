@@ -12,6 +12,7 @@ import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
 import { session_create, session_list, session_rename } from './session_commands'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
+import { tailnet_discovery } from '../server/tailnet'
 import { board_name_length_max } from '../shared/constants'
 import package_json from '../../package.json'
 
@@ -174,7 +175,7 @@ function command_run(command: Command, options: Options): Promise<Outcome> {
 
   if (command === 'fetch') return fetch_drawing(options)
 
-  if (command === 'status') return status(options)
+  if (command === 'status') return status(options, tailnet_discovery())
 
   if (command === 'session-list') return session_list()
 
