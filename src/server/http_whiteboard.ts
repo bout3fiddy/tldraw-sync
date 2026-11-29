@@ -3,6 +3,8 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import { crop_base64_max } from '../shared/chat_crop'
+import { crop_decode } from './crop_images'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { chat_item, type ChatResponse } from '../shared/board_chat'
@@ -51,6 +53,7 @@ export function event_public(event: BoardEvent) {
     ...(request_id === undefined ? {} : { request_id }),
     ...(text === undefined ? {} : { text }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
+    ...(event.crop && { crop: event.crop }),
     ...(event.selection && { selection: event.selection, selected_shapes: event.selected_shapes }),
   }
   assert(!('message' in shown) && !('answer_seq' in shown), 'a host sees only the request')
@@ -125,6 +128,31 @@ export async function whiteboard_route(
   return host_route(scoped, wake)
 }
 
+function crop_route({ registry, session, url, request }: ScopedRequest) {
+  if (url.searchParams.get('session') !== session) return denied(request)
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const board = lookup.board
+  assert(url.searchParams.get('session') === board.session, 'read only the addressed board')
+  const image = board.events.crop_image(url.searchParams.get('event') ?? '')
+
+  if (!image) return json_error(404, 'no_crop', 'No active delivered crop for this event.')
+
+  assert(image.ref.session === board.session, 'pixels cannot cross board scope')
+  return new Response(image.bytes, {
+    headers: {
+      'content-type': 'image/png',
+      'cache-control': 'no-store',
+      'x-crop-sha256': image.ref.sha256,
+      'content-length': String(image.bytes.length),
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const current = () =>
@@ -134,6 +162,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     authorized(request, registry.credential(key, session, owner))
 
   if (owner === null || !current()) return denied(request)
+
+  if (action === 'crop' && request.method === 'GET') return crop_route(scoped)
 
   if (action === 'say') {
     if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
@@ -175,6 +205,15 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     if (lookup.kind !== 'board') return lookup_error(lookup)
 
     assert(lookup.board.session === session, 'a host never crosses an owner boundary')
+
+    if (
+      action === 'poll' &&
+      request.headers.get('x-board-crops') !== '1' &&
+      lookup.board.events.outstanding().some((event) => event.crop)
+    ) {
+      return json_error(409, 'upgrade_required', 'Update the host to receive cropped images.')
+    }
+
     return action === 'poll'
       ? poll_route(url, lookup.board, owner)
       : native_scene_route(lookup.board)
@@ -200,7 +239,9 @@ type ScopedRequest = {
 // granted. Null is any other route, for the host's credentials to decide.
 function visitor_route(visit: ScopedRequest): Response | Promise<Response> | null {
   const { request, url, registry, session, owner, action } = visit
-  const notifying = (action === 'event/v2' || action === 'event') && request.method === 'POST'
+  const crop = action === 'event/crop'
+  const posting = request.method === 'POST'
+  const notifying = posting && (crop || action === 'event/v2' || action === 'event')
   const reading = action === 'chat' && request.method === 'GET'
   const reverting = action === native_route_revert && request.method === 'POST'
 
@@ -214,7 +255,13 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   assert(registry.find(session) !== null, 'only a listed board is visited')
 
   // Rechecked after each await: a board unlinked meanwhile takes nothing more.
-  const current = () => registry.owner(session) !== null
+  const current = () => registry.owner(session) === owner
+
+  if (notifying && crop) {
+    const term = registry.credential(visit.key, session, owner)
+    const same_term = () => current() && registry.credential(visit.key, session, owner) === term
+    return crop_submit_route(request, registry, session, same_term)
+  }
 
   if (notifying) return event_route(request, registry, session, current)
 
@@ -320,10 +367,62 @@ async function event_route(
   return event_submit(body.value as Record<string, unknown> | null, lookup.board, registry)
 }
 
+// One enlarged body at a time across every visiting board. Legacy sends keep their 16 KiB cap.
+let crop_uploading = false
+
+async function crop_submit_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
+  if (crop_uploading) {
+    await body_discard(request)
+    return json_error(429, 'crop_busy', 'Another crop is arriving. Try again.')
+  }
+
+  crop_uploading = true
+
+  try {
+    const body = await body_read(request, crop_base64_max + request_size_bytes_max + 256)
+
+    if (!body.ok) return body.response
+
+    if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+
+    if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) return invalid()
+
+    const { crop, ...fields } = body.value as Record<string, unknown>
+    const strings = ['kind', 'request_id', 'text']
+
+    if (
+      fields.include_sketch !== false ||
+      Object.entries(fields).some(
+        ([k, v]) => k !== 'include_sketch' && (!strings.includes(k) || typeof v !== 'string'),
+      ) ||
+      Buffer.byteLength(JSON.stringify(fields)) > request_size_bytes_max
+    )
+      return invalid()
+
+    const decoded = crop_decode(crop, session)
+
+    if (!decoded) return json_error(400, 'invalid_crop', 'Attach a valid bounded PNG crop.')
+
+    const lookup = registry.board(session)
+
+    if (lookup.kind !== 'board') return lookup_error(lookup)
+
+    return event_submit(fields, lookup.board, registry, decoded)
+  } finally {
+    crop_uploading = false
+  }
+}
+
 function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
   registry: BoardRegistry,
+  crop?: NonNullable<ReturnType<typeof crop_decode>>,
 ) {
   const session = board.session
   const hash = value?.sketch_hash
@@ -365,17 +464,18 @@ function event_submit(
     return invalid()
   }
 
-  if (!sketch && !selection && (typeof text !== 'string' || text.trim() === '')) {
+  if (!sketch && !selection && !crop && (typeof text !== 'string' || text.trim() === '')) {
     return json_error(400, 'text_required', 'Write a message, or attach a selection.')
   }
 
   const fields_sent = {
     request_id,
+    crop: crop?.ref,
     selection,
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
-  const event = board.queue_event(sketch ? (hash as string) : null, fields_sent)
+  const event = board.queue_event(sketch ? (hash as string) : null, fields_sent, crop?.png)
 
   if (typeof event !== 'string') registry.request_committed(session)
 
@@ -389,6 +489,8 @@ function event_response(
   request_id: string,
   text: unknown,
 ) {
+  if (event === 'crop_full') return json_error(409, event, 'Finish pending crops and retry.')
+
   if (event === 'stale_selection') {
     return json_error(409, event, 'Selected shapes changed or disappeared. Remove and reattach.')
   }

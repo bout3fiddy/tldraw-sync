@@ -20,6 +20,7 @@ export class RequestListener {
     private session: string,
     private owner: string,
     private current: () => boolean,
+    private crops: boolean,
   ) {}
 
   static admit(request: Request, registry: BoardRegistry, key: string | undefined, local: boolean) {
@@ -42,7 +43,13 @@ export class RequestListener {
 
     const current = () =>
       registry.owner(session) === owner && registry.credential(key, session, owner) === term
-    return new RequestListener(registry, session, owner, current)
+    return new RequestListener(
+      registry,
+      session,
+      owner,
+      current,
+      request.headers.get('x-board-crops') === '1',
+    )
   }
 
   open(peer: Peer): void {
@@ -84,6 +91,11 @@ export class RequestListener {
       if (room.kind !== 'board') return this.stop(peer, 1013)
 
       assert(room.board.session === this.session, 'no listener can cross boards')
+
+      if (!this.crops && room.board.events.outstanding().some((e) => e.crop)) {
+        return this.stop(peer, 1002)
+      }
+
       const event = room.board.events.stream_next(this.seen)
 
       if (!event) return

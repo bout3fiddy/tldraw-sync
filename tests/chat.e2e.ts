@@ -13,6 +13,7 @@ import { at_rest } from './one_canvas'
 import {
   action_ms,
   select_stroke,
+  attach_shapes,
   selection_button,
   answers,
   board_linked,
@@ -128,18 +129,26 @@ async function sends({ ipad, bound, cli, session }: Linked) {
   await stroke(ipad, { x: 320, y: 420 }, { x: 25, y: -10 })
   await expect(ink).toHaveCount(2)
   await chat_open(ipad)
-  await expect(selection_button(ipad)).toBeDisabled()
+  await selection_button(ipad).tap()
+  await expect(ipad.getByRole('menuitem', { name: /Select shapes/ })).toBeDisabled()
+  await ipad.keyboard.press('Escape')
   await sketch_open(ipad)
   await select_stroke(ipad)
   await chat_open(ipad)
   const attach = selection_button(ipad)
-  await attach.click()
-  await expect(attach).toHaveText('Remove attachment · 1 shape')
-  await attach.click()
+  await attach_shapes(ipad)
+  await field(ipad).fill('Keep these words.')
+  await attach.tap()
+  const remove = ipad.getByRole('button', { name: 'Remove attachment', exact: true })
+  const r = (await remove.boundingBox())!
+  await remove.tap()
+  await expect(field(ipad)).toBeFocused()
+  await ipad.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2)
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
-  await attach.click()
+  await expect(field(ipad)).toHaveValue('Keep these words.')
+  await attach_shapes(ipad)
   await ipad.reload()
-  await expect(attach).toHaveText('Remove attachment · 1 shape')
+  await expect(attach).toHaveAccessibleName('Inspect attachment: 1 selected shape')
   const drawn = event_posted(ipad)
   await chat_send(ipad, 'Tidy this up.', true)
   expect((await drawn).postDataJSON()).toMatchObject({
@@ -384,7 +393,7 @@ async function unreached({ ipad, bound }: Linked) {
   await draw(ipad)
   await select_stroke(ipad)
   await chat_open(ipad)
-  await selection_button(ipad).click()
+  await attach_shapes(ipad)
   const original = event_posted(ipad)
   await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), { times: 1 })
   await field(ipad).fill(words)

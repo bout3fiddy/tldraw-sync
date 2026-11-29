@@ -37,7 +37,9 @@ try {
 
   const session = linked.session.id
 
-  if (process.argv[3] === '--unmarked') {
+  const crop_fixture = process.argv[3] === '--crop'
+
+  if (process.argv[3] === '--unmarked' || crop_fixture) {
     const owner = 'native-views-test'
     binding_install(path.join(root, 'old.binding'), {
       owner,
@@ -51,6 +53,22 @@ try {
 
   if (answer?.form === 'drawing') {
     Object.assign(drawing, { controls: answer.controls, elements: answer.elements })
+  }
+
+  if (crop_fixture) {
+    drawing.elements = [
+      { id: 'wall', type: 'geo', x: 200, y: 200, w: 280, h: 100, color: 'red', fill: 'solid' },
+      { id: 'snow', type: 'geo', x: 260, y: 190, w: 40, h: 160, color: 'blue', fill: 'solid' },
+      { id: 'garden', type: 'geo', x: 560, y: 200, w: 80, h: 100, color: 'green', fill: 'solid' },
+      ...Array.from({ length: 48 }, (_, i) => ({
+        type: 'geo',
+        id: `brick${i}`,
+        x: 220 + (i % 12) * 16,
+        y: 212 + Math.floor(i / 12) * 16,
+        w: 7,
+        h: 7,
+      })),
+    ]
   }
 
   const parsed = scene_parse(drawing)
@@ -108,7 +126,7 @@ try {
     }),
   )
 
-  if (process.argv[3] !== '--unmarked') {
+  if (process.argv[3] !== '--unmarked' && !crop_fixture) {
     disk.write_atomic('native.generation', Buffer.from(`n1-${randomBytes(16).toString('hex')}`))
   }
 

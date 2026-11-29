@@ -1,0 +1,119 @@
+import { createHash } from 'node:crypto'
+import { crc32, inflateSync } from 'node:zlib'
+import { assert } from '../shared/assert'
+import { crop_bytes_max, crop_draft_valid, type CropRef } from '../shared/chat_crop'
+import { event_state_terminal, type BoardEvent } from '../shared/whiteboard'
+import { StorageError } from './storage'
+
+// Accept the browser canvas encoder's noninterlaced 8-bit RGB(A) PNG, not arbitrary images.
+export function crop_decode(value: unknown, session: string) {
+  if (!crop_draft_valid(value, session)) return null
+
+  const bytes = Buffer.from(value.png, 'base64')
+  const { width, height } = value
+
+  if (
+    bytes.toString('base64') !== value.png ||
+    bytes.length < 57 ||
+    bytes.readBigUInt64BE() !== 0x89504e470d0a1a0an ||
+    bytes.readUInt32BE(8) !== 13 ||
+    bytes.toString('ascii', 12, 16) !== 'IHDR' ||
+    bytes.readUInt32BE(16) !== width ||
+    bytes.readUInt32BE(20) !== height ||
+    bytes[24] !== 8 ||
+    ![2, 6].includes(bytes[25]!) ||
+    bytes.readUIntBE(26, 3) !== 0
+  )
+    return null
+
+  const parts: Buffer[] = []
+  let end = false
+
+  for (let at = 8, n = 0; at < bytes.length && n < 1024; n++) {
+    if (bytes.length - at < 12) return null
+
+    const length = bytes.readUInt32BE(at)
+    const tail = at + 8 + length
+
+    if (tail + 4 > bytes.length) return null
+
+    const type = bytes.toString('latin1', at + 4, at + 8)
+
+    if (crc32(bytes.subarray(at + 4, tail)) !== bytes.readUInt32BE(tail)) return null
+
+    if (type === 'IDAT') parts.push(bytes.subarray(at + 8, tail))
+    else if (type === 'IEND') {
+      if (length !== 0 || tail + 4 !== bytes.length) return null
+
+      end = true
+    } else if (!(at === 8 && type === 'IHDR') && !['pHYs', 'sRGB', 'gAMA', 'cHRM'].includes(type)) {
+      return null
+    }
+
+    at = tail + 4
+  }
+
+  if (!end || parts.length === 0) return null
+
+  const stride = width * (bytes[25] === 2 ? 3 : 4) + 1
+
+  try {
+    const raw = inflateSync(Buffer.concat(parts), { maxOutputLength: stride * height })
+
+    if (raw.length !== stride * height) return null
+
+    for (let row = 0; row < height; row++) if (raw[row * stride]! > 4) return null
+  } catch {
+    return null
+  }
+
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const ref: CropRef = { session, width, height, bytes: bytes.length, sha256 }
+  assert(ref.bytes <= crop_bytes_max, 'only a bounded payload follows a crop reference')
+  return { ref, png: value.png }
+}
+
+export type CropImages = ReadonlyMap<string, string>
+
+// Under the existing 6 MiB journal ceiling, reserve 5 MiB for all notes, records and ACKs.
+export const crop_log_max = 1024 * 1024
+export const crop_log_size = (images: CropImages) =>
+  Array.from(images.values()).reduce((total, png) => total + png.length, 0)
+
+export function crop_images_read(value: unknown, events: BoardEvent[]): CropImages {
+  const saved = value === undefined ? {} : value
+  const images = new Map<string, string>()
+  let total = 0
+
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+    throw new StorageError('Invalid crop archive.')
+  }
+
+  for (const { id, crop, state } of events) {
+    if (!crop || event_state_terminal(state)) continue
+
+    const png = (saved as Record<string, unknown>)[id]
+
+    if (typeof png !== 'string' || (total += png.length) > crop_log_max) {
+      throw new StorageError('Missing or damaged crop image.')
+    }
+
+    const read = crop_decode(
+      { session: crop.session, width: crop.width, height: crop.height, png },
+      crop.session,
+    )
+
+    if (read?.ref.sha256 !== crop.sha256 || read.ref.bytes !== crop.bytes) {
+      throw new StorageError('Missing or damaged crop image.')
+    }
+
+    images.set(id, read.png)
+  }
+
+  if (images.size !== Object.keys(saved).length || crop_log_size(images) > crop_log_max) {
+    throw new StorageError('Unexpected crop data in journal.')
+  }
+
+  assert(images.size <= events.length, 'only an event owns pixels')
+  return images
+}

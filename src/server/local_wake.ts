@@ -1,7 +1,7 @@
 import { Socket } from 'node:net'
 import { assert } from '../shared/assert'
 import { selection_delivery_valid } from '../shared/chat_selection'
-import { reply_text_valid, type BoardEvent } from '../shared/whiteboard'
+import { event_request_complete, reply_text_valid, type BoardEvent } from '../shared/whiteboard'
 import { receiver_endpoint } from './receiver_endpoint'
 
 export const wake_frame_bytes_max = 32 * 1024
@@ -20,10 +20,13 @@ export function wake_frame(session: string, event: BoardEvent) {
     selection_delivery_valid(selection, selected_shapes, include_sketch, session),
     'only the exact attached shape records may leave the board',
   )
+  assert(event_request_complete(event), 'the attached content is complete')
+  assert(!event.crop || event.crop.session === session, 'the image belongs to this board')
   const sketch_hash = include_sketch ? event.sketch_hash : undefined
   const frame =
     JSON.stringify({
-      version: 1,
+      version: event.crop ? 2 : 1,
+      crop: event.crop,
       session,
       id,
       kind,

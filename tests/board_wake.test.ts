@@ -271,6 +271,39 @@ test('production daemon restarts and the documented receiver answers once', asyn
   expect(await cli('disable')).toMatchObject({ enabled: false, receiver: null })
 }, 20000)
 
+test('receiver acknowledges a crop reference without claiming pixel access', async () => {
+  await linked('real')
+  example = Bun.spawn([process.execPath, 'src/cli/example_receiver.ts', receiver], {
+    env: environment(),
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+  expect(new TextDecoder().decode((await example.stdout.getReader().read()).value)).toBe(
+    'Receiver ready.\n',
+  )
+  expect(await cli('enable')).toMatchObject({ enabled: true })
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNYw6sL' +
+    'AAJPAOd8TmylAAAAAElFTkSuQmCC'
+  const body = {
+    kind: 'sketch_notify',
+    include_sketch: false,
+    request_id,
+    crop: { session: binding.session, width: 1, height: 1, png },
+  }
+  expect((await api(route('event/crop'), body, fence)).status).toBe(200)
+  await checkpoint((r) => r.last_success_ms !== null)
+  const chat = (await api(route('chat'))).body
+  expect(chat.items).toMatchObject([
+    {
+      cropped: true,
+      state: 'updated',
+      reply: 'Received a cropped image reference, not the whole sketch.',
+    },
+  ])
+  expect(JSON.stringify(chat).includes(png)).toBe(false)
+})
+
 test('standalone say survives a crash without waking a receiver', async () => {
   await linked()
   expect((await control('enable')).status).toBe(200)

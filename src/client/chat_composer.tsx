@@ -1,11 +1,11 @@
-// The attachment is opt-in. The same button removes it, without taking room from the field.
+// A single attachment slot stays beside the field, never over its text.
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
 import type { KeyboardEvent } from 'react'
-import { useValue } from 'tldraw'
+import { ChatAttachment } from './chat_attachment'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
-import { icon_boards, icon_send } from './icons'
+import { icon_send } from './icons'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -47,8 +47,8 @@ export function ChatComposer(props: ChatProps) {
           data-ready={ready}
           onKeyDown={(event) => event.stopPropagation()}
         >
-          <AttachSelection {...props} />
           <div className="chat__plate">
+            <ChatAttachment {...props} />
             <span className="chat__field-box">
               <span className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
               <textarea
@@ -84,38 +84,6 @@ export function ChatComposer(props: ChatProps) {
         )}
       </div>
     </div>
-  )
-}
-
-function AttachSelection({ composer, composer_props, role }: ChatProps) {
-  const { editor } = composer_props
-  const count = useValue('selection size', () => editor?.getSelectedShapeIds().length ?? 0, [
-    editor,
-  ])
-  const on = composer.selection !== undefined
-  const size = composer.selection?.ids.length ?? count
-  const shapes = `${size} ${size === 1 ? 'shape' : 'shapes'}`
-  const possible = editor && composer_props.linked && !composer.pending && composer.readable
-  const label = on
-    ? `Remove attachment · ${shapes}`
-    : count
-      ? `Attach selection · ${shapes}`
-      : 'Select shapes to attach'
-
-  if (role !== 'draw' && !on) return null
-
-  return (
-    <button
-      type="button"
-      className="chat__add"
-      aria-pressed={on}
-      aria-label={label}
-      title={label}
-      disabled={!possible || composer.busy || (!on && !count)}
-      onClick={composer.attach}
-    >
-      {icon_boards} {label}
-    </button>
   )
 }
 

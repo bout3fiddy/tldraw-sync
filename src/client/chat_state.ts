@@ -16,7 +16,6 @@ import {
   send_event,
   send_prepare,
   SendError,
-  selection_capture,
   type Draft,
   type DraftStores,
   type Outcome,
@@ -181,7 +180,7 @@ function draft_initial(session: string): { draft: Draft; readable: boolean } {
   try {
     const draft = draft_load(session, stores)
     const moved = draft.pending !== null && (draft.pending.text ?? '') === draft.text
-    return { draft: moved ? { ...draft, text: '', selection: undefined } : draft, readable: true }
+    return { draft: moved ? { ...draft_empty, pending: draft.pending } : draft, readable: true }
   } catch {
     return { draft: draft_empty, readable: false }
   }
@@ -257,20 +256,12 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
-  const attach = () => {
-    if (locked.current || !initial.readable || draft.current.pending || !props.editor) return
+  const attach = (fields: Pick<Draft, 'selection' | 'preview' | 'crop'>) => {
+    if (locked.current || !initial.readable || draft.current.pending) return
 
-    try {
-      const selection = draft.current.selection
-        ? undefined
-        : selection_capture(props.editor, session)
-      keep({ ...draft.current, selection })
-      refusal_set(null)
-    } catch (error) {
-      if (!(error instanceof SendError)) throw error
-
-      refusal_set(error.message)
-    }
+    const { selection, preview, crop } = fields
+    keep({ ...draft.current, selection, preview, crop })
+    refusal_set(null)
   }
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
@@ -340,7 +331,7 @@ type Flight = {
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
   const { online, linked } = props
   const words = composer.text.trim() !== ''
-  const content = composer.selection !== undefined || words
+  const content = !!composer.crop || !!composer.selection || words
   return (
     linked &&
     online &&
@@ -363,7 +354,7 @@ async function composer_send(flight: Flight) {
   let request: Send
 
   try {
-    request = send_prepare(current.text, current.selection)
+    request = send_prepare(current.text, current.selection, current.crop)
   } catch (error) {
     if (error instanceof SendError) return flight.refusal_set(error.message)
 
@@ -450,13 +441,25 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     // From the field the words never left it. From above it, they are put back before what
     // has been written since, so nothing is lost.
     const back = from_field ? current.text : words_join(words, current.text)
-    flight.keep({ text: back, selection: request.selection, include_sketch: false, pending: null })
+    flight.keep({
+      ...draft_empty,
+      text: back,
+      selection: request.selection,
+      crop: request.crop,
+      preview: request.selection ? current.preview : undefined,
+    })
     flight.refusal_set(outcome.message)
     return
   }
 
   flight.doubt_set(outcome.message)
-  flight.keep({ ...current, text: sent_from_field ? '' : current.text, selection })
+  flight.keep({
+    ...current,
+    text: sent_from_field ? '' : current.text,
+    selection,
+    crop: undefined,
+    preview: undefined,
+  })
 }
 
 function words_join(earlier: string, later: string): string {

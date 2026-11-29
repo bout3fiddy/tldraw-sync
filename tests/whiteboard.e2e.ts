@@ -11,6 +11,7 @@ import { marker_write } from './native_marker'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { at_rest } from './one_canvas'
 import {
+  attach_shapes,
   selection_button,
   select_stroke,
   answers,
@@ -396,8 +397,8 @@ async function delivery(ipad: Page, bound: Cli) {
 
   // Substitute a stale selection hash in transit. Keep the words and attachment, queue nothing.
   const question = 'Which way round is this?'
-  await attach.click()
-  await expect(attach).toContainText('1 shape')
+  await attach_shapes(ipad)
+  await expect(attach).toHaveAccessibleName(/1 selected shape/)
   await field(ipad).fill(question)
   await ipad.route(
     '**/api/whiteboard/event/v2?*',
@@ -564,8 +565,8 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
   expect(lifted!.y).toBeGreaterThanOrEqual(0)
   expect(lifted!.y).toBeLessThan(rested!.y)
 
-  // Five lines of 22px and the field's own padding; the sixth line scrolls.
-  expect((await field(page).boundingBox())!.height).toBeLessThanOrEqual(132.5)
+  // Five lines of 24px and the field's own padding; the sixth line scrolls.
+  expect((await field(page).boundingBox())!.height).toBe(140)
   expect(await field(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   expect(await canvas.boundingBox()).toEqual(before)
   await info.attach('keyboard-inset', { body: await page.screenshot(), contentType: 'image/png' })

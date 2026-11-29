@@ -4,6 +4,7 @@
 
 import { assert } from './assert'
 
+import { crop_ref_valid, type CropRef } from './chat_crop'
 import type { Selection } from './chat_selection'
 import type { DocumentRecord } from './document_hash'
 
@@ -46,6 +47,7 @@ export type BoardEvent = {
   text?: string
   request_id?: string
   include_sketch?: boolean
+  crop?: CropRef
   selection?: Selection
   selected_shapes?: DocumentRecord[]
   shapes_count?: number
@@ -74,7 +76,10 @@ export const reply_text_valid = (value: unknown): value is string =>
   value.trim().length > 0 &&
   new TextEncoder().encode(value).length <= reply_size_bytes_max
 
-export type EventRequest = Pick<BoardEvent, 'request_id' | 'text' | 'include_sketch' | 'selection'>
+export type EventRequest = Pick<
+  BoardEvent,
+  'request_id' | 'text' | 'include_sketch' | 'selection' | 'crop'
+>
 
 export const events_count_max = 64
 
@@ -109,6 +114,10 @@ export const delivery_text = (event: BoardEvent) =>
 
 // Words alone need words. A request with a selection or a legacy sketch may have none.
 export function event_request_complete(request: EventRequest): boolean {
+  if (request.crop !== undefined) {
+    return crop_ref_valid(request.crop) && !request.selection && request.include_sketch === false
+  }
+
   if (request.selection !== undefined) return request.include_sketch === false
 
   if (request.include_sketch !== false) return true

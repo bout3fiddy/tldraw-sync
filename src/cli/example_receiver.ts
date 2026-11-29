@@ -17,7 +17,8 @@ function reply_for(bytes: Buffer) {
   const { session, id, kind, text, request_id, include_sketch, selection, selected_shapes } = value
 
   if (
-    value.version !== 1 ||
+    value.version !== (value.crop ? 2 : 1) ||
+    (value.crop && value.crop.session !== session) ||
     kind !== 'sketch_notify' ||
     typeof id !== 'string' ||
     !/^[0-9a-f-]{36}$/.test(id) ||
@@ -35,11 +36,13 @@ function reply_for(bytes: Buffer) {
   )
     throw Error('Invalid request.')
 
-  const reply = selection
-    ? `Received ${selection.ids.length} selected shapes.`
-    : include_sketch
-      ? 'Received your sketch notification.'
-      : 'Received your note.'
+  const reply = value.crop
+    ? 'Received a cropped image reference, not the whole sketch.'
+    : selection
+      ? `Received ${selection.ids.length} selected shapes.`
+      : include_sketch
+        ? 'Received your sketch notification.'
+        : 'Received your note.'
   return JSON.stringify({ version: 1, session, id, reply }) + '\n'
 }
 

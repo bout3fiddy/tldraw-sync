@@ -3,6 +3,12 @@
 // loses no words and a retry is the same request, never a second one. Words alone never read
 // shape content. Only an explicit Attach reads the records to pin the selection hash.
 
+import {
+  crop_draft_valid,
+  crop_ref_valid,
+  preview_valid,
+  type CropDraft,
+} from '../shared/chat_crop'
 import { page_generation, page_write } from './page_generation'
 import type { Editor, TLShapeId } from 'tldraw'
 import {
@@ -43,6 +49,7 @@ export type Send = {
   request_id: string
   include_sketch: boolean
   sketch_hash?: string
+  crop?: CropDraft
   selection?: Selection
   text?: string
 }
@@ -52,6 +59,8 @@ export type Draft = {
   text: string
   include_sketch: boolean
   selection?: Selection
+  preview?: string
+  crop?: CropDraft
   pending: Send | null
 }
 
@@ -108,6 +117,8 @@ export function draft_save(session: string, stores: DraftStores, draft: Draft): 
 }
 
 function draft_parse(raw: string, legacy: boolean, session: string): Draft {
+  if (raw.length > 768 * 1024) throw Error('This board’s saved draft exceeds its size limit.')
+
   const draft = JSON.parse(raw) as Partial<Draft> & { pending?: Partial<Send> | null }
   const text = draft.text
 
@@ -130,7 +141,25 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
 
   // Unsent old whole-board toggles do not authorize a new send. Exact pending retries survive.
 
-  const fields = { text, include_sketch: false, ...(selection && { selection }) }
+  const crop = draft.crop
+
+  if (crop !== undefined && (!crop_draft_valid(crop, session) || selection || include_sketch)) {
+    throw Error('Cannot read this board’s cropped image.')
+  }
+
+  const preview = draft.preview
+
+  if (preview !== undefined && (!selection || !preview_valid(preview))) {
+    throw Error('Cannot read the selection preview.')
+  }
+
+  const fields = {
+    text,
+    include_sketch: false,
+    ...(crop && { crop }),
+    ...(preview && { preview }),
+    ...(selection && { selection }),
+  }
   const pending = draft.pending ?? null
 
   // A request for an interpretation, left unconfirmed by a page from before the upgrade, is
@@ -141,7 +170,11 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
 
   const send = legacy ? { ...pending, include_sketch: true } : pending
 
-  if (!send_valid(send) || (send.selection && send.selection.session !== session)) {
+  if (
+    !send_valid(send) ||
+    (send.crop && send.crop.session !== session) ||
+    (send.selection && send.selection.session !== session)
+  ) {
     throw Error('Cannot read this board’s unsent message. Check the chat before sending.')
   }
 
@@ -158,9 +191,11 @@ function send_valid(value: Partial<Send>): value is Send {
     typeof sketch === 'boolean' &&
     (text === undefined || (request_text_valid(text) && text.length > 0)) &&
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
+    (value.crop === undefined ||
+      (!sketch && !value.selection && crop_draft_valid(value.crop, value.crop?.session))) &&
     (sketch
       ? typeof value.sketch_hash === 'string' && document_hash_pattern.test(value.sketch_hash)
-      : value.sketch_hash === undefined && (value.selection !== undefined || !!text?.trim()))
+      : value.sketch_hash === undefined && (!!value.crop || !!value.selection || !!text?.trim()))
   )
 }
 
@@ -191,6 +226,10 @@ export function selection_capture(editor: Editor, session: string): Selection {
     throw new SendError(`Select between 1 and ${selection_count_max} shapes.`)
   }
 
+  if (selected.some((id) => editor.isShapeHidden(id))) {
+    throw new SendError('Attach only shapes visible in this view.')
+  }
+
   const ids = [...selected].sort()
   const records = selection_read(ids, (id) => editor.getShape(id as TLShapeId))
 
@@ -206,12 +245,12 @@ export function selection_capture(editor: Editor, session: string): Selection {
 }
 
 // Send and retry use the pinned reference, never the current editor selection.
-export function send_prepare(text: string, selection?: Selection): Send {
+export function send_prepare(text: string, selection?: Selection, crop?: CropDraft): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
   }
 
-  if (!selection && text.trim() === '') {
+  if (!selection && !crop && text.trim() === '') {
     throw new SendError('Write a message, or attach a selection.')
   }
 
@@ -220,10 +259,13 @@ export function send_prepare(text: string, selection?: Selection): Send {
     request_id: request_id(),
     include_sketch: false,
     ...(selection && { selection }),
+    ...(crop && { crop }),
     ...(text ? { text } : {}),
   }
 
-  if (new TextEncoder().encode(JSON.stringify(body)).length > request_size_bytes_max) {
+  const metadata = JSON.stringify({ ...body, crop: undefined })
+
+  if (new TextEncoder().encode(metadata).length > request_size_bytes_max) {
     throw new SendError('The message is over 16 KiB. Shorten it.')
   }
 
@@ -256,7 +298,8 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   }
 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
-  const response = await page_write(`${whiteboard_path}event/v2${query}`, {
+  const action = send.crop ? 'event/crop' : 'event/v2'
+  const response = await page_write(`${whiteboard_path}${action}${query}`, {
     ...fetch_options(),
     method: 'POST',
     body: JSON.stringify(send),
@@ -282,6 +325,11 @@ function receipt_checked(value: unknown, send: Send): Receipt {
     e.kind !== send.kind ||
     e.text !== send.text ||
     !sketch ||
+    (send.crop
+      ? !crop_ref_valid(e.crop, send.crop.session) ||
+        e.crop.width !== send.crop.width ||
+        e.crop.height !== send.crop.height
+      : e.crop !== undefined) ||
     (e.selection !== undefined && !selection_valid(e.selection)) ||
     !selection_equal(e.selection, send.selection) ||
     (send.include_sketch && e.sketch_hash !== send.sketch_hash) ||

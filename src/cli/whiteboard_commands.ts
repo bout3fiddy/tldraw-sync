@@ -1,3 +1,4 @@
+import { download_crop } from './whiteboard_crop'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
@@ -85,6 +86,8 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     if (!options.binding) return usage(command, 'Supply --binding with the private file path.')
 
     const binding = binding_read(options.binding)
+
+    if (command === 'whiteboard-crop') return await download_crop(binding, options)
 
     if (command === 'whiteboard-say') return await say(binding, options)
 
@@ -468,7 +471,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       (text !== undefined && (!request_text_valid(text) || !text.length)) ||
       (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
       !selection_delivery_valid(event.selection, event.selected_shapes, include_sketch, session) ||
-      !event_request_complete(event)
+      (event.crop && event.crop.session !== session) || !event_request_complete(event)
     )
       return null
 
@@ -484,6 +487,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       state,
       text,
       ...sketch,
+      ...(event.crop && { crop: event.crop }),
       ...(selection && { selection, selected_shapes }),
     })
   }

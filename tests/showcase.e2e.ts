@@ -5,6 +5,7 @@ import path from 'node:path'
 import { marker_write } from './native_marker'
 import { at_rest } from './one_canvas'
 import {
+  attach_shapes,
   selection_button,
   select_stroke,
   board_linked,
@@ -41,8 +42,8 @@ test('native ink, an agent edit, Undo and the shared chat in pictures', async ({
     await select_stroke(ipad)
     await chat_open(ipad)
     await field(ipad).fill('Mark the next step.')
-    await selection_button(ipad).click()
-    await expect(selection_button(ipad)).toContainText('1 shape')
+    await attach_shapes(ipad)
+    await expect(selection_button(ipad)).toHaveAccessibleName(/1 selected shape/)
     await capture(ipad, 'ipad-attach-selection')
     await chat_send(ipad, 'Mark the next step.', true)
     await sketch_open(ipad)

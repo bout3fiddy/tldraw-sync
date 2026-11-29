@@ -40,6 +40,7 @@ export type ChatItem = {
   readonly request_id: string | null
   readonly kind: EventKindStored
   readonly include_sketch: boolean
+  readonly cropped?: true
   readonly selected_count?: number
   readonly text: string | null
 
@@ -84,6 +85,7 @@ export function chat_item(event: BoardEvent): ChatItem {
     request_id: event.request_id ?? null,
     kind: event.kind,
     include_sketch: sketch,
+    ...(event.crop && { cropped: true }),
     ...(event.selection && { selected_count: event.selection.ids.length }),
     text: event.text ?? null,
     sketch_hash: sketch ? event.sketch_hash : null,
@@ -129,6 +131,8 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     (item.request_id === null || request_id_pattern.test(item.request_id as string)) &&
     event_kinds_stored.includes(item.kind as EventKindStored) &&
     typeof item.include_sketch === 'boolean' &&
+    (item.cropped === undefined ||
+      (item.cropped === true && !item.include_sketch && item.selected_count === undefined)) &&
     (item.selected_count === undefined ||
       (!item.include_sketch &&
         count_valid(1)(item.selected_count) &&

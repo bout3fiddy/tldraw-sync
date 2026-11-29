@@ -1,0 +1,174 @@
+.attachment {
+  flex: 0 0 44px;
+  line-height: 0;
+}
+
+.chat__add > img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+.attachment svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+.attachment__menu,
+.attachment__inspect,
+.crop__actions {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--sheet);
+  box-shadow: 0 12px 32px #1d1d1d2e;
+  color: var(--ink);
+  font: 400 16px/24px var(--type);
+}
+
+.attachment__menu,
+.attachment__inspect {
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(304px, 100%);
+}
+
+.attachment__inspect {
+  width: min(274px, 100%);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.attachment__inspect img {
+  width: 100%;
+  max-height: min(196px, 24dvh);
+  object-fit: contain;
+  background: white;
+  border: 1px solid var(--rule);
+}
+
+.attachment__menu button,
+.attachment__inspect button,
+.crop__actions button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.attachment__menu button {
+  width: 100%;
+  min-height: 56px;
+}
+
+.attachment__menu small {
+  display: block;
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.attachment__menu button:disabled,
+.crop__actions button:disabled {
+  opacity: 0.45;
+}
+
+.crop {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: transparent;
+  touch-action: none;
+}
+
+.crop::backdrop {
+  background: transparent;
+}
+
+.board[data-chat='true'] .surface:has(.crop) {
+  visibility: visible;
+}
+
+.board:has(.crop) .drawer:has(.chat[data-cramped='true']) {
+  visibility: hidden;
+}
+
+@media (max-width: 720px), (max-height: 480px) {
+  .board:has(.crop) .drawer {
+    visibility: hidden;
+  }
+}
+
+.crop__surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.crop__rect {
+  position: absolute;
+  outline: 1px solid white;
+  box-shadow: 0 0 0 200vmax #1d1d1d66;
+}
+
+.crop [data-handle] {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+}
+
+.crop [data-handle]::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: 1px solid white;
+  background: var(--ink);
+}
+
+.crop__actions {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.crop__actions output {
+  padding: 0 8px;
+}
+.crop__actions button:last-child {
+  background: var(--ink);
+  color: white;
+  border-radius: 3px;
+}

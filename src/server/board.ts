@@ -120,8 +120,12 @@ export class Board {
     const events = BoardEvents.open(environment.disk, cut)
     const session = environment.session ?? board_default_id
 
-    if (events.chat().events.some((e) => e.selection && e.selection.session !== session)) {
-      throw new StorageError('Selected chat attachments belong to a different board.')
+    for (const event of events.chat().events) {
+      const attachment = event.selection ?? event.crop
+
+      if (attachment && attachment.session !== session) {
+        throw new StorageError('Selected chat attachments belong to a different board.')
+      }
     }
 
     return new Board(environment, snapshot, image, events, journal)
@@ -262,13 +266,14 @@ export class Board {
     return { kind: 'stale', reason }
   }
 
-  queue_event(hash: string | null, request: EventRequest = {}) {
+  queue_event(hash: string | null, request: EventRequest = {}, png?: string) {
     assert(!this.closed, 'an evicted board cannot queue chat')
     const sketch = request.include_sketch !== false
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
     const selection = request.selection
     assert(!selection || !sketch, 'a scoped attachment never authorizes a whole sketch')
-    const named = selection?.hash ?? hash ?? this.document_state().hash
+    const named = request.crop?.sha256.slice(0, 16) ?? selection?.hash ??
+      hash ?? this.document_state().hash
     const replay = this.events.replay('sketch_notify', named, request)
 
     if (replay !== null) return replay
@@ -291,6 +296,7 @@ export class Board {
     assert(!current || this.clock_saved === current.clock, 'the referenced sketch is durable')
     assert(!current || !selected_shapes, 'a selection is independent of unrelated room changes')
     const context = {
+      png,
       revision_sent: this.native.revision,
       shapes_count: current?.shapes_count,
       selected_shapes,

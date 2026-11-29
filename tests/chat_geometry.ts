@@ -33,7 +33,7 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   await edge(page).press('Home')
   await split(page, 320)
   const add = selection_button(page)
-  await expect(add).toHaveAccessibleName(/^(Select shapes to attach|Attach selection)/)
+  await expect(add).toHaveAccessibleName('Add attachment')
   await expect(add.locator('svg')).toBeVisible()
   const button = (await add.boundingBox())!
   expect(button.height).toBeGreaterThanOrEqual(44)

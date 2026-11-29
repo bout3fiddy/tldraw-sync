@@ -144,8 +144,14 @@ export const field = (page: Page) => page.getByRole('textbox', { name: 'Message 
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
 export const selection_button = (page: Page) =>
   page.getByRole('button', {
-    name: /^(Attach selection|Remove attachment|Select shapes to attach)/,
+    name: /^(Add attachment|Inspect attachment)/,
   })
+
+export async function attach_shapes(page: Page) {
+  await selection_button(page).tap()
+  await page.getByRole('menuitem', { name: /selected shape/ }).tap()
+  await expect(selection_button(page)).toHaveAccessibleName(/^Inspect attachment/)
+}
 
 // Put down the pen and tap the first stroke with the Pencil before opening the drawer.
 export async function select_stroke(ipad: Page) {
@@ -207,9 +213,9 @@ export async function sketch_open(page: Page) {
 export async function chat_send(page: Page, words: string, with_selection = false) {
   await chat_open(page)
 
-  const attached = page.getByRole('button', { name: /^Remove attachment/ })
+  const attached = page.getByRole('button', { name: /^Inspect attachment/ })
 
-  if (with_selection && !(await attached.count())) await selection_button(page).click()
+  if (with_selection && !(await attached.count())) await attach_shapes(page)
 
   await expect(attached).toHaveCount(with_selection ? 1 : 0)
   await field(page).fill(words)

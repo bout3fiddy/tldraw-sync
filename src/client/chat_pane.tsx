@@ -179,6 +179,7 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
   return (
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
       <div className="chat__slip">
+        {mine.cropped && <span className="chat__sketch">Cropped image</span>}
         {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
         {mine.text !== null && <p className="chat__words">{mine.text}</p>}
       </div>

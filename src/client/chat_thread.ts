@@ -27,6 +27,7 @@ export type Mine = {
   readonly key: string
   readonly text: string | null
   readonly include_sketch: boolean
+  readonly cropped?: true
   readonly selected_count?: number
   readonly sketch_hash: string | null
   readonly shapes_count: number | null
@@ -131,6 +132,7 @@ function mine_of(item: ChatItem): Mine {
     key: item.id,
     text: retired ? (item.text ?? 'Interpret my sketch') : item.text,
     include_sketch: item.include_sketch,
+    ...(item.cropped && { cropped: true }),
     selected_count: item.selected_count,
     sketch_hash: item.sketch_hash,
     shapes_count: item.shapes_count,
@@ -168,6 +170,7 @@ function mine_local(local: Local): Mine {
     key: send.request_id,
     text: send.text ?? null,
     include_sketch: send.include_sketch,
+    ...(send.crop && { cropped: true }),
     selected_count: send.selection?.ids.length,
     sketch_hash: send.sketch_hash ?? null,
     shapes_count: null,

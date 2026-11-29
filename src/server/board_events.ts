@@ -24,6 +24,8 @@ import { agent_message_valid, agent_messages_max, type AgentMessage } from '../s
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
 
+import { crop_images_read, crop_log_size, crop_log_max, type CropImages } from './crop_images'
+
 const file = 'events.state'
 const event_keys = new Set([
   'id',
@@ -37,6 +39,7 @@ const event_keys = new Set([
   'include_sketch',
   'selection',
   'selected_shapes',
+  'crop',
   'shapes_count',
   'revision_sent',
   'revision_answered',
@@ -56,6 +59,7 @@ const terminal = event_state_terminal
 // What the board knows when it queues a request: the canvas revision then, and how many
 // shapes the sketch held when the sketch goes with it.
 export type EventContext = {
+  png?: string
   revision_sent: number
   shapes_count?: number
   selected_shapes?: BoardEvent['selected_shapes']
@@ -83,6 +87,7 @@ export class BoardEvents {
     private events: readonly BoardEvent[],
     private counts: Counts,
     private log = empty_log,
+    private images: CropImages = new Map(),
   ) {}
 
   static open(disk: Disk, cut?: HandoffCut): BoardEvents {
@@ -100,7 +105,9 @@ export class BoardEvents {
       return new BoardEvents(disk, [], counts_empty())
     }
 
-    if (bytes.length > event_journal_bytes_max) throw new StorageError('Oversized event journal.')
+    if (bytes.length > event_journal_bytes_max) {
+      throw new StorageError('Oversized event journal.')
+    }
 
     const decoded = envelope_decode(bytes, 'events')
 
@@ -133,7 +140,9 @@ export class BoardEvents {
 
     if (new Set(answered).size !== answered.length) throw new StorageError('Duplicate answer.')
 
-    const journal = new BoardEvents(disk, events, counts, log)
+    const images = crop_images_read((items as { crops?: unknown }).crops, events)
+
+    const journal = new BoardEvents(disk, events, counts, log, images)
 
     if (cut) journal.apply_handoff(cut)
 
@@ -155,6 +164,18 @@ export class BoardEvents {
     assert(next.every(event_valid), 'retired requests are replayable')
     this.commit(next)
     assert(!this.outstanding().some((event) => event_kind_retired(event.kind)), 'none is left')
+  }
+
+  crop_image(id: string) {
+    const event = this.events.find((e) => e.id === id)
+
+    if (!event?.crop || event.unpolled || terminal(event.state)) return null
+
+    const png = this.images.get(id)
+    assert(png !== undefined, 'every outstanding crop has verified bytes')
+    const bytes = Buffer.from(png, 'base64')
+    assert(bytes.length === event.crop.bytes, 'serve exactly the committed crop')
+    return { bytes, ref: event.crop }
   }
 
   latest(): BoardEvent | undefined {
@@ -224,6 +245,11 @@ export class BoardEvents {
     )
     assert(next.every(event_valid), 'the next journal write can persist every archived receipt')
     this.events = next
+    const images = new Map(this.images)
+
+    for (const event of next) if (event.interrupted) images.delete(event.id)
+
+    this.images = images
     this.counts = { ...this.counts, changes_count: cut.change + 1 }
     assert(this.counts.changes_count < count_max, 'the handoff change fits the journal')
     assert(
@@ -332,6 +358,8 @@ export class BoardEvents {
 
     if ((prior.include_sketch !== false) !== sketch) return 'conflict'
 
+    if (request.crop?.sha256 !== prior.crop?.sha256) return 'conflict'
+
     if (!selection_equal(request.selection, prior.selection)) return 'conflict'
 
     if (sketch && prior.sketch_hash !== hash) return 'conflict'
@@ -377,7 +405,17 @@ export class BoardEvents {
     if (this.log.messages.length > 0) event.prior_answers = this.counts.answers_count
 
     assert(event_valid(event), 'new events are replayable')
-    this.commit([...events, event], watermark)
+    const images = new Map(this.images)
+
+    if (event.crop) {
+      assert(typeof context?.png === 'string', 'a new image reference must be backed by pixels')
+
+      if (crop_log_size(images) + context.png.length > crop_log_max) return 'crop_full'
+
+      images.set(id, context.png)
+    }
+
+    this.commit([...events, event], watermark, this.counts.answers_count, this.log, images)
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     return event
@@ -430,6 +468,7 @@ export class BoardEvents {
     watermark = this.counts.retired_through_ms,
     answers_count = this.counts.answers_count,
     log = this.log,
+    images = this.images,
   ): void {
     assert(next.length > 0 || log.messages.length > 0, 'a commit retains a request or a message')
     assert(next.length <= events_count_max, 'event history fits')
@@ -440,16 +479,21 @@ export class BoardEvents {
     assert(new Set(requests).size === requests.length, 'each replay key has one receipt')
     const changes_count = this.counts.changes_count + 1
     assert(changes_count < count_max, 'the change counter stays exact')
+    const crops = new Map(images)
+
+    for (const event of next) if (terminal(event.state)) crops.delete(event.id)
+
     const payload = new TextEncoder().encode(
       JSON.stringify({
         events: next,
+        ...(crops.size && { crops: Object.fromEntries(crops) }),
         ...(log.messages.length > 0 && { agent_chat: log }),
         retired_through_ms: watermark,
         answers_count,
         changes_count,
       }),
     )
-    assert(payload.length <= event_journal_bytes_max - 1024, 'the journal fits its own bound')
+    assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
     let completed = false
 
@@ -473,6 +517,7 @@ export class BoardEvents {
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
     this.events = next
+    this.images = crops
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
   }
@@ -500,6 +545,7 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
     created_at_ms: now_ms,
     state: 'queued',
     unpolled: true,
+    ...(request.crop && { crop: request.crop }),
     ...(request.selection && {
       selection: request.selection,
       selected_shapes: context?.selected_shapes,
@@ -676,6 +722,7 @@ function event_valid(value: unknown): value is BoardEvent {
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&
     (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&
     event_request_complete(e) &&
+    (!e.crop || (e.kind === 'sketch_notify' && e.sketch_hash === e.crop.sha256.slice(0, 16))) &&
     selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch) &&
     (e.request_id === undefined ||
       Buffer.byteLength(

@@ -1070,8 +1070,10 @@ button {
 /* Being typed in, the hairline is doubled from the inside: the plate is in hand. */
 .chat__composer {
   display: flex;
+  position: relative;
   flex-direction: column;
   border: 1px solid var(--ink);
+  border-radius: 3px;
   background: var(--sheet);
 }
 
@@ -1082,7 +1084,7 @@ button {
 .chat__plate {
   display: flex;
   align-items: flex-end;
-  padding: var(--frame);
+  padding: 4px;
 }
 
 .chat__add {
@@ -1093,9 +1095,10 @@ button {
   gap: 6px;
   align-self: flex-start;
   height: var(--control);
-  padding: 0 12px;
+  width: var(--control);
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: 3px;
   background: transparent;
   color: var(--ink);
   font-size: 15px;
@@ -1104,10 +1107,10 @@ button {
   cursor: pointer;
 }
 
-/* An attached selection stays distinct from the current canvas selection. */
+/* The actual picture, rather than a pressed fill, marks an attached item. */
 .chat__add[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+  background: transparent;
+  color: var(--ink);
 }
 
 .chat__add:disabled {
@@ -1131,12 +1134,12 @@ button {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  max-height: calc(6 * 22px);
+  max-height: 140px;
   margin: 0;
-  padding: 11px 6px;
+  padding: 10px 8px 10px 4px;
   border: 0;
   /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
-  font: 400 16px / 22px var(--type);
+  font: 400 16px / 24px var(--type);
   letter-spacing: normal;
   white-space: pre-wrap;
   word-break: normal;
@@ -1152,8 +1155,8 @@ button {
 /* Safari on the iPad insets a field's own text by three pixels a side. */
 @supports (-webkit-touch-callout: none) {
   .chat__mirror {
-    padding-right: 9px;
-    padding-left: 9px;
+    padding-right: 11px;
+    padding-left: 7px;
   }
 }
 
@@ -1208,8 +1211,9 @@ button {
 .chat__send-plate {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
+  border-radius: 3px;
   background: var(--ink);
   color: var(--vellum);
 }
