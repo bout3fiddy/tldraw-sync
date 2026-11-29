@@ -8,6 +8,7 @@ import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
 import { native_history_install, revert_request } from './native_history'
+import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
 import { Surface } from './surface'
@@ -22,8 +23,8 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const [chat_open, chat_open_set] = use_chat_open('draw')
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  const mount = use_draw_mount(session, notice_show, editor_set)
   const views = useMemo(() => new NativeViewChoice(), [session])
+  const mount = use_draw_mount(session, views, notice_show, editor_set)
   const [fit_pending, fit_pending_set] = useState(false)
   useLayoutEffect(() => {
     if (!fit_pending || chat_open) return
@@ -115,6 +116,7 @@ function DrawingMenu({ editor }: { editor: Editor | null }) {
 
 function use_draw_mount(
   session: string,
+  views: NativeViewChoice,
   notice_show: (text: string) => void,
   editor_set: (editor: Editor | null) => void,
 ) {
@@ -126,15 +128,17 @@ function use_draw_mount(
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
       editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
       const revert = revert_request(session)
+      const unscope = native_ink_scope_install(editor, views, notice_show)
       const uninstall = native_history_install(editor, revert, notice_show)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
         uninstall()
+        unscope()
         editor_set(null)
       }
     },
-    [session, notice_show, editor_set],
+    [session, views, notice_show, editor_set],
   )
 }
