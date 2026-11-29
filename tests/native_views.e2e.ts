@@ -7,7 +7,7 @@
 //
 // Run: bun run build && npx playwright test tests/native_views.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -267,18 +267,22 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     const button = radio(ipad, 'WINTER')
     await expect(ipad.locator('.switch:not(.switch--measure, .switch--panel)')).toBeVisible()
     await button.tap({ trial: true })
-    const box = (await button.boundingBox())!
-    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
-    await pen_drag(ipad, from, { x: 24, y: 0 })
+    await pen_drag(ipad, await hit_center(button), { x: 24, y: 0 })
     await expect(ink).toHaveCount(1)
     await expect.poll(async () => (await ink.boundingBox())?.width ?? 0).toBeGreaterThan(20)
     await view_is(ipad, summer)
 
     // The next finger down must hit the button on the first try, not re-enable it on lift.
-    await pen_drag(ipad, from, { x: 0, y: 20 })
-    await ipad.touchscreen.tap(from.x, from.y)
+    await pen_drag(ipad, await hit_center(button), { x: 0, y: 20 })
+    const finger = await hit_center(button)
+    await ipad.touchscreen.tap(finger.x, finger.y)
+    await expect(button).toHaveAttribute('aria-checked', 'true')
+    expect(
+      await ipad.evaluate(() => performance.getEntriesByName('pen-lift-interrupted').length),
+    ).toBe(1)
     await view_is(ipad, winter)
+    await expect(ink).toHaveCount(0)
     await non_taps(ipad)
     await ipad.touchscreen.tap(...(await middle(ipad, 'snow')))
     await view_is(ipad, summer)
@@ -290,6 +294,19 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     fs.rmSync(parent, { recursive: true, force: true })
   }
 })
+
+// Scoped ink expands the drawing envelope. The inline switch follows its edge, so hit-test
+// the visible radio anew for each physical press without issuing any input to find it.
+async function hit_center(button: Locator) {
+  const point = await button.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const x = Math.round(box.left + box.width / 2)
+    const y = Math.round(box.top + box.height / 2)
+    return { x, y, hit: element.contains(document.elementFromPoint(x, y)) }
+  })
+  expect(point.hit, 'the radio receives input at its current center').toBe(true)
+  return point
+}
 
 // Install before the app so neither its window nor its canvas listeners see the end of the
 // second pen stroke. Model a focus interruption; do not claim to suspend a physical device.
@@ -307,6 +324,7 @@ async function interrupt_second_pen_lift(page: Page) {
         if (pen_lifts !== 2) return
 
         missing = event.pointerId
+        performance.mark('pen-lift-interrupted')
         event.stopImmediatePropagation()
         window.dispatchEvent(new Event('blur'))
       },
