@@ -24,8 +24,8 @@
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert, AssertionError } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
-import { view_shape_key } from '../shared/native_views'
-import { native_mark_read, scene_controls_read } from './scene_control_reader'
+import { view_controls_key, view_shape_key } from '../shared/native_views'
+import { native_mark_read, native_controls_read } from './scene_control_reader'
 import {
   controls_image, controls_image_valid, controls_merge, controls_project,
 } from './native_view_edit'
@@ -563,8 +563,10 @@ function views_check(checking: Checking): void {
 
   if (!image) return conflict_add(checking, TLDOCUMENT_ID, 'invalid_view', null)
 
+  assert(image.id === TLDOCUMENT_ID, 'the marks refer to this board’s singleton document')
+  assert(image.typeName === view_controls_key, 'validate marks against a controls projection')
   const reader = new JsonReader()
-  const controls = scene_controls_read(reader, image.controls)
+  const controls = native_controls_read(reader, image.controls)
   assert(!reader.problem, 'only validated controls images enter the planner')
   const check = (record: SceneRecord | null) => {
     const mark = mark_of(record)

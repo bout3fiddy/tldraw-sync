@@ -21,6 +21,7 @@
 // ledger sees the record adopted afterwards, so the agent is refused from then on.
 
 import { assert, AssertionError } from '../shared/assert'
+import { scene_record_bytes_max } from '../shared/constants'
 import {
   agent_id_mint,
   ledger_authority,
@@ -108,7 +109,7 @@ export type SceneRequestParse =
 
 // One request is at most the 800 shapes a unified proposal may hold, within its 1 MiB.
 export const scene_operations_max = 800
-export const scene_record_bytes_max = 64 * 1024
+export { scene_record_bytes_max } from '../shared/constants'
 export const scene_request_bytes_max = 1024 * 1024
 export const scene_conflicts_reported_max = 64
 const record_depth_max = 32
@@ -150,7 +151,7 @@ export function scene_request_parse(value: unknown): SceneRequestParse {
   }
 
   const bytes = controls === undefined ? 0 : Buffer.byteLength(JSON.stringify(controls))
-  assert(bytes <= scene_record_bytes_max, 'validated controls fit the single-record budget')
+  assert(bytes <= scene_record_bytes_max, 'the metadata budget leaves room for the CAS token')
   const reading: Reading = { errors, bytes, ids: new Set(), placeholders: new Set() }
   const request: SceneRequest = {
     ...(controls && { view_controls: controls }),

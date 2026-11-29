@@ -5,6 +5,9 @@
 
 import { assert } from '../shared/assert'
 import {
+  native_view_controls_bytes_max,
+  native_view_mark_bytes_max,
+  scene_record_bytes_max,
   scene_conditions_count_max,
   scene_control_label_length_max,
   scene_control_options_count_max,
@@ -13,6 +16,7 @@ import {
 import type { JsonReader, Json } from '../shared/json_reader'
 import {
   control_id_pattern,
+  control_values,
   control_value_pattern,
   scene_control_kinds,
   toggle_options,
@@ -35,18 +39,65 @@ const tappable_types: readonly SceneElementType[] = ['text', 'geo', 'path', 'str
 export function scene_controls_read(reader: JsonReader, value: unknown): SceneControl[] {
   if (value === undefined || value === null) return []
 
-  const items = reader.list(value, 'proposal.controls', 0, scene_controls_count_max)
-  const controls = items.map((item, index) => control_read(reader, item, `controls[${index}]`))
+  return controls_read(
+    reader,
+    value,
+    'proposal.controls',
+    scene_controls_count_max,
+    scene_control_options_count_max,
+  )
+}
+
+// The containing transport or saved record is already size bounded. Check the compact wire
+// representation before allocating parsed lists. Deep malformed JSON must degrade, not throw.
+const encoder = new TextEncoder()
+
+function metadata_fits(reader: JsonReader, value: unknown, path: string, bytes_max: number) {
+  assert(bytes_max < scene_record_bytes_max, 'view metadata is a field within a record')
+
+  try {
+    const json = JSON.stringify(value)
+
+    if (json && json.length <= bytes_max && encoder.encode(json).length <= bytes_max) return true
+  } catch (error) {
+    if (!(error instanceof RangeError || error instanceof TypeError)) throw error
+  }
+
+  reader.fail(path, `Expected JSON of at most ${bytes_max} UTF-8 bytes.`)
+  return false
+}
+
+export function native_controls_read(reader: JsonReader, value: unknown): SceneControl[] {
+  if (value === undefined) return []
+
+  const budget = native_view_controls_bytes_max
+
+  if (!metadata_fits(reader, value, 'view_controls.controls', budget)) return []
+
+  // Every list item takes at least one serialized byte: no additional count policy.
+  return controls_read(reader, value, 'view_controls.controls', budget, budget)
+}
+
+function controls_read(
+  reader: JsonReader,
+  value: unknown,
+  path: string,
+  controls_max: number,
+  options_max: number,
+): SceneControl[] {
+  const items = reader.list(value, path, 0, controls_max)
+  const controls = items.map((item, i) => control_read(reader, item, `controls[${i}]`, options_max))
   const ids = new Set(controls.map((control) => control.id))
 
-  if (ids.size !== controls.length) reader.fail('proposal.controls', 'Control ids must be unique.')
+  if (ids.size !== controls.length) reader.fail(path, 'Control ids must be unique.')
 
-  assert(controls.length <= scene_controls_count_max, 'controls are bounded')
-  assert(ids.size <= controls.length, 'ids are some of the controls')
+  assert(controls.length <= controls_max, 'controls are bounded')
+  assert(ids.size === controls.length || reader.problem !== null, 'accepted ids are unique')
+  assert(controls.length === items.length, 'no declaration is dropped')
   return controls
 }
 
-function control_read(reader: JsonReader, value: unknown, path: string): SceneControl {
+function control_read(reader: JsonReader, value: unknown, path: string, options_max: number) {
   const source = reader.object(value, path, keys_control)
   const id = reader.text(source, 'id', path, 40, null)
 
@@ -65,8 +116,8 @@ function control_read(reader: JsonReader, value: unknown, path: string): SceneCo
     return { id, kind, label, options: toggle_options.map((option) => ({ ...option })) }
   }
 
-  const options = options_read(reader, source.options, `${path}.options`)
-  assert(options.length <= scene_control_options_count_max, 'options are bounded')
+  const options = options_read(reader, source.options, `${path}.options`, options_max)
+  assert(options.length <= options_max, 'options are bounded')
   assert(scene_control_kinds.includes(kind), 'a read kind is known')
   return { id, kind, label, options }
 }
@@ -83,8 +134,7 @@ function label_read(reader: JsonReader, source: Json, path: string): string {
   return label
 }
 
-function options_read(reader: JsonReader, value: unknown, path: string): SceneControlOption[] {
-  const count_max = scene_control_options_count_max
+function options_read(reader: JsonReader, value: unknown, path: string, count_max: number) {
   const items = reader.list(value, path, 2, count_max)
   const options = items.map((item, index): SceneControlOption => {
     const place = `${path}[${index}]`
@@ -108,18 +158,24 @@ function options_read(reader: JsonReader, value: unknown, path: string): SceneCo
 }
 
 // The conditions an element is shown under. Left out, it is always shown.
-export function conditions_read(reader: JsonReader, source: Json, path: string): SceneCondition[] {
+export function conditions_read(
+  reader: JsonReader,
+  source: Json,
+  path: string,
+  count_max = scene_conditions_count_max,
+  values_max = scene_control_options_count_max,
+) {
   const value = source.visible_when
 
   if (value === undefined || value === null) return []
 
   const place = `${path}.visible_when`
-  const items = reader.list(value, place, 1, scene_conditions_count_max)
+  const items = reader.list(value, place, 1, count_max)
   const conditions = items.map((item, index): SceneCondition => {
     const at = `${place}[${index}]`
     const condition = reader.object(item, at, keys_condition)
     const control = reader.text(condition, 'control', at, 40, null)
-    const list = reader.list(condition.values, `${at}.values`, 1, scene_control_options_count_max)
+    const list = reader.list(condition.values, `${at}.values`, 1, values_max)
     const values = list.filter((entry): entry is string => typeof entry === 'string')
 
     if (values.length !== list.length || new Set(values).size !== values.length) {
@@ -133,9 +189,9 @@ export function conditions_read(reader: JsonReader, source: Json, path: string):
     reader.fail(place, 'Name each control once: list every value it is shown for.')
   }
 
-  assert(conditions.length <= scene_conditions_count_max, 'conditions are bounded')
+  assert(conditions.length <= count_max, 'conditions are bounded')
   assert(
-    conditions.every((condition) => condition.values.length <= scene_control_options_count_max),
+    conditions.every((condition) => condition.values.length <= values_max),
     'the values of a condition are bounded',
   )
   return conditions
@@ -162,18 +218,29 @@ export function native_mark_read(
   value: unknown,
   controls: readonly SceneControl[],
 ) {
-  assert(controls.length <= scene_controls_count_max, 'a mark is checked against bounded controls')
-  const source = reader.object(value, 'view', ['visible_when', 'on_tap'])
-  const when = conditions_read(reader, source, 'view')
-  const tap = tap_read(reader, source, 'view')
-  const control = (id: string) => controls.find((candidate) => candidate.id === id)
+  const budget = native_view_mark_bytes_max
 
-  for (const condition of when) {
-    values_check(reader, control(condition.control), condition.values, 'view.visible_when')
+  if (!metadata_fits(reader, value, 'view', budget)) return { when: [], tap: null }
+
+  const source = reader.object(value, 'view', ['visible_when', 'on_tap'])
+  const when = conditions_read(reader, source, 'view', budget, budget)
+  const tap = tap_read(reader, source, 'view')
+  const index = control_values(controls)
+
+  for (const { control, values } of when) {
+    const options = index.get(control)
+
+    if (!options || !values.every((value) => options.has(value))) {
+      reader.fail('view.visible_when', 'Expected declared controls and values.')
+      break
+    }
   }
 
-  if (tap) values_check(reader, control(tap.control), [tap.value], 'view.on_tap')
+  if (tap && !index.get(tap.control)?.has(tap.value)) {
+    reader.fail('view.on_tap', 'Expected a declared control and value.')
+  }
 
+  assert(reader.problem !== null || when.length <= index.size, 'one predicate per declared control')
   return { when, tap }
 }
 

@@ -128,7 +128,7 @@ function use_draw_mount(
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
       editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
       const revert = revert_request(session)
-      const unscope = native_ink_scope_install(editor, views, notice_show)
+      const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show)
 
       // The strip's reactive availability checks must subscribe to the shared history.

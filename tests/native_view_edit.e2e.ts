@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { marker_write } from './native_marker'
 import { board_menu } from './one_canvas'
-import { board_linked, type Linked } from './whiteboard_board'
+import { board_linked, stroke, type Linked } from './whiteboard_board'
 
 type Json = Record<string, any>
 const option = (value: string, label = value) => ({ value, label })
@@ -199,15 +199,19 @@ test('one CLI revision moves four Open USD pages into TIPs with their navigation
     const redone = cli.read()
     expect([redone.view_controls, redone.hashes]).toEqual([after.view_controls, after.hashes])
 
-    const twelve = [...tips, option('last')]
-    expect(cli.edit(redone, topic_controls(redone, twelve)).code).toBe('edit_written')
+    const expanded = [...tips, option('extra'), option('last')]
+    expect(cli.edit(redone, topic_controls(redone, expanded)).code).toBe('edit_written')
     const full = cli.read()
-    expect(full.view_controls.controls[0].options).toEqual(twelve)
+    expect(full.view_controls.controls[0].options).toEqual(expanded)
     const unrelated = by_name(full, 'Study')
     const update = { record: { ...unrelated, y: 5 }, base_hash: full.hashes[unrelated.id] }
 
     for (const [base, options, code] of [
-      [full, [...twelve, option('over')], 'invalid_request'],
+      [
+        full,
+        Array.from({ length: 500 }, (_, i) => option(`v${i}`, '界'.repeat(60))),
+        'invalid_request',
+      ],
       [full, [...tips, tips[0]!], 'invalid_request'],
       [full, topics, 'conflict'],
       [redone, tips, 'conflict'],
@@ -227,5 +231,76 @@ test('one CLI revision moves four Open USD pages into TIPs with their navigation
     expect(cli.read()).toEqual(full)
     expect(cli.edit(before, controls, parts).code).toBe('edit_replayed')
     expect(cli.read()).toEqual(full)
+  })
+})
+
+test('last topic is reachable and ink keeps every active condition', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    const cli = host(board)
+    marker_write(board.root, board.bound, 'Guide', 0)
+    const base = cli.read()
+    const options = Array.from({ length: 24 }, (_, i) => option(`Topic-${i + 1}`))
+    const flags = Array.from({ length: 9 }, (_, i) => ({
+      id: `f${i}`,
+      kind: 'toggle',
+      label: `Flag ${i}`,
+    }))
+    const controls = [{ id: 'topic', label: 'Topic', kind: 'choice', options }, ...flags]
+    const visible_when = [when('topic', 'Topic-24'), ...flags.map((flag) => when(flag.id, 'off'))]
+    const add = card(by_name(base, 'Guide'), 'Last topic', 1, { visible_when })
+    const result = cli.edit(base, controls, { adds: [add] })
+    expect(result.code, result.message).toBe('edit_written')
+    const written = cli.read()
+    expect(written.view_controls.controls).toEqual(controls)
+    await board_menu(ipad, 'Fit drawing')
+    const last = painted(ipad, written, 'Last topic')
+    const choose_last = async () => {
+      await board_menu(ipad, 'Drawing views…')
+      const group = ipad.getByRole('radiogroup', { name: 'Topic' })
+      expect(await group.getByRole('radio').count()).toBeLessThan(options.length)
+      await ipad.getByRole('button', { name: 'Next options: Topic' }).click()
+      await group.getByRole('radio', { name: 'Topic-24', exact: true }).click()
+      await ipad.getByRole('button', { name: 'Done' }).click()
+    }
+    await expect(last).toHaveCount(0)
+    await choose_last()
+    await expect(last).toBeVisible()
+    await stroke(ipad, { x: 320, y: 500 }, { x: 24, y: 16 })
+    const ink_record = () => cli.read().records.find((r: Json) => r.type === 'draw')
+    await expect.poll(() => ink_record()?.props.isComplete).toBe(true)
+    const ink = ink_record()
+    expect(ink.meta.view).toEqual({ visible_when })
+    const drawn = ipad.locator(`.surface .tl-shape[data-shape-id="${ink.id}"]`)
+    await expect(drawn).toBeVisible()
+    await board_menu(ipad, 'Drawing views…')
+    const group = ipad.getByRole('radiogroup', { name: 'Topic' })
+    await group.getByRole('radio', { name: 'Topic-24', exact: true }).press('Home')
+    await expect(group.getByRole('radio', { name: 'Topic-1', exact: true })).toBeFocused()
+    await ipad.getByRole('button', { name: 'Done' }).click()
+    await expect(drawn).toHaveCount(0)
+    await choose_last()
+    await expect(drawn).toBeVisible()
+
+    const flip = async () => {
+      await board_menu(ipad, 'Drawing views…')
+      await ipad.getByRole('button', { name: 'Next controls' }).click()
+      await ipad.getByRole('switch', { name: 'Flag 8', exact: true }).click()
+      await ipad.getByRole('button', { name: 'Done' }).click()
+    }
+    await flip()
+    await expect(drawn).toHaveCount(0)
+    await flip()
+    await expect(drawn).toBeVisible()
+    await ipad.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(drawn).toHaveCount(0)
+    await ipad.getByRole('button', { name: 'Redo', exact: true }).click()
+    await expect(drawn).toBeVisible()
+    await expect.poll(() => ink_record()?.meta.view).toEqual({ visible_when })
+    await ipad.reload()
+    await board_menu(ipad, 'Fit drawing')
+    await expect(drawn).toHaveCount(0)
+    await choose_last()
+    await expect(drawn).toBeVisible()
   })
 })

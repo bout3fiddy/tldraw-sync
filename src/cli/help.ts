@@ -1,4 +1,8 @@
-import { board_name_length_max, port_default } from '../shared/constants'
+import {
+  board_name_length_max,
+  native_view_controls_bytes_max,
+  port_default,
+} from '../shared/constants'
 import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
 
 export const commands = [
@@ -232,7 +236,8 @@ Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes i
 Copy view_controls from the scene and edit its controls list; [] removes the controls.
 For example: {"id":"topic","kind":"choice","label":"Topic","options":[
   {"value":"usd","label":"Open USD"},{"value":"tips","label":"TIPs"}]}.
-Use choice or steps with 2–12 options, or toggle with no options. Up to 8 controls.
+Use choice or steps with at least two options, or toggle with no options. The controls list
+must fit ${native_view_controls_bytes_max} bytes as compact UTF-8 JSON. Only add controls you need.
 Retag a shape in updates via meta.view.visible_when: [{"control":"topic","values":["tips"]}].
 A meta.view.on_tap names {control,value}. Keep other fields; repair all references in this edit.
 Preserve unrelated topics, labels and values. Add a new value rather than repurposing one.

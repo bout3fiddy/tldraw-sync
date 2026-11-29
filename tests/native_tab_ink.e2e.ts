@@ -7,7 +7,6 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Editor } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
-import { scene_conditions_count_max } from '../src/shared/constants'
 import { board_menu } from './one_canvas'
 import {
   action_ms, command, ipad_portrait, navigation_ms, start_disposable, stroke,
@@ -50,11 +49,10 @@ const conditions = (season: string) => [
 ]
 
 // Exercise the storage boundary without special-casing production controls or the room fixture.
-test('the creation hook refuses ink if any condition would be lost', () => {
+test('the creation hook keeps every active condition', () => {
   const input = { type: 'draw', meta: { origin: 'test' } } as const
   type NewShape = Parameters<Editor['createShape']>[0]
   const created: NewShape[] = []
-  const notices: string[] = []
   const editor = {
     isIn: (state: string) => state === 'draw.drawing',
     createShape(shape: NewShape) {
@@ -62,7 +60,7 @@ test('the creation hook refuses ink if any condition would be lost', () => {
       return this
     },
   } as unknown as Editor
-  const controls = Array.from({ length: scene_conditions_count_max + 1 }, (_, n) => ({
+  const controls = Array.from({ length: 64 }, (_, n) => ({
     id: `control-${n}`,
     kind: 'toggle' as const,
     label: 'Control',
@@ -74,12 +72,7 @@ test('the creation hook refuses ink if any condition would be lost', () => {
   const choice = {
     effect: () => ({ controls, state: Object.fromEntries(controls.map(({ id }) => [id, 'off'])) }),
   }
-  const uninstall = native_ink_scope_install(editor, choice, (message) => notices.push(message))
-  editor.createShape(input)
-  expect(created).toHaveLength(0)
-  expect(notices).toHaveLength(1)
-
-  controls.pop()
+  const uninstall = native_ink_scope_install(editor, choice)
   editor.createShape(input)
   const visible_when = controls.map(({ id }) => ({ control: id, values: ['off'] }))
   expect(created).toEqual([{ ...input, meta: { ...input.meta, view: { visible_when } } }])

@@ -7,11 +7,11 @@
 // The view reader uses only pure shared and server modules: no Node, network or credential.
 
 import { assert } from '../shared/assert'
-import { scene_conditions_count_max, scene_controls_count_max } from '../shared/constants'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
 import {
   conditions_hold,
+  control_values,
   view_state_read,
   view_state_rest,
   type SceneCondition,
@@ -19,7 +19,7 @@ import {
   type SceneTap,
   type ViewState,
 } from '../shared/scene_controls'
-import { native_mark_read, scene_controls_read } from '../server/scene_control_reader'
+import { native_mark_read, native_controls_read } from '../server/scene_control_reader'
 
 export type ShapeView = { readonly when: readonly SceneCondition[]; readonly tap: SceneTap | null }
 
@@ -44,10 +44,9 @@ export function views_controls_read(meta: unknown): readonly SceneControl[] | nu
 
   const value = (meta as Json)[view_controls_key]
   const reader = new JsonReader()
-  const read = Array.isArray(value) && value.length > 0 ? scene_controls_read(reader, value) : []
+  const read = Array.isArray(value) && value.length > 0 ? native_controls_read(reader, value) : []
   const controls = reader.problem === null && read.length > 0 ? read : null
   controls_read_cache.set(meta, controls)
-  assert(controls === null || controls.length <= scene_controls_count_max, 'controls bounded')
   return controls
 }
 
@@ -65,7 +64,7 @@ export function shape_view_read(meta: unknown, controls: readonly SceneControl[]
   const mark = native_mark_read(reader, (meta as Json)[view_shape_key], controls)
   const view = reader.problem === null ? mark : shape_view_none
   shape_view_cache.set(meta, { controls, view })
-  assert(view.when.length <= scene_conditions_count_max, 'conditions are bounded')
+  assert(view.when.length <= controls.length, 'each condition names a distinct control')
   return view
 }
 
@@ -76,7 +75,6 @@ export function shape_view_marked(view: ShapeView): boolean {
 // Whether a shape's own conditions hold in this view. Its groups and an arrow's ends are
 // judged by the canvas, which hides what a hidden group holds.
 export function shape_view_shown(view: ShapeView, effect: ViewInEffect): boolean {
-  assert(Object.keys(effect.state).length === effect.controls.length, 'a value per control')
   return conditions_hold(view.when, effect.state)
 }
 
@@ -103,10 +101,7 @@ export function view_after_choice(
   control: string,
   value: string,
 ): ViewState | null {
-  const read = view_state_read(effect.controls, { ...effect.state, [control]: value })
+  if (!control_values(effect.controls).get(control)?.has(value)) return null
 
-  if (!read.ok) return null
-
-  assert(read.state[control] === value, 'the chosen value is set')
-  return read.state
+  return { ...effect.state, [control]: value }
 }

@@ -120,9 +120,17 @@ export const scene_depth_max = 8
 // Sketch strokes an agent may name, across the whole scene.
 export const scene_stroke_ids_count_max = 2000
 
-// Controls an agent may give a scene, and the views they choose between. Every view is a part
-// of the one scene: a control hides and shows elements and never adds one, so a view is never
-// larger than the scene. Views are projected one at a time, never enumerated.
+// Native metadata leaves a quarter of a record for framing and shape data. A stroke predicate
+// stores only the id and one value, shorter than the declaration even for an implicit toggle.
+// The mark also has a visible_when wrapper around its list. Reserve those bytes separately.
+export const scene_record_bytes_max = 64 * 1024
+export const native_view_controls_bytes_max = (scene_record_bytes_max * 3) / 4
+export const native_view_mark_bytes_max =
+  native_view_controls_bytes_max + JSON.stringify({ visible_when: [] }).length - '[]'.length
+assert(native_view_mark_bytes_max < scene_record_bytes_max, 'ink retains room for shape data')
+
+// Retired proposal format. Every view is a part of the one scene: a control hides and shows
+// elements and never adds one. Views are projected one at a time, never enumerated.
 export const scene_controls_count_max = 8
 export const scene_control_options_count_max = 12
 export const scene_control_label_length_max = 60

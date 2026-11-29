@@ -5,6 +5,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { createTLSchema, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
+import { native_view_controls_bytes_max, native_view_mark_bytes_max } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
 import { wake_frame } from './local_wake'
 import { request_frame, request_line } from '../shared/request_stream'
@@ -237,9 +238,8 @@ test('selected sends survive changes and restart without sharing other shapes', 
     expect((await submit({ ...send, selection: bad })).status).toBe(400)
   }
 
-  expect((await submit({ ...send, selection: { ...selection, ids: ['shape:gone'] } })).status).toBe(
-    409,
-  )
+  const gone = { ...selection, ids: ['shape:gone'] }
+  expect((await submit({ ...send, selection: gone })).status).toBe(409)
   const huge = { ...chosen, meta: { note: 'x'.repeat(12288) } }
   push(huge)
   expect((await submit(send)).status).toBe(413)
@@ -259,8 +259,14 @@ test('selected sends survive changes and restart without sharing other shapes', 
   const [event] = board_of(native).events.poll()
   const binding = { session, token: native.host, owner }
   expect(JSON.parse(wake_frame(session, event!))).toEqual({
-    version: 1, session, id: event!.id, kind: send.kind, request_id: send.request_id,
-    include_sketch: false, selection, selected_shapes: [chosen],
+    version: 1,
+    session,
+    id: event!.id,
+    kind: send.kind,
+    request_id: send.request_id,
+    include_sketch: false,
+    selection,
+    selected_shapes: [chosen],
   })
   const frame = request_frame(session, owner, event!)
   const line = request_line(frame, binding)!
@@ -511,12 +517,19 @@ test('only the guarded controls field is editable; a later human tap pins its op
   const blank = await scene(native)
   expect(JSON.stringify(blank)).not.toContain('private_note')
   const controls = [{ kind: 'toggle', id: 'extra', label: 'Extra' }]
-  const edit = { request_id: 'add-extra', base_sequence: blank.base_sequence,
-    adds: [], updates: [], deletes: [], view_controls: { ...blank.view_controls, controls } }
+  const edit = {
+    request_id: 'add-extra',
+    base_sequence: blank.base_sequence,
+    adds: [],
+    updates: [],
+    deletes: [],
+    view_controls: { ...blank.view_controls, controls },
+  }
   const send = (body: Json, token = native.host) => native.run(request('native/edit', token, body))
 
   for (const extra of [
-    { document }, { view_controls: { ...edit.view_controls, meta: { bad: true } } },
+    { document },
+    { view_controls: { ...edit.view_controls, meta: { bad: true } } },
     { updates: [{ record: document, base_hash: blank.view_controls.base_hash }] },
     { deletes: [{ id: TLDOCUMENT_ID, base_hash: blank.view_controls.base_hash }] },
   ]) {
@@ -531,9 +544,12 @@ test('only the guarded controls field is editable; a later human tap pins its op
   const read_meta = () => board['room'].getRecord(TLDOCUMENT_ID)!.meta
   expect(read_meta().private_note).toBe('keep')
   expect(native_marker_read(read_meta())).toEqual({ sequence: 1, reverts: null })
-  const revert = () => native.run(request(`native/revert?session=${native.session}`, '', {
-    sequence: 1,
-  }))
+  const revert = () =>
+    native.run(
+      request(`native/revert?session=${native.session}`, '', {
+        sequence: 1,
+      }),
+    )
   const shape = stroke('shape:new-tap', rough_points)
   push({ ...shape, meta: { view: { on_tap: { control: 'extra', value: 'on' } } } })
   const pinned = await scene(native)
@@ -546,13 +562,70 @@ test('only the guarded controls field is editable; a later human tap pins its op
   expect(native_marker_read(read_meta())).toEqual({ sequence: 2, reverts: 1 })
 })
 
+test('native controls at the byte limit scope ink; one extra byte rejects the edit', async () => {
+  const native = await native_linked()
+  const blank = await scene(native)
+  const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v))
+  const flag = { id: 'f'.repeat(40), kind: 'toggle', label: '界' }
+  const count = Math.floor((native_view_controls_bytes_max - 1) / (bytes(flag) + 1))
+  const controls = Array.from({ length: count }, (_, i) => ({
+    ...flag,
+    id: `f${String(i).padStart(39, '0')}`,
+  }))
+  let spare = native_view_controls_bytes_max - bytes(controls)
+
+  for (const control of controls) {
+    const pad = Math.min(59, spare)
+    control.label += 'x'.repeat(pad)
+    spare -= pad
+
+    if (spare === 0) break
+  }
+
+  expect(bytes(controls)).toBe(native_view_controls_bytes_max)
+  const visible_when = controls.map(({ id }) => ({ control: id, values: ['off'] }))
+  expect(bytes({ visible_when })).toBeLessThanOrEqual(native_view_mark_bytes_max)
+  const ink = { ...stroke('shape:new-ink', rough_points), meta: { view: { visible_when } } }
+  const send = () =>
+    native.run(
+      request('native/edit', native.host, {
+        request_id: 'byte-boundary',
+        base_sequence: blank.base_sequence,
+        view_controls: { ...blank.view_controls, controls },
+        adds: [ink],
+        updates: [],
+        deletes: [],
+      }),
+    )
+  const last = controls[count - 1]!
+  last.label += 'x'
+  const refused = await send()
+  expect(refused.status).toBe(400)
+  expect((await refused.json()).errors.join(' ')).toContain(`${native_view_controls_bytes_max}`)
+  expect(await scene(native)).toEqual(blank)
+  last.label = flag.label
+  expect((await send()).status).toBe(200)
+  restart(native, true)
+  const saved = await scene(native)
+  expect(saved.view_controls.controls).toEqual(controls)
+  expect(saved.records.find((r: Json) => r.type === 'draw').meta.view).toEqual({ visible_when })
+})
+
 test('malformed page-authored controls cannot crash undo or leak document fields', async () => {
   const native = await native_linked()
   const board = board_of(native)
   const read = await scene(native)
-  const edit = { request_id: 'add-toggle', base_sequence: read.base_sequence, adds: [],
-    updates: [], deletes: [], view_controls: { ...read.view_controls,
-      controls: [{ kind: 'toggle', id: 'extra', label: 'Extra' }] } }
+  const edit = {
+    request_id: 'add-toggle',
+    base_sequence: read.base_sequence,
+    adds: [],
+    updates: [],
+    deletes: [],
+    view_controls: {
+      ...read.view_controls,
+      controls: [{ kind: 'toggle', id: 'extra', label: 'Extra' }],
+    },
+  }
   expect((await native.run(request('native/edit', native.host, edit))).status).toBe(200)
   const document = board['room'].getRecord(TLDOCUMENT_ID)!
   human(board)({ ...document, meta: { view_controls: { private_note: 'keep' } } })

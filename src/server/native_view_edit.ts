@@ -2,12 +2,12 @@
 // never to a saved document image: its marker and unrelated fields have independent lifetimes.
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
-import { scene_controls_count_max } from '../shared/constants'
+import { native_view_controls_bytes_max } from '../shared/constants'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key } from '../shared/native_views'
 import { scene_controls_write, type SceneControlJson } from '../shared/scene_controls'
 import { record_hash, record_hash_pattern, type SceneRecord } from './native_scene_ledger'
-import { scene_controls_read } from './scene_control_reader'
+import { native_controls_read } from './scene_control_reader'
 
 export type ControlsEdit = { controls: SceneControlJson[]; base_hash: string }
 
@@ -22,7 +22,7 @@ export function controls_edit_read(value: unknown): ControlsEdit | string {
 
   if (!Array.isArray(source.controls)) return 'view_controls.controls must be an array'
 
-  const controls = scene_controls_read(reader, source.controls)
+  const controls = native_controls_read(reader, source.controls)
 
   if (reader.problem) return `${reader.problem.path}: ${reader.problem.message}`
 
@@ -32,7 +32,7 @@ export function controls_edit_read(value: unknown): ControlsEdit | string {
 
 // An absent field and a stored empty list must undo to their exact earlier forms.
 export function controls_image(controls?: SceneControlJson[]): SceneRecord {
-  assert((controls?.length ?? 0) <= scene_controls_count_max, 'a journal image is bounded')
+  assert((controls?.length ?? 0) < native_view_controls_bytes_max, 'journal lists are bounded')
   return { id: TLDOCUMENT_ID, typeName: view_controls_key, ...(controls && { controls }) }
 }
 
@@ -46,8 +46,12 @@ export function controls_project(document: SceneRecord | null): SceneRecord | nu
   if (!Array.isArray(controls)) return null
 
   const reader = new JsonReader()
-  scene_controls_read(reader, controls)
-  return reader.problem ? null : controls_image(controls as SceneControlJson[])
+  const read = native_controls_read(reader, controls)
+
+  if (reader.problem) return null
+
+  assert(read.length === controls.length, 'only a complete projection enters the journal')
+  return controls_image(controls as SceneControlJson[])
 }
 
 export function controls_snapshot(image: SceneRecord): ControlsEdit {
@@ -79,6 +83,6 @@ export function controls_image_valid(value: unknown): boolean {
 
   if (image.controls !== undefined && !Array.isArray(image.controls)) return false
 
-  scene_controls_read(reader, image.controls)
+  native_controls_read(reader, image.controls)
   return reader.problem === null
 }

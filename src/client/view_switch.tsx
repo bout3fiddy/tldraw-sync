@@ -21,7 +21,6 @@ import {
 } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import { scene_controls_count_max } from '../shared/constants'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { use_board_menu } from './board_menu'
 import { icon_check_small, icon_step_back, icon_step_next } from './icons'
@@ -69,38 +68,15 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
     [],
   )
   use_board_menu(actions)
-  const measure = useRef<HTMLDivElement>(null)
-  const envelope = choice.envelope
-
-  // One camera subscription per envelope. Measuring the controls during an animated fit
-  // must not replace the subscription that caused the measurement.
-  const seen = useValue('switch envelope', () => envelope_seen(editor, envelope), [
-    editor,
-    envelope,
-  ])
-  const room = switch_room(seen)
-  const size = use_size(measure)
-  const place = switch_place(seen, size)
   const words = use_announcement(choice)
+  const paged =
+    choice.controls.length > rows_per_page ||
+    choice.controls.some(
+      ({ kind, options }) => kind === 'choice' && options.length > radios_per_page,
+    )
   return (
     <>
-      <div
-        className="switch switch--measure"
-        ref={measure}
-        style={{ maxWidth: room }}
-        aria-hidden="true"
-      >
-        <SwitchRows choice={choice} idle />
-      </div>
-      {!open && place.kind === 'inline' && (
-        <SwitchFrame
-          editor={editor}
-          style={{ left: place.left, top: place.top, maxWidth: room }}
-          onEscape={() => canvas_focus(editor)}
-        >
-          <SwitchRows choice={choice} idle={false} />
-        </SwitchFrame>
-      )}
+      {!paged && !open && <SwitchInline editor={editor} choice={choice} />}
       {open && (
         <SwitchPanel
           editor={editor}
@@ -114,6 +90,43 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
       <p className="visually-hidden" role="status">
         {words}
       </p>
+    </>
+  )
+}
+
+// A paged switch belongs in the scrollable panel. Only measure a drawing's ordinary inline tabs.
+function SwitchInline({ editor, choice }: { editor: Editor; choice: SwitchChoice }) {
+  const measure = useRef<HTMLDivElement>(null)
+  const envelope = choice.envelope
+
+  // One camera subscription per envelope. Measuring the controls during an animated fit
+  // must not replace the subscription that caused the measurement.
+  const seen = useValue('switch envelope', () => envelope_seen(editor, envelope), [
+    editor,
+    envelope,
+  ])
+  const room = switch_room(seen)
+  const size = use_size(measure)
+  const place = switch_place(seen, size)
+  return (
+    <>
+      <div
+        className="switch switch--measure"
+        ref={measure}
+        style={{ maxWidth: room }}
+        aria-hidden="true"
+      >
+        <SwitchRows choice={choice} idle />
+      </div>
+      {place.kind === 'inline' && (
+        <SwitchFrame
+          editor={editor}
+          style={{ left: place.left, top: place.top, maxWidth: room }}
+          onEscape={() => canvas_focus(editor)}
+        >
+          <SwitchRows choice={choice} idle={false} />
+        </SwitchFrame>
+      )}
     </>
   )
 }
@@ -350,18 +363,63 @@ function SwitchPanel({ editor, choice, close }: PanelProps) {
   )
 }
 
+// These are window sizes, not schema limits. Paging through controls or options does not
+// select anything. The panel mounts only the rows and radio buttons on the current pages.
+const rows_per_page = 8
+const radios_per_page = 12
+
+function use_window(count: number, size: number, selected: number, label: string, idle: boolean) {
+  const current = Math.floor(selected / size)
+  const [browsed, browse] = useState({ selected, page: current })
+
+  if (browsed.selected !== selected) browse({ selected, page: current })
+
+  const last = Math.max(0, Math.ceil(count / size) - 1)
+  const page = Math.min(last, browsed.page)
+  const show = (index: number) => browse({ selected, page: index })
+  const pager = last > 0 && (
+    <div className="switch__row" role="group" aria-label={label}>
+      <button
+        className="switch__step"
+        type="button"
+        aria-label={`Previous ${label}`}
+        disabled={page === 0}
+        tabIndex={idle ? -1 : 0}
+        onClick={() => show(page - 1)}
+      >
+        {icon_step_back}
+      </button>
+      <span className="switch__count">
+        {page + 1} / {last + 1}
+      </span>
+      <button
+        className="switch__step"
+        type="button"
+        aria-label={`Next ${label}`}
+        disabled={page === last}
+        tabIndex={idle ? -1 : 0}
+        onClick={() => show(page + 1)}
+      >
+        {icon_step_next}
+      </button>
+    </div>
+  )
+  return { start: page * size, pager, show }
+}
+
 type RowsProps = { choice: SwitchChoice; idle: boolean }
 
 // One row for each control, in the scene's order. `idle` draws the rows for measuring only.
 function SwitchRows({ choice, idle }: RowsProps) {
   const controls = choice.controls
-  assert(controls.length <= scene_controls_count_max, 'controls are bounded')
+  const { start, pager } = use_window(controls.length, rows_per_page, 0, 'controls', idle)
   const choose = (control: string, value: string) => {
     if (!idle) choice.choose(control, value)
   }
   return (
     <>
-      {controls.map((control) => {
+      {pager}
+      {controls.slice(start, start + rows_per_page).map((control) => {
         const value = choice.state[control.id] ?? ''
         const props = { control, value, choose, idle }
 
@@ -412,27 +470,68 @@ function RowLabel({ id, control }: { id: string; control: SceneControl }) {
   )
 }
 
+// Within the mounted window, move focus before returning the keystroke. Across a page
+// boundary the radio does not exist until the new choice renders; finish before paint.
+function use_radio_focus() {
+  const group = useRef<HTMLDivElement>(null)
+  const pending = useRef<string | null>(null)
+  const focus = (value: string) => {
+    const button = group.current?.querySelector<HTMLButtonElement>(`[data-value="${value}"]`)
+    pending.current = button ? null : value
+    button?.focus({ preventScroll: true })
+  }
+  useLayoutEffect(() => {
+    if (pending.current !== null) focus(pending.current)
+  })
+  return { group, focus }
+}
+
 // A choice between labelled values: one radio button each, the chosen one in ink with a tick.
 // Arrows move the choice and the focus together.
 function ChoiceRow({ control, value, idle, choose }: RowProps) {
   const label_id = useId()
+  const selected = useMemo(
+    () => control.options.findIndex((o) => o.value === value),
+    [control, value],
+  )
+  const { start, pager, show } = use_window(
+    control.options.length,
+    radios_per_page,
+    selected,
+    `options: ${control.label}`,
+    idle,
+  )
+  const { group, focus } = use_radio_focus()
   const keyed = (event: KeyboardEvent<HTMLDivElement>) => {
-    const next = value_after_key(control, value, event.key)
+    const from = (event.target as HTMLElement).closest('button')?.dataset.value
+
+    if (from === undefined) return
+
+    const next = value_after_key(control, from, event.key)
 
     if (next === null) return
 
     event.preventDefault()
+    focus(next)
+
+    if (next === value) show(Math.floor(selected / radios_per_page))
+
     choose(control.id, next)
-    const group = event.currentTarget
-    const button = group.querySelector<HTMLButtonElement>(`[data-value="${next}"]`)
-    assert(button !== null, 'the next value has a radio in this group')
-    button.focus({ preventScroll: true })
   }
   return (
-    <div className="switch__row" role="radiogroup" aria-labelledby={label_id} onKeyDown={keyed}>
+    <div
+      className="switch__row"
+      ref={group}
+      role="radiogroup"
+      aria-labelledby={label_id}
+      onKeyDown={keyed}
+    >
       <RowLabel id={label_id} control={control} />
-      {control.options.map((option) => {
+      {pager}
+      {control.options.slice(start, start + radios_per_page).map((option, i) => {
         const checked = option.value === value
+        const selected_here = selected >= start && selected < start + radios_per_page
+        const tabbable = checked || (!selected_here && i === 0)
         return (
           <button
             key={option.value}
@@ -440,7 +539,7 @@ function ChoiceRow({ control, value, idle, choose }: RowProps) {
             role="radio"
             className="switch__option"
             aria-checked={checked}
-            tabIndex={checked && !idle ? 0 : -1}
+            tabIndex={tabbable && !idle ? 0 : -1}
             data-value={option.value}
             onClick={() => choose(control.id, option.value)}
           >

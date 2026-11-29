@@ -13,7 +13,8 @@
 
 import { assert } from './assert'
 import {
-  scene_conditions_count_max,
+  native_view_controls_bytes_max,
+  native_view_mark_bytes_max,
   scene_control_label_length_max,
   scene_control_options_count_max,
   scene_controls_count_max,
@@ -68,8 +69,30 @@ export type SceneControlJson = {
   options?: SceneControlOption[]
 }
 
+// Parsed declarations are immutable and shared by every shape on this version of the board.
+const indexes = new WeakMap<readonly SceneControl[], ReadonlyMap<string, ReadonlySet<string>>>()
+
+export function control_values(controls: readonly SceneControl[]) {
+  const cached = indexes.get(controls)
+
+  if (cached) return cached
+
+  const index = new Map<string, ReadonlySet<string>>()
+
+  for (const { id, options } of controls) {
+    const values = new Set(options.map((option) => option.value))
+    assert(values.size === options.length, 'validation rejected duplicate option values')
+    assert(values.size >= 2, 'each indexed control offers a choice')
+    index.set(id, values)
+  }
+
+  assert(index.size === controls.length, 'validated control ids are unique')
+  indexes.set(controls, index)
+  return index
+}
+
 export function view_state_rest(controls: readonly SceneControl[]): ViewState {
-  assert(controls.length <= scene_controls_count_max, 'controls are bounded')
+  assert(controls.length < native_view_controls_bytes_max, 'every declaration occupied bytes')
   const state: Record<string, string> = {}
 
   for (const control of controls) {
@@ -97,7 +120,7 @@ export function view_states_count(controls: readonly SceneControl[]): number {
 }
 
 export function conditions_hold(conditions: readonly SceneCondition[], state: ViewState): boolean {
-  assert(conditions.length <= scene_conditions_count_max, 'conditions are bounded')
+  assert(conditions.length < native_view_mark_bytes_max, 'every predicate occupied bytes')
 
   for (const condition of conditions) {
     const value = state[condition.control]
@@ -113,7 +136,6 @@ export function conditions_hold(conditions: readonly SceneCondition[], state: Vi
 // keeps its value at rest; null or nothing is the rest state. An unknown control or value is
 // refused, never ignored, so a page never shows a view other than the one it asked for.
 export function view_state_read(controls: readonly SceneControl[], value: unknown): ViewStateRead {
-  assert(controls.length <= scene_controls_count_max, 'controls are bounded')
   const state: Record<string, string> = { ...view_state_rest(controls) }
 
   if (value === null || value === undefined) return { ok: true, state }
@@ -122,19 +144,21 @@ export function view_state_read(controls: readonly SceneControl[], value: unknow
     return { ok: false, path: 'state', message: 'Expected an object of control values.' }
   }
 
-  for (const [key, chosen] of Object.entries(value as Record<string, unknown>)) {
-    const control = controls.find((candidate) => candidate.id === key)
+  const index = control_values(controls)
 
-    if (control === undefined) {
+  for (const [key, chosen] of Object.entries(value as Record<string, unknown>)) {
+    const options = index.get(key)
+
+    if (options === undefined) {
       return { ok: false, path: `state.${key.slice(0, 40)}`, message: 'Unknown control.' }
     }
 
-    if (!control.options.some((option) => option.value === chosen)) {
-      const values = control.options.map((option) => option.value).join(', ')
+    if (typeof chosen !== 'string' || !options.has(chosen)) {
+      const values = Array.from(options).join(', ')
       return { ok: false, path: `state.${key}`, message: `Expected one of: ${values}.` }
     }
 
-    state[key] = chosen as string
+    state[key] = chosen
   }
 
   assert(Object.keys(state).length === controls.length, 'one value for each control')
@@ -143,11 +167,13 @@ export function view_state_read(controls: readonly SceneControl[], value: unknow
 
 // The controls as a scene gives them, so a saved or offered scene reads back the same.
 export function scene_controls_write(controls: readonly SceneControl[]): SceneControlJson[] {
-  assert(controls.length <= scene_controls_count_max, 'controls are bounded')
   const written = controls.map((control): SceneControlJson => {
     const { id, kind, label } = control
 
-    if (kind === 'toggle') return { id, kind, label }
+    if (kind === 'toggle') {
+      assert(control.options.length === toggle_options.length, 'a toggle elides two options')
+      return { id, kind, label }
+    }
 
     return { id, kind, label, options: control.options.map((option) => ({ ...option })) }
   })

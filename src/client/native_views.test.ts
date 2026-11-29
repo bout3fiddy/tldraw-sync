@@ -3,6 +3,8 @@
 // controls lack, shows its shape in every view. A choice is a view of these controls or none.
 
 import { expect, test } from 'bun:test'
+import { JsonReader } from '../shared/json_reader'
+import { conditions_read, scene_controls_read } from '../server/scene_control_reader'
 import {
   shape_view_read,
   shape_view_shown,
@@ -25,6 +27,39 @@ const controls_json = [
 ]
 
 const winter = { visible_when: [{ control: 'season', values: ['winter'] }] }
+
+test('native views validate declared entries without counting possible states', () => {
+
+  // More possible views than safe integers. Only the chosen one exists.
+  const flags = Array.from({ length: 64 }, (_, n) => ({ id: `f${n}`, kind: 'toggle', label: 'F' }))
+  const options = Array.from({ length: 64 }, (_, n) => ({ value: `v${n}`, label: `V${n}` }))
+  const all = [{ id: 'topic', kind: 'choice', label: 'Topic', options }, ...flags]
+  const controls = views_controls_read({ view_controls: all })
+  expect(controls?.length).toBe(all.length)
+  const when = [
+    { control: 'topic', values: options.map((option) => option.value) },
+    ...flags.map(({ id }) => ({ control: id, values: ['on'] })),
+  ]
+
+  // The legacy proposal still rejects each expanded dimension independently.
+
+  for (const declarations of [flags, [all[0]]]) {
+    const reader = new JsonReader()
+    scene_controls_read(reader, declarations)
+    expect(reader.problem?.message).toContain('Expected a list')
+  }
+
+  const reader = new JsonReader()
+  conditions_read(reader, { visible_when: when }, 'legacy')
+  expect(reader.problem?.message).toContain('Expected a list')
+  const view = shape_view_read({ view: { visible_when: when } }, controls!)
+  expect(view.when).toEqual(when)
+  const state = Object.fromEntries(flags.map(({ id }) => [id, 'on']))
+  expect(shape_view_shown(view, view_in_effect(controls!, state, false))).toBe(true)
+  expect(shape_view_shown(view, view_in_effect(controls!, { ...state, f63: 'off' }, false))).toBe(
+    false,
+  )
+})
 
 test('controls are read whole from the document, or not at all', () => {
   const controls = views_controls_read({ view_controls: controls_json })
