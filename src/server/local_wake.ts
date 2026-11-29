@@ -8,6 +8,7 @@ export const wake_frame_bytes_max = 32 * 1024
 const deadline_ms = 30_000
 
 type WakeResult =
+  | { kind: 'contended' }
   | { kind: 'completed'; reply: string }
   | { kind: 'not_started'; reason: 'unavailable' | 'endpoint' }
   | { kind: 'uncertain'; reason: 'transport' | 'output' }
@@ -74,7 +75,7 @@ export function receiver_send(
   session: string,
   id: string,
   signal: AbortSignal,
-  prepare: () => string,
+  prepare: () => string | null,
 ): Promise<WakeResult> {
   let endpoint
 
@@ -123,6 +124,9 @@ export function receiver_send(
 
       try {
         const frame = prepare()
+
+        if (frame === null) return finish({ kind: 'contended' })
+
         started = true
         socket.write(frame)
       } catch (error) {

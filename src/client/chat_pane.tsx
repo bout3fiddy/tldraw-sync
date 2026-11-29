@@ -228,7 +228,7 @@ function AnswerMessage({ answer, onOpenCanvas }: AnswerProps) {
       <p className="chat__from">
         <span className="chat__who">
           <span className="chat__agent-mark" aria-hidden="true" />
-          Agent
+          {answer.author ?? 'Agent'}
         </span>
         <span className="chat__when">{time_of(answer.at_ms)}</span>
         {answer.unread && <span className="chat__new">New</span>}

@@ -1,4 +1,5 @@
 // One native sync room and its durable edit journal, chat and latest rendered PNG.
+import type { BoardMember } from '../shared/board_member'
 import { TLSocketRoom, type RoomSnapshot, type WebSocketMinimal } from '@tldraw/sync-core'
 import {
   createTLSchema,
@@ -266,7 +267,7 @@ export class Board {
     return { kind: 'stale', reason }
   }
 
-  queue_event(hash: string | null, request: EventRequest = {}, png?: string) {
+  queue_event(hash: string | null, request: EventRequest = {}, png?: string, shared = false) {
     assert(!this.closed, 'an evicted board cannot queue chat')
     const sketch = request.include_sketch !== false
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
@@ -296,6 +297,7 @@ export class Board {
     assert(!current || this.clock_saved === current.clock, 'the referenced sketch is durable')
     assert(!current || !selected_shapes, 'a selection is independent of unrelated room changes')
     const context = {
+      shared,
       png,
       revision_sent: this.native.revision,
       shapes_count: current?.shapes_count,
@@ -314,15 +316,15 @@ export class Board {
     return result
   }
 
-  say(key: string, text: string) {
+  say(key: string, text: string, author?: BoardMember) {
     assert(!this.closed, 'board is open')
-    return this.events.say(key, text, this.environment.time.now_ms())
+    return this.events.say(key, text, this.environment.time.now_ms(), author)
   }
 
-  event_ack(id: string, state: EventState, message?: string) {
+  event_ack(id: string, state: EventState, message?: string, member?: string) {
     assert(!this.closed, 'board is open')
     const answered = { revision: this.native.revision, now_ms: this.environment.time.now_ms() }
-    const result = this.events.ack(id, state, message, answered)
+    const result = this.events.ack(id, state, message, answered, member)
     assert(typeof result === 'string' || result.id === id, 'an acknowledgement names its event')
     return result
   }

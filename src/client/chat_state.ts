@@ -34,7 +34,7 @@ export type Chat = {
 
 // Polled one request at a time while the page is shown. A reply that says nothing changed is
 // a few dozen bytes; the whole conversation is fetched only when it has.
-export function use_chat(session: string, linked: boolean): Chat {
+export function use_chat(session: string, linked: boolean, viewing: boolean): Chat {
   const [chat, chat_set] = useState<Omit<Chat, 'refresh'>>({
     items: null,
     messages: [],
@@ -42,9 +42,12 @@ export function use_chat(session: string, linked: boolean): Chat {
     denied: false,
   })
   const wake = useRef<() => void>(() => undefined)
+  const readable = linked || viewing
 
   useEffect(() => {
-    if (!linked) return
+
+    // An unstaffed board has no live traffic, but its conversation can still be opened.
+    if (!readable) return
 
     let stopped = false
     let timer = 0
@@ -60,7 +63,7 @@ export function use_chat(session: string, linked: boolean): Chat {
       void poll().finally(() => {
         flying = false
 
-        if (!stopped) timer = window.setTimeout(run, chat_poll_interval_ms)
+        if (!stopped && linked) timer = window.setTimeout(run, chat_poll_interval_ms)
       })
     }
     const poll = async (): Promise<void> => {
@@ -90,7 +93,7 @@ export function use_chat(session: string, linked: boolean): Chat {
       window.clearTimeout(timer)
       wake.current = () => undefined
     }
-  }, [session, linked])
+  }, [session, linked, readable])
 
   const refresh = useCallback(() => wake.current(), [])
   return { ...chat, refresh }
@@ -198,7 +201,7 @@ type BoardChatProps = {
 // stays current on the tabs, and a message in flight settles even after the chat is left.
 export function use_board_chat(props: BoardChatProps) {
   const { session, linked, viewing } = props
-  const chat = use_chat(session, linked)
+  const chat = use_chat(session, linked, viewing)
   const { read_seq, unread } = use_chat_read(session, chat, viewing)
   const composer_props = { ...props, chat }
   const composer = use_composer(composer_props)
@@ -335,6 +338,7 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
   return (
     linked &&
     online &&
+    props.chat.items !== null &&
     !props.chat.denied &&
     composer.readable &&
     !composer.busy &&

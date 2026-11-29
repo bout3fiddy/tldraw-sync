@@ -1,3 +1,4 @@
+import { membership_command } from './whiteboard_members'
 import { download_crop } from './whiteboard_crop'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
@@ -37,6 +38,8 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 
 export type BoardFlags = Partial<
   Record<
+    | 'member'
+    | 'label'
     | 'workflow-version'
     | 'wake_action'
     | 'receiver'
@@ -85,6 +88,10 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     const versioned = ['whiteboard-link', 'whiteboard-poll'].includes(command)
 
     if (versioned && options.protocol !== protocol_text) return upgrade()
+
+    if (['join', 'members', 'revoke', 'replace'].includes(command.slice(11))) {
+      return await membership_command(command.slice(11), options)
+    }
 
     if (command === 'whiteboard-link') return await link(options)
 

@@ -1,4 +1,5 @@
 import type { ServerWebSocket } from 'bun'
+import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { request_frame, stream_busy, stream_detached } from '../shared/request_stream'
 import { events_count_max, whiteboard_protocol } from '../shared/whiteboard'
@@ -19,6 +20,7 @@ export class RequestListener {
     private registry: BoardRegistry,
     private session: string,
     private owner: string,
+    private member: BoardMember,
     private current: () => boolean,
     private crops: boolean,
   ) {}
@@ -33,20 +35,23 @@ export class RequestListener {
 
     if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return null
 
-    const owner = registry.owner(session)
+    const owner = request.headers.get('x-board-owner')
+    const member = registry.member_for_owner(session, owner)
 
-    if (!owner || owner !== request.headers.get('x-board-owner')) return null
+    if (!owner || !member) return null
 
     const term = registry.credential(key, session, owner)
 
     if (!authorized(request, term)) return null
 
     const current = () =>
-      registry.owner(session) === owner && registry.credential(key, session, owner) === term
+      registry.member_for_owner(session, owner)?.id === member.id &&
+      registry.credential(key, session, owner) === term
     return new RequestListener(
       registry,
       session,
       owner,
+      member,
       current,
       request.headers.get('x-board-crops') === '1',
     )
@@ -61,7 +66,7 @@ export class RequestListener {
     this.unsubscribe = this.registry.subscribe(this.session, (detached) => {
       if (detached) this.stop(peer, stream_detached)
       else this.pump(peer)
-    })
+    }, this.member.id)
 
     if (!this.unsubscribe) return peer.close(stream_busy)
 
@@ -92,22 +97,23 @@ export class RequestListener {
 
       assert(room.board.session === this.session, 'no listener can cross boards')
 
-      if (!this.crops && room.board.events.outstanding().some((e) => e.crop)) {
+      const claim = this.registry.managed(this.session) ? this.member : undefined
+
+      if (!this.crops && room.board.events.eligible(claim?.id).some((e) => e.crop)) {
         return this.stop(peer, 1002)
       }
 
-      const event = room.board.events.stream_next(this.seen)
+      const sent = room.board.events.stream_send(this.seen, claim, (event) => {
+        assert(!this.seen.has(event.id), 'a live connection never repeats a request')
+        assert(this.seen.size < events_count_max, 'there is space for this pending request')
+        const frame = request_frame(this.session, this.owner, event)
+        this.registry.listener_seen(this.session)
+        this.seen.add(event.id)
+        this.credit = false
+        return peer.send(frame)
+      })
 
-      if (!event) return
-
-      assert(!this.seen.has(event.id), 'a live connection never repeats a request')
-      assert(this.seen.size < events_count_max, 'there is space for this pending request')
-      const frame = request_frame(this.session, this.owner, event)
-      this.registry.listener_seen(this.session)
-      this.seen.add(event.id)
-      this.credit = false
-
-      if (peer.send(frame) <= 0) this.stop(peer, 1013)
+      if (sent !== null && sent <= 0) this.stop(peer, 1013)
     } catch (error) {
 
       // Exposure I/O may fail after the Send itself committed. Fail only this transport.

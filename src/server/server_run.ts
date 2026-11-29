@@ -9,6 +9,7 @@ import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { StorageError } from './board'
+import { HttpWork } from './http_work'
 import { BoardWake } from './board_wake'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
@@ -80,10 +81,12 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
   }
 
   const pairing = pairing_create(pairing_host(), options.port)
+  const work = new HttpWork()
   let server
 
   try {
     server = server_start({
+      work,
       registry,
       wake,
       machine_key: key,
@@ -103,7 +106,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     return { kind: 'port_busy' }
   }
 
-  shutdown_install(options.data_directory, server, wake, registry, on_fatal)
+  shutdown_install(options.data_directory, server, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
@@ -111,6 +114,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
 function shutdown_install(
   root: string,
   server: ReturnType<typeof server_start>,
+  work: HttpWork,
   wake: BoardWake,
   registry: BoardRegistry,
   on_fatal: (error: Error) => void,
@@ -120,7 +124,9 @@ function shutdown_install(
     if (stopping) return
 
     stopping = true
-    await Promise.all([server.stop(true), wake.close()])
+    const drained = work.close()
+    void server.stop(true).catch(on_fatal)
+    await Promise.all([drained, wake.close()])
     registry.close()
     server_state_release(root)
     process.exit(0)

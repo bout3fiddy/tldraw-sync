@@ -17,7 +17,7 @@ let fence: Record<string, string>
 let root: string
 let child: ReturnType<typeof launch> | null
 let example: Bun.Subprocess | null
-let peer: ReturnType<typeof createServer> | null
+const peers: ReturnType<typeof createServer>[] = []
 let port: number
 let binding: Binding
 let machine: string
@@ -77,9 +77,10 @@ afterEach(async () => {
     example = null
   }
 
-  if (peer) await new Promise<void>((resolve) => peer!.close(() => resolve()))
+  for (const peer of peers.splice(0)) {
+    await new Promise<void>((resolve) => peer.close(() => resolve()))
+  }
 
-  peer = null
   fs.rmSync(root, { recursive: true, force: true })
 })
 
@@ -145,14 +146,14 @@ async function linked(mode?: string) {
   binding_install(path.join(root, 'binding.json'), binding)
 }
 
-async function send(text: string) {
+async function send(text: string, key = request_id) {
   const result = await api(
     route('event/v2'),
     {
       kind: 'sketch_notify',
       text,
       include_sketch: false,
-      request_id,
+      request_id: key,
     },
     fence,
   )
@@ -204,9 +205,9 @@ test('clean example receiver shutdown releases its name for the next process', a
   }
 })
 
-async function serve_peer(receive: (socket: Socket, frame: any) => void) {
+async function serve_peer(receive: (socket: Socket, frame: any) => void, name = receiver) {
   fs.mkdirSync(path.dirname(endpoint()), { mode: 0o700, recursive: true })
-  peer = createServer((socket) => {
+  const peer = createServer((socket) => {
     socket.on('error', () => socket.destroy())
     let bytes = ''
     socket.on('data', (chunk) => {
@@ -220,8 +221,10 @@ async function serve_peer(receive: (socket: Socket, frame: any) => void) {
       }
     })
   })
-  await new Promise<void>((resolve) => peer!.listen(endpoint(), resolve))
-  fs.chmodSync(endpoint(), 0o600)
+  const file = path.join(path.dirname(endpoint()), `${name}.sock`)
+  await new Promise<void>((resolve) => peer.listen(file, resolve))
+  peers.push(peer)
+  fs.chmodSync(file, 0o600)
 }
 
 // Observe the durable registry, not a sleep guessed from the daemon's retry delay.
@@ -447,6 +450,179 @@ for (const revoke of ['disable', 'takeover', 'crash', 'shutdown']) {
     expect(calls).toBe(1)
   })
 }
+
+test('an offline wake leaves questions available; revocation fences a late reply', async () => {
+  await linked()
+  const admin = { ...fence, authorization: machine }
+  const manage = (fields: object) => api(route('members'), fields, admin)
+  const join = { action: 'join', label: 'Second' }
+
+  for (const fields of [join, { action: 'list' }, { action: 'revoke' }, { action: 'replace' }]) {
+    expect((await api(route('members'), fields, fence)).status).toBe(403)
+    expect((await api(route('members'), fields, binding_headers(binding))).status).toBe(403)
+  }
+
+  const added = await manage(join)
+  expect(added.status).toBe(200)
+  const other = added.body as Binding
+  const wake_headers = { ...binding_headers(other), 'x-wake-operator': machine }
+  expect((await api(route('wake'), { action: 'enable', receiver: 'b' }, wake_headers)).status).toBe(
+    200,
+  )
+  expect((await control('enable')).status).toBe(200)
+  const { id, release } = await (async () => {
+
+    // The offline registration owns the first timer. No connected socket, no exposed work.
+    const queued = await send('offline')
+    await step()
+    expect((await api(route('wake'), { action: 'status' }, wake_headers)).body.last_error).toBe(
+      'not_started:unavailable',
+    )
+    const held = Promise.withResolvers<() => void>()
+    await serve_peer((socket, frame) => {
+      expect(frame.id).toBe(queued)
+      held.resolve(() => socket.end())
+    })
+    child!.proc.send('step')
+    return { release: await held.promise, id: queued }
+  })()
+  const fresh = await send('still waiting', request_id.replace(/1$/, '2'))
+  const revision = (await manage({ action: 'list' })).body.revision
+  expect((await manage({ action: 'revoke', revision, member: 'initial' })).status).toBe(200)
+  release()
+  await child!.next()
+  await stop(true)
+  await start()
+  expect((await control('status')).status).toBe(403)
+  const status = await api(route('wake'), { action: 'status' }, wake_headers)
+  expect(status.body).toMatchObject({ enabled: true, receiver: 'b' })
+  const items = (await api(route('chat'))).body.items
+  expect(items).toMatchObject([
+    { id, state: 'failed', claim: { id: 'initial' }, reply: null },
+    { id: fresh, state: 'queued' },
+  ])
+  expect(items[1].claim).toBeUndefined()
+  expect(status.body.oldest_pending.event).toBe(fresh)
+  expect(calls).toBe(1)
+})
+
+test('concurrent bound polls claim once; a busy poll cannot take another question', async () => {
+  await linked()
+  const admin = { ...fence, authorization: machine }
+  const other = (await api(route('members'), { action: 'join', label: 'Second' }, admin)).body
+  const consumers = [binding_headers(binding), binding_headers(other)]
+  const id = await send('racing polls')
+  const read = (headers: Record<string, string>) =>
+    api(route('poll') + '&protocol=4', undefined, headers)
+  const replies = await Promise.all(consumers.map(read))
+  expect(replies.flatMap((r) => r.body.events).map((e) => e.id)).toEqual([id])
+  const winner = replies.findIndex((r) => r.body.events.length)
+  const loser = 1 - winner
+  const second = await send('next question', request_id.replace(/1$/, '2'))
+  expect((await read(consumers[winner]!)).body.events.map((e: { id: string }) => e.id)).toEqual([
+    id,
+  ])
+  expect((await read(consumers[loser]!)).body.events.map((e: { id: string }) => e.id)).toEqual([
+    second,
+  ])
+  const ack = (i: number, state: string) => api(route('ack'), { event: id, state }, consumers[i])
+  expect((await ack(loser, 'received')).status).toBe(404)
+  expect((await ack(winner, 'received')).status).toBe(200)
+  expect((await ack(loser, 'updated')).status).toBe(404)
+  expect((await ack(winner, 'updated')).status).toBe(200)
+  expect((await api(route('chat'))).body.answers_count).toBe(1)
+})
+
+test('two connected receivers race on one request and write only one reply', async () => {
+  await linked()
+  const admin = { ...fence, authorization: machine }
+  const other = (await api(route('members'), { action: 'join', label: 'Second' }, admin)).body
+  const headers = { ...binding_headers(other), 'x-wake-operator': machine }
+  expect((await api(route('wake'), { action: 'enable', receiver: 'b' }, headers)).status).toBe(200)
+  expect((await control('enable')).status).toBe(200)
+  const id = await send('one question')
+
+  for (const name of [receiver, 'b']) {
+    await serve_peer((socket, frame) => {
+      expect(Object.keys(frame).sort()).toEqual([
+        'id',
+        'include_sketch',
+        'kind',
+        'request_id',
+        'session',
+        'text',
+        'version',
+      ])
+      expect(frame.id).toBe(id)
+      socket.end(JSON.stringify({ version: 1, session: binding.session, id, reply: name }) + '\n')
+    }, name)
+  }
+
+  child!.proc.send('race')
+  await child!.next()
+  await stop(true)
+  await start()
+  await step()
+  await step()
+  expect(calls).toBe(1)
+  const chat = (await api(route('chat'))).body
+  expect(chat.answers_count).toBe(1)
+  const winner = chat.items[0].reply === receiver ? 'initial' : other.owner
+  expect(chat.items).toMatchObject([{ id, state: 'updated', claim: { id: winner } }])
+})
+
+for (const exposed of [false, true]) {
+  test(`restart fences wake bytes, not a bare dispatch intent: exposed=${exposed}`, async () => {
+    await linked(exposed ? 'stepped' : 'crash-after-intent')
+    const admin = { ...fence, authorization: machine }
+    const other = (await api(route('members'), { action: 'join', label: 'Second' }, admin)).body
+    const headers = binding_headers(other)
+    expect((await control('enable')).status).toBe(200)
+    const arrived = Promise.withResolvers<void>()
+    await serve_peer(() => arrived.resolve())
+    const id = await send('before restart')
+    child!.proc.send('step')
+
+    if (exposed) {
+      await arrived.promise
+      await stop(true)
+    } else {
+      expect(await child!.proc.exited).toBe(42)
+      child = null
+    }
+
+    await start()
+    const poll = () => api(route('poll') + '&protocol=4', undefined, headers)
+    const events = (await poll()).body.events
+    expect(events.map((e: { id: string }) => e.id)).toEqual(exposed ? [] : [id])
+    await step()
+    const status = (await control('status')).body
+    expect(status.last_error).toBe(exposed ? 'uncertain:restart' : null)
+    expect(calls).toBe(Number(exposed))
+    const holder = (await api(route('chat'))).body.items[0].claim.id
+    expect(holder).toBe(exposed ? 'initial' : other.owner)
+    expect((await control('disable')).status).toBe(200)
+    expect((await poll()).body.events.map((e: { id: string }) => e.id)).toEqual(exposed ? [] : [id])
+  })
+}
+
+test('deletion during socket exposure discards late output and both credentials', async () => {
+  await linked()
+  const admin = { ...fence, authorization: machine }
+  const other = (await api(route('members'), { action: 'join', label: 'Second' }, admin)).body
+  expect((await control('enable')).status).toBe(200)
+  const { release } = await hold()
+  expect((await api(path_sessions_delete, { session: binding.session }, fence)).status).toBe(200)
+  release()
+  await child!.next()
+  await stop(true)
+  await start()
+  expect(await step()).toEqual({ timers: 0 })
+  expect((await control('status')).status).toBe(403)
+  expect((await api(route('binding'), undefined, binding_headers(other))).status).toBe(403)
+  expect((await api(route('chat'))).status).toBe(403)
+  expect(calls).toBe(1)
+})
 
 async function takeover(owner = 'replacement') {
   const fields = { owner, session: binding.session, protocol: whiteboard_protocol }

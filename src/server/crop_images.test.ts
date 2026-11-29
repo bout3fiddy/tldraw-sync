@@ -171,6 +171,47 @@ test('a slow upload holds one slot and cannot cross a handoff back to the same o
   registry.close()
 })
 
+test('two members, no recipient: only the first reader gets crop pixels', async () => {
+  const { registry, session, key, events, visit, body } = setup()
+  const add = registry.change_members(key, session, 'Second')
+
+  if (typeof add === 'string' || !add.member) throw Error('fixture join')
+
+  const member = add.member
+  const token = registry.credential(key, session, member.id)
+  const receipt = await visit('event/crop', body)
+  expect(receipt.status).toBe(200)
+  const sent = await receipt.json()
+  expect(sent.claim).toBeUndefined()
+  expect((await visit('event/crop', { ...body, target: member.id })).status).toBe(400)
+  const route = `crop?event=${sent.id}`
+  const fetch = () =>
+    whiteboard_route(
+      new Request(`http://localhost/api/whiteboard/${route}` + `&session=${session}`, {
+        headers: {
+          authorization: `Bearer ${token}`,
+          'x-board-owner': member.id,
+        },
+      }),
+      registry,
+      session,
+      key,
+      true,
+    )
+  expect((await fetch()).status).toBe(404)
+  expect(events.stream_next(new Set(), member)?.id).toBe(sent.id)
+  expect(events.stream_next(new Set())).toBeNull()
+  expect((await visit(route)).status).toBe(404)
+  expect((await fetch()).status).toBe(200)
+  expect((await (await visit('event/crop', body)).json()).id).toBe(sent.id)
+  const revision = registry.membership_revision(key, session)
+  registry.change_members(key, session, null, member.id, revision)
+  expect((await fetch()).status).toBe(403)
+  expect((await visit(route)).status).toBe(404)
+  expect(events.outstanding()).toEqual([])
+  registry.close()
+})
+
 test('damaged or missing pixels stop recovery without a words-only replay', async () => {
   const { body, visit, disk, registry } = setup()
   const { id } = await (await visit('event/crop', body)).json()
@@ -205,6 +246,7 @@ test('crop byte quota rejects before commit and terminal cleanup returns capacit
   const original = disk.read('events.state')!
   expect((await post(4)).status).toBe(409)
   expect(Buffer.compare(original, disk.read('events.state')!)).toBe(0)
+  expect(events.stream_next(new Set())?.id).toBe(ids[0])
   events.ack(ids[0], 'received')
   events.ack(ids[0], 'updated')
   expect((await post(4)).ok).toBe(true)

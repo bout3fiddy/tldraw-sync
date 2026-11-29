@@ -3,6 +3,7 @@
 // the iPad's Undo and Redo reach the agent's work. Bodies are untrusted, bounded and fully checked
 // before the board sees them; the board decides every write against the room as it is.
 
+import type { BoardMember } from '../shared/board_member'
 import { assert } from '../shared/assert'
 import {
   native_edit_bytes_max,
@@ -36,6 +37,7 @@ export async function native_edit_route(
   registry: BoardRegistry,
   session: string,
   current: () => boolean,
+  author?: BoardMember,
 ): Promise<Response> {
   const body = await body_read(request, native_edit_bytes_max)
 
@@ -66,7 +68,7 @@ export async function native_edit_route(
 
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
-  const edit = { request_id, base_sequence, request: parsed.request }
+  const edit = { request_id, base_sequence, request: parsed.request, author }
 
   // Resolve the authorized identity after the await, never write to a deleted or evicted room.
   const lookup = registry.board(session)
@@ -107,7 +109,7 @@ export async function native_revert_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  if (registry.owner(session) === null || !current()) {
+  if (!registry.members(session).length || !current()) {
     return json_error(403, 'not_linked', 'No agent is linked to this board.')
   }
 

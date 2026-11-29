@@ -309,6 +309,7 @@ test('a full queue refuses without losing a request; only completed slots can be
   const before = journal.outstanding()
   expect(journal.queue('sketch_notify', hash, 65, id(65))).toBe('full')
   expect(journal.outstanding()).toEqual(before)
+  expect(journal.stream_next(new Set())?.id).toBe(id(0))
   expect(journal.ack(id(0), 'updated')).toBe('transition')
   expect(journal.ack(id(0), 'received')).toMatchObject({ state: 'received' })
   expect(journal.ack(id(0), 'updated')).toMatchObject({ state: 'updated' })
@@ -328,6 +329,8 @@ test('journal recovery never exposes an uncommitted transition (replay SEED=n)',
     const event_id = id(seed)
 
     for (const state of ['queued', 'received', 'working', 'updated'] as const) {
+      if (state === 'received') expect(events.stream_next(new Set())?.id).toBe(event_id)
+
       const transition = () =>
         state === 'queued'
           ? events.queue('sketch_notify', hash, seed, event_id)

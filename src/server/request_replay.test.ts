@@ -30,6 +30,8 @@ test('dropped replies, replay conflicts and expiry never create another wake', (
     expect(events.queue('sketch_notify', hash, n, id(n), request(n))).toMatchObject(request(n))
   }
 
+  expect(events.poll()).toHaveLength(events_count_max)
+
   for (const state of ['received', 'updated'] as const) events.ack(id(0), state)
 
   expect(events.queue('sketch_notify', hash, 64, id(64), request(64))).toMatchObject(request(64))

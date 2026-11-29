@@ -35,7 +35,7 @@ export function takeover_key(key: string, generation: string | null) {
 
 export function scoped_key(
   key: string,
-  scope: 'host',
+  scope: 'host' | 'member',
   session: string,
   owner: string,
   epoch?: string,

@@ -6,7 +6,14 @@ import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { receiver_send, wake_frame } from './local_wake'
 import type { Disk } from './storage'
-import { tries_max, wake_read, wake_save, wake_slots, type WakeRecord } from './wake_store'
+import {
+  wake_lane,
+  tries_max,
+  wake_read,
+  wake_save,
+  wake_slots,
+  type WakeRecord,
+} from './wake_store'
 
 // No stream credit is retained: the terminal journal ACK advances the wake cursor.
 const unseen = new Set<string>()
@@ -40,7 +47,9 @@ export class BoardWake {
 
     const records = wake_read(this.env.disk)
 
-    const current = records.filter((saved) => this.scope(saved.session) === saved.scope)
+    const current = records.filter(
+      (saved) => this.scope(saved.session, saved.member) === saved.scope,
+    )
 
     // A crash after the ownership commit can precede removal of the now-inert registration.
     if (current.length < records.length) wake_save(this.env.disk, current)
@@ -52,9 +61,9 @@ export class BoardWake {
     }
   }
 
-  private scope(session: string) {
+  private scope(session: string, member = 'initial') {
     const { registry, key } = this.env
-    const owner = registry.owner(session)
+    const owner = registry.member_owner(session, member)
 
     if (!owner) return null
 
@@ -64,13 +73,13 @@ export class BoardWake {
       .digest('hex')
   }
 
-  owns(session: string) {
-    return this.slots.has(session)
+  owns(session: string, member = 'initial') {
+    return this.slots.has(wake_lane({ session, member }))
   }
 
-  enable(board: Board, receiver: string) {
+  enable(board: Board, receiver: string, member = 'initial') {
     const session = board.session
-    const prior = this.slots.get(session)
+    const prior = this.slots.get(wake_lane({ session, member }))
 
     if (prior)
       return prior.saved.receiver === receiver ? null : 'Disable the existing receiver first.'
@@ -85,15 +94,16 @@ export class BoardWake {
 
     if (held.some((s) => s.saved.receiver === receiver)) return 'Receiver already reserved.'
 
-    if (board.events.outstanding().some((event) => !event.unpolled)) {
+    if (board.events.outstanding(member).length) {
       return 'Resolve exposed requests with the current listener first.'
     }
 
-    const scope = this.scope(session)
+    const scope = this.scope(session, member)
     assert(scope !== null, 'registration requires a live binding')
     assert(wake_receiver_valid(receiver), 'register only an exact local receiver name')
     const slot = this.reserve({
       session,
+      ...(member !== 'initial' && { member }),
       scope,
       receiver,
       attempt: null,
@@ -116,23 +126,33 @@ export class BoardWake {
   }
 
   private reserve(saved: WakeRecord): Slot | null {
-    assert(!this.closed && !this.owns(saved.session), 'never replace a live registration')
-    assert(this.scope(saved.session) === saved.scope, 'subscribe only under the recorded term')
-    const detach = this.env.registry.subscribe(saved.session, (revoked) => {
-      if (!revoked) return this.schedule(slot)
+    assert(
+      !this.closed && !this.owns(saved.session, saved.member),
+      'never replace a live registration',
+    )
+    assert(
+      this.scope(saved.session, saved.member) === saved.scope,
+      'subscribe only under the recorded term',
+    )
+    const detach = this.env.registry.subscribe(
+      saved.session,
+      (revoked) => {
+        if (!revoked) return this.schedule(slot)
 
-      // The registry has already made this scope unreachable. A failed housekeeping write must
-      // not interrupt its remaining handoff/deletion work. Startup also prunes obsolete terms.
-      try {
-        this.save(slot, null)
-      } catch (error) {
-        if (error instanceof AssertionError) throw error
+        // The registry has already made this scope unreachable. A failed housekeeping write must
+        // not interrupt its remaining handoff/deletion work. Startup also prunes obsolete terms.
+        try {
+          this.save(slot, null)
+        } catch (error) {
+          if (error instanceof AssertionError) throw error
 
-        console.error('Wake registration revoked. Check storage; cleanup deferred.')
-      } finally {
-        this.release(slot)
-      }
-    })
+          console.error('Wake registration revoked. Check storage; cleanup deferred.')
+        } finally {
+          this.release(slot)
+        }
+      },
+      saved.member,
+    )
 
     if (!detach) return null
 
@@ -144,15 +164,15 @@ export class BoardWake {
       working: false,
       fault: null,
     }
-    this.slots.set(saved.session, slot)
+    this.slots.set(wake_lane(saved), slot)
     assert(this.slots.size <= wake_slots, 'each registration owns one bounded slot')
     return slot
   }
 
-  status(board: Board) {
-    const slot = this.slots.get(board.session)
-    const pending = slot && board.events.outstanding()[0]
-    assert(!slot || slot.saved.scope === this.scope(board.session), 'report only the current term')
+  status(board: Board, member = 'initial') {
+    const slot = this.slots.get(wake_lane({ session: board.session, member }))
+    const pending = slot && board.events.eligible(member)[0]
+    assert(!slot || slot.saved.scope === this.scope(board.session, member), 'report current term')
     return {
       session: board.session,
       receiver: slot?.saved.receiver ?? null,
@@ -163,8 +183,8 @@ export class BoardWake {
     }
   }
 
-  disable(board: Board) {
-    const slot = this.slots.get(board.session)
+  disable(board: Board, member = 'initial') {
+    const slot = this.slots.get(wake_lane({ session: board.session, member }))
 
     if (!slot) return
 
@@ -173,15 +193,20 @@ export class BoardWake {
     slot.cancel.abort()
     slot.fault = 'disable_incomplete'
     const id = slot.saved.attempt
-    const event = id && board.events.outstanding().find((item) => item.id === id)
+    const event = id && board.events.outstanding(member).find((item) => item.id === id)
 
-    if (event) {
+    if (event && !event.unpolled) {
       if (event.state === 'queued') {
-        const ack = board.event_ack(event.id, 'received')
+        const ack = board.event_ack(event.id, 'received', undefined, member)
         assert(typeof ack !== 'string', 'the operator closes the same unresolved event')
       }
 
-      const result = board.event_ack(event.id, 'failed', 'Wake stopped; delivery unconfirmed.')
+      const result = board.event_ack(
+        event.id,
+        'failed',
+        'Wake stopped; delivery unconfirmed.',
+        member,
+      )
       assert(typeof result !== 'string', 'an unresolved fenced event can be closed')
     }
 
@@ -190,7 +215,7 @@ export class BoardWake {
   }
 
   private save(slot: Slot, next: WakeRecord | null) {
-    assert(this.slots.get(slot.saved.session) === slot, 'no revoked writer can replace the file')
+    assert(this.slots.get(wake_lane(slot.saved)) === slot, 'no revoked writer can replace the file')
     const records = [...this.slots.values()].filter((other) => other !== slot).map((s) => s.saved)
 
     if (next) {
@@ -206,14 +231,17 @@ export class BoardWake {
   }
 
   private release(slot: Slot) {
-    assert(this.slots.get(slot.saved.session) === slot, 'release only the owned registration')
-    this.slots.delete(slot.saved.session)
+    assert(this.slots.get(wake_lane(slot.saved)) === slot, 'release only the owned registration')
+    this.slots.delete(wake_lane(slot.saved))
     slot.detach()
 
     if (slot.timer) this.env.time.timeout_clear(slot.timer)
 
     slot.cancel.abort()
-    assert(!this.owns(slot.saved.session), 'late results no longer have a destination')
+    assert(
+      !this.owns(slot.saved.session, slot.saved.member),
+      'late results no longer have a destination',
+    )
   }
 
   async close() {
@@ -262,8 +290,14 @@ export class BoardWake {
 
     if (slot.cancel.signal.aborted) return null
 
-    assert(this.slots.get(session) === slot, 'an active dispatch owns its exclusive subscription')
-    assert(this.scope(session) === scope, 'registry changes revoke a dispatch synchronously')
+    assert(
+      this.slots.get(wake_lane(slot.saved)) === slot,
+      'an active dispatch owns its exclusive subscription',
+    )
+    assert(
+      this.scope(session, slot.saved.member) === scope,
+      'registry changes revoke a dispatch synchronously',
+    )
     const lookup = this.env.registry.board(session)
 
     if (lookup.kind === 'board') return lookup.board
@@ -278,39 +312,44 @@ export class BoardWake {
 
     if (!board) return
 
-    // A crash between dispatch fence and result is not evidence that delivery never started.
-    // Reconcile a committed ACK; otherwise leave the event for an explicit operator decision.
-    if (slot.saved.attempt) {
-      const event = board.events.chat().events.find((item) => item.id === slot.saved.attempt)
+    if (slot.saved.attempt && !this.recover_attempt(slot, board)) return
 
-      if (event?.state !== 'updated') {
-        this.save(slot, { ...slot.saved, last_error: 'uncertain:restart' })
-        return
-      }
+    const member = slot.saved.member ?? 'initial'
+    const event = board.events.eligible(member)[0]
 
-      assert(event.answered_at_ms !== undefined, 'a completed daemon ACK records its time')
-      this.succeeded(slot, event.answered_at_ms!)
-    }
-
-    const event = board.events.outstanding()[0]
-
-    if (!event) return
+    if (!event?.unpolled) return
 
     assert(event.kind === 'sketch_notify', 'retired requests cannot reach a receiver')
     assert(event.state === 'queued', 'only an unacknowledged request can start a turn')
     assert(slot.saved.attempt === null, 'an uncertain delivery is never repeated')
     const { receiver, session } = slot.saved
     const result = await receiver_send(receiver, session, event.id, slot.cancel.signal, () => {
-      assert(this.room(slot) === board, 'prepare only under the original term')
-      const exposed = board.events.stream_next(unseen)
-      assert(exposed?.id === event.id, 'only the oldest event can be dispatched')
-      const frame = wake_frame(session, exposed)
+      const active = this.room(slot)
+
+      if (!active) return null
+
+      const next = active.events.eligible(member)[0]
+
+      if (!next?.unpolled || next.id !== event.id) return null
+
+      const claim = this.env.registry.members(session).find((m) => m.id === member)
+      assert(claim !== undefined, 'an active registration still has a member')
+
+      // Persist the wake intent before claiming. Until both writes succeed, send no bytes.
       this.save(slot, { ...slot.saved, attempt: event.id, last_error: null })
-      return frame
+      const exposed = active.events.stream_next(unseen, claim)
+      assert(exposed?.id === event.id, 'only the oldest event can be dispatched')
+      return wake_frame(session, exposed)
     })
     const current = this.room(slot)
 
     if (!current) return
+
+    if (result.kind === 'contended') {
+      assert(slot.saved.attempt === null, 'a losing consumer sent no bytes')
+      slot.working = false
+      return this.schedule(slot)
+    }
 
     assert(
       slot.saved.attempt === (result.kind === 'not_started' ? null : event.id),
@@ -318,9 +357,9 @@ export class BoardWake {
     )
 
     if (result.kind === 'completed') {
-      const receipt = current.event_ack(event.id, 'received')
+      const receipt = current.event_ack(event.id, 'received', undefined, member)
       assert(typeof receipt !== 'string', 'confirmed dispatch acknowledges its own request')
-      const ack = current.event_ack(event.id, 'updated', result.reply)
+      const ack = current.event_ack(event.id, 'updated', result.reply, member)
       assert(typeof ack !== 'string' && ack.answered_at_ms !== undefined, 'durable reply ACK')
       this.succeeded(slot, ack.answered_at_ms!)
     } else {
@@ -336,6 +375,27 @@ export class BoardWake {
     // Yield between committed events. While send awaited, further Sends coalesced in the journal.
     slot.working = false
     this.schedule(slot)
+  }
+
+  private recover_attempt(slot: Slot, board: Board) {
+    const event = board.events.chat().events.find((item) => item.id === slot.saved.attempt)
+    const member = slot.saved.member ?? 'initial'
+
+    if (event && (event.unpolled || (event.claim?.id ?? 'initial') !== member)) {
+
+      // Intent alone sent nothing. Another consumer may already have claimed the request.
+      this.save(slot, { ...slot.saved, attempt: null, tries: 0, last_error: null })
+      return true
+    }
+
+    if (event?.state !== 'updated') {
+      this.save(slot, { ...slot.saved, last_error: 'uncertain:restart' })
+      return false
+    }
+
+    assert(event.answered_at_ms !== undefined, 'a completed daemon ACK records its time')
+    this.succeeded(slot, event.answered_at_ms!)
+    return true
   }
 
   private succeeded(slot: Slot, last_success_ms: number) {

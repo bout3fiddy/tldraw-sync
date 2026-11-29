@@ -14,6 +14,7 @@
 
 import type { TLSocketRoom } from '@tldraw/sync-core'
 import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
+import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { native_marker_key, type NativeMarker } from '../shared/native_scene'
 import {
@@ -37,6 +38,7 @@ import type { SceneRequest, SceneStore } from './native_scene_plan'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export type NativeEdit = {
+  readonly author?: BoardMember
   readonly request_id: string
   readonly base_sequence: number
   readonly request: SceneRequest
@@ -82,7 +84,7 @@ const journal_file = 'native.journal'
 const journal_label = '-'
 const scene_type_names = ['page', 'shape', 'binding']
 
-// One host and one iPad write a scene; a deeper queue is a stuck or flooding client.
+// Writers share one room queue. Refuse excess concurrent edits rather than growing a backlog.
 const writes_queued_max = 16
 
 type Room = TLSocketRoom<TLRecord>
@@ -90,6 +92,7 @@ type Room = TLSocketRoom<TLRecord>
 export class NativeScene {
   private tail: Promise<unknown> = Promise.resolve()
   private queued = 0
+  private writer: string | null = null
   private recovery_needed = false
 
   private constructor(
@@ -159,6 +162,10 @@ export class NativeScene {
     return { base_sequence: this.journal.sequence_next, records, hashes, view_controls }
   }
 
+  writing(member: string) {
+    return this.writer === member
+  }
+
   edit(edit: NativeEdit, authorized: () => boolean): Promise<NativeOutcome> {
     assert(edit.base_sequence >= 1, 'a base sequence was validated')
 
@@ -171,10 +178,23 @@ export class NativeScene {
 
       const action: RevisionAction = {
         kind: 'edit',
+        author: edit.author,
         request_id: edit.request_id,
         request: edit.request,
       }
-      const result = await this.write(action)
+
+      // A prepared intent must settle before the operator revokes this writer. Requests still
+      // queued behind it recheck their own binding, not this one, before preparing an intent.
+      assert(this.writer === null, 'only one prepared intent can be writing')
+      this.writer = edit.author?.id ?? 'initial'
+      let result: RevisionWriteResult
+
+      try {
+        result = await this.write(action)
+      } finally {
+        assert(this.writer === (edit.author?.id ?? 'initial'), 'the write never changes owners')
+        this.writer = null
+      }
 
       if (result.kind !== 'replayed') return outcome(result)
 
@@ -303,7 +323,14 @@ function replay_window(
 
   if (edit.base_sequence > journal.sequence_next) return 'base_unknown'
 
-  if (journal.entries.some((entry) => entry.request_id === edit.request_id)) return null
+  if (
+    journal.entries.some(
+      (entry) =>
+        entry.request_id === edit.request_id &&
+        (entry.author?.id ?? 'initial') === (edit.author?.id ?? 'initial'),
+    )
+  )
+    return null
 
   const oldest = journal.entries[0]?.sequence ?? journal.sequence_next
   assert(oldest <= journal.sequence_next, 'retained revisions are in the past')

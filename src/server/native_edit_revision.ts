@@ -22,6 +22,7 @@
 // evidence that a revision which only deleted records was applied.
 
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
+import { member_valid, type BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
@@ -57,6 +58,7 @@ export type RevisionChange = {
 
 // `request_id` and `request_hash` identify an edit request for replay; a revert has neither.
 export type RevisionEntry = {
+  readonly author?: BoardMember
   readonly sequence: number
   readonly request_id: string | null
   readonly request_hash: string | null
@@ -228,6 +230,7 @@ export function revision_edit_plan(
   view: RoomView,
   request_id: string,
   request: SceneRequest,
+  author?: BoardMember,
 ): RevisionPlanOutcome {
   assert(request_id_pattern.test(request_id), 'request ids are validated by the caller')
   assert(request.adds.length <= scene_operations_max, 'a parsed request is bounded')
@@ -237,7 +240,8 @@ export function revision_edit_plan(
   if (problem !== null) return { kind: 'unavailable', problem }
 
   const hash = request_hash(request)
-  const previous = journal.entries.find((entry) => entry.request_id === request_id)
+  const previous = journal.entries.find((entry) => entry.request_id === request_id &&
+    (entry.author?.id ?? 'initial') === (author?.id ?? 'initial'))
 
   if (previous !== undefined) {
     if (previous.request_hash !== hash) return { kind: 'unavailable', problem: 'request_id_reused' }
@@ -285,7 +289,7 @@ export function revision_edit_plan(
     adds,
     updates.map((update) => update.record),
   )
-  const meta = { request_id, request_hash: hash, reverts: null }
+  const meta = { request_id, request_hash: hash, reverts: null, author }
   return plan_build(journal, checking, changes, { ...meta, minted })
 }
 
@@ -734,6 +738,7 @@ export function revision_bytes(changes: readonly RevisionChange[]): number {
 }
 
 type EntryMeta = {
+  readonly author?: BoardMember
   readonly request_id: string | null
   readonly request_hash: string | null
   readonly reverts: number | null
@@ -758,6 +763,7 @@ function plan_build(
   const view = checking.view
   const entry: RevisionEntry = {
     sequence: journal.sequence_next,
+    ...(meta.author && { author: meta.author }),
     request_id: meta.request_id,
     request_hash: meta.request_hash,
     reverts: meta.reverts,
@@ -955,7 +961,7 @@ function entries_append(entries: readonly RevisionEntry[], entry: RevisionEntry)
 export type RevisionJournalSaver = { save(journal: RevisionJournal): void }
 
 export type RevisionAction =
-  | { readonly kind: 'edit'; readonly request_id: string; readonly request: SceneRequest }
+  | { kind: 'edit'; request_id: string; request: SceneRequest; author?: BoardMember }
   | { readonly kind: 'revert'; readonly sequence: number }
 
 export type RevisionWriteResult = {
@@ -992,7 +998,7 @@ export async function revision_write<R>(options: {
 
   const planned =
     action.kind === 'edit'
-      ? revision_edit_plan(journal, viewed.view, action.request_id, action.request)
+      ? revision_edit_plan(journal, viewed.view, action.request_id, action.request, action.author)
       : revision_revert_plan(journal, viewed.view, action.sequence)
 
   if (planned.kind !== 'planned') {
@@ -1066,6 +1072,7 @@ async function revision_store_update<R>(
 type ChangeJson = [string, SceneRecord | null, SceneRecord | null]
 
 type EntryJson = {
+  author?: BoardMember
   sequence: number
   request_id: string | null
   request_hash: string | null
@@ -1279,6 +1286,10 @@ function entry_read(value: unknown): RevisionEntry | string {
     return `entry ${sequence} is reverted earlier`
   }
 
+  if (json.author !== undefined && (reverts !== null || !member_valid(json.author))) {
+    return 'invalid revision author'
+  }
+
   const request = request_fields_read(json, reverts ?? null)
 
   if (typeof request === 'string') return request
@@ -1290,6 +1301,7 @@ function entry_read(value: unknown): RevisionEntry | string {
   const entry: RevisionEntry = {
     sequence,
     ...request,
+    ...(json.author && { author: json.author }),
     reverts: reverts ?? null,
     reverted_by: reverted_by ?? null,
     write_clock,

@@ -11,6 +11,7 @@ export async function wake_route(
   session: string,
   wake: BoardWake,
   current: () => boolean,
+  member = 'initial',
 ) {
   const body = await body_read(request, 256)
 
@@ -40,12 +41,12 @@ export async function wake_route(
 
   if (action === 'enable') {
     assert(typeof receiver === 'string', 'enable has a checked receiver name')
-    const refusal = wake.enable(lookup.board, receiver)
+    const refusal = wake.enable(lookup.board, receiver, member)
 
     if (refusal) return json_error(409, 'wake_conflict', refusal)
   }
 
-  if (action === 'disable') wake.disable(lookup.board)
+  if (action === 'disable') wake.disable(lookup.board, member)
 
-  return json_no_store(wake.status(lookup.board))
+  return json_no_store(wake.status(lookup.board, member))
 }

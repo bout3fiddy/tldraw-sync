@@ -1,8 +1,8 @@
-// A board's conversation as its paired readers see it: each request in the person's words, the
-// sketch it carried if any, what became of it, and the agent's answer. Only the private chat
-// route serves this, to the pad and the Mac stage paired with the board. The board's public
-// status never carries a word of it.
+// Anyone with the board link can read the shared conversation. Describe attachments in public
+// chat without including their pixels or selected records. The winning consumer gets those
+// through its binding. Public status contains no conversation text.
 
+import { member_valid, type BoardMember } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
 import { document_hash_pattern } from './constants'
@@ -21,13 +21,19 @@ import {
 
 // Standalone messages share the durable answer sequence, not the request queue. The replay key
 // stays in the journal; a visitor needs only the words, their order and the board's timestamp.
-export type AgentMessage = { text: string; answer_seq: number; created_at_ms: number }
+export type AgentMessage = {
+  author?: BoardMember
+  text: string
+  answer_seq: number
+  created_at_ms: number
+}
 export const agent_messages_max = 64
 
 export const agent_message_valid = (value: unknown): value is AgentMessage => {
   const message = value as Partial<AgentMessage> | null
   return (
     !!message &&
+    (message.author === undefined || member_valid(message.author)) &&
     reply_text_valid(message.text) &&
     count_valid(1)(message.answer_seq) &&
     count_valid(0)(message.created_at_ms)
@@ -35,6 +41,7 @@ export const agent_message_valid = (value: unknown): value is AgentMessage => {
 }
 
 export type ChatItem = {
+  readonly claim?: BoardMember
   readonly prior_answers?: number
   readonly id: string
   readonly request_id: string | null
@@ -81,6 +88,7 @@ export function chat_item(event: BoardEvent): ChatItem {
   const moved = sent !== undefined && answered !== undefined && answered > sent
   const item: ChatItem = {
     id: event.id,
+    ...(event.claim && { claim: event.claim }),
     ...(event.prior_answers !== undefined && { prior_answers: event.prior_answers }),
     request_id: event.request_id ?? null,
     kind: event.kind,
@@ -124,6 +132,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
   const status = item.status
   const reply = item.reply
   return (
+    (item.claim === undefined || member_valid(item.claim)) &&
     typeof item.id === 'string' &&
     /^[0-9a-f-]{36}$/.test(item.id) &&
     (item.prior_answers === undefined || count_valid(0)(item.prior_answers)) &&

@@ -26,6 +26,17 @@ import type { Disk } from './storage'
 
 import { crop_images_read, crop_log_size, crop_log_max, type CropImages } from './crop_images'
 
+import { initial_member, member_valid, type BoardMember } from '../shared/board_member'
+
+// Before explicit claims, a polled event could only have reached the initial binding.
+const lane = (event: BoardEvent) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
+
+const expose = (event: BoardEvent, claim?: BoardMember): BoardEvent => {
+  assert(event.unpolled === true && event.state === 'queued', 'only fresh work acquires a consumer')
+  const { unpolled: _, ...receipt } = event
+  assert(!receipt.claim, 'queue admission never chooses an agent')
+  return claim ? { ...receipt, claim } : receipt
+}
 const file = 'events.state'
 const event_keys = new Set([
   'id',
@@ -48,6 +59,7 @@ const event_keys = new Set([
   'answered_at_ms',
   'unpolled',
   'interrupted',
+  'claim',
 ])
 
 type StoredMessage = AgentMessage & { key: string }
@@ -59,6 +71,7 @@ const terminal = event_state_terminal
 // What the board knows when it queues a request: the canvas revision then, and how many
 // shapes the sketch held when the sketch goes with it.
 export type EventContext = {
+  shared?: boolean
   png?: string
   revision_sent: number
   shapes_count?: number
@@ -166,10 +179,37 @@ export class BoardEvents {
     assert(!this.outstanding().some((event) => event_kind_retired(event.kind)), 'none is left')
   }
 
-  crop_image(id: string) {
-    const event = this.events.find((e) => e.id === id)
+  // Membership commits in the registry first. Reconcile before serving a cached or reopened room.
+  reconcile(members: readonly BoardMember[]) {
+    const live = new Set(members.map((m) => m.id))
+    const orphan = (event: BoardEvent) => {
+      const holder = lane(event)
+      return !terminal(event.state) && holder !== null && !live.has(holder)
+    }
+
+    if (!this.events.some(orphan)) return
+
+    const next = this.events.map((event): BoardEvent => {
+      if (!orphan(event)) return event
+
+      const { message: _, ...rest } = event
+      return { ...rest, state: 'failed', interrupted: true }
+    })
+    assert(next.every(event_valid), 'revocation retains replayable receipts')
+    assert(
+      next.every((e, i) => orphan(this.events[i]!) || e === this.events[i]),
+      'revocation cannot change a sibling’s receipt',
+    )
+    this.commit(next)
+    assert(!this.events.some(orphan), 'only current members can have outstanding work')
+  }
+
+  crop_image(id: string, member = 'initial') {
+    const event = this.events.find((e) => e.id === id && lane(e) === member)
 
     if (!event?.crop || event.unpolled || terminal(event.state)) return null
+
+    assert(lane(event) === member, 'only the claim holder can read attachment bytes')
 
     const png = this.images.get(id)
     assert(png !== undefined, 'every outstanding crop has verified bytes')
@@ -184,14 +224,37 @@ export class BoardEvents {
     return last
   }
 
-  outstanding(): BoardEvent[] {
-    const pending = this.events.filter((event) => !terminal(event.state))
+  outstanding(member?: string): BoardEvent[] {
+    const pending = this.events.filter(
+      (e) => !terminal(e.state) && (member === undefined || lane(e) === member),
+    )
     assert(pending.length <= events_count_max, 'the poll response fits the journal bound')
     assert(
       pending.every((event) => !terminal(event.state)),
       'terminal events cannot wake a host',
     )
     return pending
+  }
+
+  // Managed consumers may hold one new question at a time. Older single-agent journals can
+  // have several exposed receipts; finish those first, without giving them to another member.
+  eligible(member?: string): BoardEvent[] {
+    if (member === undefined) {
+      return this.outstanding().filter((e) => e.unpolled || lane(e) === 'initial')
+    }
+
+    const held = this.outstanding(member)
+
+    if (held.length) {
+      assert(
+        held.every((e) => !e.unpolled),
+        'busy members can only reconcile exposed work',
+      )
+      return held
+    }
+
+    const next = this.events.find((e) => e.unpolled && !terminal(e.state))
+    return next ? [next] : []
   }
 
   handoff() {
@@ -260,13 +323,22 @@ export class BoardEvents {
 
   // Persist exposure before handing any request to a listener. Same-owner polls still replay
   // outstanding work as before; a different owner cannot inherit an ambiguous delivery.
-  poll(): BoardEvent[] {
-    if (this.events.some((event) => event.unpolled)) {
-      const next = this.events.map(({ unpolled: _, ...event }) => event)
-      this.commit(next)
+  poll(claim?: BoardMember): BoardEvent[] {
+    const member = claim?.id ?? 'initial'
+
+    const fresh = new Set(this.eligible(claim?.id).filter((e) => e.unpolled))
+
+    assert(!claim || fresh.size <= 1, 'one ready shared consumer claims at most one question')
+
+    if (fresh.size) {
+      this.commit(this.events.map((event) => (fresh.has(event) ? expose(event, claim) : event)))
     }
 
-    const pending = this.outstanding()
+    const pending = this.outstanding(member)
+    assert(
+      pending.every((event) => lane(event) === member),
+      'poll stays within the member lane',
+    )
     assert(
       pending.every((event) => !event.unpolled),
       'all exposed work fences a handoff',
@@ -276,9 +348,10 @@ export class BoardEvents {
 
   // A stream exposes only the frame it can send now. A stalled consumer must not fence the
   // rest of the backlog against handoff. The seen set lasts one connection, not one owner.
-  stream_next(seen: Set<string>): BoardEvent | null {
+  stream_next(seen: Set<string>, claim?: BoardMember): BoardEvent | null {
+    const member = claim?.id ?? 'initial'
     assert(seen.size <= events_count_max, 'per-connection delivery memory fits the queue')
-    const pending = this.outstanding()
+    const pending = this.eligible(claim?.id)
 
     for (const id of seen) {
       if (!pending.some((event) => event.id === id)) seen.delete(id)
@@ -291,13 +364,41 @@ export class BoardEvents {
 
     assert(!event_kind_retired(event.kind), 'stream catch-up excludes retired work')
 
-    if (!event.unpolled) return event
+    if (!event.unpolled) {
+      assert(lane(event) === member, 'a reconnect can replay only its own delivery')
+      return event
+    }
 
-    const { unpolled: _, ...exposed } = event
+    assert(event.state === 'queued', 'only queued work is eligible for assignment')
+    const exposed = expose(event, claim)
+    assert(lane(exposed) === member, 'the ready reader owns the exposure')
     this.commit(this.events.map((item) => (item === event ? exposed : item)))
     assert(exposed.state === 'queued', 'only a new request can be exposed for the first time')
     assert(this.events.includes(exposed), 'a streamed request fences takeover before send')
     return exposed
+  }
+
+  // Bun returns zero for a dropped frame, but -1 for an accepted, backpressured frame. Only a
+  // drop on the first exposure proves no receiver ever saw it. Throws and crashes stay fenced.
+  stream_send(seen: Set<string>, claim: BoardMember | undefined, send: (e: BoardEvent) => number) {
+    const before = this.events
+    const event = this.stream_next(seen, claim)
+
+    if (!event) return null
+
+    const sent = send(event)
+
+    if (sent === 0) {
+      const original = before.find((item) => item.id === event.id)
+      assert(original !== undefined, 'the attempted request existed before the claim')
+
+      if (original.unpolled) {
+        assert(this.events.includes(event), 'frame admission and drop are synchronous')
+        this.commit(this.events.map((item) => (item === event ? original : item)))
+      }
+    }
+
+    return sent
   }
 
   chat(): EventsChat {
@@ -307,10 +408,13 @@ export class BoardEvents {
     return { changes_count, answers_count, events: this.events, messages: this.log.messages }
   }
 
-  say(key: string, text: string, now_ms: number) {
+  say(key: string, text: string, now_ms: number, author?: BoardMember) {
     assert(request_id_pattern.test(key), 'a replay key carries its retirement time')
     assert(reply_text_valid(text), 'only bounded standalone text enters the journal')
-    const prior = this.log.messages.find((message) => message.key === key)
+    const member = author?.id ?? 'initial'
+    const prior = this.log.messages.find(
+      (message) => message.key === key && (message.author?.id ?? 'initial') === member,
+    )
 
     if (prior) return prior.text === text ? prior : 'conflict'
 
@@ -329,7 +433,7 @@ export class BoardEvents {
     }
 
     const answer_seq = this.counts.answers_count + 1
-    const message = { key, text, created_at_ms: now_ms, answer_seq }
+    const message = { key, text, created_at_ms: now_ms, answer_seq, ...(author && { author }) }
     assert(agent_message_valid(message), 'a new message is replayable')
     messages.push(message)
     this.commit(this.events, this.counts.retired_through_ms, answer_seq, {
@@ -401,8 +505,8 @@ export class BoardEvents {
 
     const event = event_create({ kind, hash, now_ms, id, request, context })
 
-    // Before the first standalone send the original request/reply grouping needs no extra field.
-    if (this.log.messages.length > 0) event.prior_answers = this.counts.answers_count
+    // Shared chat orders every answer globally. Preserve legacy grouping on unmanaged boards.
+    if (context?.shared || this.log.messages.length) event.prior_answers = this.counts.answers_count
 
     assert(event_valid(event), 'new events are replayable')
     const images = new Map(this.images)
@@ -418,6 +522,7 @@ export class BoardEvents {
     this.commit([...events, event], watermark, this.counts.answers_count, this.log, images)
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
+    assert(lane(event) === null && !event.claim, 'Send persists an unclaimed question')
     return event
   }
 
@@ -429,12 +534,21 @@ export class BoardEvents {
     state: EventState,
     message?: string,
     answered?: { revision: number; now_ms: number },
+    member?: string,
   ): BoardEvent | 'missing' | 'transition' {
     const prior = this.events.find((event) => event.id === id)
 
-    if (!prior) return 'missing'
+    if (!prior || lane(prior) !== (member ?? 'initial')) {
+      return 'missing'
+    }
 
-    if (prior.state === state) return prior
+    if (prior.state === state) {
+      if (member && terminal(state) && prior.interrupted) return 'transition'
+
+      if (prior.claim && terminal(state) && message !== prior.message) return 'transition'
+
+      return prior
+    }
 
     if (terminal(prior.state) || state === 'queued') return 'transition'
 
@@ -447,6 +561,7 @@ export class BoardEvents {
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
     const updated: BoardEvent = {
       ...rest,
+      ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
       ...(message === undefined ? {} : { message }),
       ...(ending ? { answer_seq: answers_count } : {}),
@@ -585,17 +700,17 @@ function messages_read(value: unknown): MessageLog {
 
     if (
       !agent_message_valid(message) ||
-      Object.keys(message).length !== 4 ||
+      Object.keys(message).length !== (message.author ? 5 : 4) ||
       message.answer_seq <= previous ||
       typeof key !== 'string' ||
       !request_id_pattern.test(key) ||
-      keys.has(key)
+      keys.has(`${message.author?.id ?? 'initial'}:${key}`)
     ) {
       throw new StorageError('Invalid saved agent message.')
     }
 
     previous = message.answer_seq
-    keys.add(key)
+    keys.add(`${message.author?.id ?? 'initial'}:${key}`)
   }
 
   assert(keys.size === messages.length, 'each saved send has one replay key')
@@ -657,6 +772,11 @@ function events_read(items: unknown, legacy: boolean): BoardEvent[] {
 
   assert(events.length === items.length, 'reading keeps every saved request')
   assert(!legacy || ids.length === events.length, 'an upgraded request has a replay key')
+
+  // An old address on an unread request is not evidence of exposure. Keep every actual claim.
+
+  for (const event of events) if (event.unpolled) delete event.claim
+
   return events
 }
 
@@ -697,6 +817,7 @@ function event_valid(value: unknown): value is BoardEvent {
   const e = value as BoardEvent | null
   return (
     !!e &&
+    (e.claim === undefined || member_valid(e.claim)) &&
     Object.keys(e).every((key) => event_keys.has(key)) &&
     typeof e.id === 'string' &&
     /^[0-9a-f-]{36}$/.test(e.id) &&

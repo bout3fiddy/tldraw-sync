@@ -41,6 +41,7 @@ export type Mine = {
 
 export type Answer = {
   readonly type: 'answer'
+  readonly author?: string
   readonly key: string
   readonly text: string
   readonly at_ms: number
@@ -92,7 +93,7 @@ export function thread_entries(
     if (answer !== null) {
       const seq = item.answer_seq ?? 0
       const split = messages.some((m) => prior < m.answer_seq && m.answer_seq < seq)
-      ordered.push({ order: split ? seq * 2 : order, entry: answer })
+      ordered.push({ order: split || item.claim ? seq * 2 : order, entry: answer })
     }
   }
 
@@ -102,6 +103,7 @@ export function thread_entries(
       entry: {
         type: 'answer',
         key: `agent:${message.answer_seq}`,
+        ...(message.author && { author: message.author.label }),
         text: message.text,
         at_ms: message.created_at_ms,
         canvas_revision: null,
@@ -154,6 +156,7 @@ function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
   return {
     type: 'answer',
     key: `${item.id}:answer`,
+    ...(item.claim && { author: item.claim.label }),
     text: item.reply,
     at_ms: item.answered_at_ms ?? item.created_at_ms,
     failed: item.state === 'failed',

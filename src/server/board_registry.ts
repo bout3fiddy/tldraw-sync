@@ -13,6 +13,13 @@
 
 import { createHmac } from 'node:crypto'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
+import {
+  initial_member,
+  member_label_valid,
+  member_valid,
+  type BoardMember,
+} from '../shared/board_member'
+import { rosters_read, roster_size, roster_bytes_max, type Rosters } from './board_members'
 import { scoped_key } from './whiteboard_keys'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -60,6 +67,7 @@ export type RenameResult = { kind: 'renamed'; session: BoardSession } | { kind: 
 
 const file_name = 'sessions.registry'
 const attached_format = 'tldraw-sync.sessions.v5'
+const members_format = 'tldraw-sync.sessions.v7'
 const interrupted_format = 'tldraw-sync.sessions.v6'
 
 // `pairing` names the owner a retired chat credential was signed for. Registries keep it so
@@ -79,32 +87,56 @@ const allocation_max = 0xffffff
 type Allocation = { serial: number; legacy: readonly string[] }
 const allocation_initial = (): Allocation => ({ serial: 0, legacy: [] })
 
+function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | null) {
+  if (deleted === null || !records.has(deleted)) return records
+
+  const next = new Map(records)
+  next.delete(deleted)
+  assert(next.size === records.size - 1, 'deletion retires only this board')
+  assert(!next.has(deleted), 'the deleted board retains no authority')
+  return next
+}
+
 export class BoardRegistry {
 
   // Open boards, least recently used first: a lookup moves its board to the end.
   private readonly boards = new Map<string, Board>()
+  private readonly reconcile_needed = new Set<string>()
   private readonly listener_activity = new Map<string, number>()
   private registry_writes = 0
   private readonly listeners = new Map<string, (detached: boolean) => void>()
 
-  subscribe(id: string, notify: (detached: boolean) => void): (() => void) | null {
-    assert(this.owner(id) !== null, 'only a linked board has a request stream')
+  subscribe(session: string, notify: (detached: boolean) => void, member = 'initial') {
+    assert(
+      this.members(session).some((m) => m.id === member),
+      'only current members subscribe',
+    )
+    const id = `${session}:${member}`
+
+    if (this.listeners.size >= board_sessions_count_max) return null
 
     if (this.listeners.has(id)) return null
 
     this.listeners.set(id, notify)
-    assert(this.listeners.size <= this.owners.size, 'at most one stream per owner')
+    assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     return () => {
       if (this.listeners.get(id) === notify) this.listeners.delete(id)
     }
   }
 
-  request_committed(id: string): void {
-    assert(this.owner(id) !== null, 'only a linked board accepts a Send')
-    this.listeners.get(id)?.(false)
+  requests_ready(session: string): void {
+
+    // Notify subscribed consumers in admission order, not members in roster order. A busy
+    // listener has no credit; a wake competes only after its private socket connects.
+    const prefix = `${session}:`
+
+    for (const [lane, notify] of this.listeners) {
+      if (lane.startsWith(prefix)) notify(false)
+    }
   }
 
-  private detach(id: string): void {
+  private detach(session: string, member = 'initial'): void {
+    const id = `${session}:${member}`
     const notify = this.listeners.get(id)
     this.listeners.delete(id)
     notify?.(true)
@@ -112,7 +144,7 @@ export class BoardRegistry {
   }
 
   listener_seen(id: string): void {
-    assert(this.owners.has(id), 'only an authenticated host invalidates recovery')
+    assert(this.members(id).length > 0, 'only authenticated activity invalidates recovery')
     const next = (this.listener_activity.get(id) ?? 0) + 1
     assert(Number.isSafeInteger(next), 'listener activity cannot wrap')
     this.listener_activity.set(id, next)
@@ -127,6 +159,7 @@ export class BoardRegistry {
     private pending: string | null,
     private saved: Uint8Array | null,
     private terms: Terms,
+    private rosters: Rosters,
     private readonly incarnation = environment.id_create(),
   ) {}
 
@@ -163,11 +196,12 @@ export class BoardRegistry {
       state.pending,
       bytes,
       state.terms ?? new Map(),
+      state.rosters ?? new Map(),
     )
 
     const key = environment.disk.read('whiteboard.key')
 
-    if (key === null && state.owners.size !== 0) {
+    if (key === null && (state.owners.size !== 0 || state.rosters?.size)) {
       throw new StorageError('Linked native root is missing its original whiteboard key.')
     }
 
@@ -239,9 +273,124 @@ export class BoardRegistry {
     return owner
   }
 
+  listening(session: string, member: string) {
+    return this.listeners.has(`${session}:${member}`)
+  }
+
+  managed(id: string) {
+    return this.rosters.has(id)
+  }
+
+  members(id: string): readonly BoardMember[] {
+    const extra = this.rosters.get(id)?.members ?? []
+    return this.owners.has(id) ? [initial_member, ...extra] : extra
+  }
+
+  member_for_owner(id: string, owner: string | null) {
+    if (!owner) return null
+
+    if (this.owners.get(id) === owner) return initial_member
+
+    return this.rosters.get(id)?.members.find((m) => m.id === owner) ?? null
+  }
+
+  member_owner(id: string, member: string) {
+    if (member === 'initial') return this.owner(id)
+
+    return this.member_for_owner(id, member)?.id === member ? member : null
+  }
+
+  membership_revision(key: string, id: string) {
+    const epoch = this.terms.get(id)?.epoch ?? '-'
+    const version = this.rosters.get(id)?.version ?? 0
+    return createHmac('sha256', key)
+      .update(`members:${id}:${epoch}:${version}:${this.owner(id) ?? ''}`)
+      .digest('hex')
+  }
+
+  change_members(key: string, id: string, label: string | null, remove?: string, proof?: string) {
+    if (!this.find(id) || id === board_default_id) return 'unavailable'
+
+    assert(label !== null || remove !== undefined, 'a membership change names an operation')
+    const current = this.members(id)
+
+    if (
+      remove !== undefined &&
+      (proof !== this.membership_revision(key, id) || !current.some((m) => m.id === remove))
+    )
+      return 'membership_changed'
+
+    if (
+      label !== null &&
+      (!member_label_valid(label) || current.some((m) => m.id !== remove && m.label === label))
+    )
+      return 'invalid_label'
+
+    const room = this.board(id)
+
+    if (room.kind !== 'board') return 'unavailable'
+
+    if (remove && room.board.native.writing(remove)) return 'member_writing'
+
+    const roster = this.rosters.get(id)
+    const version = (roster?.version ?? 0) + 1
+
+    if (!Number.isSafeInteger(version)) return 'members_full'
+
+    const members = (roster?.members ?? []).filter((m) => m.id !== remove)
+    const member =
+      label === null
+        ? null
+        : {
+            id: `m-${this.environment.id_create()}-${version}`,
+            label,
+          }
+
+    if (member) {
+      if (member.id === this.owner(id)) return 'membership_changed'
+
+      assert(member_valid(member), 'the generated identity and label can be recovered')
+      members.push(member)
+    }
+
+    assert(!members.some((m) => m.id === remove), 'the removed identity cannot survive')
+    assert(version > (roster?.version ?? 0), 'a replaced identity cannot be minted again')
+    const rosters = new Map(this.rosters).set(id, { version, members })
+
+    if (roster_size(rosters) > roster_bytes_max) return 'members_full'
+
+    const owners = new Map(this.owners)
+
+    if (remove === 'initial') owners.delete(id)
+
+    this.commit(this.sessions, owners, this.pending, this.allocation, this.terms, rosters)
+
+    if (remove) {
+      this.reconcile_needed.add(id)
+      this.detach(id, remove)
+      this.reconcile(room.board)
+    }
+
+    assert(!remove || !this.member_owner(id, remove), 'a revoked term cannot authenticate')
+    assert(!member || this.member_owner(id, member.id) === member.id, 'durable new identity')
+    return { member }
+  }
+
+  private reconcile(board: Board) {
+    if (!this.reconcile_needed.has(board.session)) return
+
+    assert(this.rosters.has(board.session), 'only managed boards need member reconciliation')
+    board.events.reconcile(this.members(board.session))
+    this.reconcile_needed.delete(board.session)
+  }
+
   // Only a host is issued a credential. Chat on a board needs none.
   credential(key: string, id: string, owner: string): string {
-    assert(this.owner(id) === owner, 'only the current binding issues credentials')
+    const member = this.member_for_owner(id, owner)
+    assert(member !== null, 'only the current binding issues credentials')
+
+    if (member.id !== 'initial') return scoped_key(key, 'member', id, member.id)
+
     return scoped_key(key, 'host', id, owner, this.terms.get(id)?.epoch)
   }
 
@@ -261,6 +410,9 @@ export class BoardRegistry {
 
   inspect_deliveries(key: string, session: string, owner: string) {
     const plan = this.inspect(key, session, owner)
+
+    if (this.rosters.has(session) || (plan.leave && this.rosters.has(plan.leave))) return null
+
     const digest = createHmac('sha256', key)
     digest.update(`interrupt:${this.incarnation}:${this.registry_writes}:${plan.revision}`)
     const deliveries = []
@@ -398,7 +550,7 @@ export class BoardRegistry {
 
     if (leave !== null) this.detach(leave)
 
-    assert(this.listeners.size <= owners.size, 'remaining streams fit the new assignments')
+    assert(this.listeners.size <= board_sessions_count_max, 'remaining streams fit the budget')
 
     for (const [id, cut] of cuts ?? []) this.boards.get(id)?.events.apply_handoff(cut)
 
@@ -487,6 +639,7 @@ export class BoardRegistry {
 
     if (retry) return 'removed'
 
+    const removed = this.members(id)
     const owners = new Map(this.owners)
     owners.delete(id)
     this.commit(
@@ -495,7 +648,10 @@ export class BoardRegistry {
       id,
     )
     const board = this.boards.get(id)
-    this.detach(id)
+
+    for (const member of removed) this.detach(id, member.id)
+
+    this.reconcile_needed.delete(id)
     this.listener_activity.delete(id)
     this.boards.delete(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
@@ -525,6 +681,7 @@ export class BoardRegistry {
       this.boards.delete(id)
       this.boards.set(id, open)
       assert(open.session === id, 'a cached lookup cannot cross a board boundary')
+      this.reconcile(open)
       return { kind: 'board', board: open }
     }
 
@@ -548,6 +705,10 @@ export class BoardRegistry {
     }
 
     this.boards.set(id, board)
+
+    if (this.rosters.has(id)) this.reconcile_needed.add(id)
+
+    this.reconcile(board)
     assert(board.session === id, 'the opened board is the one asked for')
     return { kind: 'board', board }
   }
@@ -628,6 +789,7 @@ export class BoardRegistry {
     pending = this.pending,
     allocation = this.allocation,
     terms = this.terms,
+    rosters = this.rosters,
   ): void {
     assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
     const ids = new Set(sessions.map((session) => session.id))
@@ -645,13 +807,16 @@ export class BoardRegistry {
       assert(!sessions.some((board) => board.id === pending), 'a retired board is not listed')
     }
 
-    if (pending !== null && terms.has(pending)) {
-      const retained = new Map(terms)
-      retained.delete(pending)
-      terms = retained
-    }
+    terms = without_deleted(terms, pending)
+    rosters = without_deleted(rosters, pending)
 
+    assert(
+      [...rosters.keys()].every((id) => ids.has(id)),
+      'membership cannot outlive a board',
+    )
+    assert(!rosters.has(board_default_id), 'the personal board has no member authority')
     const next = registry_encode({
+      rosters,
       terms,
       sessions,
       owners,
@@ -676,6 +841,7 @@ export class BoardRegistry {
     // A rename and its reversal may restore identical bytes. Recovery still needs a fresh look.
     this.registry_writes++
     assert(Number.isSafeInteger(this.registry_writes), 'the recovery inspection fence never wraps')
+    this.rosters = rosters
     this.terms = terms
     this.saved = next
     this.sessions = sessions
@@ -701,6 +867,7 @@ export class BoardRegistry {
 
 // A fenced registry requires its root marker on every subsequent start.
 export type RegistryState = {
+  readonly rosters?: Rosters
   readonly terms?: Terms
   readonly generation?: string | null
   readonly sessions: readonly BoardSession[]
@@ -713,12 +880,16 @@ export function registry_encode(state: RegistryState): Uint8Array {
   assert(state.sessions.length <= board_sessions_count_max, 'sessions are bounded')
   assert(state.owners.size <= state.sessions.length, 'only listed boards can be owned')
   const format = state.generation ? native_format : registry_format
+  const interrupted = [...(state.terms?.values() ?? [])].some((term) => term.cut)
   const json = {
-    format: [...(state.terms?.values() ?? [])].some((term) => term.cut)
-      ? interrupted_format
-      : state.terms?.size
-        ? attached_format
-        : format,
+    ...(state.rosters?.size ? { rosters: Object.fromEntries(state.rosters) } : {}),
+    format: state.rosters?.size
+      ? members_format
+      : interrupted
+        ? interrupted_format
+        : state.terms?.size
+          ? attached_format
+          : format,
     ...(state.terms?.size ? { terms: Object.fromEntries(state.terms) } : {}),
     ...(state.generation ? { generation: state.generation } : {}),
     sessions: state.sessions,
@@ -754,6 +925,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 
   const json = parsed as Record<string, unknown> | null
   const known =
+    json?.format === members_format ||
     json?.format === interrupted_format ||
     json?.format === attached_format ||
     json?.format === native_format ||
@@ -770,7 +942,8 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   const ids = new Set(sessions.map((session) => session.id))
 
   const interrupted = json?.format === interrupted_format
-  const attached = interrupted || json?.format === attached_format
+  const managed = json?.format === members_format
+  const attached = managed || interrupted || json?.format === attached_format
   const native = json?.format === native_format || (attached && 'generation' in json!)
   const generation = generation_valid(json?.generation) ? json.generation : null
 
@@ -790,8 +963,12 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   )
   const owners = owners_read(json?.owners, ids)
   const { pending, allocation } = lifecycle_read(json!, ids)
-  const terms = terms_read(json!.terms, ids, attached, interrupted)
-  return { sessions, owners, pending, allocation, generation, terms }
+  const terms = terms_read(json!.terms, ids, attached, interrupted, managed)
+
+  if (!managed && json!.rosters !== undefined) throw new StorageError('Unexpected membership data.')
+
+  const rosters = managed ? rosters_read(json!.rosters, ids, owners) : undefined
+  return { sessions, owners, pending, allocation, generation, terms, rosters }
 }
 
 function terms_read(
@@ -799,8 +976,9 @@ function terms_read(
   ids: Set<string>,
   attached: boolean,
   interrupted: boolean,
+  managed: boolean,
 ): Terms {
-  if (!attached && input === undefined) return new Map()
+  if ((!attached || managed) && input === undefined) return new Map()
 
   if (!attached || !input || typeof input !== 'object' || Array.isArray(input)) {
     throw new StorageError('Invalid board assignment history.')
@@ -823,7 +1001,7 @@ function terms_read(
 
     if (
       cut !== undefined &&
-      (!interrupted ||
+      ((!interrupted && !managed) ||
         !cut ||
         !Number.isSafeInteger(cut.change) ||
         cut.change < 0 ||
@@ -888,7 +1066,13 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
   const valid_id = (id: unknown): id is string =>
     typeof id === 'string' && id !== board_default_id && board_id_pattern.test(id)
 
-  const removable = [interrupted_format, attached_format, registry_format, native_format]
+  const removable = [
+    members_format,
+    interrupted_format,
+    attached_format,
+    registry_format,
+    native_format,
+  ]
   const retiring_original = removable.includes(String(json.format)) && pending === board_default_id
 
   if (pending !== null && ((!valid_id(pending) && !retiring_original) || ids.has(pending))) {

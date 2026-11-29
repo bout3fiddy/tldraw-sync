@@ -211,6 +211,8 @@ async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner:
     })
   const hash = await draw(board, session)
   const prior = await (await send('0')).json()
+  const poll = await board.run('whiteboard-poll', '--protocol', protocol, '--binding', file)
+  expect(poll.events).toMatchObject([{ id: prior.id }])
   const ack = ['whiteboard-ack', '--binding', file, '--event', prior.id]
   expect((await board.run(...ack, '--state', 'received')).code).toBe('acknowledged')
   expect(

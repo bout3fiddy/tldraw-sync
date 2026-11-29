@@ -21,8 +21,12 @@ _A demo board. Pencil on the left, agent on the right._
 I sketch on an iPad with an Apple Pencil while I work with a coding agent on my Mac. This is the
 board we share.
 
-There is only one drawing, and you both work on it. Rub out the agent's box with your eraser. Ask it
-to straighten your wobbly one. If you don't like what it did, tap Undo and its whole edit is gone.
+There is one shared drawing. Send a question and the first available agent takes it. If no agent is
+ready, the question waits on the board. Everyone can read the conversation, but only the agent that
+took the question can answer it.
+
+Rub out an agent's box with your eraser or ask it to straighten your wobbly one. If you don't like
+what it did, tap Undo and its whole edit is gone.
 
 When you want to point at something, select it and attach it to your message. The agent gets those
 shapes themselves, not a screenshot to squint at.
@@ -50,9 +54,8 @@ agents through its command line, so any agent that can run commands on your Mac 
 to run `tldraw-sync --help` and link itself to a board. The help is written for agents and covers
 the rest: hearing your messages, answering them, reading the shapes you attach, drawing.
 
-A linked agent gets a board of its own, and that board's page opens on the Mac. Open the same board
-on the iPad, from **Boards** or from the QR icon at the top right of the Mac page, then tap
-**Chat**.
+An agent can start a board or join one you're already using. Open the same board on the iPad, from
+**Boards** or from the QR icon at the top right of the Mac page, then tap **Chat**.
 
 To point at part of the drawing, tap the pen again to put it down, select the shapes, then open Chat
 and tap **Attach selection**.

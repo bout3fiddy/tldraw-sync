@@ -20,6 +20,7 @@ import type { Board } from './board'
 import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
 import { record_canonical, type SceneRecord } from './native_scene_ledger'
+import { journal_read } from './native_scene'
 import { revisions_retained_max } from './native_edit_revision'
 import { createHmac } from 'node:crypto'
 
@@ -246,16 +247,16 @@ test('selected sends survive changes and restart without sharing other shapes', 
   expect(board_of(native).events.latest()).toBeUndefined()
   push(chosen)
   const receipt = await (await submit(send)).json()
-  expect(receipt).toMatchObject({ selection, selected_shapes: [chosen] })
+  expect(receipt).toMatchObject({ selection })
+  expect(receipt).not.toHaveProperty('selected_shapes')
   push({ ...chosen, x: 450 })
   restart(native, true)
   expect(await (await submit(send)).json()).toEqual(receipt)
   expect(
     (await submit({ ...send, request_id: '00000000-0000-7000-8000-000000000002' })).status,
   ).toBe(409)
-  expect(
-    (await submit({ ...send, selection: { ...selection, ids: ['shape:private'] } })).status,
-  ).toBe(409)
+  const changed = { ...selection, ids: ['shape:private'] }
+  expect((await submit({ ...send, selection: changed })).status).toBe(409)
   const [event] = board_of(native).events.poll()
   const binding = { session, token: native.host, owner }
   expect(JSON.parse(wake_frame(session, event!))).toEqual({
@@ -635,6 +636,53 @@ test('malformed page-authored controls cannot crash undo or leak document fields
   const revert = request(`native/revert?session=${native.session}`, '', { sequence: 1 })
   expect((await native.run(revert)).status).toBe(409)
   expect(await scene(native)).toEqual(broken)
+})
+
+test('independent writers share CAS and Undo but not their edit replay keys', async () => {
+  const native = await native_linked()
+  const { session, registry } = native
+  const joined = registry.change_members(key, session, 'Second')
+
+  if (typeof joined === 'string' || !joined.member) throw Error('join failed')
+
+  const member = joined.member
+  const token = registry.credential(key, session, member.id)
+  const second = (edit: Json) =>
+    native.run(request('native/edit', token, edit, undefined, member.id))
+  const initial = stroke('shape:rough', rough_points)
+  human(board_of(native))(initial)
+  const a = await tidy_edit(native)
+
+  // Inject an operator action at the WAL write, after auth but before the room commit.
+  const disk = native.env.disks.get(session)!
+  const proof = registry.membership_revision(key, session)
+  const refusals: unknown[] = []
+  disk.on_write = (name) => {
+    if (name === 'native.journal') {
+      refusals.push(registry.change_members(key, session, null, 'initial', proof))
+    }
+  }
+  expect((await native.run(request('native/edit', native.host, a))).status).toBe(200)
+  expect(refusals).toEqual(['member_writing', 'member_writing'])
+  disk.on_write = () => {}
+
+  // Even identical request bytes from the second member are a new transaction, not a replay.
+  expect((await second(a)).status).toBe(409)
+  const b = await tidy_edit(native)
+  b.updates[0].record.x = 500
+  expect(await (await second(b)).json()).toMatchObject({ sequence: 2 })
+  restart(native, false)
+  expect(await (await second(b)).json()).toMatchObject({ sequence: 2 })
+  const journal = journal_read(native.env.disk_board(session))!
+  expect(journal.entries.map((entry) => entry.author?.id)).toEqual(['initial', member.id])
+  expect(record(board_of(native), initial.id)?.x).toBe(500)
+  const revert = (sequence: number) =>
+    native.run(request(`native/revert?session=${session}`, '', { sequence }))
+  expect((await revert(2)).status).toBe(200)
+  expect(record(board_of(native), initial.id)).toEqual(a.updates[0].record)
+  expect((await revert(1)).status).toBe(200)
+  expect(record(board_of(native), initial.id)).toEqual(initial)
+  expect(board_of(native).events.outstanding()).toEqual([])
 })
 
 test('two edits read from the same bytes: one lands, the other is refused whole', async () => {

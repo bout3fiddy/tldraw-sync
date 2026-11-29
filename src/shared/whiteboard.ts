@@ -2,6 +2,7 @@
 // and the durable requests an iPad sends. The number is one constant, so the host and the board
 // change it in one place. It changes whenever a request or a publish means something new.
 
+import type { BoardMember } from './board_member'
 import { assert } from './assert'
 
 import { crop_ref_valid, type CropRef } from './chat_crop'
@@ -34,6 +35,7 @@ export const event_state_terminal = (state: EventState) => state === 'updated' |
 // `shapes_count`, `revision_sent`, `revision_answered`, `answer_seq` and `answered_at_ms`; a
 // host never sees them.
 export type BoardEvent = {
+  claim?: BoardMember
   id: string
   kind: EventKindStored
   sketch_hash: string

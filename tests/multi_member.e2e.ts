@@ -1,0 +1,106 @@
+import { expect, test } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { marker_write } from './native_marker'
+import { answers, board_linked, chat_open, chat_send, soon } from './whiteboard_board'
+
+test.use({ trace: 'off' })
+
+function listener(root: string, binding: string) {
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
+  const child = spawn(process.env.BUN ?? 'bun', args, {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 60_000,
+  })
+  const exited = once(child, 'close')
+  const lines: { id: string; text: string }[] = []
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    if (lines.length >= 8) throw Error('Unexpected repeated delivery')
+
+    lines.push(JSON.parse(line))
+  })
+  return { child, lines, exited }
+}
+
+test('Send needs no recipient; live listeners compete and only the winner can answer', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
+    const target = ['--session', session]
+    const files = [file, path.join(root, 'second.json')]
+    const joined = cli('whiteboard-join', ...target, '--label', 'Second', '--out', files[1])
+    expect(joined.code).toBe('joined')
+    const list = () => cli('whiteboard-members', ...target)
+    const ids = ['initial', joined.member]
+    expect(list().members.map((m: { id: string }) => m.id)).toEqual(ids)
+    const ack = (i: number, id: string, state: string, ...rest: string[]) =>
+      cli('whiteboard-ack', '--binding', files[i], '--event', id, '--state', state, ...rest).code
+    const finish = (i: number, id: string, reply: string) => {
+      expect(ack(i, id, 'received')).toBe('acknowledged')
+      expect(ack(i, id, 'updated', '--message', reply)).toBe('acknowledged')
+    }
+    await ipad.reload()
+    await chat_open(ipad)
+    await expect(ipad.locator('.chat__foot select')).toHaveCount(0)
+    await expect(ipad.getByRole('button', { name: /address|recipient/i })).toHaveCount(0)
+    const sending = ipad.waitForRequest((r) => r.url().includes('/event/v2?'))
+    await chat_send(ipad, 'While nobody is listening')
+    expect(Object.keys((await sending).postDataJSON()).sort()).toEqual([
+      'include_sketch', 'kind', 'request_id', 'text',
+    ])
+    const b = listener(root, files[1]!)
+    const readers = [b]
+
+    try {
+      await expect.poll(() => b.lines.map((e) => e.text)).toEqual(['While nobody is listening'])
+      finish(1, b.lines[0]!.id, 'Caught up')
+      await chat_send(ipad, 'Only B is online')
+      await expect.poll(() => b.lines.length).toBe(2)
+      const id = b.lines[1]!.id
+      expect(ack(0, id, 'received')).toBe('unknown_event')
+      finish(1, id, 'Here')
+      await expect(answers(ipad, 'Here')).toContainText('Second')
+      const a = listener(root, files[0]!)
+      readers.unshift(a)
+      await expect.poll(() => list().listening?.length).toBe(2)
+      await chat_send(ipad, 'Both listeners ready')
+      const deliveries = (text: string) =>
+        readers.flatMap((r) => r.lines.filter((e) => e.text === text))
+      await expect.poll(() => deliveries('Both listeners ready').length).toBe(1)
+      const race = deliveries('Both listeners ready')[0]!
+      const winner = a.lines.includes(race) ? 0 : 1
+      const sibling = 1 - winner
+      expect(ack(sibling, race.id, 'received')).toBe('unknown_event')
+      expect(ack(winner, race.id, 'received')).toBe('acknowledged')
+      await chat_send(ipad, 'One listener busy')
+      await expect.poll(() => readers[sibling]!.lines.at(-1)?.text).toBe('One listener busy')
+      const next = readers[sibling]!.lines.at(-1)!.id
+      readers[winner]!.child.kill('SIGKILL')
+      await soon(readers[winner]!.exited)
+      readers[winner] = listener(root, files[winner]!)
+      await expect.poll(() => readers[winner]!.lines.map((line) => line.id)).toEqual([race.id])
+      finish(winner, race.id, 'Answered once')
+      expect(ack(winner, race.id, 'updated', '--message', 'Answered once')).toBe('acknowledged')
+      await expect(answers(ipad, 'Answered once')).toHaveCount(1)
+      const revision = list().revision
+      expect(cli('whiteboard-revoke', ...target, '--member', ids[sibling], '--revision', revision)
+        .code).toBe('revoked')
+      expect((await soon(readers[sibling]!.exited))[0]).toBe(1)
+      expect(ack(sibling, next, 'updated', '--message', 'late')).toBe('not_authorized')
+      const bound = (name: string, ...args: string[]) =>
+        cli(`whiteboard-${name}`, '--binding', files[winner]!, ...args)
+      marker_write(root, bound, 'Still connected', 160)
+      await ipad.reload()
+      await chat_open(ipad)
+      await expect(answers(ipad, 'Here')).toContainText('Second')
+      expect(readers[winner]!.lines).toHaveLength(1)
+    } finally {
+      for (const reader of readers) reader.child.kill('SIGTERM')
+
+      await soon(Promise.all(readers.map((r) => r.exited)))
+    }
+  })
+})

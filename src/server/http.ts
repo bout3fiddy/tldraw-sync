@@ -49,12 +49,14 @@ import {
 } from './http_sessions'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import type { PrepareBinding } from './http_attach'
-import { whiteboard_route } from './http_whiteboard'
+import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
+import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
 import { pairing_board, pairing_option, type Pairing } from './pairing'
 
 export type ServerOptions = {
+  readonly work?: HttpWork
   readonly registry: BoardRegistry
   readonly wake?: import('./board_wake').BoardWake
   readonly machine_key?: string
@@ -112,6 +114,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
   const { registry } = options
   const guard = guard_create(options.on_fatal)
   const page = native_page(options)
+  const work = options.work ?? new HttpWork()
 
   return Bun.serve<SocketData>({
     port: options.port,
@@ -121,7 +124,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     maxRequestBodySize: image_size_bytes_max,
     fetch: (request, server) => {
       return guard(
-        () => route(request, server, options, page),
+        () => work.run(() => route(request, server, options, page)),
         () => text(500, 'Internal error.'),
       )
     },
@@ -130,6 +133,8 @@ export function server_start(options: ServerOptions): Server<SocketData> {
       open: (socket) =>
         guard(
           () => {
+            if (work.closed) return socket.close(1001)
+
             if (socket.data instanceof RequestListener) return socket.data.open(socket)
 
             socket_open(registry, socket, socket.data)
@@ -139,6 +144,8 @@ export function server_start(options: ServerOptions): Server<SocketData> {
       message: (socket, message) =>
         guard(
           () => {
+            if (work.closed) return
+
             if (socket.data instanceof RequestListener) return socket.data.next(socket, message)
 
             const message_text = typeof message === 'string' ? message : message.toString('utf8')
@@ -268,6 +275,8 @@ function route(
     const reading = request.method === 'GET' && pathname !== path_sync
 
     if (reading && target === null) {
+      if (pathname.startsWith(whiteboard_path)) return denied(request)
+
       if (pathname === path_status && url.searchParams.get('server') === '1') {
         return daemon_status(options, server.port, home)
       }
@@ -505,7 +514,7 @@ function status_read(
     stage_connected: board.sessions_count('stage') > 0,
     shapes_count: state.shapes_count,
     document_hash: state.hash,
-    linked: options.registry.owner(id) !== null,
+    linked: options.registry.members(id).length !== 0,
     protocol: whiteboard_protocol,
     agent_revision: board.native.revision,
   }

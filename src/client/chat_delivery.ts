@@ -168,7 +168,9 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     return { ...fields, pending: null }
   }
 
-  const send = legacy ? { ...pending, include_sketch: true } : pending
+  // Ignore any destination cached by older pages, preserving the request's replay key.
+  const { target: _, ...fields_sent } = pending as Partial<Send> & { target?: unknown }
+  const send = legacy ? { ...fields_sent, include_sketch: true } : fields_sent
 
   if (
     !send_valid(send) ||
@@ -245,7 +247,11 @@ export function selection_capture(editor: Editor, session: string): Selection {
 }
 
 // Send and retry use the pinned reference, never the current editor selection.
-export function send_prepare(text: string, selection?: Selection, crop?: CropDraft): Send {
+export function send_prepare(
+  text: string,
+  selection?: Selection,
+  crop?: CropDraft,
+): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
   }

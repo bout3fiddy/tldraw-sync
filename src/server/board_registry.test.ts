@@ -142,6 +142,7 @@ function exposed(registry: BoardRegistry, id: string, working: boolean) {
   const journal = room(registry, id).events
   const event = '1'.repeat(36)
   journal.queue('sketch_notify', 'a'.repeat(16), 0, event)
+  expect(journal.stream_next(new Set())?.id).toBe(event)
   expect(journal.ack(event, 'received')).toMatchObject({ state: 'received' })
 
   if (working) expect(journal.ack(event, 'working')).toMatchObject({ state: 'working' })
@@ -277,6 +278,7 @@ test('equal counts and journal revisions do not authorize different events', () 
   const other = BoardEvents.open(other_disk)
   const event = '2'.repeat(36)
   other.queue('sketch_notify', 'a'.repeat(16), 0, event)
+  expect(other.stream_next(new Set())?.id).toBe(event)
   other.ack(event, 'received')
   other.ack(event, 'working')
   disk.write_atomic('events.state', other_disk.read('events.state')!)

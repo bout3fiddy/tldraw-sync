@@ -1,4 +1,5 @@
 import { assert } from '../shared/assert'
+import { member_id_valid } from '../shared/board_member'
 import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern } from '../shared/whiteboard'
 import { wake_receiver_valid } from '../shared/wake'
@@ -10,6 +11,7 @@ export const wake_slots = 4
 // Saturating exponent: one second to 32 seconds, no lifetime retry counter.
 export const tries_max = 6
 export type WakeRecord = {
+  member?: string
   session: string
   scope: string
   receiver: string
@@ -18,6 +20,9 @@ export type WakeRecord = {
   last_success_ms: number | null
   last_error: string | null
 }
+
+export const wake_lane = (r: Pick<WakeRecord, 'session' | 'member'>) =>
+  `${r.session}:${r.member ?? 'initial'}`
 
 const damaged = () => new StorageError('Invalid private wake registry. Restore it before serving.')
 const event_id = /^[0-9a-f-]{36}$/
@@ -28,7 +33,8 @@ const valid_time = (ms: number | null) => ms === null || (Number.isSafeInteger(m
 const valid = (r: WakeRecord) =>
   r &&
   typeof r === 'object' &&
-  Object.keys(r).length === 7 &&
+  Object.keys(r).length === (r.member === undefined ? 7 : 8) &&
+  (r.member === undefined || member_id_valid(r.member)) &&
   typeof r.session === 'string' &&
   board_id_pattern.test(r.session) &&
   typeof r.scope === 'string' &&
@@ -92,7 +98,7 @@ export function wake_read(disk: Disk): WakeRecord[] {
 
   if (!records.every(valid)) throw damaged()
 
-  if (new Set(records.map((r) => r.session)).size !== records.length) throw damaged()
+  if (new Set(records.map(wake_lane)).size !== records.length) throw damaged()
 
   if (new Set(records.map((r) => r.receiver)).size !== records.length) throw damaged()
 
@@ -102,7 +108,7 @@ export function wake_read(disk: Disk): WakeRecord[] {
 export function wake_save(disk: Disk, records: WakeRecord[]) {
   assert(records.length <= wake_slots, 'registrations fit the dispatch budget')
   assert(records.every(valid), 'only replayable attempt fences can reach disk')
-  assert(new Set(records.map((r) => r.session)).size === records.length, 'one receiver per board')
+  assert(new Set(records.map(wake_lane)).size === records.length, 'one receiver per member')
   assert(new Set(records.map((r) => r.receiver)).size === records.length, 'one board per receiver')
   const payload = Buffer.from(JSON.stringify(records))
   const bytes = envelope_encode({ kind: 'wake', label: '-', payload })

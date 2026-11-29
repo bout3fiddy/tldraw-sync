@@ -17,6 +17,10 @@ export const commands = [
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
+  'whiteboard-join',
+  'whiteboard-members',
+  'whiteboard-revoke',
+  'whiteboard-replace',
   'whiteboard-inspect',
   'whiteboard-attach',
   'whiteboard-crop',
@@ -57,8 +61,12 @@ Linked whiteboards (one board per host binding):
   whiteboard-wake   Route requests to a named private local receiver
   whiteboard-link   Start or reopen a bound board and its stage
   whiteboard-directives  Print the versioned portable workflow and argv templates
+  whiteboard-join     Add an independent participant to an existing board (no displacement)
+  whiteboard-members  List this board’s members and confirmation revision
+  whiteboard-revoke   Remove one named member after reviewing the list
+  whiteboard-replace  Replace one named member with a fresh binding
   whiteboard-inspect  Inspect the ownership changes for an existing board without attaching
-  whiteboard-attach   Attach this host to the inspected board without moving any content
+  whiteboard-attach   Confirm a legacy takeover; to add a participant use whiteboard-join
   whiteboard-crop   Save just the PNG attached to a delivered, unfinished event
   whiteboard-poll   Read outstanding durable requests once
   whiteboard-listen Stay attached to a board and read requests as JSON Lines
@@ -123,8 +131,9 @@ Send words from the board. The example replies “Received your note.” No mode
   tldraw-sync whiteboard-wake status --binding "$binding"
   tldraw-sync whiteboard-wake disable --binding "$binding"
 
-Enable reserves this board for the daemon, not poll/listen. It requires the local operator AND the
-current binding; a Send cannot choose a receiver. Registration survives CLI exit and daemon restart.
+Enable reserves this binding’s listener slot for the daemon, not the whole board. It requires the
+local operator AND the current binding. The first ready consumer takes the question.
+Registration survives CLI exit and daemon restart.
 The receiver is a separate process: supervise it if it must outlive its terminal. The board neither
 starts an agent nor resumes a stopped chat. Status shows the receiver, oldest pending event, last
 confirmed reply time and error. A missing/refused socket is retried indefinitely (1–32s waits).
@@ -157,6 +166,22 @@ Finish any exposed work via poll/listen, then explicitly enable a receiver to op
 Read argv templates without accessing a board. Use --workflow-version 2 to pin the format.
 Stay attached with argv.stream; read stdout line by line, not to EOF. A binding fills the path.
 Substitute remaining arguments without a shell.`,
+  'whiteboard-join': `Usage: tldraw-sync whiteboard-join --session <board> --label <name>
+  --out <new-private-file>
+Add a participant without moving any other binding. Labels must be unique on this board.
+Run whiteboard-listen with the new binding. Each question waits for the first available agent.
+Reconnect with the same binding and reconcile unfinished work before acting again.
+All participants share the drawing and public chat. Agent replies, messages and edits do not wake
+other agents.`,
+  'whiteboard-members': `Usage: tldraw-sync whiteboard-members --session <board> [--json]
+Review member ids, labels and the current revision locally before revoking or replacing a member.`,
+  'whiteboard-revoke': `Usage: tldraw-sync whiteboard-revoke --session <board> --member <id>
+  --revision <revision from whiteboard-members>
+Stops this member’s listener or wake and interrupts requests it has already taken.
+No other binding moves. Interrupted work is never silently repeated.`,
+  'whiteboard-replace': `Usage: tldraw-sync whiteboard-replace --session <board> --member <id>
+  --revision <revision from whiteboard-members> --label <name> --out <new-private-file>
+Revokes only the named member and installs a fresh identity. To add someone instead, use join.`,
   'whiteboard-inspect': `Usage: tldraw-sync whiteboard-inspect --owner <id> --target <board> --json
 Select the exact id from session-list or its local stage URL. The personal default is not linkable.
 Returns session, revision, leave (current board to release) and displace (owner to replace).
@@ -183,7 +208,8 @@ For a copy or a generation refresh, prove possession: --binding <prior-file> --o
 Verify the session before switching pih to the new binding. Do not reuse queued edits.`,
   'whiteboard-poll': `Usage: tldraw-sync whiteboard-poll --protocol ${whiteboard_protocol}
     --binding <file> --json
-Read outstanding requests once, including received or working requests. Polling is not an ack.
+Check for work. On a shared board, finish your outstanding requests before taking a new one.
+Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
 Spawn this command directly as a child of the owning session process, with no runtime deadline:
@@ -197,7 +223,7 @@ on session end. Do not let intermediaries inherit a writer. Without this flag st
 Use the pipe if adoption could happen before startup or the real owner is PID 1; an already
 orphaned child cannot identify its original parent. On session_owner_unavailable, check the pipe.
 
-Transient disconnects reconnect automatically. After exit, Sends queue until the next listener.
+Transient disconnects reconnect automatically. Sends wait for the first ready member.
 For runtimes notified on child exit, a session-owned adapter can read and preserve one complete
 JSON line, send SIGTERM to its listener, wait for exit, then exit to wake the caller. Forward
 cancellation and wait on that path too. Process and ACK the event before starting the adapter
@@ -208,7 +234,7 @@ For a separately running daemon receiver instead, see tldraw-sync whiteboard-wak
 Read stdout line by line. Silence is normal: a caller's read timeout does not mean the stream died.
 When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed until another
 write. Reads and cancellation do not acknowledge events.
-Keep one listener per board. Stdout: one JSON object per line, no banner, heartbeat or end marker.
+Keep one listener per binding. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
 include_sketch, crop or selection and selected_shapes; sketch_hash only for legacy shared sketches.
 A selection gives session, ids and hash; selected_shapes contains those records as sent.

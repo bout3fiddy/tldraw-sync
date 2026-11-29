@@ -244,6 +244,8 @@ test('a status line is short; the answer is the final acknowledgement and is kep
   const words = { kind: 'sketch_notify', request_id: request_id(5), include_sketch: false }
   const { id } = await (await pad('event/v2', { ...words, text: 'Which path?' })).json()
   const ack = (state: string, message?: string) => host('ack', { event: id, state, message })
+  expect((await ack('received')).status).toBe(404)
+  expect((await poll()).events).toMatchObject([{ id }])
   expect((await ack('received')).status).toBe(200)
   expect((await ack('working', 'x'.repeat(281))).status).toBe(400)
   expect((await ack('working', 'Reading the sketch')).status).toBe(200)
@@ -272,6 +274,8 @@ test('any page with the link reads the chat, every word and receipt', async () =
   await pad('event/v2', { kind: 'sketch_notify', request_id: request_id(6), sketch_hash })
   const words = { kind: 'sketch_notify', request_id: request_id(7), include_sketch: false, text }
   const { id } = await (await pad('event/v2', words)).json()
+
+  expect((await host(`poll?protocol=${protocol}`)).status).toBe(200)
 
   for (const state of ['received', 'working']) await host('ack', { event: id, state })
 

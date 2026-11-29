@@ -31,6 +31,15 @@ const selection = { ...options_common, owner: string_option, target: string_opti
 const options_by_command = {
   'whiteboard-wake': { ...bound, receiver: string_option },
   'whiteboard-directives': { ...bound, 'workflow-version': string_option },
+  'whiteboard-members': { ...options_common, ...option_session },
+  'whiteboard-join': {
+    ...options_common, ...option_session, label: string_option, out: string_option,
+  },
+  'whiteboard-revoke': {
+    ...options_common, ...option_session, member: string_option, revision: string_option,
+  },
+  'whiteboard-replace': { ...options_common, ...option_session, member: string_option,
+    revision: string_option, label: string_option, out: string_option },
   'whiteboard-inspect': selection,
   'whiteboard-attach': {
     ...selection, revision: string_option, leave: string_option,

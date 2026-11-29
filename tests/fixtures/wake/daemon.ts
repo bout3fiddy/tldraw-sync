@@ -41,6 +41,18 @@ if (process.argv[3] === 'real') {
     },
   }
   const disk = disk_open(root)
+
+  if (process.argv[3] === 'crash-after-intent') {
+    const write = disk.write_atomic
+    disk.write_atomic = (file, bytes) => {
+      write(file, bytes)
+
+      if (file === 'wake.registry' && Buffer.from(bytes).includes(Buffer.from('"attempt":"'))) {
+        process.exit(42)
+      }
+    }
+  }
+
   const registry = BoardRegistry.open({
     disk,
     ...session_storage(root),
@@ -77,6 +89,17 @@ if (process.argv[3] === 'real') {
       registry.close()
       server_state_release(root)
       process.exit(0)
+    }
+
+    if (command === 'race') {
+      const ready = [...timers.values()]
+
+      if (ready.length !== 2) throw Error('expected two ready wake slots')
+
+      timers.clear()
+      await Promise.all(ready.map((dispatch) => dispatch()))
+      report({ timers: timers.size })
+      return
     }
 
     if (command !== 'step') throw Error('unknown fixture command')

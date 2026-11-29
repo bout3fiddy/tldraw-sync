@@ -3,6 +3,8 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import type { BoardMember } from '../shared/board_member'
+import { membership_route } from './http_members'
 import { crop_base64_max } from '../shared/chat_crop'
 import { crop_decode } from './crop_images'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
@@ -53,8 +55,9 @@ export function event_public(event: BoardEvent) {
     ...(request_id === undefined ? {} : { request_id }),
     ...(text === undefined ? {} : { text }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
+    ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
-    ...(event.selection && { selection: event.selection, selected_shapes: event.selected_shapes }),
+    ...(event.selection && { selection: event.selection }),
   }
   assert(!('message' in shown) && !('answer_seq' in shown), 'a host sees only the request')
   assert(shown.text === text, 'the words reach the host exactly')
@@ -86,7 +89,7 @@ export async function whiteboard_route(
 
   const url = new URL(request.url)
   const action = url.pathname.slice(whiteboard_path.length)
-  const owner = registry.owner(session)
+  const owner = request.headers.get('x-board-owner')
   const origin = request.headers.get('origin')
 
   if (origin !== null && origin !== url.origin) return denied(request)
@@ -110,6 +113,12 @@ export async function whiteboard_route(
 
   if (!local || origin !== null) return denied(request)
 
+  if (action === 'members' && request.method === 'POST') {
+    if (!authorized(request, key) || url.search !== `?session=${session}`) return denied(request)
+
+    return membership_route(request, registry, session, key)
+  }
+
   if (['inspect', 'attach', 'link'].includes(action) && request.method === 'POST') {
     if (!authorized(request, key)) return denied(request)
 
@@ -128,7 +137,7 @@ export async function whiteboard_route(
   return host_route(scoped, wake)
 }
 
-function crop_route({ registry, session, url, request }: ScopedRequest) {
+function crop_route({ registry, session, url, request }: ScopedRequest, member: string) {
   if (url.searchParams.get('session') !== session) return denied(request)
 
   const lookup = registry.board(session)
@@ -137,7 +146,7 @@ function crop_route({ registry, session, url, request }: ScopedRequest) {
 
   const board = lookup.board
   assert(url.searchParams.get('session') === board.session, 'read only the addressed board')
-  const image = board.events.crop_image(url.searchParams.get('event') ?? '')
+  const image = board.events.crop_image(url.searchParams.get('event') ?? '', member)
 
   if (!image) return json_error(404, 'no_crop', 'No active delivered crop for this event.')
 
@@ -155,20 +164,23 @@ function crop_route({ registry, session, url, request }: ScopedRequest) {
 
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
+  const member = registry.member_for_owner(session, owner)
   const current = () =>
     owner !== null &&
-    registry.owner(session) === owner &&
+    member !== null &&
+    registry.member_for_owner(session, owner)?.id === member.id &&
     owner === request.headers.get('x-board-owner') &&
     authorized(request, registry.credential(key, session, owner))
 
-  if (owner === null || !current()) return denied(request)
+  if (owner === null || !member || !current()) return denied(request)
 
-  if (action === 'crop' && request.method === 'GET') return crop_route(scoped)
+  if (action === 'crop' && request.method === 'GET') return crop_route(scoped, member.id)
 
   if (action === 'say') {
     if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
 
-    return say_route(request, registry, session, current)
+    const author = registry.managed(session) ? member : undefined
+    return say_route(request, registry, session, current, author)
   }
 
   if (action === 'wake' && wake && request.method === 'POST') {
@@ -176,10 +188,10 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
       return denied(request)
     }
 
-    return wake_route(request, registry, session, wake, current)
+    return wake_route(request, registry, session, wake, current, member.id)
   }
 
-  if (wake?.owns(session) && (action === 'poll' || action === 'ack')) {
+  if (wake?.owns(session, member.id) && (action === 'poll' || action === 'ack')) {
     await body_discard(request)
     return json_error(409, 'wake_enabled', 'Disable daemon wake before consuming requests.')
   }
@@ -192,35 +204,46 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   }
 
   if (action === native_route_edit && request.method === 'POST') {
-    return native_edit_route(request, registry, session, current)
+    return native_edit_route(request, registry, session, current, member)
   }
 
   if (action === 'ack' && request.method === 'POST') {
-    return ack_route(request, registry, session, () => current() && !wake?.owns(session))
+    const consuming = () => current() && !wake?.owns(session, member.id)
+    return ack_route(request, registry, session, consuming, member.id)
   }
 
   if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {
-    const lookup = registry.board(session)
-
-    if (lookup.kind !== 'board') return lookup_error(lookup)
-
-    assert(lookup.board.session === session, 'a host never crosses an owner boundary')
-
-    if (
-      action === 'poll' &&
-      request.headers.get('x-board-crops') !== '1' &&
-      lookup.board.events.outstanding().some((event) => event.crop)
-    ) {
-      return json_error(409, 'upgrade_required', 'Update the host to receive cropped images.')
-    }
-
-    return action === 'poll'
-      ? poll_route(url, lookup.board, owner)
-      : native_scene_route(lookup.board)
+    return host_read(scoped, member, owner)
   }
 
   await body_discard(request)
   return json_error(404, 'unknown_route', 'No such whiteboard operation.')
+}
+
+function host_read(scoped: ScopedRequest, member: BoardMember, owner: string) {
+  const { action, url, request, registry, session } = scoped
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const board = lookup.board
+  assert(board.session === session, 'a host never crosses a board boundary')
+  assert(registry.member_for_owner(session, owner)?.id === member.id, 'read only as this member')
+
+  if (action !== 'poll') return native_scene_route(board)
+
+  if (registry.managed(session) && registry.listening(session, member.id)) {
+    return json_error(409, 'listener_busy', 'Close this member’s listener before polling.')
+  }
+
+  if (
+    request.headers.get('x-board-crops') !== '1' &&
+    board.events.eligible(registry.managed(session) ? member.id : undefined).some((e) => e.crop)
+  ) {
+    return json_error(409, 'upgrade_required', 'Update the host to receive cropped images.')
+  }
+
+  return poll_route(url, board, owner, registry.managed(session) ? member : undefined)
 }
 
 type ScopedRequest = {
@@ -238,7 +261,7 @@ type ScopedRequest = {
 // already edits. The page names its board in the address; no credential is asked for or
 // granted. Null is any other route, for the host's credentials to decide.
 function visitor_route(visit: ScopedRequest): Response | Promise<Response> | null {
-  const { request, url, registry, session, owner, action } = visit
+  const { request, url, registry, session, action } = visit
   const crop = action === 'event/crop'
   const posting = request.method === 'POST'
   const notifying = posting && (crop || action === 'event/v2' || action === 'event')
@@ -249,34 +272,33 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   if (url.searchParams.get('session') !== session) return denied(request)
 
-  if (owner === null) return unlinked(request)
+  if (reading && registry.managed(session)) return chat_route(url, registry, session)
 
-  assert(owner_pattern.test(owner), 'a visited board names a bound owner')
+  if (!registry.members(session).length) return unlinked(request)
+
   assert(registry.find(session) !== null, 'only a listed board is visited')
 
   // Rechecked after each await: a board unlinked meanwhile takes nothing more.
-  const current = () => registry.owner(session) === owner
+  if (reading) return chat_route(url, registry, session)
 
-  if (notifying && crop) {
-    const term = registry.credential(visit.key, session, owner)
-    const same_term = () => current() && registry.credential(visit.key, session, owner) === term
-    return crop_submit_route(request, registry, session, same_term)
-  }
+  const term = registry.membership_revision(visit.key, session)
+  const current = () => registry.membership_revision(visit.key, session) === term
+
+  if (notifying && crop) return crop_submit_route(request, registry, session, current)
 
   if (notifying) return event_route(request, registry, session, current)
-
-  if (reading) return chat_route(url, registry, session)
 
   return native_revert_route(request, registry, session, current)
 }
 
 // The requests still waiting, as a host is handed them.
-function poll_route(url: URL, board: Board, owner: string) {
+function poll_route(url: URL, board: Board, owner: string, member?: BoardMember) {
   if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return upgrade()
 
   const session = board.session
-  const events = board.events.poll().map((event) => ({
+  const events = board.events.poll(member).map((event) => ({
     ...event_public(event),
+    ...(event.selection && { selected_shapes: event.selected_shapes }),
     text: delivery_text(event),
   }))
   const sketch_hash = board.document_state().hash
@@ -310,7 +332,12 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
   if (native !== undefined && typeof native !== 'boolean') return invalid()
 
   const source = request.headers.get('x-binding-session')
-  const existing = registry.list().find(({ id }) => registry.owner(id) === owner)
+
+  // A proof always names its own board. Never search other memberships to select one.
+  const existing =
+    source && registry.member_for_owner(source, owner)
+      ? registry.find(source)
+      : registry.list().find(({ id }) => registry.owner(id) === owner)
 
   if (existing || source !== null) {
     if (
@@ -321,12 +348,12 @@ async function link_route(request: Request, registry: BoardRegistry, key: string
       return json_error(403, 'binding_required', 'Supply the current private binding as proof.')
   }
 
-  const result = registry.link(owner)
+  const result = existing ? { kind: 'created' as const, session: existing } : registry.link(owner)
 
   if (result.kind === 'full') return json_error(409, 'sessions_full', 'Board capacity reached.')
 
   const session = result.session.id
-  assert(registry.owner(session) === owner, 'the board is durably bound before issuing a token')
+  assert(registry.member_for_owner(session, owner) !== null, 'issue only after binding commit')
   registry.listener_seen(session)
   const token = registry.credential(key, session, owner)
   const lookup = registry.board(session)
@@ -362,7 +389,7 @@ async function event_route(
 
   if (!current()) return json_error(403, 'not_linked', 'No agent is linked to this board.')
 
-  assert(registry.owner(session) !== null, 'a Send is queued only on a linked board')
+  assert(registry.members(session).length > 0, 'a Send is queued only on a linked board')
   assert(lookup.board.session === session, 'attachment lookup stays on the addressed board')
   return event_submit(body.value as Record<string, unknown> | null, lookup.board, registry)
 }
@@ -418,6 +445,15 @@ async function crop_submit_route(
   }
 }
 
+const send_fields = new Set([
+  'text',
+  'kind',
+  'request_id',
+  'sketch_hash',
+  'include_sketch',
+  'selection',
+])
+
 function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
@@ -458,16 +494,13 @@ function event_submit(
     return json_error(400, 'invalid_selection', 'Attach a valid selection from this board.')
   }
 
-  const fields = ['text', 'kind', 'request_id', 'sketch_hash', 'include_sketch', 'selection']
-
-  if (Object.keys(value ?? {}).some((k) => !fields.includes(k))) {
-    return invalid()
-  }
+  if (Object.keys(value ?? {}).some((k) => !send_fields.has(k))) return invalid()
 
   if (!sketch && !selection && !crop && (typeof text !== 'string' || text.trim() === '')) {
     return json_error(400, 'text_required', 'Write a message, or attach a selection.')
   }
 
+  const shared = registry.managed(session)
   const fields_sent = {
     request_id,
     crop: crop?.ref,
@@ -475,9 +508,9 @@ function event_submit(
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
-  const event = board.queue_event(sketch ? (hash as string) : null, fields_sent, crop?.png)
+  const event = board.queue_event(sketch ? (hash as string) : null, fields_sent, crop?.png, shared)
 
-  if (typeof event !== 'string') registry.request_committed(session)
+  if (typeof event !== 'string' && event.unpolled) registry.requests_ready(session)
 
   return event_response(event, sketch, hash, request_id, text)
 }
@@ -536,7 +569,8 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     items,
     ...(!unchanged &&
       messages.length > 0 && {
-        messages: messages.map(({ text, created_at_ms, answer_seq }) => ({
+        messages: messages.map(({ text, created_at_ms, answer_seq, author }) => ({
+          ...(author && { author }),
           text,
           created_at_ms,
           answer_seq,
@@ -553,6 +587,7 @@ async function say_route(
   registry: BoardRegistry,
   session: string,
   current: () => boolean,
+  author?: BoardMember,
 ) {
   const body = await body_read(request, ack_body_bytes_max)
 
@@ -576,7 +611,7 @@ async function say_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(lookup.board.session === session, 'standalone sends stay on their board')
-  const sent = lookup.board.say(value.key, value.message)
+  const sent = lookup.board.say(value.key, value.message, author)
 
   if (sent === 'clock') return json_error(400, sent, 'Check the date on the Mac.')
 
@@ -593,6 +628,7 @@ async function ack_route(
   registry: BoardRegistry,
   session: string,
   current: () => boolean,
+  member: string,
 ) {
   const body = await body_read(request, ack_body_bytes_max)
 
@@ -617,12 +653,16 @@ async function ack_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(current(), 'ACK commits in the same owner term as its body check')
-  const event = lookup.board.event_ack(value.event, state, message as string | undefined)
+  const lane = registry.managed(session) ? member : undefined
+  const event = lookup.board.event_ack(value.event, state, message as string | undefined, lane)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')
 
   if (event === 'transition') return json_error(409, 'invalid_transition', 'Invalid event state.')
 
   assert(event.id === value.event && event.state === state, 'the acknowledgement matches the event')
+
+  if (event_state_terminal(state) && registry.managed(session)) registry.requests_ready(session)
+
   return json_no_store({ session, event: event.id, state: event.state })
 }
