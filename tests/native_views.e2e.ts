@@ -13,7 +13,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { at_rest, board_menu } from './one_canvas'
-import { action_ms, command, ipad_portrait, navigation_ms, soon, step } from './whiteboard_board'
+import {
+  action_ms, command, ipad_portrait, navigation_ms, soon, start_disposable, step,
+} from './whiteboard_board'
 
 type Shape = { id: string; type: string; x: number; y: number; props: Record<string, unknown> }
 
@@ -226,14 +228,14 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
   }
 })
 
-function serve_views(native: string): string {
+async function serve_views(native: string) {
   const made = spawnSync(process.env.BUN ?? 'bun', ['tests/fixtures/native_views.ts', native], {
     encoding: 'utf8',
     timeout: 30_000,
   })
   expect(made.status, made.stderr).toBe(0)
   const session = String(JSON.parse(made.stdout).session)
-  expect(command(native, 'start', '--no-open').status).toBe('success')
+  await start_disposable(native)
   return session
 }
 
@@ -246,7 +248,7 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
   ipad.setDefaultNavigationTimeout(navigation_ms)
 
   try {
-    const session = serve_views(native)
+    const session = await serve_views(native)
     const listed = command(native, 'session-list').sessions as { id: string; stage_url: string }[]
     const origin = new URL(listed.find((board) => board.id === session)!.stage_url).origin
     await interrupt_second_pen_lift(ipad)

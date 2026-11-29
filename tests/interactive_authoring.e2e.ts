@@ -7,7 +7,7 @@ import path from 'node:path'
 import { answers, type Box } from './fixtures/interactive-authoring/answers'
 import { at_rest, board_menu } from './one_canvas'
 import { ink_in, pixels_read } from './screen_pixels'
-import { action_ms, command } from './whiteboard_board'
+import { action_ms, command, start_disposable } from './whiteboard_board'
 
 for (const answer of answers) {
   if (answer.form !== 'drawing') continue
@@ -26,7 +26,7 @@ for (const answer of answers) {
       )
       expect(made.status, made.stderr).toBe(0)
       const { session } = JSON.parse(made.stdout)
-      expect(command(root, 'start', '--no-open').status).toBe('success')
+      await start_disposable(root)
       const status = () => command(root, 'status', '--session', session)
       const before = status()
       await page.setViewportSize({ width: 1440, height: 900 })

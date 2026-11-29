@@ -1,5 +1,6 @@
+import { createWriteStream } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { AssertionError, assert } from '../shared/assert'
+import { AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { request_line, stream_busy, stream_detached, stream_path } from '../shared/request_stream'
 import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
@@ -15,10 +16,16 @@ const healthy_open_ms = 5000
 const connect_timeout_ms = 5000
 const stdout_timeout_ms = 30_000
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-const fail = (code: string, exit = 1) => {
+const fail = (code: string) => {
   process.stderr.write(`${code}\n`)
-  return exit
+  return 1
 }
+
+const usage = () =>
+  fail(
+    'usage_error: use whiteboard-listen --binding <file> --jsonl; ' +
+      'read lines as needed and cancel the process on your own deadline.',
+  )
 
 export async function listen_main(args: string[]): Promise<number> {
   let values
@@ -29,13 +36,11 @@ export async function listen_main(args: string[]): Promise<number> {
       options: {
         binding: { type: 'string' },
         jsonl: { type: 'boolean' },
-        once: { type: 'boolean' },
-        'timeout-ms': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     }).values
   } catch {
-    return fail('usage_error')
+    return usage()
   }
 
   if (values.help) {
@@ -43,20 +48,7 @@ export async function listen_main(args: string[]): Promise<number> {
     return 0
   }
 
-  if (!values.jsonl || !values.binding) return fail('usage_error')
-
-  // --once alone waits on a healthy connection for exactly one event. A deadline needs --once.
-  const once = values.once === true
-  const timeout = values['timeout-ms']
-  let timeout_ms: number | null = null
-
-  if (timeout !== undefined) {
-    timeout_ms = Number(timeout)
-
-    if (!once || !/^[1-9][0-9]{0,4}$/.test(timeout) || timeout_ms > 60000) {
-      return fail('usage_error')
-    }
-  }
+  if (!values.jsonl || !values.binding) return usage()
 
   let binding: Binding
 
@@ -68,44 +60,33 @@ export async function listen_main(args: string[]): Promise<number> {
     return fail('invalid_binding')
   }
 
-  return listen(binding, once, timeout_ms)
+  return listen(binding)
 }
 
-async function listen(binding: Binding, once: boolean, timeout_ms: number | null) {
-  assert(once || timeout_ms === null, 'only a single listen has a deadline')
-  assert(timeout_ms === null || (timeout_ms >= 1 && timeout_ms <= 60000), 'a deadline is bounded')
+async function listen(binding: Binding) {
   const controller = new AbortController()
-  const deadline =
-    timeout_ms === null ? null : setTimeout(() => controller.abort('deadline'), timeout_ms)
-  const stopped = () => (controller.signal.reason === 'deadline' ? fail('listen_timeout', 2) : 0)
   const stop = () => controller.abort()
-  const output_error = () => process.exit(fail('output_failed'))
-  process.stdout.on('error', output_error)
+
+  // Bun's stdout.write may report success on a closed pipe. Check the descriptor write before
+  // granting credit so EPIPE stops delivery instead of silently consuming more requests.
+  const stdout = createWriteStream('', { fd: 1, autoClose: false })
+  stdout.once('error', () => process.exit(fail('output_failed')))
+  const write: WriteLine = (line, done) => stdout.write(line, done)
 
   for (const signal of signals) process.once(signal, stop)
 
   try {
     const { signal } = controller
-    const result = await listen_retry(once, signal, () => attempt_stream(binding, signal, once))
-
-    if (result === 'stopped') return stopped()
-
-    if (result === 'one_event') {
-      assert(once, 'only a single listen ends after one event')
-      return 0
-    }
-
-    return fail(result, result === 'listener_unavailable' ? 2 : 1)
+    const result = await listen_retry(signal, () => attempt_stream(binding, signal, write))
+    return result === 'stopped' ? 0 : fail(result)
   } finally {
-    if (deadline !== null) clearTimeout(deadline)
-
     for (const signal of signals) process.off(signal, stop)
 
-    process.stdout.off('error', output_error)
+    stdout.end()
   }
 }
 
-async function attempt_stream(binding: Binding, signal: AbortSignal, once: boolean) {
+async function attempt_stream(binding: Binding, signal: AbortSignal, write: WriteLine) {
 
   // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
   // on each dial; never send the binding to a different generation or via a redirect.
@@ -139,7 +120,7 @@ async function attempt_stream(binding: Binding, signal: AbortSignal, once: boole
 
   if (signal.aborted) return 'stopped'
 
-  return stream_session(new HostSocket(url, { headers }), binding, signal, undefined, once)
+  return stream_session(new HostSocket(url, { headers }), binding, signal, write)
 }
 
 function close_reason(code: number): StreamResult {
@@ -150,9 +131,7 @@ function close_reason(code: number): StreamResult {
   return code === 1002 ? 'invalid_frame' : 'retry'
 }
 
-function stdout_write(line: string, done: (error?: Error | null) => void): void {
-  process.stdout.write(line, done)
-}
+type WriteLine = (line: string, done: (error?: Error | null) => void) => void
 
 // One transport credit per completed stdout write. Never start a second write (even after a
 // disconnect) until the previous line has finished. Only the HTTP ack advances request state.
@@ -160,8 +139,7 @@ export function stream_session(
   socket: WebSocket,
   binding: Binding,
   signal: AbortSignal,
-  write = stdout_write,
-  once = false,
+  write: WriteLine,
 ): Promise<StreamResult> {
   return new Promise((resolve) => {
     let closed: StreamResult | null = null
@@ -212,11 +190,6 @@ export function stream_session(
         if (error) return finish('output_failed')
 
         delivered = true
-
-        if (once && (closed === null || closed === 'retry')) {
-          closed = 'one_event'
-          return finish(closed)
-        }
 
         if (closed !== null) return finish(closed)
 

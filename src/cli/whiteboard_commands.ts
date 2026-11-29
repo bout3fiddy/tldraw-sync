@@ -37,6 +37,7 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 
 export type BoardFlags = Partial<
   Record<
+    | 'workflow-version'
     | 'wake_action'
     | 'receiver'
     | 'protocol'
@@ -71,7 +72,15 @@ const upgrade = () =>
 
 export async function whiteboard(command: string, options: Options): Promise<Outcome> {
   try {
-    if (command === 'whiteboard-directives') return directives(options.binding)
+    if (command === 'whiteboard-directives') {
+      const version = options['workflow-version']
+
+      if (version !== undefined && version !== '2') {
+        return usage(command, 'Use workflow version 2: read argv.stream and cancel it when done.')
+      }
+
+      return directives(options.binding)
+    }
 
     const versioned = ['whiteboard-link', 'whiteboard-poll'].includes(command)
 

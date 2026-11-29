@@ -57,7 +57,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-attach   Attach this host to the inspected board without moving any content
   whiteboard-crop   Save just the PNG attached to a delivered, unfinished event
   whiteboard-poll   Read outstanding durable requests once
-  whiteboard-listen Stream requests as JSON Lines, or wait for exactly one with --once
+  whiteboard-listen Stay attached to a board and read requests as JSON Lines
   whiteboard-say    Send standalone text to this board's chat, without a user request
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
@@ -150,7 +150,8 @@ Receiver protocol v1 (Claude Code, Codex or any running host adapter):
 Upgrade: old --codex-thread registrations are discarded, not translated. Events stay on the board.
 Finish any exposed work via poll/listen, then explicitly enable a receiver to opt back in.`,
   'whiteboard-directives': `Usage: tldraw-sync whiteboard-directives [--binding <file>] --json
-Read version 1 argv templates without accessing a board. A supplied binding fills the listen argv.
+Read argv templates without accessing a board. Use --workflow-version 2 to pin the format.
+Stay attached with argv.stream; read stdout line by line, not to EOF. A binding fills the path.
 Substitute remaining arguments without a shell.`,
   'whiteboard-inspect': `Usage: tldraw-sync whiteboard-inspect --owner <id> --target <board> --json
 Select the exact id from session-list or its local stage URL. The personal default is not linkable.
@@ -187,11 +188,9 @@ Transient disconnects reconnect automatically. After process exit, Sends queue o
 that command again with the current binding to catch up. It does not start a stopped agent.
 For a separately running daemon receiver instead, see tldraw-sync whiteboard-wake --help.
 
-For exactly one event without a loop add --once: it waits while idle, prints one line, then exits 0.
-Use this when the caller processes and acknowledges one event, then re-arms the listener.
-For a bounded script add --timeout-ms <1..60000>. Timeout exits 2 with listen_timeout, no ACK:
-  tldraw-sync whiteboard-listen --binding "$binding" --jsonl --once --timeout-ms 30000
-A single listen never asks for a second event; the next one stays queued for the next listen.
+Read stdout line by line. Silence is normal: a caller's read timeout does not mean the stream died.
+When finished, send SIGTERM and wait for exit. Closing a pipe alone may go unnoticed until
+another write. Reads and cancellation do not acknowledge events.
 Keep one listener per board. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
 include_sketch, crop or selection and selected_shapes; sketch_hash only for legacy shared sketches.
@@ -200,8 +199,8 @@ At least once: connect/reconnect catches up unfinished queued, received and work
 then new commits arrive over the private socket. Delivery is not an ack. Terminal events stay off
 future catch-ups. A slow reader backpressures the stream; a stalled output fails after 30 seconds.
 Exit 0 on SIGINT, SIGTERM or SIGHUP; 1 on usage, invalid/stale binding, takeover, busy listener,
-invalid frame or output failure. Only --once exits 2 after seven transient failures or its deadline.
-Continuous listen retries transient failures indefinitely with capped backoff.
+invalid frame or output failure. Report terminal failures; do not silently retry them.
+Transient failures retry indefinitely with capped, jittered backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
   'whiteboard-say': `Usage: tldraw-sync whiteboard-say --binding <file> --message <text>

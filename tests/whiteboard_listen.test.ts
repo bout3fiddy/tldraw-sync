@@ -203,7 +203,6 @@ test('continuous retries back off through consecutive failures and reset on reco
   let dials = 0
   const waits: number[] = []
   const result = await listen_retry(
-    false,
     signal,
     async () => {
       expect(dials).toBe(waits.length)
@@ -230,26 +229,56 @@ test('continuous retries back off through consecutive failures and reset on reco
   expect(new Set(waits.slice(5, failures)).size).toBeGreaterThan(1)
 })
 
-test('single listen keeps its transport limit; an abort interrupts a pending retry', async () => {
+test('after eight failed dials the caller can consume a queued line and cancel', async () => {
+  const first = await send('during outage')
+  await send('for replay')
+  const url = origin.replace('http:', 'ws:') + stream_path
+  const query = `?protocol=${protocol}&session=${binding.session}`
   const controller = new AbortController()
   const { signal } = controller
-  const waits: number[] = []
+  const ids: string[] = []
+  let elapsed_ms = 0
+  let dials = 0
+  const result = await listen_retry(
+    signal,
+    async () => {
+      if (++dials <= 8) return 'retry'
+
+      expect(dials).toBe(9)
+      const socket = new WebSocket(url + query, { headers: binding_headers(binding) })
+      return stream_session(socket, binding, signal, (line, done) => {
+        ids.push(JSON.parse(line).id)
+        controller.abort()
+        done()
+      })
+    },
+    async (ms) => {
+      elapsed_ms += ms
+    },
+    () => 0,
+  )
+
+  expect(result).toBe('stopped')
+  expect(elapsed_ms).toBe(4550)
+  expect(ids).toEqual([first.id])
+  expect(registry.board_open(binding.session)!.events.handoff().counts).toEqual({
+    queued: 1,
+    unpolled: 1,
+    received: 0,
+    working: 0,
+  })
+})
+
+test('an abort interrupts a pending retry', async () => {
+  const controller = new AbortController()
+  const { signal } = controller
   let dials = 0
   const unavailable = async () => {
-    dials++
-    expect(dials).toBeLessThanOrEqual(7)
+    expect(++dials).toBe(1)
     return 'retry' as const
   }
-  const once = await listen_retry(true, signal, unavailable, async (ms) => {
-    waits.push(ms)
-  })
-  expect(once).toBe('listener_unavailable')
-  expect(waits).toEqual([100, 200, 400, 800, 1600, 2000])
-  expect(dials).toBe(7)
-
-  dials = 0
   const waiting = Promise.withResolvers<void>()
-  const run = listen_retry(false, signal, unavailable, (_ms, cancel) => {
+  const run = listen_retry(signal, unavailable, (_ms, cancel) => {
     return new Promise<void>((_resolve, reject) => {
       cancel.addEventListener('abort', () => reject(new DOMException('stop', 'AbortError')), {
         once: true,
@@ -282,42 +311,56 @@ test('continuous CLI still delivers after eight healthy connections disconnect',
   expect(reader.diagnostic()).toBe('')
 }, 15_000)
 
-test('portable listen argv times out idle or emits one words-only line without more credit',
-  async () => {
-  const cmd = Bun.spawnSync([
-    process.execPath,
-    'src/cli/main.ts',
-    'whiteboard-directives',
-    '--json',
-  ])
-  expect(cmd.exitCode).toBe(0)
-  const workflow = JSON.parse(cmd.stdout.toString())
-  expect(workflow.version).toBe(1)
-  const [bin, command, flag, file, ...args] = workflow.argv.listen
-  expect([bin, command, flag, file]).toEqual([
-    'tldraw-sync',
-    'whiteboard-listen',
-    '--binding',
-    '<private-file>',
-  ])
-  const idle = listener(binding, ['--jsonl', '--once', '--timeout-ms', '250'])
-  expect(await idle.exited).toBe(2)
-  expect(idle.diagnostic()).toBe('listen_timeout\n')
-  expect((await idle.lines.next()).done).toBe(true)
-  const first = await send('one')
-  await send('two')
-  const reader = listener(binding, args)
-  const line = await read(reader)
-  expect(line).toMatchObject({ id: first.id, include_sketch: false })
-  expect(line).not.toHaveProperty('sketch_hash')
-  expect(await reader.exited).toBe(0)
-  expect((await reader.lines.next()).done).toBe(true)
-  expect(registry.board_open(binding.session)!.events.handoff().counts).toEqual({
-    queued: 1,
-    unpolled: 1,
-    received: 0,
-    working: 0,
+function cli(...args: string[]) {
+  return Bun.spawnSync([process.execPath, 'src/cli/main.ts', ...args], {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    timeout: 3000,
   })
+}
+
+test('discovery offers exactly one listener and no v1 fallback', () => {
+  const discover = (...flags: string[]) =>
+    cli('whiteboard-directives', '--json', '--binding', 'private file', ...flags)
+
+  for (const flags of [[], ['--workflow-version', '2']]) {
+    const cmd = discover(...flags)
+    expect(cmd.exitCode).toBe(0)
+    const workflow = JSON.parse(cmd.stdout.toString())
+    expect(workflow.version).toBe(2)
+    expect(workflow.default_listener).toBe('stream')
+    const templates = Object.entries(workflow.argv as Record<string, string[]>)
+    const listeners = templates.filter(([, args]) => args[1] === 'whiteboard-listen')
+    const argv = ['tldraw-sync', 'whiteboard-listen', '--binding', 'private file', '--jsonl']
+    expect(listeners).toEqual([['stream', argv]])
+    expect(workflow.argv).not.toHaveProperty('listen')
+    expect(workflow.argv).not.toHaveProperty('wait')
+    expect(workflow.instructions.join(' ')).not.toMatch(/--once|--timeout-ms|exactly one event/i)
+  }
+
+  for (const version of ['1', '3']) {
+    const cmd = discover('--workflow-version', version)
+    expect(cmd.exitCode).toBe(1)
+    const failure = JSON.parse(cmd.stdout.toString())
+    expect(failure.message).toContain('argv.stream')
+    expect(failure).not.toHaveProperty('argv')
+  }
+})
+
+test('closed stdout fails on write; both unacked events replay', async () => {
+  const first = await send('one')
+  const reader = listener()
+  expect((await read(reader)).id).toBe(first.id)
+  reader.process.stdout.destroy()
+  const second = await send('after pipe closed')
+  expect(await reader.exited).toBe(1)
+  expect(reader.diagnostic()).toBe('output_failed\n')
+  await sockets_open(0)
+
+  const replacement = listener()
+  expect(await read(replacement)).toMatchObject({ id: first.id, state: 'queued' })
+  expect(await read(replacement)).toMatchObject({ id: second.id, state: 'queued' })
+  replacement.process.kill('SIGTERM')
+  expect(await replacement.exited).toBe(0)
 })
 
 // Wait for a condition, not a fixed delay: the bound only limits a broken run.
@@ -329,71 +372,31 @@ async function sockets_open(count: number) {
   expect(server.pendingWebSockets).toBe(count)
 }
 
-test('wait argv without a timeout idles until one delayed event, then exits leaving the next',
-  async () => {
-  const cmd = Bun.spawnSync([
-    process.execPath,
-    'src/cli/main.ts',
-    'whiteboard-directives',
-    '--json',
-  ])
-  const workflow = JSON.parse(cmd.stdout.toString())
-  const [bin, command, flag, file, ...args] = workflow.argv.wait
-  expect([bin, command, flag, file]).toEqual([
-    'tldraw-sync',
-    'whiteboard-listen',
-    '--binding',
-    '<private-file>',
-  ])
-  expect(args).toEqual(['--once', '--jsonl'])
-  expect(workflow.argv.listen).toContain('--timeout-ms')
-  expect(workflow.instructions.join('\n')).toContain('without a loop or timeout')
-
-  // Cancellation of an idle single listen is clean: exit 0, no line, no diagnostic.
-  const cancelled = listener(binding, args)
+test('cancelling an idle stream is silent and clean', async () => {
+  const cancelled = listener()
   await sockets_open(1)
   cancelled.process.kill('SIGTERM')
   expect(await cancelled.exited).toBe(0)
   expect(cancelled.diagnostic()).toBe('')
   expect((await cancelled.lines.next()).done).toBe(true)
   await sockets_open(0)
+})
 
-  const reader = listener(binding, args)
-  await sockets_open(1)
+test('retired flags fail before binding access', () => {
 
-  // Useful work is the idle window: help must teach the no-loop wait.
-  const help = Bun.spawnSync([process.execPath, 'src/cli/main.ts', 'whiteboard-listen', '--help'])
-  expect(help.stdout.toString()).toContain('For exactly one event without a loop add --once')
-  expect(reader.process.exitCode).toBeNull()
-  expect(server.pendingWebSockets).toBe(1)
+  // Reading a binding finishes an interrupted install. Its extra hard link witnesses access.
+  const install = crypto.randomUUID()
+  const file = path.join(root, 'installed')
+  const partial = path.join(root, `.${install}.partial`)
+  fs.writeFileSync(file, JSON.stringify({ ...binding, install }), { mode: 0o600 })
+  fs.linkSync(file, partial)
 
-  const delayed = await send('delayed')
-  await send('next')
-  const line = await read(reader)
-  expect(line).toMatchObject({ id: delayed.id, text: 'delayed', state: 'queued' })
-  expect(await reader.exited).toBe(0)
-  expect(reader.diagnostic()).toBe('')
-  expect((await reader.lines.next()).done).toBe(true)
-  expect(registry.board_open(binding.session)!.events.handoff().counts).toEqual({
-    queued: 1,
-    unpolled: 1,
-    received: 0,
-    working: 0,
-  })
-}, 15_000)
-
-test('a deadline needs --once and stays within 1..60000 ms', async () => {
-  for (const flags of [
-    ['--jsonl', '--timeout-ms', '250'],
-    ['--jsonl', '--once', '--timeout-ms', '0'],
-    ['--jsonl', '--once', '--timeout-ms', '60001'],
-    ['--jsonl', '--once', '--timeout-ms', ''],
-    ['--once'],
-  ]) {
-    const reader = listener(binding, flags)
-    expect(await reader.exited).toBe(1)
-    expect(reader.diagnostic()).toBe('usage_error\n')
-    expect((await reader.lines.next()).done).toBe(true)
+  for (const flags of [['--once'], ['--timeout-ms=250'], ['--once', '--timeout-ms', '250']]) {
+    const result = cli('whiteboard-listen', '--binding', file, '--jsonl', ...flags)
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain('cancel the process')
+    expect(result.stdout.toString()).toBe('')
+    expect(fs.existsSync(partial)).toBe(true)
   }
 })
 
@@ -415,6 +418,8 @@ test('idle listener stays connected without polling; help teaches the workflow',
     })
     const text = await new Response(help.stdout).text()
     expect(await help.exited).toBe(0)
+
+    expect(text).not.toMatch(/--once|--timeout-ms|exactly one event|re-arm/i)
 
     for (const rule of [
       'intentional user request',

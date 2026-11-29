@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { command } from './whiteboard_board'
+import { command, start_disposable } from './whiteboard_board'
 
 test('both roles refuse unsupported servers before connecting or writing', async ({
   page,
@@ -16,7 +16,7 @@ test('both roles refuse unsupported servers before connecting or writing', async
   })
 
   try {
-    expect(command(root, 'start', '--no-open').status).toBe('success')
+    await start_disposable(root)
     const before = command(root, 'status')
 
     // Model a prior unmarked daemon serving the same client without a native guarantee.

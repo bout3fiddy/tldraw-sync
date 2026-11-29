@@ -4,7 +4,10 @@
 // touches a live board. Opening ends on the canvas, so every journey starts ready to draw.
 
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { createInterface } from 'node:readline'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,6 +64,58 @@ export const ipad_narrow = { width: 375, height: 800 }
 
 export function command(root: string, ...args: string[]) {
   return command_at(process.cwd(), root, ...args)
+}
+
+// A temporary data root does not isolate the CLI's preferred port. Pick an ephemeral port
+// before linking, and verify that the actual daemon took it rather than hiding a failed start.
+export async function start_disposable(root: string, cwd = process.cwd()) {
+  const probe = createServer()
+  probe.listen(0, '0.0.0.0')
+  await once(probe, 'listening')
+  const address = probe.address()
+  await new Promise<void>((resolve, reject) => {
+    probe.close((error) => (error ? reject(error) : resolve()))
+  })
+
+  if (!address || typeof address === 'string') throw Error('Expected an assigned TCP port.')
+
+  const started = command_at(cwd, root, 'start', '--no-open', '--port', String(address.port))
+  expect(started.status, `${started.code}: ${brief(started.message)}`).toBe('success')
+  expect(started.port).toBe(address.port)
+}
+
+// A caller interested in a line must stop the continuous process, not wait for EOF.
+export async function read_event(root: string, binding: string) {
+  const workflow = command(root, 'whiteboard-directives', '--binding', binding)
+  expect(workflow.version).toBe(2)
+  const [executable, ...args] = workflow.argv.stream
+  expect(executable).toBe('tldraw-sync')
+  const child = spawn(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args], {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'pipe', 'inherit'],
+    timeout: navigation_ms,
+    killSignal: 'SIGKILL',
+  })
+  const closed = once(child, 'close')
+  const lines = createInterface({ input: child.stdout })
+
+  try {
+    const next = await Promise.race([
+      lines[Symbol.asyncIterator]().next(),
+      closed.then(() => {
+        throw Error('Listener exited before delivery.')
+      }),
+    ])
+
+    if (next.done) throw Error('Listener closed stdout before delivery.')
+
+    return JSON.parse(next.value)
+  } finally {
+    child.kill('SIGTERM')
+    lines.close()
+    const [code] = await closed
+    expect(code).toBe(0)
+  }
 }
 
 export function command_at(cwd: string, root: string, ...args: string[]) {
@@ -392,6 +447,7 @@ export async function open_link(
     )
   const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
   fs.writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  await start_disposable(root)
   expect(link().code).toBe('stage_closed')
   fs.writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$BOARD_DATA_DIR/opened"\n')
   const linked = link()

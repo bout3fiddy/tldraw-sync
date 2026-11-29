@@ -9,7 +9,9 @@ import type { Editor } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { scene_conditions_count_max } from '../src/shared/constants'
 import { board_menu } from './one_canvas'
-import { action_ms, command, ipad_portrait, navigation_ms, stroke } from './whiteboard_board'
+import {
+  action_ms, command, ipad_portrait, navigation_ms, start_disposable, stroke,
+} from './whiteboard_board'
 
 type Shape = { id: string; meta: Record<string, unknown>; props: { isComplete?: boolean } }
 
@@ -84,15 +86,14 @@ test('the creation hook refuses ink if any condition would be lost', () => {
   uninstall()
 })
 
-function board_start(root: string) {
+async function board_start(root: string) {
   const made = spawnSync(process.env.BUN ?? 'bun', ['tests/fixtures/native_views.ts', root], {
     encoding: 'utf8',
     timeout: 10_000,
   })
   expect(made.status, made.stderr).toBe(0)
   const { session } = JSON.parse(made.stdout)
-  const started = command(root, 'start', '--no-open')
-  expect(started.status, `${started.code}: ${started.message ?? ''}`).toBe('success')
+  await start_disposable(root)
   const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
   return {
     scene: `${origin}/api/drawing.json?session=${session}`,
@@ -120,7 +121,7 @@ test('Pencil ink stays in its creation view through switches, sync, redo and rel
   const peer = await context.newPage()
 
   try {
-    const { scene: url, draw } = board_start(root)
+    const { scene: url, draw } = await board_start(root)
     const initial = await records(url)
     await Promise.all([open_drawing(ipad, draw), open_drawing(peer, draw)])
 

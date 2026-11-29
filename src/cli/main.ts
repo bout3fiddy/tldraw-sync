@@ -30,7 +30,7 @@ const bound = { ...options_common, binding: string_option }
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
   'whiteboard-wake': { ...bound, receiver: string_option },
-  'whiteboard-directives': bound,
+  'whiteboard-directives': { ...bound, 'workflow-version': string_option },
   'whiteboard-inspect': selection,
   'whiteboard-attach': {
     ...selection, revision: string_option, leave: string_option,

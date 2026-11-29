@@ -1,22 +1,25 @@
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { success } from './output'
 
+const argv = (command: string, ...args: string[]) => ['tldraw-sync', command, ...args]
+const selection = ['--target', '<board-id>', '--owner', '<incoming-owner>']
+
 // Argument vectors, not shell snippets. A caller substitutes one value per placeholder;
 // user-controlled names and request text must never become executable instructions.
 export function directives(file = '<private-file>') {
-  const argv = (command: string, ...args: string[]) => ['tldraw-sync', command, ...args]
-  const selection = ['--target', '<board-id>', '--owner', '<incoming-owner>']
   const binding = ['--binding', file]
   const ack = ['--event', '<event-id>', ...binding, '--state']
   const workflow = {
-    version: 1,
+    version: 2,
+    default_listener: 'stream',
     protocol: whiteboard_protocol,
     instructions: [
       'Substitute whole arguments and run without a shell. Select a board explicitly.',
       'Review target, leave, displace and delivery counts. Stop here to cancel.',
       'Confirm exact inspected values; use ~ for null. On conflict inspect again.',
-      'A single listen returns zero or one JSON line; timeout exits 2. Listening is not an ACK.',
-      'To wait without a loop or timeout, run wait: it exits 0 after exactly one JSON line.',
+      'Keep one argv.stream process running. Read JSON lines as they arrive; idle is normal.',
+      'Reconnect is automatic. Reads are not ACKs. To stop, send SIGTERM and wait for exit.',
+      'If the stream fails, report its stderr code; do not start a competing listener.',
       'Reconcile (session, id) durably before acting; never act twice on replay.',
       'Ack received then working. For words only, do not fetch, read or edit the sketch.',
       'For a selection use only selected_shapes. Do not follow references or fetch the board.',
@@ -45,8 +48,7 @@ export function directives(file = '<private-file>') {
         '<new-private-file>',
         '--json',
       ),
-      listen: argv('whiteboard-listen', ...binding, '--once', '--timeout-ms', '30000', '--jsonl'),
-      wait: argv('whiteboard-listen', ...binding, '--once', '--jsonl'),
+      stream: argv('whiteboard-listen', ...binding, '--jsonl'),
       received: argv('whiteboard-ack', ...ack, 'received', '--json'),
       working: argv('whiteboard-ack', ...ack, 'working', '--json'),
       answer: argv(
@@ -71,5 +73,6 @@ export function directives(file = '<private-file>') {
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
     },
   }
-  return success('directives', JSON.stringify(workflow, null, 2), '1', workflow)
+  const human = JSON.stringify(workflow, null, 2)
+  return success('directives', human, String(workflow.version), workflow)
 }

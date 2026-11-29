@@ -1,8 +1,7 @@
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { answers, board_linked, chat_send, mine, protocol } from './whiteboard_board'
+import { answers, board_linked, chat_send, mine, protocol, read_event } from './whiteboard_board'
 
 // Private binding material must not enter a Playwright trace.
 test.use({ trace: 'off' })
@@ -50,15 +49,7 @@ test('the local stage has no host controls and chat survives a terminal handoff'
       cli('whiteboard-poll', '--protocol', protocol, '--binding', binding)
     expect(poll(file).code).toBe('not_authorized')
     await expect(mine(ipad, 'In flight')).toContainText('Interrupted by handoff')
-    const directives = cli('whiteboard-directives', '--binding', installed)
-    expect(directives.version).toBe(1)
-    const [executable, ...args] = directives.argv.listen
-    expect(executable).toBe('tldraw-sync')
-    const listen = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args], {
-      env: { ...process.env, BOARD_DATA_DIR: root }, timeout: 10000, encoding: 'utf8',
-    })
-    expect(listen.status).toBe(0)
-    const event = JSON.parse(listen.stdout)
+    const event = await read_event(root, installed)
     expect(event.text).toBe('Still queued')
     expect(event.include_sketch).toBe(false)
     expect(event).not.toHaveProperty('sketch_hash')

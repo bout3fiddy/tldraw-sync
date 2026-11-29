@@ -222,7 +222,8 @@ test('one CLI revision moves four Open USD pages into TIPs with their navigation
       'invalid_request',
     )
     expect(board.cli('stop').status).toBe('success')
-    expect(board.cli('start', '--no-open').status).toBe('success')
+    const port = new URL(board.origin).port
+    expect(board.cli('start', '--port', port, '--no-open').status).toBe('success')
     expect(cli.read()).toEqual(full)
     expect(cli.edit(before, controls, parts).code).toBe('edit_replayed')
     expect(cli.read()).toEqual(full)

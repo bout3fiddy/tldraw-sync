@@ -8,8 +8,10 @@ import {
   command,
   field,
   ipad_landscape,
+  read_event,
   selection_button,
   send_button,
+  start_disposable,
 } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -176,7 +178,7 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
   try {
     const fixture = execFileSync('bun', ['tests/fixtures/native_views.ts', root, '--crop'])
     const { session } = JSON.parse(fixture.toString())
-    expect(cli('start', '--no-open').status).toBe('success')
+    await start_disposable(root)
     const status = () => cli('status', '--session', session)
     const hash = status().document_hash
     await page.goto(`${new URL(status().stage_url).origin}/s/${session}/draw`)
@@ -203,7 +205,16 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
         return base.apply(this, args)
       }
     })
+
+    // Unlike a locator gesture, raw touch input does not check layout or hit testing.
+    const surface = page.getByRole('group', { name: 'Crop rectangle' })
+    const box = (await surface.boundingBox())!
+    await surface.tap({ trial: true, position: { x: x - box.x, y: y - box.y } })
     const drag_ms = await drag(page, x, y, 168, 136, 16)
+    await expect(page.locator('.crop output')).toHaveText('168 × 136')
+
+    const corner = page.locator('.crop [data-handle="se"]')
+    await corner.tap({ trial: true })
     await drag(page, x + 168, y + 136, 32, 24, 6)
     await expect(page.locator('.crop output')).toHaveText('200 × 160')
     await expect(page.locator('body')).toHaveAttribute('data-encodes', '0')
@@ -225,21 +236,7 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
     await page.screenshot({ path: test.info().outputPath('inspect.png') })
     await page.keyboard.press('Escape')
     await retry_crop(page)
-    const listen = execFileSync(
-      'bun',
-      [
-        'src/cli/main.ts',
-        'whiteboard-listen',
-        '--binding',
-        path.join(root, 'old.binding'),
-        '--once',
-        '--timeout-ms',
-        '3000',
-        '--jsonl',
-      ],
-      { env: { ...process.env, BOARD_DATA_DIR: root }, timeout: 5000 },
-    )
-    const line = JSON.parse(listen.toString())
+    const line = await read_event(root, path.join(root, 'old.binding'))
     const [event] = bound('poll', '--protocol', '4').events
     expect(event).toMatchObject({ include_sketch: false, crop: { width: 200, height: 160 } })
     expect(line.crop).toEqual(event.crop)

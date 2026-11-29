@@ -6,7 +6,9 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { command, command_at, draw, ipad_portrait, protocol } from './whiteboard_board'
+import {
+  command, command_at, draw, ipad_portrait, protocol, start_disposable,
+} from './whiteboard_board'
 
 const owner = 'native-views-test'
 const fresh_generation = `n1-${'7'.repeat(32)}`
@@ -33,6 +35,7 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
     const { session } = JSON.parse(made.stdout)
     const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
     fs.writeFileSync(opener, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    await start_disposable(root, process.env.PRIOR_BOARD_CHECKOUT)
     const linked = prior(...link, old_file, '--native')
     expect(linked.session).toBe(session)
     const origin = new URL(linked.stage_url).origin
