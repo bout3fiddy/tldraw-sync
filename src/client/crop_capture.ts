@@ -2,6 +2,7 @@ import { Box, FileHelpers, type Editor, type TLDrawShape, type TLShapeId } from 
 import { region_png } from './crop_render'
 import { crop_bytes_max, crop_dimensions_valid, png_header } from '../shared/chat_crop'
 import type { Selection } from '../shared/chat_selection'
+import { png_pixels_only } from '../shared/png'
 
 const page_shapes_max = 4096
 const crop_shapes_max = 128
@@ -111,6 +112,21 @@ async function render(editor: Editor, ids: TLShapeId[], bounds: Box, scale: numb
   }
 }
 
+// Only the size and the pixels leave the page, whatever else the browser's encoder wrote.
+function pixels_base64(base64: string): string {
+  const pixels = png_pixels_only(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)))
+
+  if (pixels === null) throw Error('Could not render this area. Choose it again.')
+
+  let binary = ''
+
+  for (let start = 0; start < pixels.length; start += 0x4000) {
+    binary += String.fromCharCode(...pixels.subarray(start, start + 0x4000))
+  }
+
+  return btoa(binary)
+}
+
 export async function capture_crop(editor: Editor, session: string, screen: Box) {
   if (!crop_dimensions_valid(screen.w, screen.h)) throw costly()
 
@@ -129,7 +145,7 @@ export async function capture_crop(editor: Editor, session: string, screen: Box)
   const zoom = editor.getZoomLevel()
   const bounds = new Box(origin.x, origin.y, screen.w / zoom, screen.h / zoom)
   const url = await render(editor, region_ids(editor, bounds), bounds, zoom, true)
-  const png = url.slice(url.indexOf(',') + 1)
+  const png = pixels_base64(url.slice(url.indexOf(',') + 1))
   const size = png_header(png)
 
   if (size?.width_px !== screen.w || size.height_px !== screen.h) {

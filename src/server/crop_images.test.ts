@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
+import { png_pixels_only } from '../shared/png'
 import { request_frame, request_line } from '../shared/request_stream'
 import { BoardRegistry } from './board_registry'
 import { crop_decode } from './crop_images'
@@ -252,4 +253,34 @@ test('crop byte quota rejects before commit and terminal cleanup returns capacit
   expect((await post(4)).ok).toBe(true)
   expect(crop_decode({ ...crop, png: fixture_png(260, 1) }, session)).toBeNull()
   registry.close()
+})
+
+// WebKit's canvas encoder writes `sRGB` and `eXIf` before the pixels. The board refused every
+// crop from an iPad for the `eXIf`; the page now sends the size and the pixels alone.
+test('a crop as WebKit encodes it is accepted once only its pixels are sent', () => {
+  const session = 'a'.repeat(16)
+  const plain = Buffer.from(fixture_png(4, 7), 'base64')
+  const extras = Buffer.concat([
+    chunk('sRGB', Buffer.from([0])),
+    chunk('eXIf', Buffer.from('4d4d002a00000008000000000000', 'hex')),
+  ])
+  const webkit = Buffer.concat([plain.subarray(0, 33), extras, plain.subarray(33)])
+  const draft = (png: Uint8Array) => ({
+    session,
+    width: 4,
+    height: 4,
+    png: Buffer.from(png).toString('base64'),
+  })
+  expect(crop_decode(draft(plain), session)).not.toBeNull()
+  expect(crop_decode(draft(webkit), session)).toBeNull()
+
+  const pixels = png_pixels_only(webkit)
+  expect(pixels).not.toBeNull()
+  expect(Buffer.from(pixels!).equals(plain)).toBe(true)
+  expect(crop_decode(draft(pixels!), session)?.ref.bytes).toBe(plain.length)
+
+  // Not a PNG, cut short, or with bytes after its end: nothing is sent in its place.
+  expect(png_pixels_only(webkit.subarray(1))).toBeNull()
+  expect(png_pixels_only(webkit.subarray(0, webkit.length - 5))).toBeNull()
+  expect(png_pixels_only(Buffer.concat([webkit, chunk('IDAT', Buffer.alloc(1))]))).toBeNull()
 })
