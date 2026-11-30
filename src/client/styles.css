@@ -603,6 +603,41 @@ button {
   transform: translateX(-50%);
 }
 
+/* The opt-in undo log (`#undo-log`): a field of lines to copy by hand, and one button. It sits
+   in the bottom corner away from the tools, over the canvas. */
+.undo-log {
+  position: absolute;
+  inset: auto var(--edge) calc(env(safe-area-inset-bottom) + var(--edge)) auto;
+  z-index: 400;
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  width: min(34rem, calc(100% - 9rem));
+}
+
+.undo-log__lines {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--vellum);
+  color: var(--ink);
+  font: 0.6875rem/1.4 ui-monospace, monospace;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.undo-log__redraw {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--vellum);
+  font: inherit;
+}
+
 /* The tool column, under the hand that is not holding the Pencil. Its rail runs the height of
    the pane and lets the pen through: only the strip takes a touch. The strip rests at the
    middle of the pane, and gives way only when the pane is too short to hold it. */

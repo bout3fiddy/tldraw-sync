@@ -6,7 +6,8 @@
 // The host edits with its binding; the iPad's Undo and Redo revert one revision through its
 // pairing. Each runs alone, in order, and is acknowledged only once the room and the journal
 // are both on disk. The push that applies a revision also records it in the document's meta
-// (`native_marker_key`), so the iPad orders it among the person's own edits.
+// (`native_marker_key`), so the iPad orders it among the person's own edits, and the trail of
+// retained revisions (`native_trail_key`), so an iPad that was away can place what it missed.
 //
 // A retried request names the same request id. It is answered from the journal while the
 // revision is retained. Once it may have expired, it is refused rather than applied twice: the
@@ -16,7 +17,13 @@ import type { TLSocketRoom } from '@tldraw/sync-core'
 import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
 import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
-import { native_marker_key, type NativeMarker } from '../shared/native_scene'
+import {
+  native_marker_key,
+  native_trail_key,
+  native_trail_max,
+  native_trail_write,
+  type NativeMarker,
+} from '../shared/native_scene'
 import {
   revision_journal_create,
   revision_journal_decode,
@@ -31,6 +38,7 @@ import {
   type RevisionMarker,
   type RevisionMinted,
   type RevisionWriteResult,
+  revisions_retained_max,
 } from './native_edit_revision'
 import { record_hash, room_view_create, type SceneRecord } from './native_scene_ledger'
 import { controls_project, controls_snapshot, type ControlsEdit } from './native_view_edit'
@@ -86,6 +94,8 @@ const scene_type_names = ['page', 'shape', 'binding']
 
 // Writers share one room queue. Refuse excess concurrent edits rather than growing a backlog.
 const writes_queued_max = 16
+
+assert(native_trail_max === revisions_retained_max, 'the trail names every retained revision')
 
 type Room = TLSocketRoom<TLRecord>
 
@@ -264,7 +274,7 @@ export class NativeScene {
         journal: this.journal,
         action,
         saver: { save: (journal) => journal_save(this.disk, journal) },
-        annotate: (store, entry) => marker_put(store, this.journal.room_epoch, entry),
+        annotate: (store, entry) => marker_put(store, this.journal, entry),
         room_save: this.room_save,
       })
       this.journal = result.journal
@@ -395,13 +405,17 @@ function unavailable(result: RevisionWriteResult): NativeOutcome {
 }
 
 // Runs inside the revision's own push: the marker lands at the same clock as its records, and
-// recovery reads it back as evidence the push was applied.
-function marker_put(store: SceneStore<TLRecord>, room_epoch: string, entry: RevisionEntry): void {
+// recovery reads it back as evidence the push was applied. The trail beside it is for pages
+// only: it is written from the journal as it was before this revision, and never read back.
+function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry: RevisionEntry) {
   const document = store.get(TLDOCUMENT_ID)
   assert(document !== null && document.typeName === 'document', 'a board has its document')
+  assert(journal.entries.every((retained) => retained.sequence < entry.sequence), 'newest last')
 
-  const marker: NativeMarker & RevisionMarker = revision_marker(room_epoch, entry)
-  store.put({ ...document, meta: { ...document.meta, [native_marker_key]: marker } })
+  const marker: NativeMarker & RevisionMarker = revision_marker(journal.room_epoch, entry)
+  const trail = [...native_trail_write(journal.entries, entry)]
+  const meta = { ...document.meta, [native_marker_key]: marker, [native_trail_key]: trail }
+  store.put({ ...document, meta })
 }
 
 // Read without settling: activation must not mutate any board while checking the root.

@@ -19,6 +19,8 @@ import { Surface } from './surface'
 import { view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
 import { pen_ink_set, ToolStrip } from './tool_strip'
+import { UndoLog } from './undo_log'
+import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 
 export function DrawPage({ session, title }: { session: string; title: string }) {
   const board = use_board_store('draw', session)
@@ -29,7 +31,9 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
   const views = useMemo(() => new NativeViewChoice(), [session])
-  const mount = use_draw_mount(session, views, notice_show, editor_set)
+  const log = useMemo(() => new UndoLog(), [session])
+  const logging = use_undo_log(log, editor, online)
+  const mount = use_draw_mount(session, views, notice_show, editor_set, log)
   const [fit_pending, fit_pending_set] = useState(false)
   useLayoutEffect(() => {
     if (!fit_pending || chat_open) return
@@ -56,6 +60,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         <NativeViews choice={views} />
       </Surface>
       {notice && <Notice floating text={notice} />}
+      {logging && <UndoLogPanel log={log} />}
       <DrawingMenu editor={editor} />
       <DrawChat
         chat={chat}
@@ -138,6 +143,7 @@ function use_draw_mount(
   views: NativeViewChoice,
   notice_show: (text: string) => void,
   editor_set: (editor: Editor | null) => void,
+  log: UndoLog,
 ) {
   return useCallback(
     (editor: Editor) => {
@@ -151,7 +157,7 @@ function use_draw_mount(
       const stop_navigation = selection_navigation_install(editor)
       const unbatch = view_render_install(editor, views)
       const unscope = native_ink_scope_install(editor, views)
-      const uninstall = native_history_install(editor, revert, notice_show)
+      const uninstall = native_history_install(editor, revert, notice_show, log)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
@@ -164,6 +170,6 @@ function use_draw_mount(
         editor_set(null)
       }
     },
-    [session, views, notice_show, editor_set],
+    [session, views, notice_show, editor_set, log],
   )
 }

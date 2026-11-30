@@ -9,7 +9,12 @@ import { native_view_controls_bytes_max, native_view_mark_bytes_max } from '../s
 import { document_hash } from '../shared/document_hash'
 import { wake_frame } from './local_wake'
 import { request_frame, request_line } from '../shared/request_stream'
-import { native_marker_read } from '../shared/native_scene'
+import {
+  native_marker_read,
+  native_trail_key,
+  native_trail_max,
+  native_trail_read,
+} from '../shared/native_scene'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import {
   registry_environment_simulated,
@@ -700,4 +705,65 @@ test('two edits read from the same bytes: one lands, the other is refused whole'
   expect([a.status, b.status]).toEqual([200, 409])
   expect(((await b.json()) as Json).conflicts[0].reason).toBe('stale_base')
   expect(record(board_of(native), 'shape:rough')!.x).toBe(100)
+})
+
+// A page that was away sees only the newest marker, so each revision's push also lists the
+// retained revisions that lead to it. Checked on the room's own document, across a restart
+// and past the retention bound, where the oldest are no longer named.
+test('every revision writes the trail of retained revisions beside its marker', async () => {
+  const native = await native_linked()
+  const push = human(board_of(native))
+  push(stroke('shape:rough', rough_points))
+  const trail = () => {
+    const meta = board_of(native)['room'].getRecord(TLDOCUMENT_ID)?.meta
+    const marker = native_marker_read(meta)
+    assert(marker !== null, 'a revision left its marker')
+    return native_trail_read(meta, marker)
+  }
+  const revert = (sequence: number) =>
+    native.run(request(`native/revert?session=${native.session}`, '', { sequence }))
+  const edit = await tidy_edit(native)
+  expect((await native.run(request('native/edit', native.host, edit))).status).toBe(200)
+  expect(trail()).toEqual([{ sequence: 1, reverts: null }])
+  expect((await revert(1)).status).toBe(200)
+  const three = [
+    { sequence: 1, reverts: null },
+    { sequence: 2, reverts: 1 },
+    { sequence: 3, reverts: 2 },
+  ]
+  restart(native, true)
+  expect((await revert(2)).status).toBe(200)
+  expect(trail()).toEqual(three)
+
+  // A refused revert writes nothing: the trail still ends at the last revision applied.
+  expect((await revert(1)).status).toBe(409)
+  expect(trail()).toEqual(three)
+
+  for (let sequence = 3; sequence <= native_trail_max + 1; sequence += 1) {
+    expect((await revert(sequence)).status).toBe(200)
+  }
+
+  const full = trail()
+  expect(full).toHaveLength(native_trail_max)
+  expect([full![0], full!.at(-1)]).toEqual([
+    { sequence: 3, reverts: 2 },
+    { sequence: native_trail_max + 2, reverts: native_trail_max + 1 },
+  ])
+  const journal = journal_read(native.env.disk_board(native.session))!
+  expect(journal.entries.map((entry) => entry.sequence)).toEqual(full!.map((r) => r.sequence))
+
+  // A page may overwrite meta: a trail that no longer leads to the marker is not relied on.
+  const meta = board_of(native)['room'].getRecord(TLDOCUMENT_ID)!.meta
+  const marker = native_marker_read(meta)!
+  const cut = { ...meta, [native_trail_key]: full!.filter((r) => r.sequence !== 5) }
+  const long = { ...meta, [native_trail_key]: [{ sequence: 2, reverts: 1 }, ...full!] }
+  const stale = { ...meta, [native_trail_key]: full!.slice(0, -1) }
+  const forged = { ...meta, [native_trail_key]: full!.map((r) => ({ ...r, reverts: r.sequence })) }
+  expect([cut, long, stale, forged, {}].map((m) => native_trail_read(m, marker))).toEqual([
+    null,
+    null,
+    null,
+    null,
+    null,
+  ])
 })

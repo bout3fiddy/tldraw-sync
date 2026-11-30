@@ -113,7 +113,10 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     await expect(pair).toBeVisible()
     const pen = await page.context().newPage()
     await pen.goto(`${url}/draw`)
-    await expect(pen.locator('.tl-canvas')).toBeVisible()
+
+    // While it loads, tldraw shows a placeholder `.tl-canvas` under its loading screen, and a
+    // stroke then lands on that screen. The Pen button exists only once the editor is mounted.
+    await expect(pen.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
     await stroke(pen, { x: 450, y: 400 }, { x: 20, y: 16 })
     const status = `${new URL(url).origin}/api/status?session=${session}`
     await expect.poll(async () => (await (await fetch(status)).json()).shapes_count).toBe(2737)

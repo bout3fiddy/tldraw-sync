@@ -6,9 +6,15 @@
 // against the records here; the board checks a revision revert against its journal and room.
 // A queued tap waits for both persistence and the matching room marker.
 //
-// Where the order cannot be known, Undo and Redo stop rather than guess: a revision the board
-// refuses to take back, one missed while offline, or one taken back elsewhere ends the history
-// below it. A step of the person's that the agent's revision came after is then not undone.
+// A page that was away places every revision it missed from the trail the board writes with
+// each marker, in the board's order and where they arrived: above everything drawn so far, as
+// a live revision is. A step another page took back or brought back moves between Undo and
+// Redo here as it did there. The board still decides each revert against the records it touched.
+//
+// Where the order cannot be known, Undo and Redo stop rather than guess, and say so when it
+// happens, not at the next tap: a revision the board refuses to take back, more missed than
+// the board retains, or a held step taken back out of turn ends the history below it. A step
+// of the person's that the agent's revision came after is then not undone.
 
 import {
   atom,
@@ -32,7 +38,14 @@ import {
 import { assert } from '../shared/assert'
 import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
-import { native_marker_read, native_route_revert, type NativeMarker } from '../shared/native_scene'
+import {
+  native_marker_read,
+  native_route_revert,
+  native_trail_max,
+  native_trail_read,
+  type NativeMarker,
+  type NativeTrail,
+} from '../shared/native_scene'
 import { whiteboard_path } from '../shared/whiteboard'
 
 // `at` is tldraw's undo count when a revision was applied, or its redo count when one was taken
@@ -53,6 +66,17 @@ export type Next = 'agent' | 'person' | 'none'
 
 // The board retains eight revisions; an older one cannot be taken back, so it ends history.
 export const native_steps_max = 8
+
+assert(native_trail_max <= native_steps_max, 'every revision a trail names can be held')
+
+// Why history ended at an arrival: more was missed than the trail covers, or a step held
+// here, but not the next one, was taken back somewhere else.
+export type Interruption = 'missed' | 'out_of_order'
+
+export type Arrival = {
+  readonly timeline: NativeTimeline
+  readonly interruption: Interruption | null
+}
 
 export function timeline_create(seen: number): NativeTimeline {
   assert(Number.isSafeInteger(seen) && seen >= 0, 'a seen sequence is a count')
@@ -91,30 +115,92 @@ export function redo_next(timeline: NativeTimeline, redos: number): Next {
   return redos > timeline.redo_floor ? 'person' : 'none'
 }
 
-// A marker that arrived from the board. Only the next revision in order is placed: anything
-// else was missed, or taken back somewhere other than here, and ends history at this point.
-export function timeline_marker(
+// A marker that arrived from the board, with the trail written in the same push when
+// revisions before it were missed. Each revision since the last one seen is placed in the
+// board's order at the counts of this arrival. History ends here only when that cannot be done.
+export function timeline_arrived(
   timeline: NativeTimeline,
   marker: NativeMarker,
+  trail: NativeTrail | null,
   counts: Counts,
-): NativeTimeline {
-  if (marker.sequence <= timeline.seen) return timeline
+): Arrival {
+  if (marker.sequence <= timeline.seen) return { timeline, interruption: null }
 
-  const next = marker.sequence === timeline.seen + 1
+  const arrived_count = marker.sequence - timeline.seen
   const own = marker.reverts !== null && marker.reverts === timeline.reverting
 
-  if (next && own) return { ...timeline, seen: marker.sequence }
+  if (arrived_count === 1 && own) {
+    return { timeline: { ...timeline, seen: marker.sequence }, interruption: null }
+  }
 
-  if (!next || marker.reverts !== null) return barrier(timeline, counts, marker.sequence)
+  const arrived = arrived_count === 1 ? [marker] : (trail ?? []).slice(-arrived_count)
 
-  // A new agent revision, like a new edit, ends what could be redone before it.
-  const step = { sequence: marker.sequence, at: counts.undos }
+  if (arrived.length !== arrived_count) {
+    return { timeline: barrier(timeline, counts, marker.sequence), interruption: 'missed' }
+  }
+
+  assert(arrived_count <= native_trail_max, 'a trail covers a bounded number of revisions')
+  assert(arrived[0]?.sequence === timeline.seen + 1, 'a trail is unbroken up to its marker')
+  let placed = timeline
+
+  for (const revision of arrived) {
+    const next = revision_placed(placed, revision, counts)
+
+    if (next === null) {
+      const ended = barrier(timeline, counts, marker.sequence)
+      return { timeline: ended, interruption: 'out_of_order' }
+    }
+
+    placed = next
+  }
+
+  assert(placed.seen === marker.sequence, 'every arrived revision was placed')
+  return { timeline: placed, interruption: null }
+}
+
+// The next revision in the board's order. One that takes back the step on top of Undo or Redo
+// was that same tap made on another page, and moves the step as the tap would have here.
+// Anything else is a change that has just arrived. Null: it took back a held step out of turn.
+function revision_placed(
+  timeline: NativeTimeline,
+  revision: NativeMarker,
+  counts: Counts,
+): NativeTimeline | null {
+  assert(revision.sequence === timeline.seen + 1, 'revisions are placed in the board’s order')
+
+  const sequence = revision.sequence
+  const holds = (step: NativeStep) => step.sequence === revision.reverts
+
+  if (revision.reverts !== null && timeline.undos.some(holds)) {
+    if (timeline.undos[timeline.undos.length - 1]?.sequence !== revision.reverts) return null
+
+    const redos = [...timeline.redos, { sequence, at: counts.redos }].slice(-native_steps_max)
+    return { ...timeline, undos: timeline.undos.slice(0, -1), redos, seen: sequence }
+  }
+
+  if (revision.reverts !== null && timeline.redos.some(holds)) {
+    if (timeline.redos[timeline.redos.length - 1]?.sequence !== revision.reverts) return null
+
+    // Brought back elsewhere: what else was undone here can still be redone, as after a Redo.
+    return undo_pushed({ ...timeline, redos: timeline.redos.slice(0, -1) }, sequence, counts)
+  }
+
+  // A new revision, like a new edit, ends what could be redone before it. So does a revert of
+  // a step this page never held or no longer holds: here it is a change like any other.
+  const pushed = undo_pushed(timeline, sequence, counts)
+  assert(pushed.undos[pushed.undos.length - 1]?.sequence === sequence, 'the revision is on top')
+  return { ...pushed, redos: [], redo_floor: counts.redos }
+}
+
+// Undo ends below the oldest step kept: the board will not take an older revision back.
+function undo_pushed(timeline: NativeTimeline, sequence: number, counts: Counts): NativeTimeline {
   const kept = timeline.undos.slice(Math.max(0, timeline.undos.length + 1 - native_steps_max))
   const dropped = timeline.undos[timeline.undos.length - kept.length - 1]
   const undo_floor = dropped === undefined ? timeline.undo_floor : dropped.at
-  const placed = { ...timeline, undos: [...kept, step], undo_floor, seen: marker.sequence }
-  assert(placed.undos.length <= native_steps_max, 'steps are bounded')
-  return { ...placed, redos: [], redo_floor: counts.redos }
+  const undos = [...kept, { sequence, at: counts.undos }]
+  assert(undos.length <= native_steps_max, 'steps are bounded')
+  assert(sequence > timeline.seen, 'a placed revision is newer than any seen')
+  return { ...timeline, undos, undo_floor, seen: sequence }
 }
 
 function barrier(timeline: NativeTimeline, counts: Counts, seen: number): NativeTimeline {
@@ -176,12 +262,30 @@ export function timeline_refused(
   counts: Counts,
 ): NativeTimeline {
   assert(timeline.reverting !== null, 'a refusal answers a revert')
+  return timeline_ended({ ...timeline, reverting: null }, direction, counts)
+}
 
-  const base = { ...timeline, reverting: null }
+// The step on top cannot be taken back: history ends at these counts, in that direction.
+export function timeline_ended(
+  timeline: NativeTimeline,
+  direction: 'undo' | 'redo',
+  counts: Counts,
+): NativeTimeline {
+  assert(counts.undos >= 0 && counts.redos >= 0, 'counts are counts')
 
-  if (direction === 'undo') return { ...base, undos: [], undo_floor: counts.undos }
+  if (direction === 'undo') return { ...timeline, undos: [], undo_floor: counts.undos }
 
-  return { ...base, redos: [], redo_floor: counts.redos }
+  return { ...timeline, redos: [], redo_floor: counts.redos }
+}
+
+// The board keeps its newest revisions only, a revert being one of them like any other, so a
+// run of taps moves the steps beneath out of its reach. Whether the step on top is now one it
+// has let go: this page can tell from the sequences alone, without asking.
+export function step_expired(timeline: NativeTimeline, direction: 'undo' | 'redo'): boolean {
+  const steps = direction === 'undo' ? timeline.undos : timeline.redos
+  const top = steps[steps.length - 1]
+  assert(top === undefined || top.sequence <= timeline.seen, 'a held step has been seen')
+  return top !== undefined && top.sequence <= timeline.seen - native_trail_max
 }
 
 export function timeline_failed(timeline: NativeTimeline): NativeTimeline {
@@ -229,12 +333,80 @@ export function revert_request(session: string): Revert {
       return { kind: 'failed', message: 'A newer revision arrived. Check the drawing.' }
     }
 
+    if (response.status === 409 && body?.code === 'revision_expired') {
+      return { kind: 'refused', message: 'That change is too old for the board. It stays.' }
+    }
+
     if (response.status === 409 || response.status === 404) {
       return { kind: 'refused', message: 'The agent’s change has changed since. It stays.' }
     }
 
     return { kind: 'failed', message: 'The Mac could not undo that just now. Try again.' }
   }
+}
+
+const expired_notices: Record<Direction, string> = {
+  undo: 'That change is too old for the board to take back. Undo ends here.',
+  redo: 'That change is too old for the board to bring back. Redo ends here.',
+}
+
+const interruption_notices: Record<Interruption, string> = {
+  missed: 'Too much changed while this iPad was away. Undo starts again from here.',
+  out_of_order: 'An earlier change was taken back elsewhere. Undo starts again from here.',
+}
+
+// What an opt-in diagnostic on this device may be told (`undo_log.ts`): the name of what
+// happened and counts, never a record, an id or a position. `enabled` is read only at a tap,
+// an arrival or an answer from the board, so a diagnostic that is off costs a drawing nothing.
+export type HistoryEvent =
+  | 'arrival_edit'
+  | 'arrival_revert'
+  | 'arrival_own'
+  | 'arrival_replayed'
+  | 'arrival_missed'
+  | 'arrival_out_of_order'
+  | 'undo'
+  | 'redo'
+  | 'stepped'
+  | 'queued'
+  | 'overloaded'
+  | 'settled'
+  | 'refused'
+  | 'failed'
+  | 'ended'
+
+export type HistoryState = {
+  readonly undo_next: Next | 'limit'
+  readonly redo_next: Next | 'limit'
+  readonly undo_depth: number | null
+  readonly redo_depth: number | null
+  readonly undo_floor: number
+  readonly redo_floor: number
+  readonly undo_count: number
+  readonly redo_count: number
+  readonly undo_steps: number
+  readonly redo_steps: number
+  readonly queued: number
+  readonly waiting: boolean
+}
+
+export type HistoryProbe = {
+  readonly enabled: boolean
+  record(event: HistoryEvent, state: HistoryState): void
+}
+
+function arrival_event(
+  marker: NativeMarker,
+  arrival: Arrival,
+  from: { own: boolean; next: boolean },
+): HistoryEvent {
+  if (arrival.interruption !== null) return `arrival_${arrival.interruption}`
+
+  if (from.own) return 'arrival_own'
+
+  if (!from.next) return 'arrival_replayed'
+
+  return marker.reverts === null ? 'arrival_edit' : 'arrival_revert'
 }
 
 type Interceptable = {
@@ -253,6 +425,7 @@ export function native_history_install(
   editor: Editor,
   revert: Revert,
   notice: (text: string) => void,
+  probe: HistoryProbe | null = null,
 ): () => void {
   const original: Methods = {
     undo: editor.undo,
@@ -260,7 +433,7 @@ export function native_history_install(
     getCanUndo: editor.getCanUndo,
     getCanRedo: editor.getCanRedo,
   }
-  const history = new NativeHistory(editor, revert, notice)
+  const history = new NativeHistory(editor, revert, notice, probe)
   const uninstall_interceptor = history.store.addHistoryInterceptor((entry, source) =>
     history.intercept(entry.changes, source),
   )
@@ -298,6 +471,7 @@ class NativeHistory {
     private readonly editor: Editor,
     private readonly revert: Revert,
     private readonly notice: (text: string) => void,
+    private readonly probe: HistoryProbe | null,
   ) {
     this.store = editor.store as unknown as Interceptable
     assert(typeof this.store.addHistoryInterceptor === 'function', 'the store has interceptors')
@@ -335,14 +509,64 @@ class NativeHistory {
   }
 
   press(direction: Direction): Editor {
-    if (!this.requesting && !this.active && !this.queued.length) this.step(direction)
-    else if (this.queued.length < queued_taps_max) this.queued.push(direction)
-    else this.notice('Too many pending taps. Wait for the board and try again.')
+    this.trace(direction)
+
+    if (!this.requesting && !this.active && !this.queued.length) {
+      this.step(direction)
+      this.trace('stepped')
+    } else if (this.queued.length < queued_taps_max) {
+      this.queued.push(direction)
+      this.trace('queued')
+    } else {
+      this.notice('Too many pending taps. Wait for the board and try again.')
+      this.trace('overloaded')
+    }
 
     return this.editor
   }
 
+  private trace(event: HistoryEvent): void {
+    if (this.probe === null || !this.probe.enabled) return
+
+    const timeline = this.timeline.get()
+    const counts = this.counts()
+    this.probe.record(event, {
+      undo_next: this.next('undo'),
+      redo_next: this.next('redo'),
+      undo_depth: scene_depth(this.history, 'undo', this.boundary('undo')),
+      redo_depth: scene_depth(this.history, 'redo', this.boundary('redo')),
+      undo_floor: timeline.undo_floor,
+      redo_floor: timeline.redo_floor,
+      undo_count: counts.undos,
+      redo_count: counts.redos,
+      undo_steps: timeline.undos.length,
+      redo_steps: timeline.redos.length,
+      queued: this.queued.length,
+      waiting: this.active !== null || this.requesting,
+    })
+  }
+
   private step(direction: Direction): void {
+    this.expire(direction)
+    this.advance(direction)
+    this.expire(direction)
+  }
+
+  // When the next step is one the board has let go, that direction ends here. It is said as
+  // the step comes up, by the arrival or the tap that uncovered it, not by a refusal later.
+  private expire(direction: Direction): void {
+    const timeline = this.timeline.get()
+
+    if (timeline.reverting !== null || !step_expired(timeline, direction)) return
+
+    if (this.next(direction) !== 'agent') return
+
+    this.timeline.set(timeline_ended(timeline, direction, this.counts()))
+    this.notice(expired_notices[direction])
+    this.trace('ended')
+  }
+
+  private advance(direction: Direction): void {
 
     // Flush queued pointer events before choosing a history, as Editor.undo itself does.
     this.editor.complete()
@@ -393,6 +617,7 @@ class NativeHistory {
     this.active = null
     clearTimeout(this.marker_timer)
     this.notice(message)
+    this.trace('ended')
   }
 
   dispose(): void {
@@ -423,8 +648,13 @@ class NativeHistory {
 
     const timeline = this.timeline.get()
 
-    if (answer.kind === 'reverted') {
-      this.confirmed = { direction, sequence: answer.sequence }
+    // Only this request's own marker passes while it stays active. With it, the revision was
+    // taken back as asked, by this tap or by the same tap on another page, whatever the answer.
+    const taken = timeline.seen !== active.seen
+
+    if (answer.kind === 'reverted' || taken) {
+      const sequence = answer.kind === 'reverted' ? answer.sequence : timeline.seen
+      this.confirmed = { direction, sequence }
       this.marker_timer = setTimeout(() => {
         this.end('The board did not sync the change. Check the connection before continuing.')
       }, marker_wait_ms)
@@ -435,11 +665,12 @@ class NativeHistory {
     this.queued.length = 0
     this.notice(answer.message)
     this.active = null
-    const ended = answer.kind === 'refused' || timeline.seen !== active.seen
-    const result = ended
-      ? timeline_refused(timeline, direction, active.at)
-      : timeline_failed(timeline)
+    const result =
+      answer.kind === 'refused'
+        ? timeline_refused(timeline, direction, active.at)
+        : timeline_failed(timeline)
     this.timeline.set(active.edited ? timeline_edited(result) : result)
+    this.trace(answer.kind)
   }
 
   // HTTP confirms persistence; the room marker confirms that local records are safe to undo.
@@ -458,6 +689,9 @@ class NativeHistory {
     assert(timeline.seen === confirmed.sequence, 'both confirmations name the same revision')
     const result = timeline_reverted(timeline, confirmed.direction, confirmed.sequence, active.at)
     this.timeline.set(active.edited ? timeline_edited(result) : result)
+    this.trace('settled')
+    this.expire('undo')
+    this.expire('redo')
     this.drain()
   }
 
@@ -485,7 +719,7 @@ class NativeHistory {
       const document = change?.[1] ?? changes.added[TLDOCUMENT_ID]
       const marker = native_marker_read(document?.meta)
 
-      if (marker !== null) this.marker(marker)
+      if (marker !== null) this.marker(marker, document?.meta)
 
       return
     }
@@ -526,15 +760,13 @@ class NativeHistory {
     this.timeline.set({ ...timeline, undos })
   }
 
-  private marker(marker: NativeMarker): void {
+  private marker(marker: NativeMarker, meta: unknown): void {
     const before = this.timeline.get()
 
     if (marker.sequence <= before.seen) return
 
-    const own =
-      before.reverting !== null &&
-      marker.reverts === before.reverting &&
-      marker.sequence === before.seen + 1
+    const next = marker.sequence === before.seen + 1
+    const own = next && before.reverting !== null && marker.reverts === before.reverting
 
     if (!own && (this.active || this.queued.length)) {
       const message = 'Another revision arrived. Check the drawing before continuing.'
@@ -551,14 +783,23 @@ class NativeHistory {
       }
     }
 
-    this.timeline.set(timeline_marker(this.timeline.get(), marker, this.counts()))
-    const ink =
-      marker.reverts === null && marker.sequence === before.seen + 1 ? open_ink(this.history) : null
+    // Only revisions missed before this one need the trail; it is not read on the usual path.
+    const trail = next ? null : native_trail_read(meta, marker)
+    const arrival = timeline_arrived(this.timeline.get(), marker, trail, this.counts())
+    this.timeline.set(arrival.timeline)
+
+    // Said now, while it happens: a disabled Undo with strokes left explains nothing.
+    if (arrival.interruption !== null) this.notice(interruption_notices[arrival.interruption])
+
+    const ink = marker.reverts === null && next ? open_ink(this.history) : null
 
     if (!ink) this.writing = null
     else if (this.writing?.diff !== ink.diff) this.writing = { ...ink, sequence: marker.sequence }
 
     this.settle()
+    this.trace(arrival_event(marker, arrival, { own, next }))
+    this.expire('undo')
+    this.expire('redo')
   }
 }
 
