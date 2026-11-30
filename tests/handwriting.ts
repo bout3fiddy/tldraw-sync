@@ -43,7 +43,11 @@ function handwriting(split: boolean): readonly (readonly Point[])[] {
   ]
 }
 
-async function write_word(cdp: CDPSession, word: ReturnType<typeof handwriting>, palm: boolean) {
+export async function write_word(
+  cdp: CDPSession,
+  word: ReturnType<typeof handwriting>,
+  palm: boolean,
+) {
   for (const [index, points] of word.entries()) {
     if (palm && index === word.length - 1) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })

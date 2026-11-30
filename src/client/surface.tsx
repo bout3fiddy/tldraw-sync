@@ -1,6 +1,14 @@
 // Both screens show the same native scene; only visibility and camera are local.
-import { useMemo, type ReactNode } from 'react'
-import { Tldraw, type Editor, type TLComponents, type TLGridProps, type TLStore } from 'tldraw'
+import { cloneElement, useMemo, type ReactNode } from 'react'
+import {
+  DrawShapeUtil,
+  Tldraw,
+  type Editor,
+  type TLComponents,
+  type TLGridProps,
+  type TLDrawShape,
+  type TLStore,
+} from 'tldraw'
 import { dot_gap_px, dot_radius_px } from './dot_grid'
 import { asset_urls, components_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
@@ -26,6 +34,7 @@ export function Surface({
     <section className="surface" aria-label="Canvas">
       <Tldraw
         store={store}
+        shapeUtils={surface_shapes}
         initialState={initial_tool}
         hideUi
         assetUrls={asset_urls}
@@ -65,4 +74,19 @@ function DotGrid({ x, y, z }: TLGridProps) {
   )
 }
 
+// A growing pen path can extend far outside its first-point wrapper. Painting successive
+// partial bounds into the sheet's tiles can damage ink underneath, visible after Undo. Give
+// only the unfinished pen record its own compositing hint; release it on split or pen-up.
+class SurfaceDraw extends DrawShapeUtil {
+  override component(shape: TLDrawShape) {
+    const svg = super.component(shape)
+
+    if (!shape.props.isPen || shape.props.isComplete) return svg
+
+    return cloneElement(svg, { style: writing_layer })
+  }
+}
+
+const writing_layer = { willChange: 'transform' }
+const surface_shapes = [SurfaceDraw]
 const surface_components: TLComponents = { ...components_quiet, Grid: DotGrid }

@@ -9,6 +9,7 @@ import type { Editor } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { canvas_editor } from './canvas_editor'
 import { handwriting_history } from './handwriting'
+import { looped_ink_history } from './looped_ink'
 import { board_menu } from './one_canvas'
 import {
   action_ms,
@@ -130,7 +131,7 @@ async function open_drawing(page: Page, url: string) {
 
 test.use({ viewport: ipad_portrait, hasTouch: true })
 
-for (const mode of ['active tab', 'no tabs', 'missed pen-up'] as const) {
+for (const mode of ['active tab', 'no tabs', 'missed pen-up', 'looped ink pixels'] as const) {
   test(`finger Undo walks uninterrupted handwriting: ${mode}`, async ({ browser, page: peer }) => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'handwriting-'))
     const root = path.join(parent, 'board')
@@ -149,7 +150,8 @@ for (const mode of ['active tab', 'no tabs', 'missed pen-up'] as const) {
         )
       }
 
-      await handwriting_history(page, peer, scene, mode)
+      if (mode === 'looped ink pixels') await looped_ink_history(page, peer, scene)
+      else await handwriting_history(page, peer, scene, mode)
     } finally {
       await page.close()
 

@@ -19,8 +19,17 @@ export type Ink = {
 }
 
 // One screenshot is bounded like every other wait in these journeys.
-export async function pixels_read(page: Page, timeout_ms: number): Promise<Pixels> {
-  const png = await page.screenshot({ scale: 'css', animations: 'disabled', timeout: timeout_ms })
+export async function pixels_read(
+  page: Page,
+  timeout_ms: number,
+  clip?: { x: number; y: number; width: number; height: number },
+): Promise<Pixels> {
+  const png = await page.screenshot({
+    scale: 'css',
+    animations: 'disabled',
+    timeout: timeout_ms,
+    clip,
+  })
   const decoded = await page.evaluate(async (base64) => {
     const image = new Image()
     image.src = `data:image/png;base64,${base64}`
@@ -41,8 +50,9 @@ export async function pixels_read(page: Page, timeout_ms: number): Promise<Pixel
   }, png.toString('base64'))
   const data = Buffer.from(decoded.rgba, 'base64')
   expect(data.length).toBe(decoded.width * decoded.height * 4)
-  expect(decoded.width).toBe(page.viewportSize()!.width)
-  expect(decoded.height).toBe(page.viewportSize()!.height)
+  const size = clip ?? page.viewportSize()!
+  expect(decoded.width).toBe(size.width)
+  expect(decoded.height).toBe(size.height)
   return { width: decoded.width, height: decoded.height, data, png }
 }
 
