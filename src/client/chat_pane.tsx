@@ -19,6 +19,7 @@ import {
   type Mine,
 } from './chat_thread'
 import { ChatComposer } from './chat_composer'
+import { AnswerText, SlipText } from './chat_message'
 import { icon_boards, icon_retry } from './icons'
 
 export type ChatProps = {
@@ -181,7 +182,7 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
       <div className="chat__slip">
         {mine.cropped && <span className="chat__sketch">Cropped image</span>}
         {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
-        {mine.text !== null && <p className="chat__words">{mine.text}</p>}
+        {mine.text !== null && <SlipText text={mine.text} />}
       </div>
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
         <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
@@ -233,7 +234,7 @@ function AnswerMessage({ answer, onOpenCanvas }: AnswerProps) {
         <span className="chat__when">{time_of(answer.at_ms)}</span>
         {answer.unread && <span className="chat__new">New</span>}
       </p>
-      <p className="chat__words chat__words--answer">{answer.text}</p>
+      <AnswerText text={answer.text} />
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">
           <span className="chat__canvas-text">Revision {answer.canvas_revision}</span>

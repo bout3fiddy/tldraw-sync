@@ -38,9 +38,10 @@
   --edge: 16px;
   --rail-width: 288px;
   --drawer-width: 440px;
-  /* The chat's column, and the width of an answer within it: a comfortable line to read. */
+  /* The chat's column, and the width of an answer within it: about 66 characters of body
+     type, 520px at 17px, wider as the reader's text grows. */
   --lane: 720px;
-  --measure: 640px;
+  --measure: 31em;
 }
 
 html,
@@ -795,6 +796,9 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  /* Scrolled back, words fade out over 28px before they reach the composer. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
 .chat__lane {
@@ -807,17 +811,26 @@ button {
   margin: 0 auto;
 }
 
+/* The last line clears the composer by 40px. */
 .chat__scroll .chat__lane {
-  padding: 12px 0 20px;
+  container-type: inline-size;
+  padding: 12px 0 40px;
 }
 
+/* 36px between turns; 28px in a lane under 480px. */
 .chat__log {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 36px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+@container (max-width: 479px) {
+  .chat__log {
+    gap: 28px;
+  }
 }
 
 .chat__day {
@@ -856,7 +869,7 @@ button {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  max-width: min(320px, 100%);
+  max-width: min(420px, 100%);
   border: 1px solid var(--ink);
   background: var(--sheet);
 }
@@ -864,14 +877,10 @@ button {
 .chat__words {
   margin: 0;
   padding: 12px 16px;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 1.0625rem;
+  line-height: 1.625rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.chat__words--answer {
-  padding: 0;
 }
 
 .chat__sketch {
@@ -965,10 +974,10 @@ button {
 .chat__answer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   max-width: var(--measure);
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 1.0625rem;
+  line-height: 1.6875rem;
 }
 
 .chat__from {
@@ -1021,6 +1030,7 @@ button {
   justify-content: space-between;
   gap: 12px;
   min-height: var(--control);
+  margin-top: 2px;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
 }

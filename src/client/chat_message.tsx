@@ -1,0 +1,220 @@
+// The words of a chat message, set for reading. An agent's answer is read as light Markdown:
+// a lead, paragraphs, headings, lists with hanging markers, quotes, links and code. A
+// person's own message stays exactly as typed. In both, paths, file names, keys and names
+// from code are set in brick monospace, with places to break that add nothing to the copy.
+// Everything is rendered as React text: no message can become markup, run code, or fetch.
+
+import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import { assert, unreachable } from '../shared/assert'
+import { code_tokens } from './chat_code'
+import {
+  markup_blocks,
+  reference_pieces,
+  slip_leaves,
+  type Block,
+  type Inline,
+  type Leaf,
+  type ListItem,
+} from './chat_markup'
+import './chat_message.css'
+
+// Keys pressed in a message's links and code stay in the chat: arrows scroll code, not the
+// canvas. Escape still reaches the drawer, which closes.
+function keys_kept(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Escape') event.stopPropagation()
+}
+
+export function AnswerText({ text }: { text: string }) {
+  const blocks = useMemo(() => markup_blocks(text), [text])
+  return (
+    <div className="chat-text">
+      {blocks.map((block, index) => (
+        <BlockView key={index} block={block} />
+      ))}
+    </div>
+  )
+}
+
+export function SlipText({ text }: { text: string }) {
+  const leaves = useMemo(() => slip_leaves(text), [text])
+  return (
+    <p className="chat__words">
+      {leaves.map((leaf, index) => (
+        <LeafView key={index} leaf={leaf} />
+      ))}
+    </p>
+  )
+}
+
+function BlockView({ block }: { block: Block }) {
+  switch (block.kind) {
+    case 'paragraph':
+      return (
+        <p className="chat-text__paragraph" data-lead={block.lead}>
+          <InlineList content={block.content} />
+        </p>
+      )
+    case 'heading':
+      return (
+        <h3 className="chat-text__heading">
+          <InlineList content={block.content} />
+        </h3>
+      )
+    case 'quote':
+      return (
+        <blockquote className="chat-text__quote">
+          <InlineList content={block.content} />
+        </blockquote>
+      )
+    case 'list':
+      return <ListView ordered={block.ordered} items={block.items} />
+    case 'code':
+      return <CodeBlock language={block.language} text={block.text} />
+    case 'rule':
+      return <hr className="chat-text__rule" />
+    default:
+      return unreachable(block)
+  }
+}
+
+// The gutter is as wide as the widest marker, so wrapped lines align with the words.
+function ListView({ ordered, items }: { ordered: boolean; items: readonly ListItem[] }) {
+  assert(items.length >= 1, 'a list has an item')
+  const marker_length_max = Math.max(...items.map((item) => item.marker.length))
+  const gutter_em = marker_length_max <= 2 ? 1.65 : 1.65 + 0.55 * (marker_length_max - 2)
+  const style = { '--chat-gutter': `${gutter_em}em` } as CSSProperties
+  const Tag = ordered ? 'ol' : 'ul'
+  return (
+    <Tag className="chat-text__list" style={style}>
+      {items.map((item, index) => (
+        <li key={index} className="chat-text__item" data-depth={item.depth}>
+          <span className="chat-text__marker">{item.marker}</span>
+          <span className="chat-text__item-words">
+            <InlineList content={item.content} />
+          </span>
+        </li>
+      ))}
+    </Tag>
+  )
+}
+
+function InlineList({ content }: { content: readonly Inline[] }) {
+  return (
+    <>
+      {content.map((inline, index) => (
+        <InlineView key={index} inline={inline} />
+      ))}
+    </>
+  )
+}
+
+function InlineView({ inline }: { inline: Inline }) {
+  if (inline.kind === 'strong' || inline.kind === 'emphasis') {
+    const Tag = inline.kind === 'strong' ? 'strong' : 'em'
+    return (
+      <Tag>
+        {inline.children.map((leaf, index) => (
+          <LeafView key={index} leaf={leaf} />
+        ))}
+      </Tag>
+    )
+  }
+
+  return <LeafView leaf={inline} />
+}
+
+function LeafView({ leaf }: { leaf: Leaf }) {
+  switch (leaf.kind) {
+    case 'text':
+      return <>{leaf.text}</>
+    case 'reference':
+    case 'code':
+      return (
+        <code className={`chat-text__${leaf.kind}`}>
+          <Breakable text={leaf.text} />
+        </code>
+      )
+    case 'link':
+      return (
+        <a
+          className="chat-text__link"
+          href={leaf.href}
+          title={leaf.href}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          referrerPolicy="no-referrer"
+          onKeyDown={keys_kept}
+        >
+          {leaf.text}
+        </a>
+      )
+    default:
+      return unreachable(leaf)
+  }
+}
+
+function Breakable({ text }: { text: string }) {
+  const pieces = reference_pieces(text)
+  return (
+    <>
+      {pieces.map((piece, index) => (
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          {piece}
+        </Fragment>
+      ))}
+    </>
+  )
+}
+
+// Code keeps its shape: it scrolls sideways in its own sheet, never the chat. Scrollable, it
+// takes the keyboard focus, and a fade at the right says there is more.
+function CodeBlock({ language, text }: { language: string | null; text: string }) {
+  const tokens = useMemo(() => code_tokens(text, language), [text, language])
+  const scroller = use_code_scroll()
+  return (
+    <div className="chat-code" data-more="false">
+      <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
+        <code>
+          {tokens.map((token, index) =>
+            token.kind === 'plain' ? (
+              token.text
+            ) : (
+              <span key={index} className={`chat-code__${token.kind}`}>
+                {token.text}
+              </span>
+            ),
+          )}
+        </code>
+      </pre>
+    </div>
+  )
+}
+
+function use_code_scroll() {
+  const scroller = useRef<HTMLPreElement>(null)
+  useEffect(() => {
+    const element = scroller.current
+    const frame = element?.parentElement
+
+    if (!element || !frame) return
+
+    const update = () => {
+      const overflow_px = element.scrollWidth - element.clientWidth
+      const scrollable = overflow_px > 1
+      frame.dataset.more = String(scrollable && element.scrollLeft < overflow_px - 1)
+
+      if (scrollable) element.tabIndex = 0
+      else element.removeAttribute('tabindex')
+    }
+    update()
+    element.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => {
+      element.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [])
+  return scroller
+}
