@@ -3,22 +3,34 @@
 const topics = ['Cells', 'Load', 'Energy', 'Flow', 'Signals', 'Cycles', 'Heat', 'Waves']
 
 export function ink_sheet(name: string | undefined) {
-  if (name !== 'ink-plain' && name !== 'ink-tabs' && name !== 'ink-study') return null
+  const contact = name?.startsWith('contact-')
 
-  const plain = name === 'ink-plain'
+  if (!contact && name !== 'ink-plain' && name !== 'ink-tabs' && name !== 'ink-study') return null
+
+  const plain = name === 'ink-plain' || name === 'contact-blank' || name === 'contact-plain'
   const options = topics.map((label, i) => ({ value: `t${i}`, label }))
   const controls = plain ? [] : [{ id: 'topic', kind: 'choice', label: 'Topic', options }]
   const elements: Record<string, unknown>[] = []
 
   for (const { value, label } of options) {
-    if (name !== 'ink-study' && value !== 't1') continue
+    const hidden = value !== 't1'
+    const dense = name === 'ink-study' || name?.includes('dense')
+
+    if (hidden && !dense) continue
+
+    if (!hidden && name?.includes('blank')) continue
 
     const mark = plain ? {} : { visible_when: [{ control: 'topic', values: [value] }] }
 
-    for (let slot = 0; slot < 24; slot++) {
+    for (let slot = 0; slot < (contact ? 20 : 24); slot++) {
       const x = 90 + (slot % 4) * 178
       const y = 165 + Math.floor(slot / 4) * 146
       const id = `${value}-${slot}`
+
+      if (contact && slot % 4 === 1) {
+        elements.push({ type: 'arrow', id: `${id}-link`, from: `${value}-${slot - 1}`, to: id })
+      }
+
       elements.push(
         { type: 'geo', id, x, y, w: 166, h: 128, dash: 'solid', ...mark },
         {
@@ -47,12 +59,18 @@ export function ink_sheet(name: string | undefined) {
           id: `${id}-plot`,
           color: 'blue',
           ...mark,
-          points: [
-            [x + 8, y + 115],
-            [x + 43, y + 78],
-            [x + 80, y + 103],
-            [x + 149, y + 82],
-          ],
+          points:
+            hidden && name?.includes('points')
+              ? Array.from({ length: 60 }, (_, i) => [
+                  x + i * 2,
+                  y + 95 + Math.round(15 * Math.sin(i)),
+                ])
+              : [
+                  [x + 8, y + 115],
+                  [x + 43, y + 78],
+                  [x + 80, y + 103],
+                  [x + 149, y + 82],
+                ],
         },
       )
     }

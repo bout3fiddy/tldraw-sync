@@ -15,6 +15,7 @@ import { pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { selection_navigation_install } from './selection_navigation'
 import { Surface } from './surface'
+import { view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
 import { pen_ink_set, ToolStrip } from './tool_strip'
 
@@ -138,6 +139,7 @@ function use_draw_mount(
       const revert = revert_request(session)
       const stop_contact = pencil_contact_install(editor)
       const stop_navigation = selection_navigation_install(editor)
+      const unbatch = view_render_install(editor, views)
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show)
 
@@ -146,6 +148,7 @@ function use_draw_mount(
       return () => {
         uninstall()
         unscope()
+        unbatch()
         stop_navigation()
         stop_contact()
         editor_set(null)
