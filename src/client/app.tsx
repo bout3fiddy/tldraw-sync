@@ -88,7 +88,7 @@ function board_content(
   failed: boolean,
 ) {
   if (listing) {
-    return <Notice text={failed ? 'The Mac is not answering.' : 'Opening the board'} />
+    return <Notice text={failed ? 'The Mac is not answering.' : 'Finding the board…'} />
   }
 
   if (board === null) return null
@@ -102,5 +102,5 @@ function board_content(
 
   if (role === 'draw') return <DrawPage key={board} session={board} title={title} />
 
-  return <StagePage key={board} session={board} title={title} />
+  return <StagePage key={`${board}:${session.created_at_ms}`} session={board} title={title} />
 }

@@ -5,7 +5,9 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { image_size_bytes_max } from '../shared/constants'
+import { header_document_hash, image_size_bytes_max, path_stage_preview } from '../shared/constants'
+import { generation_header } from '../shared/generation'
+import { png_blank } from '../shared/png'
 import { time_real } from '../shared/time'
 import { board_default_id } from '../shared/board_session'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -85,6 +87,21 @@ test('a drawn shape reaches the board, and the image follows the document', asyn
   expect(fresh.headers.get('content-type')).toBe('image/png')
   expect(fresh.headers.get('x-document-hash')).toBe(board.document_state().hash)
   expect([...new Uint8Array(await fresh.arrayBuffer())]).toEqual([...png])
+})
+
+test('a late export cannot evict the reusable current preview', async () => {
+  const hash = board.document_state().hash
+  const url = `${origin}${path_stage_preview}?session=${board_default_id}`
+  const bytes = png_blank()
+  expect((await put(hash, bytes)).ok).toBe(true)
+  expect((await put('0000000000000000', png)).status).toBe(409)
+  const preview = await fetch(url)
+  expect(preview.status).toBe(200)
+  expect(preview.headers.get(header_document_hash)).toBe(hash)
+  expect([...new Uint8Array(await preview.arrayBuffer())]).toEqual([...bytes])
+  expect(preview.headers.get('cache-control')).toBe('no-store')
+  const old_page = await fetch(url, { headers: { [generation_header]: 'old' } })
+  expect(old_page.status).toBe(412)
 })
 
 test('malformed uploads are refused', async () => {

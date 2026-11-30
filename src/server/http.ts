@@ -25,6 +25,9 @@ import {
   image_size_bytes_max,
   path_drawing_json,
   path_drawing_png,
+  path_stage_preview,
+  preview_size_bytes_max,
+  image_edge_pixels_max,
   path_pairing,
   path_sessions,
   path_sessions_rename,
@@ -36,7 +39,7 @@ import {
   type Role,
 } from '../shared/constants'
 import { generation_header, generation_valid } from '../shared/generation'
-import { png_signed } from '../shared/png'
+import { png_signed, png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, json_error, lookup_error } from './http_body'
@@ -226,7 +229,7 @@ function stale_generation(request: Request, url: URL, generation: string | null)
   const control = request.headers.has('x-board-owner')
   const writing = url.pathname.startsWith('/api/') && (request.method !== 'GET' || control)
 
-  if (!sync && !writing) return false
+  if (!sync && !writing && url.pathname !== path_stage_preview) return false
 
   const supplied = sync
     ? url.searchParams.get('generation')
@@ -367,11 +370,7 @@ function board_route(
 
   if (pathname.startsWith(whiteboard_path)) {
     const result = whiteboard_route(
-      request,
-      registry,
-      id,
-      options.machine_key,
-      local,
+      request, registry, id, options.machine_key, local,
       options.prepare_binding,
       options.wake,
     )
@@ -403,6 +402,8 @@ function board_route(
   }
 
   return board_with(registry, id, (board) => {
+    if (pathname === path_stage_preview) return stage_preview(board, request)
+
     if (pathname === path_drawing_json) return Response.json(board.shapes())
 
     if (pathname === path_status) {
@@ -520,6 +521,37 @@ function status_read(
   }
 }
 
+// A stage checks the existing rendering once. Never enqueue an image waiter or start an
+// export on this path. The normal sync handshake runs independently, even on a cache miss.
+function stage_preview(board: Board, request: Request): Response {
+  const image = board.image_current()
+  const headers = new Headers({ 'cache-control': 'no-store' })
+
+  if (image.kind === 'image') {
+    assert(image.document_hash === board.document_state().hash, 'preview matches the room')
+    assert(image.bytes.byteLength <= image_size_bytes_max, 'stored image is bounded')
+    const size = png_size(image.bytes)
+
+    if (size && size.width_px <= image_edge_pixels_max && size.height_px <= image_edge_pixels_max) {
+      const tag = `W/"${image.document_hash}"`
+      headers.set(header_document_hash, image.document_hash)
+      headers.set('etag', tag)
+
+      if (request.headers.get('if-none-match') === tag) {
+        return new Response(null, { status: 304, headers })
+      }
+
+      if (image.bytes.length <= preview_size_bytes_max) {
+        return new Response(image.bytes as Uint8Array<ArrayBuffer>, {
+          headers: { ...Object.fromEntries(headers), 'content-type': 'image/png' },
+        })
+      }
+    }
+  }
+
+  return new Response(null, { status: 204, headers })
+}
+
 async function image_get(board: Board): Promise<Response> {
   assert(document_hash_pattern.test(board.document_state().hash), 'a board has a hash')
   return image_response(await board.image_get())
@@ -582,8 +614,9 @@ async function image_put(
 
   // Looked up after the body has arrived: the board may have been set aside meanwhile.
   return board_with(registry, id, (board) => {
-    board.image_put(hash, bytes, bounds)
-    return new Response(null, { status: 204 })
+    return board.image_put(hash, bytes, bounds)
+      ? new Response(null, { status: 204 })
+      : text(409, 'A newer drawing image is already available.')
   })
 }
 

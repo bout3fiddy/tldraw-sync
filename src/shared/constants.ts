@@ -10,6 +10,10 @@ export const port_default = 7357
 export const path_draw = '/draw'
 export const path_sync = '/sync'
 export const path_drawing_png = '/api/drawing.png'
+export const path_stage_preview = '/api/stage-preview.png'
+
+// A preview must not compete with a large board's actual sync message.
+export const preview_size_bytes_max = 2 * 1024 * 1024
 export const path_drawing_json = '/api/drawing.json'
 export const path_pairing = '/api/pairing'
 export const path_status = '/api/status'

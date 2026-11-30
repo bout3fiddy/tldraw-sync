@@ -5,6 +5,7 @@ import { binding_install } from '../../src/cli/whiteboard_file'
 import path from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { index_key } from '../../src/server/canvas_records'
 import { BoardRegistry } from '../../src/server/board_registry'
 import { scene_parse } from '../../src/server/scene_proposal'
 import { scene_records } from '../../src/server/scene_records'
@@ -113,6 +114,29 @@ try {
       return view ? { ...record, meta: { view } } : record
     }),
   ]
+
+  // A whole sheet of 342 independent eight-shape scenes, including groups and bindings.
+  if (name === '--dense') {
+    const tile = records.splice(2)
+    const ids = new Set(tile.map((record) => String(record.id)))
+
+    for (let i = 0; i < 342; i++) {
+      for (const [j, record] of tile.entries()) {
+        const clone = JSON.parse(JSON.stringify(record, (_, v) => ids.has(v) ? `${v}-${i}` : v))
+
+        if (clone.typeName === 'shape' && clone.parentId === 'page:page') {
+          clone.x += (i % 19) * 340
+          clone.y += Math.floor(i / 19) * 360
+          clone.index = index_key(i * tile.length + j)
+        }
+
+        if (clone.typeName === 'shape') clone.meta.caption = `Season study ${i}: `.padEnd(93, '.')
+
+        records.push(clone)
+      }
+    }
+  }
+
   const snapshot = {
     clock: 1,
     schema: createTLSchema().serialize(),

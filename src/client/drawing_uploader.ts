@@ -26,7 +26,10 @@ export type DrawingUploader = { change_notify(): void; stop(): void }
 
 type Outcome = 'uploaded' | 'nothing_to_draw' | 'changed_meanwhile' | 'failed'
 
-export function drawing_uploader_create(io: UploaderIO): DrawingUploader {
+export function drawing_uploader_create(
+  io: UploaderIO,
+  initial_image_hash?: string,
+): DrawingUploader {
   let timer: TimerHandle | null = null
   let rendering = false
   let changed = false
@@ -47,7 +50,8 @@ export function drawing_uploader_create(io: UploaderIO): DrawingUploader {
     assert(!rendering, 'one render at a time')
     rendering = true
     changed = false
-    const outcome = await attempt(io)
+    const outcome = await attempt(io, initial_image_hash, () => stopped)
+    initial_image_hash = undefined
     rendering = false
     if (stopped) return
 
@@ -80,10 +84,18 @@ export function drawing_uploader_create(io: UploaderIO): DrawingUploader {
 
 // One render and one upload. The hash is taken before rendering and checked after, so an
 // image is only ever sent under the hash of the records it actually shows.
-async function attempt(io: UploaderIO): Promise<Outcome> {
+async function attempt(
+  io: UploaderIO,
+  initial_image_hash: string | undefined,
+  stopped: () => boolean,
+): Promise<Outcome> {
   const records = io.records()
   if (shapes_count(records) === 0) return 'nothing_to_draw'
   const hash = document_hash(records)
+
+  // A current image already exists for this exact document. This hint applies only on open,
+  // never to a later edit that happens to restore the initial hash.
+  if (hash === initial_image_hash) return 'uploaded'
 
   let bytes: Uint8Array | null
   try {
@@ -91,7 +103,7 @@ async function attempt(io: UploaderIO): Promise<Outcome> {
   } catch {
     return 'failed'
   }
-  if (bytes === null) return 'failed'
+  if (stopped() || bytes === null) return 'failed'
   if (document_hash(io.records()) !== hash) return 'changed_meanwhile'
 
   try {

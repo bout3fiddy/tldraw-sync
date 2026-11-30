@@ -15,6 +15,7 @@ import { icon_pair, icon_recenter } from './icons'
 import { Notice } from './notice'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { stage_mount } from './stage_mount'
+import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
 import { Surface } from './surface'
 
 type Pairing = { url: string; modules: string[] }
@@ -22,7 +23,17 @@ const offline_notice = 'The board has stopped. Start it again with “tldraw-syn
 
 // The sketch canvas stays mounted while the chat is open: it renders the image agents fetch.
 // The stage reads and sends chat as the iPad does, by the board's link alone.
-export function StagePage({ session, title }: { session: string; title: string }) {
+type StageProps = { session: string; title: string }
+
+export function StagePage(props: StageProps) {
+  const [problem, set_problem] = useState('')
+
+  if (problem) return <OpenFailure text={problem} />
+
+  return <StageSession {...props} failed={set_problem} />
+}
+
+function StageSession({ session, title, failed }: StageProps & { failed: (text: string) => void }) {
   const board = use_board_store('stage', session)
   const [chat_open, chat_open_set] = use_chat_open('stage')
   const linked = use_linked(session)
@@ -30,23 +41,30 @@ export function StagePage({ session, title }: { session: string; title: string }
 
   // On a native board, the view of its drawing chosen on this Mac.
   const views = useMemo(() => new NativeViewChoice(), [session])
-  const [editor, mount] = use_stage_editor(session, following, views)
+  const image_hash = useRef<string>()
+  const [editor, mount] = use_stage_editor(session, following, views, image_hash)
+  const preview = use_stage_preview(session, editor, image_hash, failed)
 
   const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
   const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
 
-  if (board.status === 'loading') return <Notice text="Opening the board" />
+  if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
 
   if (board.status === 'error') {
-    const text = 'The board is not answering. Start it with “tldraw-sync start”, then reload.'
-    return <Notice text={text} />
+    return <OpenFailure text="Could not connect. Check that the board is running on the Mac." />
   }
 
   return (
     <main className="board board--stage" data-linked={linked} data-chat={chat_open}>
-      <Surface store={board.store} onMount={mount} visibility={views.visibility}>
+      <Surface
+        store={board.store}
+        initial_tool="hand"
+        onMount={mount}
+        visibility={views.visibility}
+      >
         <NativeViews choice={views} />
       </Surface>
+      {preview && <StagePreview url={preview} />}
       <div className="corner">
         <StageFit following={following} editor={editor} />
         <StagePair key={session} session={session} />
@@ -100,18 +118,19 @@ function use_stage_editor(
   session: string,
   following: Atom<boolean>,
   views: NativeViewChoice,
+  image_hash: { readonly current: string | undefined },
 ): [Editor | null, (editor: Editor) => () => void] {
   const [editor, editor_set] = useState<Editor | null>(null)
   const mount = useCallback(
     (value: Editor) => {
       editor_set(value)
-      const stop = stage_mount(value, session, following, views)
+      const stop = stage_mount(value, session, following, views, image_hash.current)
       return () => {
         stop()
         editor_set(null)
       }
     },
-    [session, following, views],
+    [session, following, views, image_hash],
   )
   return [editor, mount]
 }

@@ -7,17 +7,26 @@ import type { NativeViewChoice } from './native_view_choice'
 
 type SurfaceProps = {
   store: TLStore
+  initial_tool?: 'hand' | 'select'
   onMount: (editor: Editor) => void | (() => void)
   visibility: NativeViewChoice['visibility']
   tools?: React.ComponentProps<typeof Tldraw>['tools']
   children?: ReactNode
 }
 
-export function Surface({ store, onMount, visibility, tools, children }: SurfaceProps) {
+export function Surface({
+  store,
+  initial_tool = 'select',
+  onMount,
+  visibility,
+  tools,
+  children,
+}: SurfaceProps) {
   return (
     <section className="surface" aria-label="Canvas">
       <Tldraw
         store={store}
+        initialState={initial_tool}
         hideUi
         assetUrls={asset_urls}
         components={surface_components}

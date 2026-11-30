@@ -151,10 +151,7 @@ class Simulator {
     assert(image_hash(bytes) === hash, 'an upload is labelled with what it shows')
     return new Promise((resolve) => {
       this.time.timeout_set(() => {
-        const stored = this.server_run((board) => {
-          board.image_put(hash, bytes)
-          return true
-        })
+        const stored = this.server_run((board) => board.image_put(hash, bytes))
         if (stored === true) this.stats.uploads += 1
         resolve(stored === true)
       }, this.prng.between(1, latency_ms_max))

@@ -12,6 +12,7 @@ import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import { drawing_uploader_create } from './drawing_uploader'
+import { preview_cache } from './stage_preview_cache'
 import type { NativeViewChoice } from './native_view_choice'
 
 // Total space kept clear around the drawing, across both sides of each axis.
@@ -30,6 +31,7 @@ export function stage_mount(
   session: string,
   following: Atom<boolean>,
   views: NativeViewChoice,
+  image_hash?: string,
 ): () => void {
   editor.user.updateUserPreferences({ colorScheme: 'light' })
   editor.updateInstanceState({ isReadonly: true, isGridMode: true })
@@ -43,7 +45,7 @@ export function stage_mount(
 
   const navigation_stop = navigation_start(editor, following)
   const fit_stop = fit_start(editor, following)
-  const upload_stop = upload_start(editor, session, views)
+  const upload_stop = upload_start(editor, session, views, image_hash)
   return () => {
     hand_stop()
     navigation_stop()
@@ -146,7 +148,12 @@ function fit_start(editor: Editor, following: Atom<boolean>) {
 
 // The image is of the drawing at rest, whichever view this Mac shows: it is identified by the
 // records alone, so it never depends on a choice made on one screen.
-function upload_start(editor: Editor, session: string, views: NativeViewChoice): () => void {
+function upload_start(
+  editor: Editor,
+  session: string,
+  views: NativeViewChoice,
+  image_hash?: string,
+): () => void {
   const uploader = drawing_uploader_create({
     time: time_real,
     records: () => {
@@ -164,20 +171,26 @@ function upload_start(editor: Editor, session: string, views: NativeViewChoice):
           ? ''
           : `&bounds=${[bounds.x, bounds.y, bounds.w, bounds.h].map(rounded).join(',')}`
       const query = `document_hash=${hash}&${board_query(session)}${bounds_query}`
+      const png = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' })
+      preview_cache.remember(session, hash, png)
       const response = await page_write(`${path_drawing_png}?${query}`, {
         method: 'PUT',
         headers: { 'content-type': 'image/png' },
-        body: bytes as Uint8Array<ArrayBuffer>,
+        body: png,
       })
       return response.ok
     },
-  })
+  }, image_hash)
 
   const listen_stop = editor.store.listen(() => uploader.change_notify(), { scope: 'document' })
 
-  // Once at the start: the drawing may have changed while no stage was open to render it.
-  uploader.change_notify()
+  // Let the fitted canvas paint before starting the first export's rest interval. On a dense
+  // page layout can otherwise consume the entire interval before the first user input.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => uploader.change_notify())
+  })
   return () => {
+    cancelAnimationFrame(frame)
     listen_stop()
     uploader.stop()
   }

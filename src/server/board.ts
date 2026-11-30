@@ -204,18 +204,25 @@ export class Board {
     return this.room.getCurrentSnapshot().documents.map((document) => document.state)
   }
 
-  image_put(hash: string, bytes: Uint8Array, bounds: SketchBounds | null = null): void {
+  image_put(hash: string, bytes: Uint8Array, bounds: SketchBounds | null = null): boolean {
     assert(!this.closed, 'images are uploaded only to an open board')
     assert(document_hash_pattern.test(hash), 'an uploaded image identifies its document')
     assert(bytes.byteLength > 0, 'only a rendered image can replace the current one')
     assert(bytes.byteLength <= image_size_bytes_max, 'an image is bounded')
     assert(bounds === null || bounds_valid(bounds), 'bounds are a finite rectangle')
+
+    // A superseded stage may finish uploading after another has published the current image.
+    // Never displace that image: the new stage may already have verified and reused it.
+    const current = this.document_state().hash
+
+    if (this.image?.document_hash === current && hash !== current) return false
+
     const encoded = envelope_encode({ kind: 'image', label: hash, payload: bytes })
     this.environment.disk.write_atomic('drawing.image', encoded)
     this.image = { document_hash: hash, bytes }
-    const result = this.image_result('stage_slow')
+    const result = this.image_current()
 
-    if (result.kind === 'stale') return
+    if (result.kind === 'stale') return true
 
     for (const waiter of this.waiters.splice(0)) {
       this.environment.time.timeout_clear(waiter.timer)
@@ -223,11 +230,12 @@ export class Board {
     }
 
     assert(this.waiters.length === 0, 'every image waiter was settled')
+    return true
   }
 
   image_get(): Promise<ImageResult> {
     assert(!this.closed, 'board is open')
-    const result = this.image_result('stage_slow')
+    const result = this.image_current()
 
     if (result.kind !== 'stale') return Promise.resolve(result)
 
@@ -246,7 +254,7 @@ export class Board {
           const index = this.waiters.indexOf(waiter)
           assert(index >= 0, 'a waiter that times out is still waiting')
           this.waiters.splice(index, 1)
-          resolve(this.image_result('stage_slow'))
+          resolve(this.image_current())
         }, fetch_wait_ms_max),
       }
       this.waiters.push(waiter)
@@ -254,7 +262,7 @@ export class Board {
     })
   }
 
-  private image_result(reason: 'stage_slow'): ImageResult {
+  image_current(): ImageResult {
     const state = this.document_state()
 
     if (state.shapes_count === 0) return { kind: 'empty' }
@@ -264,7 +272,7 @@ export class Board {
       return { kind: 'image', ...this.image }
     }
 
-    return { kind: 'stale', reason }
+    return { kind: 'stale', reason: 'stage_slow' }
   }
 
   queue_event(hash: string | null, request: EventRequest = {}, png?: string, shared = false) {

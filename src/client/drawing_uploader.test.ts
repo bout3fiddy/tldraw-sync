@@ -92,6 +92,16 @@ test('a failed upload is retried a bounded number of times', async () => {
   expect(board.uploads).toHaveLength(upload_attempts_count_max * 2)
 })
 
+test('leaving during export does not upload after the stage unmounts', async () => {
+  const board = setup({ upload_succeeds: true })
+  board.draw()
+  await board.run_for(render_delay_ms + render_ms / 2)
+  expect(board.renders_count()).toBe(1)
+  board.uploader.stop()
+  await board.run_for(10_000)
+  expect(board.uploads).toHaveLength(0)
+})
+
 test('a stopped uploader does nothing more', async () => {
   const board = setup({ upload_succeeds: true })
   board.draw()

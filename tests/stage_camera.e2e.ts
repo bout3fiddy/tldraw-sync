@@ -152,6 +152,10 @@ async function detached_updates(board: Linked) {
   // A fresh mount renders the same records again, this time while fitted. Compare actual
   // uploaded PNG bytes, not just two reads of a cached image.
   const detached = await capture(board)
+
+  // Withhold only the optional preview hint, so this checks an independent export even when
+  // the room already has a fresh PNG. The renderer and its upload are the production ones.
+  await stage.route('**/api/stage-preview.png?**', (route) => route.fulfill({ status: 204 }))
   const uploaded = stage.waitForResponse(
     (r) => r.url().includes('/api/drawing.png?') && r.request().method() === 'PUT' && r.ok(),
   )
