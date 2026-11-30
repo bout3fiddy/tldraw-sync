@@ -12,6 +12,7 @@ import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
+import { removal_repaint_install } from './removal_repaint'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { selection_navigation_install } from './selection_navigation'
@@ -158,10 +159,12 @@ function use_draw_mount(
       const unbatch = view_render_install(editor, views)
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show, log)
+      const stop_repaint = removal_repaint_install(editor)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
+        stop_repaint()
         uninstall()
         unscope()
         unbatch()
