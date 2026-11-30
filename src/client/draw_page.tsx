@@ -1,9 +1,10 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
+import { assert } from '../shared/assert'
 import { use_board_menu } from './board_menu'
 import { use_board_store } from './board_store'
-import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
+import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
@@ -11,7 +12,7 @@ import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
-import { pencil_contact_install } from './pencil_contact'
+import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { selection_navigation_install } from './selection_navigation'
 import { Surface } from './surface'
@@ -84,6 +85,15 @@ function DrawChat({
   onOpenCanvas: () => void
 }) {
   const talk = use_board_chat(chat)
+  useLayoutEffect(() => {
+    if (!chat.editor || !chat.viewing) return
+
+    const board = chat.editor.getContainer().closest<HTMLElement>('.board')
+    assert(board !== null, 'the editing surface belongs to a board')
+    const drawer = board.querySelector<HTMLElement>(`#${chat_drawer_id}`)
+    assert(drawer !== null, 'the open drawer belongs to the drawing board')
+    return pencil_chat_boundary(chat.editor, drawer, board)
+  }, [chat.editor, chat.viewing])
   return (
     <>
       <div className="corner">
