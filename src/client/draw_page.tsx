@@ -1,4 +1,6 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
+import { BoardScripts } from './board_scripts'
+import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
@@ -44,6 +46,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const comments = useMemo(() => new CommentStore(session), [session])
   useEffect(() => () => comments.dispose(), [comments])
   const marks = useMemo(() => new AgentMarks(session), [session])
+  const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
   const mount = use_draw_mount(session, views, notice_show, editor_set, log)
   const [fit_pending, fit_pending_set] = useState(false)
   useLayoutEffect(() => {
@@ -64,12 +67,13 @@ export function DrawPage({ session, title }: { session: string; title: string })
       <Surface
         store={board.store}
         onMount={mount}
-        visibility={views.visibility}
+        visibility={scripts.visibility}
         tools={pencil_tools}
       >
         {editor !== null && <ToolStrip />}
         {editor !== null && <ShapeComments store={comments} />}
         <AgentMarksLayer store={marks} />
+        <ScriptsLayer store={scripts} />
         <NativeViews choice={views} />
       </Surface>
       {notice && <Notice floating text={notice} />}

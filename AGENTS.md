@@ -16,6 +16,10 @@ invariants in executable tests. Don't add a design or status document by default
   no vocabulary of meanings and lays nothing out. Agents name sketch strokes; only the board copies
   them, from the sketch, and records which sketch they came from. A draft is previewed from the
   records its publish would save, and publishes nothing. An empty canvas is a valid revision.
+- A script lives on a shape and is data until the person at a screen starts it, by its content.
+  It runs in a sandbox with no network, storage or document. What it shows, hides and labels is
+  that screen's alone. Its edits are bounded, made as the person's own undoable steps, and never
+  touch a locked shape or a script. The board never runs one, and the Mac stage makes no edit.
 - Every Send is one `sketch_notify` with an optional note, and publishes nothing by itself. A
   retired request kind is never queued, replayed or handed to a host. Revisions published in a
   retired format stay shown and restorable, and are never authored again.

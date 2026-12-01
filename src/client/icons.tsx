@@ -10,7 +10,9 @@ import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { DotsThreeVertical } from '@phosphor-icons/react/dist/csr/DotsThreeVertical'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
+import { Play } from '@phosphor-icons/react/dist/csr/Play'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
+import { Stop } from '@phosphor-icons/react/dist/csr/Stop'
 import { PushPin } from '@phosphor-icons/react/dist/csr/PushPin'
 import { QrCode } from '@phosphor-icons/react/dist/csr/QrCode'
 import { Scribble } from '@phosphor-icons/react/dist/csr/Scribble'
@@ -78,6 +80,8 @@ export const icon_boards = (
   </svg>
 )
 export const icon_plus = glyph(Plus, 20)
+export const icon_run = glyph(Play, 18)
+export const icon_stop = glyph(Stop, 18)
 export const icon_close = glyph(X)
 export const icon_close_small = glyph(X, 20)
 export const icon_pin = glyph(PushPin)

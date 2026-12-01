@@ -1,4 +1,9 @@
 import {
+  script_edit_changes_max,
+  script_edits_per_second,
+  script_source_bytes_max,
+} from '../shared/board_script'
+import {
   board_name_length_max,
   native_view_controls_bytes_max,
   port_default,
@@ -38,6 +43,36 @@ const pinned_help = `To pin comments to shapes on the canvas, end with an empty 
   1. [shape:a shape:b] These overlap
   2. [shape:c] Too small to read
 Number from 1, name each comment's shapes once in sorted order, and keep each to one line.`
+
+// How an agent gives a drawing behaviour. Agents learn the board from this text.
+const source_max = script_source_bytes_max
+const changes_max = script_edit_changes_max
+const rate = script_edits_per_second
+const script_help = `Scripts. Any shape may carry a program: in adds or updates, set its
+meta.script to {"source": "<JavaScript>"}, up to ${source_max} bytes. Put it on a small
+labelled shape so it is seen. The person starts it with the marker under that shape, on
+their own screen; a changed script must be
+started again. It runs with no network, storage or document, and speaks only through board:
+  board.on('scene', (shapes) => {})   now and on every change: [{id, type, parent, x, y, w, h,
+                                      rotation, text, shown}]
+  board.on('tap', ({id}) => {})       a finger tap on a shape (a click on the Mac)
+  board.hide(ids)  board.show(ids)    on that screen only
+  board.label(id, text)               words under a shape, on that screen only; null clears
+  board.look(ids)                     move that screen's view to these shapes
+  board.choose(control, value)        set a view control on that screen
+  await board.edit({update: [{id, x, y, rotation, opacity, text}], remove: [ids],
+                    add: [{type: 'geo'|'text'|'note', x, y, w, h, text}]})
+An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
+{ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits
+a second. Locked shapes and script shapes cannot be edited, and the Mac's screen makes no
+edits. Find shapes by their text in the scene, since new ids are minted on add. Timers work.
+Example, a tap counter:
+  let n = 0, shapes = []
+  board.on('scene', (s) => { shapes = s })
+  board.on('tap', ({id}) => {
+    const button = shapes.find((s) => s.text === 'Count')
+    if (button && id === button.id) board.label(id, 'Taps: ' + ++n)
+  })`
 
 const request_workflow = `A sketch_notify is an intentional user request from the board's chat.
 Answer or act within the user's authorization.
@@ -297,6 +332,8 @@ A meta.view.on_tap names {control,value}. Keep other fields; repair all referenc
 Preserve unrelated topics, labels and values. Add a new value rather than repurposing one.
 Include authored canvas buttons and tap targets as needed; keep existing page navigation.
 Use empty adds, updates and deletes arrays for a controls-only edit.
+
+${script_help}
 
 If request_id is omitted the file bytes identify the request. Retrying the same edit does not
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read

@@ -1,6 +1,8 @@
 // The Mac follows the whole board until the viewer navigates. Nothing can be drawn on or taken.
 // The QR sheet opens only when the viewer asks for it.
 
+import { BoardScripts } from './board_scripts'
+import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
@@ -52,6 +54,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
   const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
   const marks = useMemo(() => new AgentMarks(session), [session])
+  const scripts = useMemo(() => new BoardScripts(session, 'stage', views), [session, views])
   useEffect(() => marks.read(talk.chat.items, talk.chat.messages), [marks, talk.chat])
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
@@ -66,10 +69,11 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
         store={board.store}
         initial_tool="hand"
         onMount={mount}
-        visibility={views.visibility}
+        visibility={scripts.visibility}
       >
         <NativeViews choice={views} />
         <AgentMarksLayer store={marks} />
+        <ScriptsLayer store={scripts} />
       </Surface>
       {preview && <StagePreview url={preview} />}
       <div className="corner">

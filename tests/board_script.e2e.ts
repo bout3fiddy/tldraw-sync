@@ -1,0 +1,211 @@
+// A script an agent puts on a shape: started by the person on their own screen, run with no
+// network, answering taps, labelling and hiding on that screen only, and changing the shared
+// drawing in steps Undo takes back. The Mac's screen runs a script and makes no edit.
+
+import { expect, test, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+import { marker_write } from './native_marker'
+import { board_menu } from './one_canvas'
+import { board_linked, type Linked } from './whiteboard_board'
+
+// No trace: a private host binding never belongs in a browser recording.
+test.use({ trace: 'off' })
+
+type Json = Record<string, any>
+
+const worded = (text: string) => ({
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+})
+const by_text = (scene: Json, text: string): Json =>
+  scene.records.find((record: Json) => record.meta?.fixture === text)
+
+// What the script does, in the words an agent would write it.
+const counter = (port: string) => `
+let shapes = []
+let taps = 0
+const named = (text) => shapes.find((shape) => shape.text.startsWith(text))
+let network = null
+const report = () => {
+  if (network !== null && named('Script')) board.label(named('Script').id, network)
+}
+board.on('scene', (now) => { shapes = now; report() })
+board.on('tap', async ({ id }) => {
+  if (id !== named('Button')?.id) return
+  taps += 1
+  board.label(id, 'Taps: ' + taps)
+  const target = named('Target')
+  const done = await board.edit({ update: [{ id: target.id, x: target.x + 50, text: 'Target ' + taps }] })
+  if (!done.ok) board.label(target.id, 'Refused: ' + done.reason)
+  if (taps === 2) board.hide([named('Extra').id])
+})
+fetch('http://127.0.0.1:${port}/').then(
+  () => { network = 'Reached the network'; report() },
+  () => { network = 'No network'; report() },
+)
+`
+
+function host(board: Linked) {
+  const file = path.join(board.root, 'script-edit.json')
+  const read = (): Json => {
+    const result = board.bound('scene')
+    expect(result.code).toBe('scene_read')
+    return JSON.parse(fs.readFileSync(result.scene_path, 'utf8'))
+  }
+  const edit = (scene: Json, parts: Json) => {
+    const body = {
+      base_sequence: scene.base_sequence,
+      adds: [],
+      updates: [],
+      deletes: [],
+      ...parts,
+    }
+    fs.writeFileSync(file, JSON.stringify(body))
+    return board.bound('edit', '--file', file)
+  }
+  return { read, edit }
+}
+
+// A button, a target, an extra card and the shape that carries the script.
+function seed(board: Linked, source: string) {
+  const cli = host(board)
+  marker_write(board.root, board.bound, 'Button', 0)
+  const scene = cli.read()
+  const button = by_text(scene, 'Button')
+  const made = (name: string, x: number, index: string, meta: Json = {}) => ({
+    ...button,
+    id: `shape:new-${name.toLowerCase()}`,
+    index,
+    x,
+    props: { ...button.props, richText: worded(name) },
+    meta: { fixture: name, ...meta },
+  })
+  const script = made('Script', 600, 'a5', { script: { source } })
+  const written = cli.edit(scene, {
+    adds: [made('Target', 200, 'a3'), made('Extra', 400, 'a4'), script],
+  })
+  expect(written.code, written.message).toBe('edit_written')
+  return cli
+}
+
+const painted = (page: Page, scene: Json, name: string) =>
+  page.locator(`.surface .tl-shape[data-shape-id="${by_text(scene, name).id}"]`)
+const run = (page: Page) => page.getByRole('button', { name: 'Run script' })
+const stop = (page: Page) => page.getByRole('button', { name: 'Stop script' })
+const label = (page: Page, text: string) => page.locator('.scripts__label', { hasText: text })
+
+async function tap_shape(page: Page, scene: Json, name: string, touch = true) {
+  const box = (await painted(page, scene, name).boundingBox())!
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const
+
+  if (touch) await page.touchscreen.tap(...at)
+  else await page.mouse.click(...at)
+}
+
+test('a script runs where it is started, cut off from the network, and edits undoably', async ({
+  browser,
+  browserName,
+}) => {
+  // A finger's tap is told apart from the Pencil's stroke by Chromium's touch input.
+  test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
+  await board_linked(browser, async (board) => {
+    const { ipad, stage, origin } = board
+    const cli = seed(board, counter(new URL(origin).port))
+    const scene = cli.read()
+    await board_menu(ipad, 'Fit drawing')
+    await expect(run(ipad)).toBeVisible()
+    await expect(run(stage)).toBeVisible()
+
+    // Not started, it does nothing: a tap on the button changes no shape.
+    await tap_shape(ipad, scene, 'Button')
+    await ipad.waitForTimeout(300)
+    expect(cli.read().hashes).toEqual(scene.hashes)
+
+    // Started on the iPad only. It cannot reach even the board that serves it.
+    await run(ipad).tap()
+    await expect(stop(ipad)).toBeVisible()
+    await expect(label(ipad, 'No network')).toBeVisible()
+    await expect(label(ipad, 'Reached the network')).toHaveCount(0)
+    await expect(run(stage)).toBeVisible()
+
+    // A tap is answered: a label on this screen, and one edit of the shared drawing.
+    await tap_shape(ipad, scene, 'Button')
+    await expect(label(ipad, 'Taps: 1')).toBeVisible()
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(250)
+    await expect(painted(stage, scene, 'Target')).toContainText('Target 1')
+    await expect(label(stage, 'Taps: 1')).toHaveCount(0)
+    await ipad.screenshot({ path: test.info().outputPath('running.png') })
+
+    // Undo takes the script's edit back in one step.
+    await ipad.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => by_text(cli.read(), 'Target').x).toBe(200)
+    await expect(painted(stage, scene, 'Target')).toContainText('Target')
+
+    // What it hides is hidden on this screen alone.
+    await tap_shape(ipad, scene, 'Button')
+    await expect(label(ipad, 'Taps: 2')).toBeVisible()
+    await expect(painted(ipad, scene, 'Extra')).toHaveCount(0)
+    await expect(painted(stage, scene, 'Extra')).toBeVisible()
+
+    // It is running again after a reload, and stopping it clears what it showed and hid.
+    await ipad.reload()
+    await expect(stop(ipad)).toBeVisible()
+    await expect(label(ipad, 'No network')).toBeVisible()
+    await stop(ipad).tap()
+    await expect(run(ipad)).toBeVisible()
+    await expect(ipad.locator('.scripts__label')).toHaveCount(0)
+    await expect(painted(ipad, scene, 'Extra')).toBeVisible()
+
+    // The Mac's screen runs it too, and is refused the edit.
+    const before = cli.read()
+    await run(stage).click()
+    await expect(stop(stage)).toBeVisible()
+    await expect(label(stage, 'No network')).toBeVisible()
+    await tap_shape(stage, scene, 'Button', false)
+    await expect(label(stage, 'Refused: this screen does not edit')).toBeVisible()
+    expect(cli.read().hashes).toEqual(before.hashes)
+  })
+})
+
+test('a changed script must be started again, and a broken or runaway one is contained', async ({
+  browser,
+}) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    const cli = seed(board, 'board.on("scene", () => {})')
+    await board_menu(ipad, 'Fit drawing')
+    await run(ipad).tap()
+    await expect(stop(ipad)).toBeVisible()
+
+    // The agent rewrites it: what was started was the old script, so nothing runs.
+    const rewrite = (source: string) => {
+      const scene = cli.read()
+      const script = by_text(scene, 'Script')
+      const record = { ...script, meta: { ...script.meta, script: { source } } }
+      const updates = [{ record, base_hash: scene.hashes[script.id] }]
+      expect(cli.edit(scene, { updates }).code).toBe('edit_written')
+    }
+    rewrite('throw new Error("boom")')
+    await expect(run(ipad)).toBeVisible()
+    await run(ipad).tap()
+    await expect(ipad.getByRole('button', { name: 'Script failed: boom. Run again' })).toBeVisible()
+
+    // A script that edits without pause is refused past its allowance, and says so.
+    rewrite(`
+let begun = false
+board.on('scene', async (shapes) => {
+  const target = shapes.find((shape) => shape.text === 'Target')
+  const self = shapes.find((shape) => shape.text === 'Script')
+  if (begun || !target || !self) return
+  begun = true
+  let made = 0
+  for (let n = 0; n < 60; n++) made += (await board.edit({ update: [{ id: target.id, y: n }] })).ok ? 1 : 0
+  const own = await board.edit({ remove: [self.id] })
+  board.label(target.id, 'Made ' + made + ', own ' + own.ok)
+})`)
+    await run(ipad).tap()
+    await expect(label(ipad, /^Made 2\d, own false$/)).toBeVisible()
+    expect(by_text(cli.read(), 'Script')).toBeDefined()
+  })
+})

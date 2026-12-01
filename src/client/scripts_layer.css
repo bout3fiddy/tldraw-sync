@@ -1,0 +1,68 @@
+/* A board's scripts on the canvas: ink on paper, square-cut, no shadow. The layer covers the
+   pane and lets every press through; only a marker takes one. */
+
+.scripts {
+  position: absolute;
+  inset: 0;
+  z-index: 330;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--type);
+}
+
+.scripts__marker,
+.scripts__label {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* Run is an open square; a running script's Stop is a square of ink. Both are larger to a
+   finger than they look. */
+.scripts__marker {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.scripts__marker::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.scripts__marker[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--vellum);
+}
+
+/* A script that failed: the marker is doubled, the weight the board gives trouble. */
+.scripts__marker[data-failed='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.scripts__label {
+  max-width: 280px;
+  margin: 0;
+  padding: 3px 7px;
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

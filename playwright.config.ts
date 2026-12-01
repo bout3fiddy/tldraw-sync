@@ -8,7 +8,7 @@
 
 import { defineConfig } from '@playwright/test'
 
-const webkit_journeys = ['**/picture.e2e.ts', '**/webkit_board.e2e.ts']
+const webkit_journeys = ['**/picture.e2e.ts', '**/webkit_board.e2e.ts', '**/board_script.e2e.ts']
 
 export default defineConfig({
   testDir: 'tests',
