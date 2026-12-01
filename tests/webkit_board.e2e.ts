@@ -1,6 +1,6 @@
 // The board in the iPad's own engine. WebKit has no way to press a synthetic Pencil, so this
 // journey draws there with the mouse, and judges what the engine painted:
-// ink appears, Undo and Redo repaint it, and a crop encoded by this engine's canvas is accepted
+// ink appears, Undo and Redo repaint it, a comment is pinned and sent, and a crop encoded by this engine's canvas is accepted
 // by the board and reaches the agent. It also runs in Chromium, which must agree.
 
 import { expect, test, type Page } from '@playwright/test'
@@ -36,7 +36,7 @@ async function drag(page: Page, start: typeof from, end: typeof from) {
 const inked = async (page: Page) =>
   ink_in(await pixels_read(page, 5000), around, 90).dark_count
 
-test('ink is painted, Undo and Redo repaint it, and a crop of it reaches the agent', async ({
+test('ink is painted and repainted, commented on, and a crop of it reaches the agent', async ({
   browser,
   browserName,
 }) => {
@@ -55,6 +55,29 @@ test('ink is painted, Undo and Redo repaint it, and a crop of it reaches the age
     await ipad.getByRole('button', { name: 'Redo', exact: true }).click()
     await expect.poll(() => inked(ipad)).toBe(drawn)
 
+    // A comment pinned to the stroke: the box takes the focus inside the press that opens it.
+    await ipad.getByRole('button', { name: 'Pen', exact: true }).click()
+    const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
+
+    if (browserName === 'chromium') await stroke(ipad, middle, { x: 0, y: 0 })
+    else await ipad.mouse.click(middle.x, middle.y)
+
+    await ipad.getByRole('button', { name: 'Comment on the selection' }).click()
+    const comment = ipad.getByRole('textbox', { name: 'Comment', exact: true })
+    await expect(comment).toBeFocused()
+    await comment.fill('Straighten this')
+    await comment.press('Enter')
+    await expect(ipad.getByRole('button', { name: 'Comment 1: Straighten this' })).toBeVisible()
+    await ipad.getByRole('button', { name: 'Send comments' }).click()
+    await expect(ipad.getByRole('group', { name: 'Comments', exact: true })).toHaveText('Sent')
+    const [noted] = bound('poll').events
+    expect(noted.text).toMatch(/^Comments on shapes:\n1\. \[shape:[\w.-]+\] Straighten this$/)
+    expect(noted.selected_shapes).toHaveLength(1)
+    expect(bound('ack', '--event', noted.id, '--state', 'received').status).toBe('success')
+    expect(
+      bound('ack', '--event', noted.id, '--state', 'updated', '--message', 'Done.').status,
+    ).toBe('success')
+
     await chat_open(ipad)
     await selection_button(ipad).click()
     await ipad.getByRole('menuitem', { name: /Crop an area/ }).click()
@@ -67,7 +90,7 @@ test('ink is painted, Undo and Redo repaint it, and a crop of it reaches the age
     await send_button(ipad).click()
     await expect(field(ipad)).toHaveValue('')
 
-    const [event] = bound('poll').events
+    const [event] = bound('poll').events.filter((queued: { crop?: unknown }) => queued.crop)
     expect(event).toMatchObject({ crop: { width: 130, height: 120 } })
     const out = path.join(root, 'stroke.png')
     expect(bound('crop', '--event', event.id, '--out', out).status).toBe('success')

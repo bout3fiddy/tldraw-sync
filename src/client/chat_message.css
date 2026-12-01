@@ -202,3 +202,45 @@
     border-left-color: CanvasText;
   }
 }
+
+/* Comments pinned to shapes, as sent: the canvas's own numbered squares, each with its words. */
+.chat__comments {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px 12px 12px;
+  list-style: none;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.chat__sketch + .chat__comments {
+  padding-top: 2px;
+}
+
+.chat__comments li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.chat__comment-n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--vellum);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__comments small {
+  color: var(--lead);
+  font-size: 14px;
+  white-space: nowrap;
+}

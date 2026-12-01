@@ -1,5 +1,5 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { use_board_menu } from './board_menu'
@@ -7,6 +7,9 @@ import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
+import { CommentStore } from './comment_store'
+import { comments_parse } from '../shared/shape_comments'
+import { ShapeComments } from './shape_comments'
 import { use_linked } from './use_linked'
 import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
@@ -34,6 +37,8 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const views = useMemo(() => new NativeViewChoice(), [session])
   const log = useMemo(() => new UndoLog(), [session])
   const logging = use_undo_log(log, editor, online)
+  const comments = useMemo(() => new CommentStore(session), [session])
+  useEffect(() => () => comments.dispose(), [comments])
   const mount = use_draw_mount(session, views, notice_show, editor_set, log)
   const [fit_pending, fit_pending_set] = useState(false)
   useLayoutEffect(() => {
@@ -58,6 +63,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         tools={pencil_tools}
       >
         {editor !== null && <ToolStrip />}
+        {editor !== null && <ShapeComments store={comments} />}
         <NativeViews choice={views} />
       </Surface>
       {notice && <Notice floating text={notice} />}
@@ -65,6 +71,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
       <DrawingMenu editor={editor} />
       <DrawChat
         chat={chat}
+        comments={comments}
         title={title}
         setOpen={chat_open_set}
         onOpenCanvas={() => {
@@ -79,18 +86,64 @@ export function DrawPage({ session, title }: { session: string; title: string })
   )
 }
 
+type Talk = ReturnType<typeof use_board_chat>
+
+// The chat sends the canvas's comments, as its one durable request, and says what it holds
+// of a send begun before a reload.
+function use_comment_port(comments: CommentStore, talk: Talk) {
+  const { composer, composer_props, chat } = talk
+  const latest = useRef(composer)
+  latest.current = composer
+  const reason = !composer_props.online
+    ? 'Lost the Mac'
+    : !composer_props.linked || chat.denied
+      ? 'No agent linked'
+      : composer.busy || composer.pending !== null
+        ? 'Sending the last message'
+        : chat.items === null || !composer.readable
+          ? 'Opening the chat'
+          : null
+  useEffect(() => {
+    comments.port.set({ reason, send: (...send) => latest.current.aside(...send) })
+    return () => {
+      comments.port.set(null)
+    }
+  }, [comments, reason])
+  // Comments sent again from the chat and refused there come back to the canvas.
+  const { returned, returned_set } = composer
+  useEffect(() => {
+    if (returned === null) return
+
+    const back = comments_parse(returned.send.text ?? '')
+
+    if (back !== null) comments.restore(back, returned.message)
+
+    returned_set(null)
+  }, [comments, returned, returned_set])
+  const pending = composer.pending?.request_id ?? null
+  useEffect(() => {
+    if (composer.busy) return
+
+    const held = chat.items?.flatMap((item) => item.request_id ?? []) ?? null
+    comments.reconcile(pending, held)
+  }, [comments, pending, chat.items, composer.busy])
+}
+
 function DrawChat({
   chat,
+  comments,
   title,
   setOpen,
   onOpenCanvas,
 }: {
   chat: Parameters<typeof use_board_chat>[0]
+  comments: CommentStore
   title: string
   setOpen: (open: boolean) => void
   onOpenCanvas: () => void
 }) {
   const talk = use_board_chat(chat)
+  use_comment_port(comments, talk)
   useLayoutEffect(() => {
     if (!chat.editor || !chat.viewing) return
 

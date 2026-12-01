@@ -23,6 +23,7 @@ import {
   type Send,
 } from './chat_delivery'
 import { request_time_ms, unread_count, type Local } from './chat_thread'
+import type { Selection } from '../shared/chat_selection'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -227,6 +228,7 @@ function use_composer(props: ComposerProps) {
   const [doubt, doubt_set] = useState('')
   const [stored, stored_set] = useState(true)
   const [sent, sent_set] = useState<{ send: Send; receipt: Receipt } | null>(null)
+  const [returned, returned_set] = useState<{ send: Send; message: string } | null>(null)
   const locked = useRef(false)
 
   // Lenient: an edit is kept for this visit even when the device cannot save it.
@@ -250,7 +252,8 @@ function use_composer(props: ComposerProps) {
   )
 
   use_pending_settled(props.chat.items, busy, draft, keep)
-  const flight = { props, draft, keep, locked, busy_set, refusal_set, doubt_set, sent_set }
+  const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
+  const flight = { props, draft, keep, locked, ...sets }
   const send = () => void composer_send(flight)
   const retry = () => void composer_retry(flight)
   const change = (text: string) => {
@@ -266,9 +269,12 @@ function use_composer(props: ComposerProps) {
     keep({ ...draft.current, selection, preview, crop })
     refusal_set(null)
   }
+  const aside = (text: string, selection: Selection, begun: (request_id: string) => void) =>
+    initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
-  return { ...shown, readable, stored, busy, refusal, locals, send, retry, change, attach }
+  const acts = { send, retry, change, attach, aside, returned_set }
+  return { ...shown, readable, stored, busy, refusal, locals, returned, ...acts }
 }
 
 // What this device holds that the board's chat may not show yet. A confirmed request is shown
@@ -314,7 +320,7 @@ function use_pending_settled(
     if (busy || items === null || pending === null) return
 
     if (items.some((item) => item.request_id === pending.request_id)) {
-      keep({ ...draft.current, pending: null })
+      keep({ ...draft.current, pending: null, aside: undefined })
     }
   }, [items, busy, draft, keep])
 }
@@ -328,6 +334,9 @@ type Flight = {
   refusal_set: (refusal: string | null) => void
   doubt_set: (doubt: string) => void
   sent_set: (sent: { send: Send; receipt: Receipt } | null) => void
+
+  // A request made beside the field that the board refused: its maker takes it back.
+  returned_set: (returned: { send: Send; message: string } | null) => void
 }
 
 // A pinned selection is a complete message even without words or a live editor selection.
@@ -390,8 +399,84 @@ async function composer_retry(flight: Flight) {
   await composer_fly(flight, pending, false)
 }
 
+// What became of a message sent beside the field: the board has it, nobody knows yet and it
+// waits above the field to be sent again, or it was refused and nothing happened.
+export type AsideOutcome =
+  | { readonly kind: 'sent' }
+  | { readonly kind: 'waiting' }
+  | { readonly kind: 'refused'; readonly message: string }
+
+const aside_unreadable: Promise<AsideOutcome> = Promise.resolve({
+  kind: 'refused',
+  message: 'Cannot read this board’s draft. Check the chat before sending.',
+})
+
+// A complete message made elsewhere on the page, such as comments pinned to shapes, sent as
+// the field's own are: saved as the one request before a byte leaves, then sent once. The
+// field, and whatever is attached to it, are left exactly as they were. `begun` is told the
+// request's id before it is saved, so its maker can tell after a reload what became of it.
+async function composer_aside(
+  flight: Flight,
+  text: string,
+  selection: Selection,
+  begun: (request_id: string) => void,
+): Promise<AsideOutcome> {
+  const { props, draft, locked } = flight
+  const current = draft.current
+
+  if (locked.current || current.pending !== null) {
+    return { kind: 'refused', message: 'The last message is still being sent.' }
+  }
+
+  if (!props.online || !props.linked) return { kind: 'refused', message: 'Lost the Mac.' }
+
+  let request: Send
+
+  try {
+    request = send_prepare(text, selection)
+  } catch (error) {
+    if (error instanceof SendError) return { kind: 'refused', message: error.message }
+
+    throw error
+  }
+
+  begun(request.request_id)
+  const sending = { ...current, pending: request, aside: true as const }
+
+  try {
+    draft_save(props.session, stores, sending)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    return { kind: 'refused', message: 'This device cannot save the message. Nothing was sent.' }
+  }
+
+  flight.keep(sending)
+  const outcome = await composer_flown(flight, request)
+  const after = flight.draft.current
+  assert(after.pending?.request_id === request.request_id, 'only its own request settles')
+
+  if (outcome.ok === null) {
+    flight.doubt_set(outcome.message)
+    return { kind: 'waiting' }
+  }
+
+  flight.keep({ ...after, pending: null, aside: undefined })
+
+  if (outcome.ok === false) return { kind: 'refused', message: outcome.message }
+
+  flight.sent_set({ send: request, receipt: outcome.receipt })
+  flight.doubt_set('')
+  flight.props.chat.refresh()
+  return { kind: 'sent' }
+}
+
 // One request in flight at a time. A second tap or key while it flies does nothing.
 async function composer_fly(flight: Flight, request: Send, from_field: boolean) {
+  composer_settle(flight, request, await composer_flown(flight, request), from_field)
+}
+
+async function composer_flown(flight: Flight, request: Send): Promise<Outcome> {
   const { props, locked } = flight
   assert(!locked.current, 'one request flies at a time')
   locked.current = true
@@ -406,7 +491,7 @@ async function composer_fly(flight: Flight, request: Send, from_field: boolean) 
     flight.busy_set(false)
   }
 
-  composer_settle(flight, request, outcome, from_field)
+  return outcome
 }
 
 // `ok: null` means nobody knows whether the Mac has the request: it stays, to be sent again.
@@ -429,6 +514,9 @@ export const unconfirmed_detail = 'No confirmation. Send again to retry the same
 function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_field: boolean) {
   const current = flight.draft.current
   assert(current.pending?.request_id === request.request_id, 'only its own request settles')
+
+  if (current.aside) return aside_settle(flight, request, outcome)
+
   const words = request.text ?? ''
   const sent_from_field = from_field && current.text === words
 
@@ -467,6 +555,24 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     crop: undefined,
     preview: undefined,
   })
+}
+
+// A request made beside the field, sent again from the chat. Whatever comes of it, the field
+// keeps its words and its attachment: they were never part of it. Refused, it goes back to
+// its maker, which shows it as it was made.
+function aside_settle(flight: Flight, request: Send, outcome: Outcome) {
+  const current = flight.draft.current
+  assert(current.aside === true, 'only a request made beside the field settles here')
+
+  if (outcome.ok === null) return flight.doubt_set(outcome.message)
+
+  flight.keep({ ...current, pending: null, aside: undefined })
+  flight.doubt_set('')
+
+  if (outcome.ok === false) return flight.returned_set({ send: request, message: outcome.message })
+
+  flight.sent_set({ send: request, receipt: outcome.receipt })
+  flight.props.chat.refresh()
 }
 
 function words_join(earlier: string, later: string): string {

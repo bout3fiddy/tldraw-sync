@@ -150,6 +150,21 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     await chat_open(ipad)
     await field(ipad).fill('Pasted.')
     const bytes = screen_quarters(400, 300).toString('base64')
+    // Words copied with a picture of them, as a spreadsheet copies cells, are pasted as words.
+    await field(ipad).evaluate((element, base64) => {
+      const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([data], 'cells.png', { type: 'image/png' }))
+      transfer.setData('text/plain', 'A1\tB1')
+      const paste = new ClipboardEvent('paste', {
+        clipboardData: transfer,
+        bubbles: true,
+        cancelable: true,
+      })
+      element.dataset.taken = String(!element.dispatchEvent(paste))
+    }, bytes)
+    await expect(field(ipad)).toHaveAttribute('data-taken', 'false')
+    await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
     await field(ipad).evaluate((element, base64) => {
       const binary = atob(base64)
       const data = Uint8Array.from(binary, (character) => character.charCodeAt(0))

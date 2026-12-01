@@ -115,7 +115,8 @@ function use_picture_drop(attachment: Attachment) {
   const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const picked = picture_among(event.clipboardData.files)
 
-    if (picked === null) return
+    // A spreadsheet or a slide copies its words with a picture of them: the words are meant.
+    if (picked === null || event.clipboardData.getData('text/plain') !== '') return
 
     event.preventDefault()
     void attachment.chosen(picked)

@@ -7,8 +7,10 @@ import { crop_bytes_max, crop_draft_valid, png_header, type CropDraft } from '..
 import { picture_shrink, picture_size } from '../shared/picture_fit'
 import { png_pixels_only } from '../shared/png'
 
-// What the page will ask a browser to decode. A screenshot is a few megabytes.
+// What the page will ask a browser to decode. A screenshot is a few megabytes and a few
+// million pixels; a phone's largest photo is 48 million, which a pad can still hold decoded.
 export const picture_file_bytes_max = 48 * 1024 * 1024
+export const picture_source_pixels_max = 50_000_000
 const attempts_max = 8
 
 // Written for the person choosing: each says what to do next.
@@ -33,6 +35,24 @@ export function bytes_base64(bytes: Uint8Array): string {
   }
 
   return btoa(binary)
+}
+
+// The picture's size, read from its header before anything is decoded.
+async function measured(file: Blob): Promise<{ width: number; height: number }> {
+  const url = URL.createObjectURL(file)
+  const image = new Image()
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(unreadable())
+      image.src = url
+    })
+    return { width: image.naturalWidth, height: image.naturalHeight }
+  } finally {
+    URL.revokeObjectURL(url)
+    image.removeAttribute('src')
+  }
 }
 
 async function encoded(bitmap: ImageBitmap, width: number, height: number): Promise<Uint8Array> {
@@ -64,6 +84,18 @@ export async function picture_draft(file: Blob, session: string): Promise<CropDr
   if (!file.type.startsWith('image/')) throw new PictureError('Choose a picture.')
 
   if (file.size === 0 || file.size > picture_file_bytes_max) {
+    throw new PictureError('This picture is too large to read. Choose a smaller one.')
+  }
+
+  const source = await measured(file)
+
+  if (source.width < 1 || source.height < 1) throw unreadable()
+
+  if (picture_size(source.width, source.height) === null) {
+    throw new PictureError('This picture is too narrow to send whole.')
+  }
+
+  if (source.width * source.height > picture_source_pixels_max) {
     throw new PictureError('This picture is too large to read. Choose a smaller one.')
   }
 

@@ -63,12 +63,15 @@ export type Draft = {
   preview?: string
   crop?: CropDraft
   pending: Send | null
+
+  // The pending request was made beside the field, which keeps its own words and attachment.
+  aside?: true
 }
 
 // The parts of the browser's storage a draft uses: this device's, and the tab's own, where an
 // earlier page kept its note.
 export type DraftStores = {
-  local: Pick<Storage, 'getItem' | 'setItem'>
+  local: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'length' | 'key'>>
   tab: Pick<Storage, 'getItem' | 'removeItem'>
 }
 
@@ -121,7 +124,54 @@ export function draft_load(session: string, stores: DraftStores): Draft {
 export function draft_save(session: string, stores: DraftStores, draft: Draft): void {
   assert(draft.text.length <= draft_length_max, 'a draft is bounded')
   assert(draft.pending === null || send_valid(draft.pending), 'a pending request is replayable')
-  stores.local.setItem(draft_key(session), JSON.stringify(draft))
+  const key = draft_key(session)
+  const json = JSON.stringify(draft)
+
+  try {
+    stores.local.setItem(key, json)
+  } catch (error) {
+    if (!stores.local.key || !drafts_lighten(stores.local as Storage, key)) throw error
+
+    stores.local.setItem(key, json)
+  }
+}
+
+const draft_prefix = 'tldraw-sync.chat.'
+const boards_lightened_max = 256
+
+// A device's storage is small, and a picture is most of a draft. When a save does not fit,
+// the pictures waiting unsent in other boards' drafts are let go, words and all else kept:
+// the message being written now matters more than a picture parked elsewhere. Returns
+// whether anything was freed. A request already made is never touched.
+export function drafts_lighten(
+  storage: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'>,
+  keep_key: string,
+): boolean {
+  assert(keep_key.startsWith(draft_prefix), 'the draft being saved is a chat draft')
+  const keys: string[] = []
+
+  for (let index = 0; index < storage.length && keys.length < boards_lightened_max; index++) {
+    const key = storage.key(index)
+
+    if (key !== null && key.startsWith(draft_prefix) && key !== keep_key) keys.push(key)
+  }
+
+  let freed = false
+
+  for (const key of keys) {
+    try {
+      const draft = JSON.parse(storage.getItem(key) ?? 'null') as Partial<Draft> | null
+
+      if (draft === null || typeof draft !== 'object' || draft.crop === undefined) continue
+
+      storage.setItem(key, JSON.stringify({ ...draft, crop: undefined }))
+      freed = true
+    } catch {
+      // A draft that cannot be read or rewritten is left for its own board to refuse.
+    }
+  }
+
+  return freed
 }
 
 function draft_parse(raw: string, legacy: boolean, session: string): Draft {
@@ -190,7 +240,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     throw Error('Cannot read this board’s unsent message. Check the chat before sending.')
   }
 
-  return { ...fields, pending: send }
+  return { ...fields, pending: send, ...(draft.aside === true && { aside: true as const }) }
 }
 
 function send_valid(value: Partial<Send>): value is Send {
@@ -232,13 +282,20 @@ function request_id(): string {
 }
 
 export function selection_capture(editor: Editor, session: string): Selection {
-  const selected = editor.getSelectedShapeIds()
+  return selection_of(editor, session, editor.getSelectedShapeIds())
+}
 
+// The reference a message carries to these shapes as they are drawn now.
+export function selection_of(
+  editor: Editor,
+  session: string,
+  selected: readonly string[],
+): Selection {
   if (!selected.length || selected.length > selection_count_max) {
     throw new SendError(`Select between 1 and ${selection_count_max} shapes.`)
   }
 
-  if (selected.some((id) => editor.isShapeHidden(id))) {
+  if (selected.some((id) => editor.isShapeHidden(id as TLShapeId))) {
     throw new SendError('Attach only shapes visible in this view.')
   }
 

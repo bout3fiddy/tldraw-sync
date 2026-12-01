@@ -6,6 +6,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import { assert, unreachable } from '../shared/assert'
+import { comments_parse, type ShapeComment } from '../shared/shape_comments'
 import { code_tokens } from './chat_code'
 import {
   markup_blocks,
@@ -36,13 +37,37 @@ export function AnswerText({ text }: { text: string }) {
 }
 
 export function SlipText({ text }: { text: string }) {
+  const comments = useMemo(() => comments_parse(text), [text])
   const leaves = useMemo(() => slip_leaves(text), [text])
+
+  if (comments !== null) return <SlipComments comments={comments} />
+
   return (
     <p className="chat__words">
       {leaves.map((leaf, index) => (
         <LeafView key={index} leaf={leaf} />
       ))}
     </p>
+  )
+}
+
+// Comments pinned to shapes read as the numbered list they were on the canvas. The shapes'
+// ids are for the agent; the reader sees how many each comment is about, when more than one.
+function SlipComments({ comments }: { comments: readonly ShapeComment[] }) {
+  return (
+    <ol className="chat__comments">
+      {comments.map((comment, index) => (
+        <li key={index}>
+          <span className="chat__comment-n" aria-hidden="true">
+            {index + 1}
+          </span>
+          <span>
+            {comment.text}
+            {comment.ids.length > 1 && <small> · {comment.ids.length} shapes</small>}
+          </span>
+        </li>
+      ))}
+    </ol>
   )
 }
 

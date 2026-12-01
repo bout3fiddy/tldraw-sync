@@ -114,3 +114,73 @@ test('words alone take no canvas; a board selection alone is a complete request'
   local.set(draft_key('default'), JSON.stringify(draft))
   expect(() => draft_load('default', stores)).toThrow()
 })
+
+// A device's storage with room for `quota` characters, as Safari's has for a few million.
+function storage_small(quota: number) {
+  const held = new Map<string, string>()
+  const used = () => [...held].reduce((sum, [name, value]) => sum + name.length + value.length, 0)
+  return {
+    held,
+    get length() {
+      return held.size
+    },
+    key: (index: number) => [...held.keys()][index] ?? null,
+    getItem: (name: string) => held.get(name) ?? null,
+    setItem: (name: string, value: string) => {
+      const before = held.get(name)
+      held.set(name, value)
+
+      if (used() <= quota) return
+
+      if (before === undefined) held.delete(name)
+      else held.set(name, before)
+
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    },
+  }
+}
+
+test('a full device lets go of pictures parked on other boards, never of words or requests', () => {
+  const small = storage_small(5000)
+  const picture = { png: 'p'.repeat(1800) }
+  const parked = (text: string) => ({ text, include_sketch: false, crop: picture })
+  const other = draft_key('1111111111111111')
+  const sending = draft_key('2222222222222222')
+  const pending = { ...send_prepare('On its way.'), crop: { png: 'q'.repeat(1800) } }
+  small.setItem(other, JSON.stringify({ ...parked('Parked words'), pending: null }))
+  small.setItem(sending, JSON.stringify({ text: '', include_sketch: false, pending }))
+  small.setItem('unrelated', 'x'.repeat(200))
+  const limited: DraftStores = { local: small, tab: stores.tab }
+  const draft = { text: 'w'.repeat(1500), include_sketch: false, pending: null }
+  draft_save(session, limited, draft)
+  expect(JSON.parse(small.getItem(draft_key(session))!)).toEqual(draft)
+  expect(JSON.parse(small.getItem(other)!)).toEqual({
+    text: 'Parked words',
+    include_sketch: false,
+    pending: null,
+  })
+  expect(JSON.parse(small.getItem(sending)!).pending.crop.png).toHaveLength(1800)
+  expect(small.getItem('unrelated')).toHaveLength(200)
+
+  // With nothing left to let go, the save fails as it did, and what was stored stays.
+  const more = { ...draft, text: 'w'.repeat(4000) }
+  expect(() => draft_save(session, limited, more)).toThrow('quota')
+  expect(JSON.parse(small.getItem(draft_key(session))!)).toEqual(draft)
+})
+
+test('a request made beside the field is remembered as such while it waits, and no longer', () => {
+  const pending = send_prepare('Comments on shapes:\n1. [shape:a] Bolder', {
+    session,
+    ids: ['shape:a'],
+    hash: '0'.repeat(16),
+  })
+  const draft = { text: 'Still typing', include_sketch: false, pending, aside: true as const }
+  draft_save(session, stores, draft)
+  expect(draft_load(session, stores)).toEqual(draft)
+  draft_save(session, stores, { ...draft, pending: null })
+  expect(draft_load(session, stores)).toEqual({
+    text: 'Still typing',
+    include_sketch: false,
+    pending: null,
+  })
+})

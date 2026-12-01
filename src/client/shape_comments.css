@@ -1,0 +1,250 @@
+/* Comments pinned to shapes. Ink on paper, square-cut, like every instrument on the board. The
+   layer covers the pane and lets every press through; only its own pieces take one. */
+
+.comments {
+  position: absolute;
+  inset: 0;
+  z-index: 350;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--type);
+}
+
+.comments__marker,
+.comments__add,
+.comments__box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+/* A marker is a square of ink with its number; the one whose shapes are selected is ringed.
+   Both it and the button that adds one are larger to a finger than they look. */
+.comments__marker,
+.comments__add {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.comments__marker::after,
+.comments__add::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.comments__marker {
+  background: var(--ink);
+  color: var(--vellum);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.comments__marker[aria-pressed='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.comments__marker:disabled {
+  background: var(--ink-quiet);
+  border-color: transparent;
+  cursor: default;
+}
+
+.comments__add {
+  background: var(--vellum);
+  color: var(--ink);
+}
+
+/* The box: the chat's own field in small, where the shapes are. */
+.comments__box {
+  box-sizing: border-box;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.comments__box:focus-within {
+  outline: 1px solid var(--ink);
+}
+
+.comments__row {
+  display: flex;
+  align-items: flex-end;
+  padding: 3px;
+}
+
+.comments__field-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* As tall as its words, to five lines: an unseen copy of the text sets the height. */
+.comments__mirror,
+.comments__field {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: 136px;
+  margin: 0;
+  padding: 8px 6px 8px 9px;
+  border: 0;
+  /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
+  font: 400 16px / 24px var(--type);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.comments__mirror {
+  visibility: hidden;
+  overflow: hidden;
+}
+
+.comments__field {
+  display: block;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  outline: 0;
+  overflow-y: auto;
+  resize: none;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: pan-y;
+}
+
+.comments__field::placeholder {
+  color: var(--lead);
+}
+
+.comments__row button,
+.comments__send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.comments__done span,
+.comments__send span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--vellum);
+}
+
+.comments__box p,
+.comments__tray p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.comments__box p {
+  padding: 0 12px 9px;
+}
+
+/* The plate at the foot of the canvas: how many comments wait, and the one Send for them. */
+.comments__tray {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom) + var(--edge));
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: calc(100% - 2 * var(--edge) - 2 * var(--module));
+  transform: translateX(-50%);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.comments__plate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: var(--frame) var(--frame) var(--frame) 16px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--vellum);
+  color: var(--ink);
+}
+
+.comments__count {
+  display: grid;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.comments__count small {
+  color: var(--lead);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.comments__send {
+  width: var(--control);
+  height: var(--control);
+}
+
+.comments__send span {
+  width: 36px;
+  height: 36px;
+}
+
+.comments__send:disabled {
+  cursor: default;
+}
+
+.comments__send:disabled span {
+  background: var(--ink-quiet);
+}
+
+.comments__tray p {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--vellum);
+  color: var(--lead);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.comments__tray p[data-trouble='true'] {
+  background: var(--ink);
+  color: var(--vellum);
+}
