@@ -5,7 +5,7 @@ import { BoardWake } from '../../../src/server/board_wake'
 import { BoardRegistry } from '../../../src/server/board_registry'
 import { disk_open, session_storage } from '../../../src/server/storage'
 import { machine_key } from '../../../src/server/whiteboard_keys'
-import { server_start } from '../../../src/server/http'
+import { server_start, static_files_load } from '../../../src/server/http'
 import { pairing_create } from '../../../src/server/pairing'
 import { server_run } from '../../../src/server/server_run'
 import { server_state_claim, server_state_release } from '../../../src/server/server_state'
@@ -73,7 +73,7 @@ if (process.argv[3] === 'real') {
     port: 0,
     hostname: '127.0.0.1',
     on_fatal,
-    static_files: new Map([['/index.html', path.join(root, 'static/index.html')]]),
+    static_files: static_files_load(path.join(root, 'static')),
     pairing: pairing_create('localhost', 5173),
   })
 

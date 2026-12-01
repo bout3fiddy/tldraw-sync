@@ -10,7 +10,7 @@ import { Prng } from '../src/simulation/prng'
 import { stream_session } from '../src/cli/whiteboard_listen'
 import { binding_headers } from '../src/cli/whiteboard_scope'
 import { BoardRegistry } from '../src/server/board_registry'
-import { server_start } from '../src/server/http'
+import { server_start, static_files_load } from '../src/server/http'
 import { pairing_create } from '../src/server/pairing'
 import { disk_open, session_storage } from '../src/server/storage'
 import { machine_key } from '../src/server/whiteboard_keys'
@@ -42,7 +42,7 @@ function start() {
     machine_key: key,
     port: 0,
     hostname: '127.0.0.1',
-    static_files: new Map([['/index.html', index]]),
+    static_files: static_files_load(root),
     pairing: pairing_create('localhost', 5173),
     on_fatal: (error) => {
       throw error

@@ -37,6 +37,7 @@ import {
   views_controls_read,
   type ViewInEffect,
 } from './native_views'
+import { board_loading } from './board_store'
 import { contacts_listen, type Contact } from './contacts'
 import { SwitchPlaced, type SwitchChoice } from './view_switch'
 
@@ -72,6 +73,8 @@ export class NativeViewChoice {
 
     if (next === null) return false
 
+    // Another view's shapes may still be on their way in: have them all before showing it.
+    board_loading(editor.store)?.finish()
     this.chosen.set(next)
     assert(this.effect(editor)?.state[control] === value, 'the chosen view is in effect')
     return true

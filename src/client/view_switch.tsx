@@ -23,6 +23,7 @@ import { atom, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { use_board_menu } from './board_menu'
+import { board_loading } from './board_store'
 import { bounds_measure, native_view_envelope } from './native_view_envelope'
 import { icon_check_small, icon_step_back, icon_step_next } from './icons'
 import type { BoxModel as SceneEnvelope } from 'tldraw'
@@ -99,7 +100,13 @@ function SwitchInline({ editor, choice }: { editor: Editor; choice: SwitchChoice
   const { controls } = choice
   const envelope = useMemo(() => native_view_envelope(editor, controls), [editor, controls])
   const measured = useMemo(() => atom('bounds measured', false), [editor])
-  useEffect(() => bounds_measure(editor, measured), [editor, measured])
+
+  // Counted once the whole drawing has arrived: a board opens on one view of many, and the
+  // others' shapes follow it in.
+  const whole = useValue('board whole', () => board_loading(editor.store)?.whole.get() ?? true, [
+    editor,
+  ])
+  useEffect(() => (whole ? bounds_measure(editor, measured) : undefined), [editor, measured, whole])
 
   // Only an inline switch needs page geometry. A camera move projects the current bounds;
   // neither measuring the controls nor choosing a view rebuilds that drawing-wide envelope.
@@ -141,7 +148,10 @@ function envelope_seen(editor: Editor, envelope: SceneEnvelope | null) {
 
   const screen = editor.getViewportScreenBounds()
   const near = editor.pageToViewport({ x: envelope.x, y: envelope.y })
-  const far = editor.pageToViewport({ x: envelope.x + envelope.w, y: envelope.y + envelope.h })
+  const far = editor.pageToViewport({
+    x: envelope.x + envelope.w,
+    y: envelope.y + envelope.h,
+  })
   const away = far.x < 0 || far.y < 0 || near.x > screen.w || near.y > screen.h
   assert(far.x >= near.x && far.y >= near.y, 'a drawing has no negative extent on screen')
   return away ? null : { screen, near, far, left: Math.max(near.x, left_clear_px) }

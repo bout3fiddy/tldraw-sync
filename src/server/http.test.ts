@@ -98,6 +98,16 @@ test('a built script is sent compressed to a browser that reads it, plain to oth
   expect(sizes.plain).toBe(plain_bytes)
   expect(sizes.br! < sizes.gzip! && sizes.gzip! < plain_bytes / 10).toBe(true)
 
+  // What the board serves is what it held when it started: a build made since changes nothing.
+  for (const name of ['packed.js', 'packed.js.br', 'packed.js.gz']) {
+    fs.rmSync(path.join(directory, 'assets', name))
+  }
+
+  fs.writeFileSync(path.join(directory, 'assets', 'app.js'), 'export const rebuilt = true')
+  const kept = await fetch(`${origin}/assets/packed.js`, { headers: { 'accept-encoding': 'br' } })
+  expect(kept.status).toBe(200)
+  expect(await kept.text()).toBe(packed_script)
+
   // A file with no compressed copy is sent as it is, whatever the browser reads.
   const bare = await fetch(`${origin}/assets/app.js`, { headers: { 'accept-encoding': 'br' } })
   expect(bare.headers.get('content-encoding')).toBeNull()

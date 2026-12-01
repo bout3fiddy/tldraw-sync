@@ -56,7 +56,7 @@ export type Slices = {
 }
 
 // After the canvas has painted, then between tasks. iPad Safari has no idle callback.
-const browser_slices: Slices = {
+export const browser_slices: Slices = {
   now_ms: () => performance.now(),
   later(run) {
     let timer: ReturnType<typeof setTimeout> | undefined

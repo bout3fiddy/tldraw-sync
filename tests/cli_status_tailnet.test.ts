@@ -5,7 +5,7 @@ import path from 'node:path'
 import { draw_url_tailnet, status, type Options } from '../src/cli/commands'
 import { outcome_print, type Outcome, type OutputMode } from '../src/cli/output'
 import { BoardRegistry } from '../src/server/board_registry'
-import { server_start } from '../src/server/http'
+import { server_start, static_files_load } from '../src/server/http'
 import { pairing_create } from '../src/server/pairing'
 import { disk_open, session_storage } from '../src/server/storage'
 import { tailnet_discovery } from '../src/server/tailnet'
@@ -62,7 +62,7 @@ beforeEach(() => {
     machine_key: machine_key(disk),
     port: 0,
     hostname: '127.0.0.1',
-    static_files: new Map([['/index.html', index]]),
+    static_files: static_files_load(root),
     pairing: pairing_create('test.local', 5173),
     on_fatal: (error) => {
       throw error

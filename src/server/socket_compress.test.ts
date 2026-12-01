@@ -106,6 +106,33 @@ test('the room is given one socket for each connection, and only large sends com
   expect(minimal.readyState).toBe(1)
 })
 
+test('only a page that asked is sent a drawing in parts', () => {
+  const sent: string[] = []
+  const socket = { readyState: 1, send: (data: string) => void sent.push(data), close: () => {} }
+  const control = { id: 'season', kind: 'choice', label: 'Season', options: [] as object[] }
+  control.options.push({ value: 'summer', label: 'Summer' }, { value: 'winter', label: 'Winter' })
+  const winter = { view: { visible_when: [{ control: 'season', values: ['winter'] }] } }
+  const shape = (id: string, index: string, meta: object) =>
+    ['put', { id, typeName: 'shape', parentId: 'page:page', index, meta }] as const
+  const opening = JSON.stringify({
+    type: 'connect',
+    hydrationType: 'wipe_all',
+    serverClock: 3,
+    diff: {
+      'document:document': ['put', { typeName: 'document', meta: { view_controls: [control] } }],
+      'shape:low': shape('shape:low', 'a1', {}),
+      'shape:winter': shape('shape:winter', 'a2', winter),
+      'shape:high': shape('shape:high', 'a3', {}),
+    },
+  })
+  socket_minimal(socket).send(opening)
+  expect(sent).toEqual([opening])
+  socket_minimal({ ...socket }, true).send(opening)
+  expect(sent).toHaveLength(3)
+  expect(JSON.parse(sent[1]!)).toMatchObject({ type: 'connect', parts: 1 })
+  expect(Object.keys(JSON.parse(sent[2]!).data.diff)).toEqual(['shape:winter'])
+})
+
 function stroke(id: string, n: number): TLRecord {
   const points = Array.from({ length: 80 }, (_, i) => ({
     x: Math.round(Math.sin(i * 0.37 + n) * 9000) / 100,

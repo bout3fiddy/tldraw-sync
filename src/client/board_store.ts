@@ -2,11 +2,22 @@
 
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
-import { useMemo } from 'react'
-import type { TLAssetStore, TLComponents } from 'tldraw'
+import { useEffect, useMemo, useRef } from 'react'
+import { atom, type Atom, type TLAssetStore, type TLComponents, type TLRecord } from 'tldraw'
+import type { TLStore } from 'tldraw'
+import * as sync_core from '@tldraw/sync-core'
+import type { TLPersistentClientSocket } from '@tldraw/sync-core'
+import { browser_slices } from './native_view_envelope'
+import { StagedSocket } from './staged_socket'
 import { page_generation } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
+
+// The sync library's own connection. It is exported, though left out of the published types.
+type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>
+const { ClientWebSocketAdapter } = sync_core as unknown as {
+  ClientWebSocketAdapter: Adapter
+}
 
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()
@@ -40,7 +51,56 @@ export function use_board_store(role: Role, session: string) {
   // The stage tells a connected pen apart from another stage by this name.
   const user = useMemo(() => ({ id: `${role}-${user_suffix()}`, name: role }), [role])
 
-  return useSync({ uri, assets: asset_store, userInfo: user })
+  const loading = useMemo(() => ({ whole: atom('board whole', true), finish: () => {} }), [uri])
+  const socket = useRef<StagedSocket | null>(null)
+  const connect = useMemo(() => {
+    // As the sync library builds its own connection, with its two names for this page.
+    return (query: { sessionId: string; storeId: string }) => {
+      const address = new URL(uri)
+      address.searchParams.set('sessionId', query.sessionId)
+      address.searchParams.set('storeId', query.storeId)
+
+      // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
+      if (role !== 'draw') return new ClientWebSocketAdapter(async () => address.href)
+
+      // Only an empty page asks for the drawing in parts: its first connection.
+      const first = new URL(address)
+      first.searchParams.set('parts', '1')
+      let asked = false
+      const plain = new ClientWebSocketAdapter(async () => {
+        const href = asked ? address.href : first.href
+        asked = true
+        return href
+      })
+
+      const staged = new StagedSocket(plain, browser_slices.later, loading.whole)
+      socket.current = staged
+      loading.finish = () => staged.finish()
+      return staged
+    }
+  }, [uri, role, loading])
+  const board = useSync({ connect, assets: asset_store, userInfo: user })
+  const store = board.status === 'synced-remote' ? board.store : null
+
+  // Known before the canvas first renders: what it mounts asks whether the drawing is whole.
+  if (store !== null) loadings.set(store, loading)
+
+  useEffect(() => {
+    if (store !== null) socket.current?.watch((id) => store.has(id as TLRecord['id']))
+  }, [store])
+  return board
+}
+
+// Whether a board's store holds its whole drawing yet, and how to hurry what is still coming.
+export type BoardLoading = {
+  readonly whole: Atom<boolean>
+  finish: () => void
+}
+
+const loadings = new WeakMap<TLStore, BoardLoading>()
+
+export function board_loading(store: TLStore): BoardLoading | null {
+  return loadings.get(store) ?? null
 }
 
 // `crypto.randomUUID` is withheld from plain-HTTP pages, which is how the iPad loads this.

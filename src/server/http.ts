@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Server, ServerWebSocket } from 'bun'
 import type { WebSocketMinimal } from '@tldraw/sync-core'
+import { opening_parts } from './opening_parts'
 import { assert, AssertionError } from '../shared/assert'
 import {
   board_default_id,
@@ -76,7 +77,10 @@ export type ServerOptions = {
   readonly on_fatal: (error: AssertionError) => void
 }
 
-export type StaticFiles = ReadonlyMap<string, string>
+// The built app, held whole from the moment the board starts: a build made while it runs
+// replaces the files on disk and cannot change, or take away, what this board serves.
+export type StaticFile = { readonly bytes: Uint8Array<ArrayBuffer>; readonly type: string }
+export type StaticFiles = ReadonlyMap<string, StaticFile>
 
 // What the command line reads to find the board and report on it: one board session.
 export type BoardStatus = {
@@ -104,12 +108,15 @@ export type DaemonStatus = Pick<
 
 // `session_id` is the sync library's id for one page's connection; `board` is the board session
 // the connection draws on or presents.
-type DrawingData = { session_id: string; role: Role; board: string }
+type DrawingData = { session_id: string; role: Role; board: string; parts: boolean }
 type SocketData = DrawingData | RequestListener
 type Socket = ServerWebSocket<SocketData>
 type Route = Response | Promise<Response> | undefined
 
 const static_files_count_max = 4096
+
+// The app is under seven megabytes with its compressed copies; this is room to grow.
+const static_bytes_max = 64 * 1024 * 1024
 const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
 
 export function server_start(options: ServerOptions): Server<SocketData> {
@@ -185,7 +192,9 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
     return
   }
 
-  const accepted = lookup.board.session_open(data.session_id, data.role, socket_minimal(socket))
+  // Whether this page takes an opening in parts is settled here, with its one socket object.
+  const minimal = socket_minimal(socket, data.parts)
+  const accepted = lookup.board.session_open(data.session_id, data.role, minimal)
 
   if (!accepted) socket.close(1013, 'The board has too many connections.')
 }
@@ -205,17 +214,22 @@ type SocketSends = {
 
 // The three members the sync room uses. The room knows a connection by this object, so each
 // socket has one.
-export function socket_minimal(socket: SocketSends): WebSocketMinimal {
+export function socket_minimal(socket: SocketSends, parts = false): WebSocketMinimal {
   assert(typeof socket.readyState === 'number', 'the socket reports its state')
   assert(typeof socket.send === 'function', 'the socket can send')
   let minimal = sockets_minimal.get(socket)
 
   if (minimal === undefined) {
+    const send = (data: string) => {
+      assert(data.length > 0, 'the room sends no empty message')
+      assert(typeof parts === 'boolean', 'a socket takes parts or does not')
+      socket.send(data, data.length >= compress_from_chars)
+    }
     minimal = {
       get readyState() {
         return socket.readyState
       },
-      send: (data: string) => void socket.send(data, data.length >= compress_from_chars),
+      send: (data: string) => ((parts ? opening_parts(data) : null) ?? [data]).forEach(send),
       close: (code?: number, reason?: string) => socket.close(code, reason),
     }
     sockets_minimal.set(socket, minimal)
@@ -242,8 +256,8 @@ function native_page(options: ServerOptions): string {
   const generation = options.registry.generation
 
   const file = options.static_files.get('/index.html')!
-  assert(fs.statSync(file).size <= 65536, 'the built entry page is small')
-  const html = fs.readFileSync(file, 'utf8')
+  assert(file.bytes.length <= 65536, 'the built entry page is small')
+  const html = new TextDecoder().decode(file.bytes)
   assert(/<html[ >]/.test(html), 'the built page has a document element')
   assert(
     generation === null || generation_valid(generation),
@@ -518,7 +532,10 @@ function sync_upgrade(
 
   assert(session_id.length > 0, 'a session id that matched is not empty')
   assert(roles.includes(role), 'role is known')
-  const upgraded = server.upgrade(request, { data: { session_id, role, board } })
+
+  // Only a drawing page that says it can take an opening in parts is sent one.
+  const parts = role === 'draw' && url.searchParams.get('parts') === '1'
+  const upgraded = server.upgrade(request, { data: { session_id, role, board, parts } })
   return upgraded ? undefined : text(400, 'Expected a WebSocket connection.')
 }
 
@@ -696,23 +713,17 @@ function static_response(static_files: StaticFiles, pathname: string, request: R
   // itself is revalidated, which is what lets a new build reach the iPad.
 
   assert(pathname.startsWith('/'), 'a served path is absolute')
-  assert(path.isAbsolute(file), 'a served file is an absolute path')
+  assert(file.type.length > 0, 'a served file has a type')
   const immutable = pathname.startsWith('/assets/')
   const cache = immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
   const encoded = static_encoded(static_files, pathname, request)
 
-  if (encoded === null) {
-    const headers = { 'cache-control': cache, vary: 'accept-encoding' }
-    return new Response(Bun.file(file), { headers })
-  }
+  const headers = { 'cache-control': cache, 'content-type': file.type, vary: 'accept-encoding' }
 
-  return new Response(Bun.file(encoded.file), {
-    headers: {
-      'cache-control': cache,
-      'content-type': Bun.file(file).type,
-      'content-encoding': encoded.encoding,
-      vary: 'accept-encoding',
-    },
+  if (encoded === null) return new Response(file.bytes, { headers })
+
+  return new Response(encoded.file.bytes, {
+    headers: { ...headers, 'content-encoding': encoded.encoding },
   })
 }
 
@@ -731,8 +742,9 @@ function text(status: number, message: string): Response {
 // this map, so there is no path to traverse.
 export function static_files_load(directory: string): StaticFiles {
   assert(path.isAbsolute(directory), 'static directory is an absolute path')
-  const static_files = new Map<string, string>()
+  const static_files = new Map<string, StaticFile>()
   const pending = [directory]
+  let bytes_count = 0
 
   while (pending.length > 0) {
     const current = pending.pop() as string
@@ -743,7 +755,11 @@ export function static_files_load(directory: string): StaticFiles {
       if (entry.isDirectory()) {
         pending.push(file)
       } else {
-        static_files.set(`/${path.relative(directory, file).split(path.sep).join('/')}`, file)
+        const bytes = new Uint8Array(fs.readFileSync(file))
+        bytes_count += bytes.length
+        assert(bytes_count <= static_bytes_max, 'the built app fits in memory')
+        const served = `/${path.relative(directory, file).split(path.sep).join('/')}`
+        static_files.set(served, { bytes, type: Bun.file(file).type })
       }
 
       assert(static_files.size <= static_files_count_max, 'static files are bounded')

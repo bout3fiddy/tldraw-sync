@@ -5,6 +5,7 @@ import {
   DrawShapeUtil,
   ShapeUtil,
   Tldraw,
+  useValue,
   type Editor,
   type TLComponents,
   type TLGridProps,
@@ -14,7 +15,7 @@ import {
   type TLStore,
 } from 'tldraw'
 import { dot_gap_px, dot_radius_px } from './dot_grid'
-import { asset_urls, components_quiet } from './board_store'
+import { asset_urls, board_loading, components_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
 
 type SurfaceProps = {
@@ -34,8 +35,12 @@ export function Surface({
   tools,
   children,
 }: SurfaceProps) {
+  // Busy while views the board is not showing are still on their way in.
+  const busy = useValue('board arriving', () => board_loading(store)?.whole.get() === false, [
+    store,
+  ])
   return (
-    <section className="surface" aria-label="Canvas" onContextMenu={menu_refuse}>
+    <section className="surface" aria-label="Canvas" aria-busy={busy} onContextMenu={menu_refuse}>
       <Tldraw
         store={store}
         shapeUtils={surface_shapes}

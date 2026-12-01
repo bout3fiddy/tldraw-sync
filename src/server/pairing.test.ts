@@ -1,6 +1,7 @@
 // Nobody can point an iPad at a test run, so the QR code is checked the way a camera would
 // check it: rasterise it and hand the pixels to an independent decoder.
 
+import fs from 'node:fs'
 import { expect, test } from 'bun:test'
 import jsQR from 'jsqr'
 import { time_real } from '../shared/time'
@@ -31,6 +32,8 @@ function decode(pairing: Pairing): string | null {
   })
   return jsQR(pixels, size, size)?.data ?? null
 }
+
+const entry_page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
 
 test('the code scans to the draw page of the given host', () => {
   const pairing = pairing_create('Swadhins-Mac-mini.local', 5173)
@@ -93,7 +96,7 @@ function stage_fixture(hostname: string, tailnet_address: () => Promise<string |
     port: 0,
     pairing: pairing_create('mac.local', 5173),
     machine_key: '01'.repeat(32),
-    static_files: new Map([['/index.html', `${import.meta.dir}/../../index.html`]]),
+    static_files: new Map([['/index.html', { bytes: entry_page, type: 'text/html' }]]),
     on_fatal: (error) => {
       throw error
     },
