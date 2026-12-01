@@ -334,7 +334,7 @@ function route(
     })
   }
 
-  return static_response(options.static_files, page)
+  return static_response(options.static_files, page, request)
 }
 
 function daemon_status(options: ServerOptions, port: number | undefined, home: string | null) {
@@ -665,7 +665,29 @@ function bounds_parse(value: string | null): SketchBounds | null | 'malformed' {
   return bounds
 }
 
-function static_response(static_files: StaticFiles, pathname: string): Response {
+// The build writes each script, stylesheet and page again beside itself, compressed. A browser
+// that says it reads one is sent it: the app is a quarter of its size on the way to the iPad.
+const encodings = [
+  ['br', '.br'],
+  ['gzip', '.gz'],
+] as const
+
+function static_encoded(static_files: StaticFiles, pathname: string, request: Request) {
+  const accepted = (request.headers.get('accept-encoding') ?? '').slice(0, 256).toLowerCase()
+  const names = accepted.split(',').map((part) => part.split(';')[0]!.trim())
+  assert(pathname.startsWith('/'), 'a served path is absolute')
+
+  for (const [encoding, suffix] of encodings) {
+    const file = names.includes(encoding) ? static_files.get(pathname + suffix) : undefined
+
+    if (file !== undefined) return { encoding, file }
+  }
+
+  assert(encodings.length === 2, 'two encodings are written by the build')
+  return null
+}
+
+function static_response(static_files: StaticFiles, pathname: string, request: Request) {
   const file = static_files.get(pathname)
 
   if (file === undefined) return text(404, 'Not found.')
@@ -676,8 +698,21 @@ function static_response(static_files: StaticFiles, pathname: string): Response 
   assert(pathname.startsWith('/'), 'a served path is absolute')
   assert(path.isAbsolute(file), 'a served file is an absolute path')
   const immutable = pathname.startsWith('/assets/')
-  return new Response(Bun.file(file), {
-    headers: { 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' },
+  const cache = immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
+  const encoded = static_encoded(static_files, pathname, request)
+
+  if (encoded === null) {
+    const headers = { 'cache-control': cache, vary: 'accept-encoding' }
+    return new Response(Bun.file(file), { headers })
+  }
+
+  return new Response(Bun.file(encoded.file), {
+    headers: {
+      'cache-control': cache,
+      'content-type': Bun.file(file).type,
+      'content-encoding': encoded.encoding,
+      vary: 'accept-encoding',
+    },
   })
 }
 

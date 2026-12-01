@@ -10,7 +10,7 @@ import { crop_decode } from './crop_images'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { chat_item, type ChatResponse } from '../shared/board_chat'
-import { document_hash_pattern } from '../shared/constants'
+import { chat_wait_ms, document_hash_pattern } from '../shared/constants'
 import {
   delivery_text,
   event_kind_retired,
@@ -271,6 +271,20 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   if (!notifying && !reading && !reverting) return null
 
   if (url.searchParams.get('session') !== session) return denied(request)
+
+  // A reader may ask to be held until the chat changes. It is answered as any reader is, by
+  // the rules as they stand when the wait ends: a board unlinked meanwhile shows nothing.
+  const read = () => {
+    if (registry.managed(session)) return chat_route(url, registry, session)
+
+    if (!registry.members(session).length) return unlinked(request)
+
+    return chat_route(url, registry, session)
+  }
+
+  if (reading && url.searchParams.get('wait') === '1') {
+    return chat_held(request, url, registry, session, read)
+  }
 
   if (reading && registry.managed(session)) return chat_route(url, registry, session)
 
@@ -546,6 +560,41 @@ function event_response(
   assert(event.text === (text || undefined), 'receipt echoes exact text, omitting empty notes')
   assert((event.include_sketch !== false) === sketch, 'receipt says whether the sketch went')
   return json_no_store(event_public(event))
+}
+
+// Holds a reader that has seen everything until the conversation changes, the wait runs out,
+// or the reader goes. Everyone else is answered at once.
+async function chat_held(
+  request: Request,
+  url: URL,
+  registry: BoardRegistry,
+  session: string,
+  read: () => Response | Promise<Response>,
+): Promise<Response> {
+  const since = url.searchParams.get('since')
+  const lookup = registry.find(session) === null ? null : registry.board(session)
+
+  if (since === null || !/^\d{1,15}$/.test(since) || lookup?.kind !== 'board') return read()
+
+  const { events } = lookup.board
+
+  if (events.chat().changes_count !== Number(since)) return read()
+
+  await new Promise<void>((resolve) => {
+    // Whichever comes first ends the wait and lets go of the other two.
+    const done = () => {
+      clearTimeout(timer)
+      stop?.()
+      request.signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const stop = events.watch(done)
+    const timer = setTimeout(done, stop === null ? 0 : chat_wait_ms)
+    request.signal.addEventListener('abort', done, { once: true })
+    assert(chat_wait_ms > 0, 'a held question ends')
+  })
+  assert(session.length > 0, 'a held reader still names its board')
+  return read()
 }
 
 // The board's conversation, for any reader of the board. `since` is the change count the

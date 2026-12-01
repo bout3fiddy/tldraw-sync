@@ -14,6 +14,7 @@ import { registry_environment_simulated } from '../simulation/simulated_registry
 import { test_pen_draw } from '../simulation/test_pen'
 import type { Board } from './board'
 import { BoardRegistry } from './board_registry'
+import zlib from 'node:zlib'
 import { server_start, static_files_load } from './http'
 import { pairing_create } from './pairing'
 
@@ -31,6 +32,12 @@ beforeAll(() => {
   )
   fs.mkdirSync(path.join(directory, 'assets'))
   fs.writeFileSync(path.join(directory, 'assets', 'app.js'), 'export {}')
+
+  // As the build leaves it: a script with its two compressed copies beside it.
+  const script = Buffer.from(packed_script)
+  fs.writeFileSync(path.join(directory, 'assets', 'packed.js'), script)
+  fs.writeFileSync(path.join(directory, 'assets', 'packed.js.br'), zlib.brotliCompressSync(script))
+  fs.writeFileSync(path.join(directory, 'assets', 'packed.js.gz'), zlib.gzipSync(script))
   fs.writeFileSync(path.join(os.tmpdir(), 'board-secret.txt'), 'secret')
 
   registry = BoardRegistry.open(registry_environment_simulated(time_real))
@@ -52,6 +59,49 @@ afterAll(() => {
   server.stop(true)
   registry.destroy()
   fs.rmSync(directory, { recursive: true })
+})
+
+const packed_script = `export const words = '${'compressible '.repeat(400)}'`
+
+test('a built script is sent compressed to a browser that reads it, plain to others', async () => {
+  const plain_bytes = Buffer.byteLength(packed_script)
+  const sizes: Record<string, number> = {}
+
+  for (const [accept, encoding] of [
+    ['gzip, deflate, br, zstd', 'br'],
+    ['gzip, deflate', 'gzip'],
+    ['GZIP;q=0.5', 'gzip'],
+    ['identity', null],
+    ['', null],
+    ['brotli-like, xgzip', null],
+  ] as const) {
+    const reply = await fetch(`${origin}/assets/packed.js`, {
+      headers: { 'accept-encoding': accept },
+      decompress: false,
+    } as RequestInit)
+    expect(reply.status).toBe(200)
+    expect(reply.headers.get('content-encoding')).toBe(encoding)
+    expect(reply.headers.get('content-type')).toContain('javascript')
+    expect(reply.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(reply.headers.get('vary')).toBe('accept-encoding')
+    const body = Buffer.from(await reply.arrayBuffer())
+    sizes[encoding ?? 'plain'] = body.length
+    const text =
+      encoding === 'br'
+        ? zlib.brotliDecompressSync(body)
+        : encoding === 'gzip'
+          ? zlib.gunzipSync(body)
+          : body
+    expect(text.toString()).toBe(packed_script)
+  }
+
+  expect(sizes.plain).toBe(plain_bytes)
+  expect(sizes.br! < sizes.gzip! && sizes.gzip! < plain_bytes / 10).toBe(true)
+
+  // A file with no compressed copy is sent as it is, whatever the browser reads.
+  const bare = await fetch(`${origin}/assets/app.js`, { headers: { 'accept-encoding': 'br' } })
+  expect(bare.headers.get('content-encoding')).toBeNull()
+  expect(await bare.text()).toBe('export {}')
 })
 
 const image_url = (hash: string) => `${origin}/api/drawing.png?document_hash=${hash}`

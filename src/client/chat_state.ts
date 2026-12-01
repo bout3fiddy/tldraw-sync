@@ -33,15 +33,11 @@ export type Chat = {
   readonly refresh: () => void
 }
 
-// Polled one request at a time while the page is shown. A reply that says nothing changed is
-// a few dozen bytes; the whole conversation is fetched only when it has.
+// Read one question at a time while the page is shown. The board holds each question until
+// the chat changes, so an answer shows as it is given; a board that cannot hold one is asked
+// again at the plain interval. A reply that says nothing changed is a few dozen bytes.
 export function use_chat(session: string, linked: boolean, viewing: boolean): Chat {
-  const [chat, chat_set] = useState<Omit<Chat, 'refresh'>>({
-    items: null,
-    messages: [],
-    answers_count: 0,
-    denied: false,
-  })
+  const [chat, chat_set] = useState<Omit<Chat, 'refresh'>>(chat_unread)
   const wake = useRef<() => void>(() => undefined)
   const readable = linked || viewing
 
@@ -50,48 +46,11 @@ export function use_chat(session: string, linked: boolean, viewing: boolean): Ch
     // An unstaffed board has no live traffic, but its conversation can still be opened.
     if (!readable) return
 
-    let stopped = false
-    let timer = 0
-    let since: number | null = null
-
-    // One read at a time. A refresh asked for while a read is under way is that read.
-    let flying = false
-    const run = () => {
-      if (flying || stopped) return
-
-      flying = true
-      window.clearTimeout(timer)
-      void poll().finally(() => {
-        flying = false
-
-        if (!stopped && linked) timer = window.setTimeout(run, chat_poll_interval_ms)
-      })
-    }
-    const poll = async (): Promise<void> => {
-      const read = window.document.hidden ? null : await chat_read(session, since)
-
-      if (stopped || read === null) return
-
-      if (read === 'denied') {
-        since = null
-        return chat_set({ items: null, messages: [], answers_count: 0, denied: true })
-      }
-
-      if (read.items === null) return
-
-      since = read.changes_count
-      chat_set({
-        items: read.items,
-        messages: read.messages ?? [],
-        answers_count: read.answers_count,
-        denied: false,
-      })
-    }
-    wake.current = run
-    run()
+    const reader = chat_reader(session, linked, chat_set)
+    wake.current = reader.run
+    reader.run()
     return () => {
-      stopped = true
-      window.clearTimeout(timer)
+      reader.stop()
       wake.current = () => undefined
     }
   }, [session, linked, readable])
@@ -100,9 +59,77 @@ export function use_chat(session: string, linked: boolean, viewing: boolean): Ch
   return { ...chat, refresh }
 }
 
-async function chat_read(session: string, since: number | null) {
+type ChatShown = Omit<Chat, 'refresh'>
+
+const chat_unread: ChatShown = { items: null, messages: [], answers_count: 0, denied: false }
+
+function chat_reader(session: string, linked: boolean, show: (chat: ChatShown) => void) {
+  let stopped = false
+  let timer = 0
+  let since: number | null = null
+
+  // One read at a time. A refresh asked for while a read is under way ends that read, which
+  // the board may be holding, and asks again.
+  let flying: AbortController | null = null
+  let again = false
+
+  // Whether the board answered with something new, so the next question follows at once.
+  const read = async (gone: AbortSignal): Promise<boolean> => {
+    const chat = window.document.hidden ? null : await chat_read(session, since, gone)
+
+    if (stopped || chat === null) return false
+
+    if (chat === 'denied') {
+      since = null
+      show({ ...chat_unread, denied: true })
+      return false
+    }
+
+    if (chat.items === null) return false
+
+    since = chat.changes_count
+    const { items, answers_count } = chat
+    show({ items, messages: chat.messages ?? [], answers_count, denied: false })
+    return true
+  }
+  const run = () => {
+    if (stopped) return
+
+    if (flying !== null) {
+      again = true
+      return flying.abort()
+    }
+
+    const gone = (flying = new AbortController())
+    const began_ms = performance.now()
+    window.clearTimeout(timer)
+    void read(gone.signal).then((news) => {
+      flying = null
+
+      if (stopped || !linked) return
+
+      // A board that held the question, or had news, is asked again at once. One that
+      // answered at once with nothing new, or did not answer, is asked at the plain interval.
+      const waited_ms = performance.now() - began_ms
+      const pause_ms = again || news ? 0 : chat_poll_interval_ms - waited_ms
+      again = false
+      timer = window.setTimeout(run, Math.max(chat_poll_pause_ms, pause_ms))
+    })
+  }
+  const stop = () => {
+    stopped = true
+    window.clearTimeout(timer)
+    flying?.abort()
+  }
+  return { run, stop }
+}
+
+// Between questions, so a board that fails at once is not asked in a tight loop.
+const chat_poll_pause_ms = 50
+
+async function chat_read(session: string, since: number | null, gone: AbortSignal) {
   try {
-    return await chat_fetch(session, since)
+    return await chat_fetch(session, since, gone)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 

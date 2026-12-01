@@ -28,7 +28,7 @@ import {
   type ChatResponse,
 } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
-import { document_hash_pattern, path_status } from '../shared/constants'
+import { chat_wait_ms, document_hash_pattern, path_status } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
 import {
   event_kind_retired,
@@ -91,6 +91,9 @@ const draft_key_legacy = (session: string) => `tldraw-sync.notify.${session}`
 const draft_stored_length_max = crop_base64_max + 256 * 1024
 
 const request_timeout_ms = 5000
+
+// A held question is answered within `chat_wait_ms`; the rest is for the answer to travel.
+const chat_held_timeout_ms = chat_wait_ms + request_timeout_ms
 
 // A picture is up to a megabyte, and the Mac may be reached over a relayed tailnet.
 const picture_timeout_ms = 20_000
@@ -419,15 +422,19 @@ function receipt_checked(value: unknown, send: Send): Receipt {
 
 // The board's chat. `since` is the change count last seen: an answer with no items means
 // nothing changed. 'denied' means the board has no linked agent to chat with.
+// With `since`, the board is asked to hold the question until the chat changes: an answer
+// reaches the page as it is given, not at the next poll. `gone` ends a held question early.
 export async function chat_fetch(
   session: string,
   since: number | null,
+  gone?: AbortSignal,
 ): Promise<ChatResponse | 'denied' | null> {
-  const after = since === null ? '' : `&since=${since}`
-  const response = await fetch(
-    `${whiteboard_path}chat?${board_query(session)}${after}`,
-    fetch_options(),
-  )
+  const after = since === null ? '' : `&since=${since}&wait=1`
+  const limit = AbortSignal.timeout(since === null ? request_timeout_ms : chat_held_timeout_ms)
+  const response = await fetch(`${whiteboard_path}chat?${board_query(session)}${after}`, {
+    ...fetch_options(),
+    signal: gone ? AbortSignal.any([gone, limit]) : limit,
+  })
 
   if (response.status === 403) return 'denied'
 

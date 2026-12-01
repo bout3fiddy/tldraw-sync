@@ -156,8 +156,14 @@ export const ink_points_count_max = 64_000
 // a shape for each copied stroke.
 export const canvas_records_count_max = proposal_shapes_count_max * 3 + scene_stroke_ids_count_max
 
-// How often a page refreshes durable chat and checks whether it is linked.
+// How often a page refreshes durable chat and checks whether it is linked, when the board
+// answers at once. A board that can hold the question answers the moment the chat changes, or
+// after `chat_wait_ms` with nothing new: under the ten seconds an idle connection is kept.
 export const chat_poll_interval_ms = 1500
+export const chat_wait_ms = 8000
+
+// Readers one board holds a question for at once. Any more are answered at once, as before.
+export const chat_waiters_max = 32
 
 export const document_hash_length = 16
 export const document_hash_pattern = /^[0-9a-f]{16}$/
@@ -172,6 +178,8 @@ assert(scene_path_points_count_max >= 2, 'a path joins at least two points')
 assert(ink_points_count_max > 0, 'a canvas keeps some pen samples')
 assert(canvas_records_count_max <= 8192, 'one canvas stays quick to validate and save')
 assert(chat_poll_interval_ms >= poll_interval_ms, 'pages poll no faster than the command')
+assert(chat_wait_ms > chat_poll_interval_ms, 'a held question outlasts a plain poll')
+assert(chat_wait_ms < 10_000, 'a held question ends before its idle connection is closed')
 assert(board_title_length_max <= board_name_length_max, 'a title fits a name')
 assert(scene_control_options_count_max >= 2, 'a control chooses between at least two values')
 assert(

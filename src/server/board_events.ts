@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
-import { document_hash_pattern } from '../shared/constants'
+import { chat_waiters_max, document_hash_pattern } from '../shared/constants'
 import {
   event_kind_retired,
   event_kinds_stored,
@@ -102,6 +102,10 @@ export class BoardEvents {
     private log = empty_log,
     private images: CropImages = new Map(),
   ) {}
+
+  // Readers holding a question until the conversation changes. Nothing durable: a restart
+  // answers them all by closing their connections.
+  private readonly watchers = new Set<() => void>()
 
   static open(disk: Disk, cut?: HandoffCut): BoardEvents {
     const journal = BoardEvents.read(disk, cut)
@@ -314,6 +318,7 @@ export class BoardEvents {
 
     this.images = images
     this.counts = { ...this.counts, changes_count: cut.change + 1 }
+    this.changed()
     assert(this.counts.changes_count < count_max, 'the handoff change fits the journal')
     assert(
       this.outstanding().every((event) => event.unpolled),
@@ -399,6 +404,29 @@ export class BoardEvents {
     }
 
     return sent
+  }
+
+  // Tells `wake`, once, when the conversation next changes. Returns a way to stop waiting,
+  // or null when as many are waiting as one board holds.
+  watch(wake: () => void): (() => void) | null {
+    assert(typeof wake === 'function', 'a watcher is told by a call')
+    assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
+
+    if (this.watchers.size === chat_waiters_max) return null
+
+    this.watchers.add(wake)
+    return () => void this.watchers.delete(wake)
+  }
+
+  // Each watcher is told once and let go: a reader asks again with what it then knows.
+  private changed(): void {
+    assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
+    const told = [...this.watchers]
+    this.watchers.clear()
+
+    for (const wake of told) wake()
+
+    assert(this.watchers.size <= chat_waiters_max, 'a watcher told may watch again')
   }
 
   chat(): EventsChat {
@@ -635,6 +663,7 @@ export class BoardEvents {
     this.images = crops
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
+    this.changed()
   }
 }
 

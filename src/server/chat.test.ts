@@ -7,6 +7,7 @@ import { expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
+import { chat_waiters_max } from '../shared/constants'
 import { retired_message, whiteboard_protocol } from '../shared/whiteboard'
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
@@ -427,4 +428,70 @@ test('a protocol 3 journal opens unchanged, and answers after it are counted fro
   const reopened = BoardEvents.open(disk)
   expect(reopened.chat()).toMatchObject({ answers_count: 1, changes_count: 1 })
   expect(reopened.chat().events.slice(0, 2)).toEqual(saved.slice(0, 2) as never)
+})
+
+// A reader that has seen everything may ask to be held: it is answered the moment the chat
+// changes, at once if it was behind, and let go without a trace when it stops waiting.
+test('a held chat question is answered when the chat changes, and then forgotten', async () => {
+  const { session, pad, registry } = await linked()
+  const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
+  const said = async (n: number, text: string) => {
+    const words = { kind: 'sketch_notify', request_id: request_id(n), include_sketch: false, text }
+    expect((await pad('event/v2', words)).status).toBe(200)
+  }
+  const first = await read('wait=1')
+  expect(first.items).toEqual([])
+
+  // Behind, or with a malformed mark: answered at once.
+  await said(1, 'One')
+  const behind = await read(`since=${first.changes_count}&wait=1`)
+  expect(behind.items.map((item: { text: string }) => item.text)).toEqual(['One'])
+  expect((await pad('chat?since=x&wait=1')).status).toBe(400)
+
+  // Up to date: held until the next change, then given it.
+  let settled = false
+  const held = read(`since=${behind.changes_count}&wait=1`).then((chat) => {
+    settled = true
+    return chat
+  })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(settled).toBe(false)
+  await said(2, 'Two')
+  const news = await held
+  expect(news.items.map((item: { text: string }) => item.text)).toEqual(['One', 'Two'])
+
+  // Readers that go are forgotten: more of them than a board holds at once can come and go,
+  // and the board still holds the next one.
+  for (let reader = 0; reader < 40; reader++) {
+    const gone = new AbortController()
+    const address = `chat?since=${news.changes_count}&wait=1&session=${session}`
+    const asked = new Request(`http://mac.local/api/whiteboard/${address}`, { signal: gone.signal })
+    const reply = whiteboard_route(asked, registry, session, key, false)
+    gone.abort()
+    expect(((await (await reply).json()) as any).items).toBeNull()
+  }
+
+  settled = false
+  const last = read(`since=${news.changes_count}&wait=1`).then(() => (settled = true))
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(settled).toBe(false)
+  await said(3, 'Three')
+  await last
+  expect(settled).toBe(true)
+})
+
+test('more readers than a board holds are answered at once, as a plain poll is', async () => {
+  const { pad } = await linked()
+  const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
+  const said = async (n: number, text: string) => {
+    const words = { kind: 'sketch_notify', request_id: request_id(n), include_sketch: false, text }
+    expect((await pad('event/v2', words)).status).toBe(200)
+  }
+  const { changes_count } = await read('wait=1')
+  const held = Array.from({ length: chat_waiters_max }, () => read(`since=${changes_count}&wait=1`))
+  const extra = await read(`since=${changes_count}&wait=1`)
+  expect(extra).toMatchObject({ changes_count, items: null })
+  await said(1, 'One')
+  const told = await Promise.all(held)
+  expect(told.every((chat) => chat.items.length === 1)).toBe(true)
 })
