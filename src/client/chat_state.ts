@@ -28,6 +28,7 @@ import type { Selection } from '../shared/chat_selection'
 export type Chat = {
   readonly items: readonly ChatItem[] | null
   readonly messages: readonly AgentMessage[]
+  readonly agents: readonly string[]
   readonly answers_count: number
   readonly denied: boolean
   readonly refresh: () => void
@@ -61,12 +62,19 @@ export function use_chat(session: string, linked: boolean, viewing: boolean): Ch
 
 type ChatShown = Omit<Chat, 'refresh'>
 
-const chat_unread: ChatShown = { items: null, messages: [], answers_count: 0, denied: false }
+const chat_unread: ChatShown = {
+  items: null,
+  messages: [],
+  agents: [],
+  answers_count: 0,
+  denied: false,
+}
 
 function chat_reader(session: string, linked: boolean, show: (chat: ChatShown) => void) {
   let stopped = false
   let timer = 0
   let since: number | null = null
+  let shown: ChatShown | null = null
 
   // One read at a time. A refresh asked for while a read is under way ends that read, which
   // the board may be holding, and asks again.
@@ -81,15 +89,23 @@ function chat_reader(session: string, linked: boolean, show: (chat: ChatShown) =
 
     if (chat === 'denied') {
       since = null
+      shown = null
       show({ ...chat_unread, denied: true })
       return false
     }
 
-    if (chat.items === null) return false
+    const agents = chat.agents ?? []
+
+    // Who is on the board can change while the conversation does not.
+    if (chat.items === null) {
+      const same = shown === null || shown.agents.join('\n') === agents.join('\n')
+      if (!same) show((shown = { ...shown!, agents }))
+      return false
+    }
 
     since = chat.changes_count
     const { items, answers_count } = chat
-    show({ items, messages: chat.messages ?? [], answers_count, denied: false })
+    show((shown = { items, messages: chat.messages ?? [], agents, answers_count, denied: false }))
     return true
   }
   const run = () => {

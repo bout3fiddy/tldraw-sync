@@ -104,3 +104,56 @@ test('Send needs no recipient; live listeners compete and only the winner can an
     }
   })
 })
+
+test('a message that names an agent reaches that agent alone, and waits while it is busy', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
+    const files = [file, path.join(root, 'second.json')]
+    const join = ['whiteboard-join', '--session', session, '--label', 'Second', '--out', files[1]!]
+    expect(cli(...join).code).toBe('joined')
+    const ack = (i: number, id: string, state: string, ...rest: string[]) =>
+      cli('whiteboard-ack', '--binding', files[i], '--event', id, '--state', state, ...rest).code
+    const readers = files.map((binding) => listener(root, binding!))
+    const texts = (i: number) => readers[i]!.lines.map((line) => line.text)
+    const field = ipad.getByRole('textbox', { name: 'Message to agent' })
+    const names = ipad.getByRole('group', { name: 'Send to' }).getByRole('button')
+
+    try {
+      await ipad.reload()
+      await chat_open(ipad)
+      await expect(names).toHaveText(['@Agent', '@Second'])
+
+      // Typed: the names narrow, Enter finishes the name, and the next Enter sends.
+      await field.fill('@se')
+      await expect(names).toHaveText(['@Second'])
+      await field.press('Enter')
+      await expect(field).toHaveValue('@Second ')
+      await expect(names.filter({ hasText: '@Second' })).toHaveAttribute('aria-pressed', 'true')
+      await ipad.screenshot({ path: test.info().outputPath('addressed.png') })
+      await field.pressSequentially('first')
+      await field.press('Enter')
+      await expect.poll(() => texts(1)).toEqual(['@Second first'])
+
+      // Second is busy with that one. More for it wait; the other agent is given none.
+      expect(ack(1, readers[1]!.lines[0]!.id, 'received')).toBe('acknowledged')
+      await chat_send(ipad, '@second while busy')
+
+      // Chosen by its name: a press addresses the words already written.
+      await field.fill('for the first agent')
+      await names.filter({ hasText: '@Agent' }).click()
+      await expect(field).toHaveValue('@Agent for the first agent')
+      await field.press('Enter')
+      await expect.poll(() => texts(0)).toEqual(['@Agent for the first agent'])
+      expect(texts(1)).toEqual(['@Second first'])
+      const done = ['--message', 'Done']
+      expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
+      await expect.poll(() => texts(1)).toEqual(['@Second first', '@second while busy'])
+      expect(texts(0)).toEqual(['@Agent for the first agent'])
+    } finally {
+      for (const reader of readers) reader.child.kill('SIGTERM')
+
+      await soon(Promise.all(readers.map((r) => r.exited)))
+    }
+  })
+})

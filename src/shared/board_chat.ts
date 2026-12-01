@@ -74,6 +74,9 @@ export type ChatResponse = {
   readonly answers_count: number
   readonly messages?: readonly AgentMessage[]
   readonly items: readonly ChatItem[] | null
+
+  // The agents' names, when a board has more than one to choose between.
+  readonly agents?: readonly string[]
 }
 
 const count_max = 2 ** 48

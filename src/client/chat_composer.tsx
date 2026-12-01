@@ -2,6 +2,7 @@
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { picture_among } from './picture_attach'
 import type { ChatProps } from './chat_pane'
@@ -24,12 +25,22 @@ export function ChatComposer(props: ChatProps) {
   const attachment = use_attachment(props)
   const drop = use_picture_drop(attachment)
   const caption = caption_text(props)
+  const agents = props.chat.agents
+  const matches = address_matches(composer.text, agents)
   const send_key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation()
 
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
 
-    if (event.key !== 'Enter' || event.shiftKey || event.altKey) return
+    if (event.shiftKey || event.altKey || (event.key !== 'Enter' && event.key !== 'Tab')) return
+
+    // A name being typed is finished first: the message is sent by the next Enter.
+    if (matches.length > 0 && !composer.busy) {
+      event.preventDefault()
+      return composer.change(address_set(composer.text, agents, matches[0]!))
+    }
+
+    if (event.key === 'Tab') return
 
     event.preventDefault()
 
@@ -44,6 +55,7 @@ export function ChatComposer(props: ChatProps) {
             {lost_text[role]}
           </p>
         )}
+        {agents.length > 1 && <Agents {...props} matches={matches} />}
         <div
           className="chat__composer"
           data-sketch={!!composer.selection}
@@ -72,6 +84,33 @@ export function ChatComposer(props: ChatProps) {
           </p>
         )}
       </div>
+    </div>
+  )
+}
+
+// The board's agents, when there is more than one. A message goes to whichever is free
+// unless one is chosen here, or named by typing @: the names narrow as it is typed.
+function Agents({ chat, composer, matches }: ChatProps & { matches: readonly string[] }) {
+  const named = addressed_to(composer.text, chat.agents)
+  const offered = matches.length > 0 ? matches : chat.agents
+  const choose = (name: string) => {
+    composer.change(address_set(composer.text, chat.agents, name === named ? null : name))
+    document.getElementById(composer_field_id)?.focus()
+  }
+  return (
+    <div className="chat__agents" role="group" aria-label="Send to">
+      {offered.map((name) => (
+        <button
+          key={name}
+          type="button"
+          className="chat__agent"
+          aria-pressed={name === named}
+          disabled={composer.busy}
+          onClick={() => choose(name)}
+        >
+          @{name}
+        </button>
+      ))}
     </div>
   )
 }

@@ -3,6 +3,8 @@
 // loses no words and a retry is the same request, never a second one. Words alone never read
 // shape content. Only an explicit Attach reads the records to pin the selection hash.
 
+import { agents_shown_max } from '../shared/addressed'
+import { member_label_valid } from '../shared/board_member'
 import {
   crop_base64_max,
   crop_draft_valid,
@@ -475,5 +477,9 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
     return null
   }
 
-  return chat as ChatResponse
+  const agents = chat.agents
+  const named =
+    Array.isArray(agents) && agents.length <= agents_shown_max && agents.every(member_label_valid)
+
+  return agents === undefined || named ? (chat as ChatResponse) : null
 }

@@ -1,3 +1,4 @@
+import { addressed_to } from '../shared/addressed'
 import { createHash } from 'node:crypto'
 import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
@@ -106,6 +107,24 @@ export class BoardEvents {
   // Readers holding a question until the conversation changes. Nothing durable: a restart
   // answers them all by closing their connections.
   private readonly watchers = new Set<() => void>()
+
+  // The board's agents, as the registry last listed them. Nothing durable: a message is for
+  // the agent it names only while an agent of that name is on the board.
+  private staff: readonly BoardMember[] = []
+
+  staffed(members: readonly BoardMember[]) {
+    assert(members.length <= count_max, 'a roster is bounded')
+    assert(members.every(member_valid), 'a roster lists members')
+    this.staff = members
+  }
+
+  // Whether this agent may take the request: it names no agent of the board, or names this one.
+  private open_to(event: BoardEvent, member: string): boolean {
+    const labels = this.staff.map((m) => m.label)
+    const named = addressed_to(event.text, labels)
+    assert(named === null || labels.includes(named), 'a request names a current agent')
+    return named === null || this.staff.find((m) => m.label === named)!.id === member
+  }
 
   static open(disk: Disk, cut?: HandoffCut): BoardEvents {
     const journal = BoardEvents.read(disk, cut)
@@ -257,7 +276,8 @@ export class BoardEvents {
       return held
     }
 
-    const next = this.events.find((e) => e.unpolled && !terminal(e.state))
+    const free = (e: BoardEvent) => e.unpolled && !terminal(e.state) && this.open_to(e, member)
+    const next = this.events.find(free)
     return next ? [next] : []
   }
 

@@ -3,6 +3,7 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember } from '../shared/board_member'
 import { membership_route } from './http_members'
 import { crop_base64_max } from '../shared/chat_crop'
@@ -610,12 +611,17 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
 
   const { changes_count, answers_count, events, messages } = lookup.board.events.chat()
   const unchanged = since !== null && Number(since) === changes_count
+  const agents = registry
+    .members(session)
+    .slice(0, agents_shown_max)
+    .map((member) => member.label)
   const items = unchanged ? null : events.map(chat_item)
   const chat: ChatResponse = {
     session,
     changes_count,
     answers_count,
     items,
+    ...(agents.length > 1 && { agents }),
     ...(!unchanged &&
       messages.length > 0 && {
         messages: messages.map(({ text, created_at_ms, answer_seq, author }) => ({

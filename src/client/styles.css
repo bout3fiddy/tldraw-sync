@@ -1135,6 +1135,34 @@ button {
   line-height: 21px;
 }
 
+/* The board's agents, above the field: one in ink is the one this message is for. */
+.chat__agents {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chat__agent {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__agent[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--vellum);
+}
+
 /* Being typed in, the hairline is doubled from the inside: the plate is in hand. */
 .chat__composer {
   display: flex;

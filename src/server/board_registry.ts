@@ -377,6 +377,8 @@ export class BoardRegistry {
   }
 
   private reconcile(board: Board) {
+    board.events.staffed(this.members(board.session))
+
     if (!this.reconcile_needed.has(board.session)) return
 
     assert(this.rosters.has(board.session), 'only managed boards need member reconciliation')
