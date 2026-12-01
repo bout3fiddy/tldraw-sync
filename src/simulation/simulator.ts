@@ -10,17 +10,39 @@
 //                waits longer than `save_delay_ms_max` to be written.
 //   Convergence  Once faults stop, every device and the disk hold the same document.
 //   Liveness     Once faults stop, a fetch succeeds.
+//
+// The native scene runs in the same world: a host agent edits it and retries its requests
+// (`simulated_agent.ts`), and both pens carry the board's shared Undo history
+// (`simulated_pad.ts`), tapping Undo and Redo while revisions arrive, the socket drops and the
+// board dies between a journal write and a room write. On top of the four above:
+//
+//   Acknowledged A revision the board acknowledged is still a revision after any restart.
+//   Exactly once A request is written at most once, however often and whenever it is retried.
+//   Settled      Once faults stop, the journal has nothing pending, each pen's history asks
+//                nothing of the board and has seen its newest revision, and Undo tapped until
+//                it ends leaves every device and the disk agreeing again.
 
 import type { TLShape } from 'tldraw'
 import { drawing_uploader_create, type DrawingUploader } from '../client/drawing_uploader'
+import { revert_answer, type Revert } from '../client/native_history'
 import { Board, type ImageResult } from '../server/board'
+import { native_outcome_reply, native_reply_json } from '../server/http_native'
+import { journal_read, type NativeOutcome } from '../server/native_scene'
 import { envelope_decode } from '../server/storage'
 import { assert } from '../shared/assert'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
+import { native_marker_read } from '../shared/native_scene'
 import { Prng } from './prng'
+import {
+  agent_stats_zero,
+  shape_token,
+  SimulatedAgent,
+  type AgentRequest,
+} from './simulated_agent'
 import { SimulatedClient, type Connection } from './simulated_client'
 import { SimulatedCrash, SimulatedDisk } from './simulated_disk'
+import { SimulatedPad } from './simulated_pad'
 import { globals_install, microtasks_drain, VirtualTime } from './virtual_time'
 
 export type SimulationOptions = { readonly seed: number; readonly steps_count: number }
@@ -37,6 +59,10 @@ const stats_zero = {
   fetches_image: 0,
   fetches_empty: 0,
   fetches_stale: 0,
+  taps: 0,
+  reverts_written: 0,
+  reverts_refused: 0,
+  ...agent_stats_zero,
 }
 export type Stats = typeof stats_zero
 
@@ -48,6 +74,9 @@ const render_ms_max = 120
 const shapes_pool_count = 24
 const settle_ms = 20_000
 const events_per_step_count_max = 100_000
+const session = 'default'
+const undo_walk_taps_max = 64
+const undo_walk_tap_ms = 400
 const png_signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 export async function simulate(options: SimulationOptions): Promise<SimulationResult> {
@@ -83,9 +112,15 @@ class Simulator {
   // The model the board is checked against.
   private durable_hash: string | null = null
   private clock_observed: number
+  private clock_durable: number | null = null
   private unsaved_since_ms: number | null = null
+  private readonly pads: SimulatedPad[] = []
+  private readonly agent: SimulatedAgent
+  // The newest revision the board has acknowledged, to an agent or to a pen.
+  private revision_acknowledged = 0
 
   constructor(private readonly prng: Prng, private readonly time: VirtualTime) {
+    this.agent = new SimulatedAgent(prng, this.stats)
     Board.initialize_native(this.disk, '0000000000000001', '0000000000000002')
     this.disk.on_write = (name, bytes) => {
       if (name === 'board.snapshot') this.board_written(bytes)
@@ -93,8 +128,8 @@ class Simulator {
     this.board = Board.open({ time, disk: this.disk })
     this.clock_observed = this.board.document_state().clock
 
-    this.client_create('ipad', 'draw')
-    this.client_create('second-pen', 'draw')
+    this.pad_create('ipad')
+    this.pad_create('second-pen')
     this.stage_create('mac')
   }
 
@@ -108,6 +143,8 @@ class Simulator {
       await this.run_for(this.prng.between(1, step_ms_max))
     }
     await this.settle()
+    await this.undo_walk()
+    for (const pad of this.pads) pad.close()
     for (const uploader of this.uploaders) uploader.stop()
     for (const client of this.clients) client.close()
     if (this.board !== null) this.board.destroy()
@@ -115,15 +152,69 @@ class Simulator {
 
   // Setup.
 
-  private client_create(name: string, role: 'draw' | 'stage'): SimulatedClient {
+  private client_create(
+    name: string,
+    role: 'draw' | 'stage',
+    on_load: () => void = () => undefined,
+  ): SimulatedClient {
     const client = new SimulatedClient(
       name,
       role,
       (sender, message) => this.network_to_server(sender, message),
       (requester) => this.client_restart(requester),
+      on_load,
     )
     this.clients.push(client)
     return client
+  }
+
+  // A pen is a pad from its first load on: the shared history is installed on a loaded board.
+  private pad_create(name: string): void {
+    const client = this.client_create(name, 'draw', () => {
+      if (this.pads.every((pad) => pad.client !== client)) {
+        this.pads.push(new SimulatedPad(client, this.revert_over_network()))
+      }
+    })
+    assert(client.role === 'draw', 'a pad draws')
+  }
+
+  // A pen's revert is an HTTP request: it reaches the board with or without the socket, the
+  // board's reply is put in the words a response carries, and the page reads them back.
+  private revert_over_network(): Revert {
+    return (sequence, seen) =>
+      new Promise((resolve) => {
+        const lost = { kind: 'failed', message: 'The Mac did not answer. Try again.' } as const
+        const answer = (outcome: NativeOutcome) => {
+          this.revert_decided(outcome)
+          const { status, body } = native_reply_json(native_outcome_reply(session, outcome))
+          const read = revert_answer(status, body as Record<string, unknown>, sequence, seen)
+          this.time.timeout_set(() => resolve(read), this.prng.between(1, latency_ms_max))
+        }
+        this.time.timeout_set(() => {
+          const board = this.board
+
+          if (board === null) resolve(lost)
+          else void board.native.revert(sequence, seen, () => true).then(answer, this.failed)
+        }, this.prng.between(1, latency_ms_max))
+      })
+  }
+
+  private revert_decided(outcome: NativeOutcome): void {
+    if (outcome.kind === 'written') {
+      assert(outcome.reverts !== null, 'a revert takes one revision back')
+      this.acknowledge(outcome.sequence)
+      this.stats.reverts_written += 1
+    } else if (outcome.kind !== 'unavailable') this.stats.reverts_refused += 1
+  }
+
+  private acknowledge(sequence: number): void {
+    assert(this.board !== null, 'only a running board acknowledges')
+    assert(sequence <= this.board.native.revision, 'an acknowledged revision exists')
+    this.revision_acknowledged = Math.max(this.revision_acknowledged, sequence)
+  }
+
+  private readonly failed = (error: unknown): void => {
+    this.failure ??= error
   }
 
   private stage_create(name: string): void {
@@ -177,6 +268,8 @@ class Simulator {
       }
       await microtasks_drain()
       if (this.failure !== null) throw this.failure
+      // A board whose disk died mid-write is dead, whatever it caught and went on to do.
+      if (this.disk.dead && this.board !== null) this.crash(true)
       this.observe()
       if (!ran) break
     }
@@ -297,12 +390,15 @@ class Simulator {
 
   private restart(): void {
     assert(this.board === null, 'only a stopped server restarts')
-    this.disk.write_fault_armed = false
+    this.disk.revive()
     this.board = Board.open({ time: this.time, disk: this.disk })
     const state = this.board.document_state()
     if (this.durable_hash !== null) {
       assert(state.hash === this.durable_hash, 'a restart restores the last board written')
     }
+    const revision = this.board.native.revision
+    assert(revision >= this.revision_acknowledged, 'an acknowledged revision survives a restart')
+    this.native_check()
     this.clock_observed = state.clock
     this.stats.restarts += 1
     this.trace(`restart ${state.hash}`)
@@ -314,9 +410,13 @@ class Simulator {
     const decoded = envelope_decode(bytes, 'board')
     assert(decoded.ok, 'a written board decodes')
     const snapshot = JSON.parse(new TextDecoder().decode(decoded.envelope.payload)) as {
+      clock: number
+      documentClock?: number
       documents: Array<{ state: DocumentRecord }>
     }
     this.durable_hash = document_hash(snapshot.documents.map((document) => document.state))
+    // A native write changes the room and saves it in one turn, before anything is observed.
+    this.clock_durable = snapshot.documentClock ?? snapshot.clock
     this.unsaved_since_ms = null
   }
 
@@ -325,7 +425,8 @@ class Simulator {
     const clock = this.board.document_state().clock
     if (clock !== this.clock_observed) {
       this.clock_observed = clock
-      if (this.unsaved_since_ms === null) this.unsaved_since_ms = this.time.now_ms()
+      const unsaved = clock !== this.clock_durable
+      if (unsaved && this.unsaved_since_ms === null) this.unsaved_since_ms = this.time.now_ms()
     }
     if (this.unsaved_since_ms !== null) {
       const unsaved_ms = this.time.now_ms() - this.unsaved_since_ms
@@ -337,18 +438,62 @@ class Simulator {
 
   private action_random(): void {
     const roll = this.prng.below(100)
-    if (roll < 55) return this.edit()
-    if (roll < 65) return this.fetch()
+    if (roll < 38) return this.edit()
+    if (roll < 44) return this.fetch()
+    if (roll < 54) return this.agent_edit()
+    if (roll < 58) return this.agent_retry()
+    if (roll < 70) return this.tap()
     if (this.board === null) {
-      if (roll < 85) this.restart()
+      if (roll < 88) this.restart()
       return
     }
-    if (roll < 77) return this.connect_random()
-    if (roll < 85) return this.disconnect_random()
-    if (roll < 87) return this.crash(false)
-    if (roll < 89) {
-      // The next write to disk will not complete: the server dies in the middle of it.
+    if (roll < 80) return this.connect_random()
+    if (roll < 88) return this.disconnect_random()
+    if (roll < 90) return this.crash(false)
+    if (roll < 94) {
+      // The next write to disk will not complete. Either the server dies in the middle of it,
+      // or that one write fails and the server lives to recover what it can in place.
+      this.disk.dies_on_fault = this.prng.chance(0.7)
       this.disk.write_fault_armed = true
+    }
+  }
+
+  // The agent reads the scene and asks for an edit; the request and its answer each travel.
+  private agent_edit(): void {
+    if (this.board === null) return
+    const request = this.agent.create(this.board.native.scene_read())
+    this.trace(`agent edit ${request.edit.request_id}`)
+    this.agent_send(request)
+  }
+
+  private agent_retry(): void {
+    const request = this.agent.retry()
+    if (request === null) return
+    this.trace(`agent retry ${request.edit.request_id}`)
+    this.agent_send(request)
+  }
+
+  private agent_send(request: AgentRequest): void {
+    this.time.timeout_set(() => {
+      const board = this.board
+      if (board === null) return
+      const decided = (outcome: NativeOutcome) => {
+        this.trace(`agent ${request.edit.request_id} ${outcome.kind}`)
+        const sequence = this.agent.decided(request, outcome)
+        if (sequence !== null && this.board === board) this.acknowledge(sequence)
+      }
+      void board.native.edit(request.edit, () => true).then(decided).catch(this.failed)
+    }, this.prng.between(1, latency_ms_max))
+  }
+
+  // A pen taps Undo or Redo, if its button is live.
+  private tap(): void {
+    const pad = this.pads[this.prng.below(this.pads.length + 1)]
+    if (pad === undefined) return
+    const direction = this.prng.chance(0.7) ? 'undo' : 'redo'
+    if (pad.tap(direction)) {
+      this.stats.taps += 1
+      this.trace(`tap ${pad.client.name} ${direction}`)
     }
   }
 
@@ -370,19 +515,31 @@ class Simulator {
     const client = candidates[this.prng.below(candidates.length + 1)]
     if (client === undefined) return
 
-    const id = `shape:s${this.prng.below(shapes_pool_count)}` as TLShape['id']
+    const id = this.edit_target(client)
     const shape = client.store.get(id)
-    if (shape === undefined) {
-      client.store.put([shape_create(id, this.prng)])
-    } else {
-      if (this.prng.chance(0.3)) {
+    const pad = this.pads.find((candidate) => candidate.client === client)
+    assert(pad !== undefined, 'a loaded pen is a pad')
+    pad.person(() => {
+      if (shape === undefined) {
+        client.store.put([shape_create(id, this.prng)])
+      } else if (this.prng.chance(0.3)) {
         client.store.remove([id])
       } else {
         client.store.put([{ ...shape, x: this.prng.below(2000), y: this.prng.below(2000) }])
       }
-    }
+    })
     this.stats.edits += 1
     this.trace(`edit ${client.name} ${id}`)
+  }
+
+  // Mostly one of the pool, which may not exist yet; sometimes any shape on the page, so the
+  // person and the agent meet on the same records.
+  private edit_target(client: SimulatedClient): TLShape['id'] {
+    const pooled = `shape:s${this.prng.below(shapes_pool_count)}` as TLShape['id']
+    if (!this.prng.chance(0.3)) return pooled
+    const shapes = client.records().filter((record) => record.typeName === 'shape')
+    const shape = shapes[this.prng.below(shapes.length + 1)]
+    return shape === undefined ? pooled : (shape.id as TLShape['id'])
   }
 
   private fetch(): void {
@@ -418,8 +575,54 @@ class Simulator {
 
   // The end of the run.
 
+  // What holds of the native scene whenever the board is up and nothing is being written.
+  private native_check(): void {
+    assert(this.board !== null, 'a running board is checked')
+    const journal = journal_read(this.disk)
+    assert(journal !== null && journal.pending === null, 'the journal has nothing pending')
+    assert(journal.sequence_next - 1 === this.board.native.revision, 'disk and board agree')
+
+    const tokens = new Set<number>()
+    for (const record of this.board.shapes()) {
+      const token = shape_token(record)
+      if (token === null) continue
+      assert(!tokens.has(token), `the edit that made ${record.id} was applied once`)
+      tokens.add(token)
+    }
+  }
+
+  // Each pen's history has come to rest and has seen the board's newest revision.
+  private pads_check(): void {
+    assert(this.board !== null, 'pens rest against a running board')
+    const revision = this.board.native.revision
+    const document = this.board.native_document_meta()
+    const marker = native_marker_read(document)
+    assert(revision === 0 || marker?.sequence === revision, 'the room names its newest revision')
+
+    for (const pad of this.pads) {
+      const flow = pad.flow()
+      const name = pad.client.name
+      assert(flow.phase.kind === 'idle', `${name} asks nothing of the board at rest`)
+      assert(flow.queued.length === 0, `${name} has no tap left waiting`)
+      assert(flow.timeline.seen === revision, `${name} has seen the newest revision`)
+    }
+  }
+
+  // Undo, tapped on one pen until it ends: the walk back through the person's steps and the
+  // agent's revisions together, which must leave everyone agreeing again.
+  private async undo_walk(): Promise<void> {
+    const pad = this.pads[this.prng.below(this.pads.length + 1)]
+    for (let taps = 0; pad !== undefined && taps < undo_walk_taps_max; taps += 1) {
+      if (!pad.tap('undo')) break
+      this.stats.taps += 1
+      this.trace(`walk ${pad.client.name} undo`)
+      await this.run_for(undo_walk_tap_ms)
+    }
+    await this.settle()
+  }
+
   private async settle(): Promise<void> {
-    this.disk.write_fault_armed = false
+    this.disk.revive()
     if (this.board === null) this.restart()
     for (const client of this.clients) {
       if (client.connection === null) this.connect(client)
@@ -436,6 +639,9 @@ class Simulator {
     }
     assert(this.unsaved_since_ms === null, 'everything is saved once changes stop')
     assert(this.durable_hash === null || this.durable_hash === state.hash, 'disk converged')
+    assert(this.pads.length === 2, 'both pens loaded the board')
+    this.native_check()
+    this.pads_check()
 
     let result: ImageResult | null = null
     void this.board.image_get().then((settled) => {

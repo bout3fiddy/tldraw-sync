@@ -96,28 +96,39 @@ export function revert_request(session: string): Revert {
     }
 
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
-    const reverted = body?.sequence
-
-    const valid = typeof reverted === 'number' && Number.isSafeInteger(reverted)
-
-    if (response.ok && valid && reverted === seen + 1 && body.reverts === sequence) {
-      return { kind: 'reverted', sequence: reverted }
-    }
-
-    if (response.status === 409 && body?.code === 'stale_history') {
-      return { kind: 'failed', message: 'A newer revision arrived. Check the drawing.' }
-    }
-
-    if (response.status === 409 && body?.code === 'revision_expired') {
-      return { kind: 'refused', message: 'That change is too old for the board. It stays.' }
-    }
-
-    if (response.status === 409 || response.status === 404) {
-      return { kind: 'refused', message: 'The agent’s change has changed since. It stays.' }
-    }
-
-    return { kind: 'failed', message: 'The Mac could not undo that just now. Try again.' }
+    return revert_answer(response.status, body, sequence, seen)
   }
+}
+
+// What the board's reply to a revert means here. Only a reply naming this revision, as the
+// very next one after what this page had seen, says it was taken back.
+export function revert_answer(
+  status: number,
+  body: Record<string, unknown> | null,
+  sequence: number,
+  seen: number,
+): RevertAnswer {
+  const reverted = body?.sequence
+  const valid = typeof reverted === 'number' && Number.isSafeInteger(reverted)
+  const ok = status >= 200 && status < 300
+
+  if (ok && valid && reverted === seen + 1 && body?.reverts === sequence) {
+    return { kind: 'reverted', sequence: reverted }
+  }
+
+  if (status === 409 && body?.code === 'stale_history') {
+    return { kind: 'failed', message: 'A newer revision arrived. Check the drawing.' }
+  }
+
+  if (status === 409 && body?.code === 'revision_expired') {
+    return { kind: 'refused', message: 'That change is too old for the board. It stays.' }
+  }
+
+  if (status === 409 || status === 404) {
+    return { kind: 'refused', message: 'The agent’s change has changed since. It stays.' }
+  }
+
+  return { kind: 'failed', message: 'The Mac could not undo that just now. Try again.' }
 }
 
 export type HistoryState = {
@@ -159,6 +170,16 @@ export function native_history_install(
   notice: (text: string) => void,
   probe: HistoryProbe | null = null,
 ): () => void {
+  return native_history_create(editor, revert, notice, probe).uninstall
+}
+
+// The same, with the history's value readable: for a simulation that checks where it rests.
+export function native_history_create(
+  editor: Editor,
+  revert: Revert,
+  notice: (text: string) => void,
+  probe: HistoryProbe | null = null,
+): { readonly uninstall: () => void; readonly flow: () => Flow } {
   const original: Methods = {
     undo: editor.undo,
     redo: editor.redo,
@@ -178,12 +199,13 @@ export function native_history_install(
   Object.assign(editor, replaced)
   assert(editor.undo === replaced.undo, 'Undo now runs the shared history')
 
-  return () => {
+  const uninstall = () => {
     uninstall_interceptor()
     history.dispose()
     Object.assign(editor, original)
     assert(editor.undo === original.undo, 'the editor has its own Undo again')
   }
+  return { uninstall, flow: () => history.flow.get() }
 }
 
 // Holds the one `Flow` and performs what its transitions ask: a notice, a request to the

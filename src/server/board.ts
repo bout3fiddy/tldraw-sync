@@ -200,6 +200,14 @@ export class Board {
     return shapes
   }
 
+  // The document record's meta, where a native revision leaves its marker for pages.
+  native_document_meta(): unknown {
+    const document = this.room.getRecord(TLDOCUMENT_ID)
+    assert(document !== undefined, 'a board has its document')
+    assert(document.typeName === 'document', 'the document id names the document')
+    return (document as { meta?: unknown }).meta
+  }
+
   private document_records(): DocumentRecord[] {
     return this.room.getCurrentSnapshot().documents.map((document) => document.state)
   }

@@ -5,6 +5,7 @@
 
 import type { BoardMember } from '../shared/board_member'
 import { assert } from '../shared/assert'
+import { board_id_pattern } from '../shared/board_session'
 import {
   native_edit_bytes_max,
   native_request_id_pattern,
@@ -124,60 +125,121 @@ function edit_invalid(errors: readonly string[]): Response {
   })
 }
 
+// What the board says of an outcome, before it is a response: the same words reach a page over
+// HTTP and the simulated pad directly, so neither can drift from the other.
+export type NativeReply =
+  | { readonly ok: true; readonly body: Record<string, unknown> }
+  | {
+      readonly ok: false
+      readonly status: number
+      readonly code: string
+      readonly message: string
+      readonly extra: Record<string, unknown>
+    }
+
+function refusal(status: number, code: string, message: string, extra = {}): NativeReply {
+  assert(status >= 400 && status < 600, 'a refusal has an error status')
+  assert(/^[a-z_]+$/.test(code), 'a refusal has a code')
+  assert(message.endsWith('.'), 'a refusal says why in a sentence')
+  return { ok: false, status, code, message, extra }
+}
+
 function outcome_response(session: string, outcome: NativeOutcome): Response {
+  const reply = native_outcome_reply(session, outcome)
+  assert(reply.ok === (outcome.kind === 'written' || outcome.kind === 'replayed' ||
+    outcome.kind === 'unchanged'), 'only a decided edit is answered as one')
+
+  if (reply.ok) return json_no_store(reply.body)
+
+  return json_error(reply.status, reply.code, reply.message, reply.extra)
+}
+
+// The status and JSON body a reply is sent as.
+export function native_reply_json(reply: NativeReply): { status: number; body: unknown } {
+  if (reply.ok) {
+    assert(typeof reply.body.result === 'string', 'a decided edit names its result')
+    return { status: 200, body: reply.body }
+  }
+
+  const { status, code, message, extra } = reply
+  assert(!('code' in extra) && !('message' in extra), 'details never replace the reason')
+  return { status, body: { ...extra, code, message } }
+}
+
+export function native_outcome_reply(session: string, outcome: NativeOutcome): NativeReply {
+  assert(board_id_pattern.test(session), 'a reply names its board')
+
   switch (outcome.kind) {
     case 'written':
     case 'replayed': {
       const { kind, sequence, reverts, minted } = outcome
       assert(sequence >= 1, 'a revision has a sequence')
-      return json_no_store({ session, result: kind, sequence, reverts, minted })
+      return { ok: true, body: { session, result: kind, sequence, reverts, minted } }
     }
-    case 'unchanged':
-      return json_no_store({
-        session,
-        result: 'unchanged',
-        sequence: null,
-        reverts: null,
-        minted: [],
-      })
+    case 'unchanged': {
+      const body = { session, result: 'unchanged', sequence: null, reverts: null, minted: [] }
+      return { ok: true, body }
+    }
     case 'refused': {
       const { conflicts, conflicts_count } = outcome
       const message = conflicts.some((conflict) => conflict.reason === 'invalid_view')
         ? 'A shape view is invalid under the proposed controls. Nothing was written.'
         : 'Records changed since they were read. Nothing was written.'
-      return json_error(409, 'conflict', message, { conflicts, conflicts_count })
+      return refusal(409, 'conflict', message, { conflicts, conflicts_count })
     }
     case 'already_reverted':
-      return json_error(409, 'already_reverted', 'That revision was already taken back.', {
+      return refusal(409, 'already_reverted', 'That revision was already taken back.', {
         sequence: outcome.sequence,
       })
     case 'stale_history':
-      return json_error(409, 'stale_history', 'A newer revision arrived. Check the drawing.')
+      return refusal(409, 'stale_history', 'A newer revision arrived. Check the drawing.')
     case 'expired':
-      return json_error(409, 'revision_expired', 'That revision is too old to take back.')
+      return refusal(409, 'revision_expired', 'That revision is too old to take back.')
     case 'unknown':
-      return json_error(404, 'unknown_revision', 'No revision has that sequence.')
+      return refusal(404, 'unknown_revision', 'No revision has that sequence.')
     case 'replay_expired':
-      return json_error(
+      return refusal(
         409,
         'replay_expired',
         'This request may have run already and is too old to check. Read the scene again.',
       )
+    default:
+      return outcome_refusal(outcome.kind, 'reason' in outcome ? outcome.reason : null)
+  }
+}
+
+type Unwritten = Exclude<
+  NativeOutcome['kind'],
+  | 'written'
+  | 'replayed'
+  | 'unchanged'
+  | 'refused'
+  | 'already_reverted'
+  | 'stale_history'
+  | 'expired'
+  | 'unknown'
+  | 'replay_expired'
+>
+
+function outcome_refusal(kind: Unwritten, reason: string | null): NativeReply {
+  assert((reason !== null) === (kind === 'unavailable'), 'only an unavailable scene says why')
+
+  switch (kind) {
     case 'base_unknown':
-      return json_error(400, 'invalid_base', 'base_sequence is newer than the scene.')
+      return refusal(400, 'invalid_base', 'base_sequence is newer than the scene.')
     case 'not_authorized':
-      return json_error(403, 'not_authorized', 'The host assignment changed.')
+      return refusal(403, 'not_authorized', 'The host assignment changed.')
     case 'request_id_reused':
-      return json_error(409, 'request_id_reused', 'That request id was used for another edit.')
+      return refusal(409, 'request_id_reused', 'That request id was used for another edit.')
     case 'too_large':
-      return json_error(413, 'revision_too_large', 'Split the edit into smaller ones.')
+      return refusal(413, 'revision_too_large', 'Split the edit into smaller ones.')
     case 'diverged':
-      return json_error(409, 'diverged', 'The scene changed while writing. Nothing was written.')
+      return refusal(409, 'diverged', 'The scene changed while writing. Nothing was written.')
     case 'rejected':
-      return json_error(400, 'invalid_records', 'A record does not fit the tldraw schema.')
+      return refusal(400, 'invalid_records', 'A record does not fit the tldraw schema.')
     case 'unavailable':
-      return json_error(503, 'native_unavailable', 'The scene cannot be written right now.', {
-        reason: outcome.reason,
+      return refusal(503, 'native_unavailable', 'The scene cannot be written right now.', {
+        reason,
       })
   }
 }

@@ -76,6 +76,7 @@ export class SimulatedClient {
     readonly role: Role,
     send: (client: SimulatedClient, message: object) => void,
     restart_request: (client: SimulatedClient) => void,
+    on_load: () => void = () => undefined,
   ) {
     this.session_id = `session-${name}`
     this.store = createTLStore({ schema: createTLSchema() })
@@ -90,6 +91,7 @@ export class SimulatedClient {
       didCancel: () => false,
       onLoad: () => {
         this.loaded = true
+        on_load()
       },
       onSyncError: (reason) => {
         throw new Error(`${name}: sync error: ${reason}`)
