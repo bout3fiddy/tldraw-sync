@@ -1135,7 +1135,8 @@ button {
   line-height: 21px;
 }
 
-/* The board's agents, above the field: one in ink is the one this message is for. */
+/* The board's agents, above the field, each in its colour: the filled one is the one this
+   message is for. */
 .chat__agents {
   display: flex;
   gap: 6px;
@@ -1145,13 +1146,17 @@ button {
 }
 
 .chat__agent {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 7px;
   min-height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--agent);
   border-radius: 3px;
   background: var(--sheet);
-  color: var(--ink);
+  color: var(--agent);
+  font-weight: 700;
   font: inherit;
   font-size: 14px;
   cursor: pointer;
@@ -1159,8 +1164,12 @@ button {
 }
 
 .chat__agent[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+  background: var(--agent);
+  color: var(--sheet);
+}
+
+.chat__agent[aria-pressed='true'] .chat__agent-mark {
+  background: var(--sheet);
 }
 
 /* Being typed in, the hairline is doubled from the inside: the plate is in hand. */

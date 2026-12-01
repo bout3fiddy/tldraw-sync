@@ -131,6 +131,11 @@ test('a message that names an agent reaches that agent alone, and waits while it
       await expect(field).toHaveValue('@Second ')
       await expect(names.filter({ hasText: '@Second' })).toHaveAttribute('aria-pressed', 'true')
       await ipad.screenshot({ path: test.info().outputPath('addressed.png') })
+
+      // Each agent has its own colour, the same beside the field and over its answers.
+      const tint = (el: Element) => getComputedStyle(el).getPropertyValue('--agent').trim()
+      const tints = [await names.nth(0).evaluate(tint), await names.nth(1).evaluate(tint)]
+      expect(tints[0]).not.toBe(tints[1])
       await field.pressSequentially('first')
       await field.press('Enter')
       await expect.poll(() => texts(1)).toEqual(['@Second first'])
@@ -150,6 +155,8 @@ test('a message that names an agent reaches that agent alone, and waits while it
       expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
       await expect.poll(() => texts(1)).toEqual(['@Second first', '@second while busy'])
       expect(texts(0)).toEqual(['@Agent for the first agent'])
+      expect(await answers(ipad, 'Done').evaluate(tint)).toBe(tints[1])
+      await ipad.screenshot({ path: test.info().outputPath('colours.png') })
     } finally {
       for (const reader of readers) reader.child.kill('SIGTERM')
 

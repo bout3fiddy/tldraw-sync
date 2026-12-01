@@ -3,6 +3,7 @@
 // became of it, and an answer that drew on the Agent canvas offers a way there. Words go
 // alone unless the person has explicitly attached shapes to the message.
 
+import { agent_tint } from './agent_color'
 import { status_focus } from '../shared/agent_marks'
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
@@ -172,7 +173,11 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
       {entry.type === 'mine' ? (
         <MineMessage mine={entry} {...props} />
       ) : (
-        <AnswerMessage answer={entry} onOpenCanvas={props.onOpenCanvas} />
+        <AnswerMessage
+          answer={entry}
+          agents={props.chat.agents}
+          onOpenCanvas={props.onOpenCanvas}
+        />
       )}
     </>
   )
@@ -224,12 +229,17 @@ function SketchSent({ mine }: { mine: Mine }) {
   )
 }
 
-type AnswerProps = { answer: Answer; onOpenCanvas: () => void }
+type AnswerProps = { answer: Answer; agents: readonly string[]; onOpenCanvas: () => void }
 
-function AnswerMessage({ answer, onOpenCanvas }: AnswerProps) {
+function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
   return (
-    <li className="chat__answer" data-failed={answer.failed} data-unread={answer.unread}>
+    <li
+      className="chat__answer"
+      data-failed={answer.failed}
+      data-unread={answer.unread}
+      style={agent_tint(answer.author, agents)}
+    >
       <p className="chat__from">
         <span className="chat__who">
           <span className="chat__agent-mark" aria-hidden="true" />

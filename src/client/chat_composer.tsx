@@ -3,6 +3,7 @@
 
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
+import { agent_tint } from './agent_color'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { picture_among } from './picture_attach'
 import type { ChatProps } from './chat_pane'
@@ -106,9 +107,10 @@ function Agents({ chat, composer, matches }: ChatProps & { matches: readonly str
           className="chat__agent"
           aria-pressed={name === named}
           disabled={composer.busy}
+          style={agent_tint(name, chat.agents)}
           onClick={() => choose(name)}
         >
-          @{name}
+          <span className="chat__agent-mark" aria-hidden="true" />@{name}
         </button>
       ))}
     </div>
