@@ -150,7 +150,7 @@ function live_check(
   expect(state.live.length + ended.size, where).toBe(began.size)
 }
 
-test('seeded: every contact that begins ends once, and a tap is only ever a lone still press', () => {
+test('seeded: every contact that begins ends once; a tap is a lone, still, brief press', () => {
   const seeds_count = Number(process.env.SEEDS ?? 300)
   const seed_first = Number(process.env.SEED ?? 1)
   const seen: Seen = { taps: 0, superseded: 0, resets: 0, drags: 0 }
@@ -206,7 +206,9 @@ test('a resting Pencil makes a finger press no tap; a finger alone is one', () =
 })
 
 test('a second finger ends the first one’s chance of being a tap, and a drag is no tap', () => {
-  const lift = (id: number): ContactEvent => ({ kind: 'up', id, x: 10, y: 10, at_ms: 90, target: null })
+  const lift = (id: number): ContactEvent => {
+    return { kind: 'up', id, x: 10, y: 10, at_ms: 90, target: null }
+  }
   const second: ContactEvent = { ...down(3, 'touch', 20), primary: false } as ContactEvent
   const pinched = run([down(2, 'touch', 10), second, lift(3), lift(2)])
   expect(pinched.ended.map((ending) => ending.tap)).toEqual([false, false])
