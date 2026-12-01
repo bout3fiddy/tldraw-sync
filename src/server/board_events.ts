@@ -570,7 +570,11 @@ export class BoardEvents {
       return 'missing'
     }
 
-    if (prior.state === state) {
+    // An open request may be told again in the state it is in, to change its status line: an
+    // agent says what it has moved on to. Told the same, or told nothing, it stays as it is.
+    const restated = !terminal(state) && message !== undefined && message !== prior.message
+
+    if (prior.state === state && !restated) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
       if (prior.claim && terminal(state) && message !== prior.message) return 'transition'
@@ -582,7 +586,7 @@ export class BoardEvents {
 
     if (prior.state === 'queued' && state !== 'received') return 'transition'
 
-    if (prior.state === 'working' && !terminal(state)) return 'transition'
+    if (prior.state === 'working' && !terminal(state) && state !== 'working') return 'transition'
 
     const { message: _, unpolled: _unpolled, ...rest } = prior
     const ending = terminal(state)

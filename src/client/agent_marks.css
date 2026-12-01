@@ -1,0 +1,149 @@
+/* The agent's marks on the canvas, in the agent's own colour as in the chat: square-cut, no
+   shadow. The layer covers the pane and lets every press through; only a marker and its open
+   comment take one. It lies under the reader's own comments. */
+
+.agent-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 340;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--type);
+}
+
+.agent-marks__frame,
+.agent-marks__marker,
+.agent-marks__box {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* The shapes in hand: a dashed frame a little clear of them, its status on the top edge. */
+.agent-marks__frame {
+  box-sizing: border-box;
+  border: 1px dashed var(--agent);
+  border-radius: var(--radius);
+}
+
+.agent-marks__tab {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(320px, 80vw);
+  margin-bottom: 4px;
+  padding: 3px 7px;
+  overflow: hidden;
+  border: 1px solid var(--agent);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-marks__mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-inner);
+  background: var(--agent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-marks__mark {
+    animation: agent-marks-working 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes agent-marks-working {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* A marker is a square in the agent's colour with its number, larger to a finger than it
+   looks. The one that is open is ringed. */
+.agent-marks__marker {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--agent);
+  border-radius: var(--radius);
+  background: var(--agent);
+  color: var(--sheet);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.agent-marks__marker::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.agent-marks__marker[aria-expanded='true'] {
+  outline: 2px solid var(--agent);
+  outline-offset: 2px;
+}
+
+.agent-marks__box {
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  padding: 3px;
+  border: 1px solid var(--agent);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+/* Above its marker: the box grows upward from the point it is given. */
+.agent-marks__box[data-below='false'] {
+  top: auto;
+  bottom: 100%;
+}
+
+.agent-marks__box p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 8px;
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.agent-marks__box button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.agent-marks__box button span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--vellum);
+}

@@ -1,3 +1,4 @@
+import type { BoardEvent } from '../shared/whiteboard'
 import { expect, test } from 'bun:test'
 import { events_count_max, request_text_valid, retired_message } from '../shared/whiteboard'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
@@ -183,6 +184,32 @@ test('a journal from before request ids closes its interpret requests the same w
   ])
   expect(events.ack(id(1), 'working')).toBe('transition')
   expect(events.ack(id(2), 'working')).toMatchObject({ state: 'working' })
+})
+
+test('an open request is told what the agent has moved on to; an ended one is not', () => {
+  const disk = new SimulatedDisk()
+  const events = BoardEvents.open(disk)
+  const sent = events.queue('sketch_notify', hash, 0, id(0), request(0)) as BoardEvent
+  expect(events.poll()).toHaveLength(1)
+  expect(events.ack(sent.id, 'received')).toMatchObject({ state: 'received' })
+  expect(events.ack(sent.id, 'working', 'Reading [shape:a]')).toMatchObject({
+    message: 'Reading [shape:a]',
+  })
+  expect(events.ack(sent.id, 'working', 'Drawing [shape:b]')).toMatchObject({
+    state: 'working',
+    message: 'Drawing [shape:b]',
+  })
+
+  // Told the same again, or told nothing, it stays as it is and nothing is written.
+  expect(events.ack(sent.id, 'working', 'Drawing [shape:b]')).toMatchObject({
+    message: 'Drawing [shape:b]',
+  })
+  expect(events.ack(sent.id, 'working')).toMatchObject({ message: 'Drawing [shape:b]' })
+  expect(events.ack(sent.id, 'received', 'Back')).toBe('transition')
+  expect(BoardEvents.open(disk).outstanding()[0]).toMatchObject({ message: 'Drawing [shape:b]' })
+  expect(events.ack(sent.id, 'updated', 'Done')).toMatchObject({ state: 'updated' })
+  expect(events.ack(sent.id, 'working', 'More')).toBe('transition')
+  expect(events.ack(sent.id, 'updated', 'Done')).toMatchObject({ message: 'Done' })
 })
 
 test('Unicode code points are bounded; journals reject bad text and orphaned request text', () => {

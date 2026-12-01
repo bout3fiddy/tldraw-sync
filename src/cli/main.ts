@@ -63,6 +63,7 @@ const options_by_command = {
     event: string_option,
     state: string_option,
     message: string_option,
+    at: string_option,
   },
   start: { ...options_common, port: { type: 'string' }, 'no-open': { type: 'boolean' } },
   fetch: {

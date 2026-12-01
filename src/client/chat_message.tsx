@@ -4,6 +4,7 @@
 // from code are set in brick monospace, with places to break that add nothing to the copy.
 // Everything is rendered as React text: no message can become markup, run code, or fetch.
 
+import { answer_pinned } from '../shared/agent_marks'
 import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import { assert, unreachable } from '../shared/assert'
 import { comments_parse, type ShapeComment } from '../shared/shape_comments'
@@ -25,13 +26,17 @@ function keys_kept(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== 'Escape') event.stopPropagation()
 }
 
+// An answer that pins comments to shapes reads as its words, then the comments as the
+// numbered list they are on the canvas.
 export function AnswerText({ text }: { text: string }) {
-  const blocks = useMemo(() => markup_blocks(text), [text])
+  const pinned = useMemo(() => answer_pinned(text), [text])
+  const blocks = useMemo(() => markup_blocks(pinned?.lead ?? text), [pinned, text])
   return (
     <div className="chat-text">
       {blocks.map((block, index) => (
         <BlockView key={index} block={block} />
       ))}
+      {pinned && <SlipComments comments={pinned.comments} />}
     </div>
   )
 }

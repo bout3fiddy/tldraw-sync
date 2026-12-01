@@ -33,6 +33,12 @@ export const commands = [
 ] as const
 export type Command = (typeof commands)[number]
 
+const pinned_help = `To pin comments to shapes on the canvas, end with an empty line and:
+  Comments on shapes:
+  1. [shape:a shape:b] These overlap
+  2. [shape:c] Too small to read
+Number from 1, name each comment's shapes once in sorted order, and keep each to one line.`
+
 const request_workflow = `A sketch_notify is an intentional user request from the board's chat.
 Answer or act within the user's authorization.
 Use whiteboard-ack with the same --binding and --event <id>. From queued, ack received, then working
@@ -253,14 +259,19 @@ ${request_workflow}`,
   'whiteboard-say': `Usage: tldraw-sync whiteboard-say --binding <file> --message <text>
     --idempotency-key <uuidv7> [--json]
 Send 1 to ${text_code_points_max} characters from the agent. No sketch or event is read or changed.
+${pinned_help}
 Generate a key once with bun -e 'console.log(Bun.randomUUIDv7())' and save it before sending.
 If confirmation is lost, retry with the same binding, key and exact text. Never generate a new key
 for a retry. An expired or conflicting key is not a confirmation; check the chat before acting.
 Use whiteboard-ack, not say, to answer a particular request.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
-    --state <received|working|updated|failed> [--message <text>] --json
+    --state <received|working|updated|failed> [--message <text>] [--at <shape ids>] --json
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
 answer of 1 to ${text_code_points_max} characters. The board's chat shows that answer.
+While working, --at "shape:a shape:b" marks up to 16 shapes on the canvas as the ones in hand.
+Ack working again with a new --message or --at as the work moves on. The mark goes when the
+request ends.
+${pinned_help}
 ${request_workflow}`,
   'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file> [--out <file>] --json
 Read native pages, shapes and bindings. The private JSON file at scene_path includes session,

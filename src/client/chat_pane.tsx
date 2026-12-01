@@ -3,6 +3,7 @@
 // became of it, and an answer that drew on the Agent canvas offers a way there. Words go
 // alone unless the person has explicitly attached shapes to the message.
 
+import { status_focus } from '../shared/agent_marks'
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
@@ -47,6 +48,9 @@ export function ChatPane(props: ChatProps) {
   const { chat, composer } = props
   const entries = thread_entries(chat.items ?? [], composer.locals, props.read_seq, chat.messages)
   const working = chat.items === null ? null : thread_working(chat.items)
+
+  // The shapes a status names are marked on the canvas. Here it is read as its words.
+  const status = working?.status ? status_focus(working.status).text : ''
   const log = use_follow(entries.length)
   const root = use_keyboard_inset()
   const standing = standing_text(props)
@@ -72,7 +76,7 @@ export function ChatPane(props: ChatProps) {
             <p className="chat__working" role="status">
               <span className="chat__mark" aria-hidden="true" />
               {receipt_label(working.state)}
-              {working.status !== null && <span className="chat__status">{working.status}</span>}
+              {status !== '' && <span className="chat__status">{status}</span>}
             </p>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { status_focused } from '../shared/agent_marks'
 import { membership_command } from './whiteboard_members'
 import { download_crop } from './whiteboard_crop'
 import fs from 'node:fs'
@@ -47,6 +48,7 @@ export type BoardFlags = Partial<
     | 'owner'
     | 'event'
     | 'message'
+    | 'at'
     | 'idempotency-key'
     | 'state'
     | 'binding'
@@ -412,8 +414,19 @@ async function delivery(command: string, binding: Binding, options: Options): Pr
     return usage(command, 'Supply an event and an acknowledgement state.')
   }
 
+  // The shapes being worked on are said at the end of the status line, where the board reads
+  // them. An answer names shapes in its own comments, not here.
+  const at = options.at?.split(/[\s,]+/u).filter((id) => id !== '') ?? []
+  const focused = at.length > 0 ? status_focused(options.message ?? '', at) : null
+
+  if (at.length > 0 && (state === undefined || event_state_terminal(state) || focused === null)) {
+    return usage(command, 'Give --at with received or working: up to 16 shape ids that fit.')
+  }
+
+  const message = focused ?? options.message
+
   // A status line while working; the answer for the pad when the request ends.
-  if (ack && state !== undefined && !event_message_valid(state, options.message)) {
+  if (ack && state !== undefined && !event_message_valid(state, message)) {
     return event_state_terminal(state)
       ? usage(command, `Give --message as an answer of 1 to ${text_code_points_max} characters.`)
       : usage(command, `Keep a --message for ${state} to ${message_length_max} characters.`)
@@ -422,7 +435,7 @@ async function delivery(command: string, binding: Binding, options: Options): Pr
   const query = `?protocol=${protocol_text}&${board_query(binding.session)}`
   const route = `${whiteboard_path}${ack ? 'ack' : 'poll'}${query}`
   const body = ack
-    ? JSON.stringify({ event: options.event, state: options.state, message: options.message })
+    ? JSON.stringify({ event: options.event, state: options.state, message })
     : null
   const answer = await api_request(port, route, body, binding_headers(binding))
 

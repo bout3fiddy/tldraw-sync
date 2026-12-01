@@ -1,6 +1,9 @@
 // The Mac follows the whole board until the viewer navigates. Nothing can be drawn on or taken.
 // The QR sheet opens only when the viewer asks for it.
 
+import { use_steady_online } from './steady_online'
+import { AgentMarks } from './agent_marks'
+import { AgentMarksLayer } from './agent_marks_layer'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
@@ -45,8 +48,11 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
   const [editor, mount] = use_stage_editor(session, following, views, image_hash)
   const preview = use_stage_preview(session, editor, image_hash, failed)
 
-  const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
+  const synced = board.status === 'synced-remote'
+  const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
+  const marks = useMemo(() => new AgentMarks(session), [session])
+  useEffect(() => marks.read(talk.chat.items, talk.chat.messages), [marks, talk.chat])
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
 
@@ -63,6 +69,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
         visibility={views.visibility}
       >
         <NativeViews choice={views} />
+        <AgentMarksLayer store={marks} />
       </Surface>
       {preview && <StagePreview url={preview} />}
       <div className="corner">

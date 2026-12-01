@@ -1,7 +1,10 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
+import { use_steady_online } from './steady_online'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
+import { AgentMarks } from './agent_marks'
+import { AgentMarksLayer } from './agent_marks_layer'
 import { use_board_menu } from './board_menu'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
@@ -30,7 +33,8 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
-  const online = board.status === 'synced-remote' && board.connectionStatus !== 'offline'
+  const synced = board.status === 'synced-remote'
+  const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const [chat_open, chat_open_set] = use_chat_open('draw')
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
@@ -39,6 +43,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const logging = use_undo_log(log, editor, online)
   const comments = useMemo(() => new CommentStore(session), [session])
   useEffect(() => () => comments.dispose(), [comments])
+  const marks = useMemo(() => new AgentMarks(session), [session])
   const mount = use_draw_mount(session, views, notice_show, editor_set, log)
   const [fit_pending, fit_pending_set] = useState(false)
   useLayoutEffect(() => {
@@ -64,6 +69,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
       >
         {editor !== null && <ToolStrip />}
         {editor !== null && <ShapeComments store={comments} />}
+        <AgentMarksLayer store={marks} />
         <NativeViews choice={views} />
       </Surface>
       {notice && <Notice floating text={notice} />}
@@ -72,6 +78,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
       <DrawChat
         chat={chat}
         comments={comments}
+        marks={marks}
         title={title}
         setOpen={chat_open_set}
         onOpenCanvas={() => {
@@ -132,18 +139,21 @@ function use_comment_port(comments: CommentStore, talk: Talk) {
 function DrawChat({
   chat,
   comments,
+  marks,
   title,
   setOpen,
   onOpenCanvas,
 }: {
   chat: Parameters<typeof use_board_chat>[0]
   comments: CommentStore
+  marks: AgentMarks
   title: string
   setOpen: (open: boolean) => void
   onOpenCanvas: () => void
 }) {
   const talk = use_board_chat(chat)
   use_comment_port(comments, talk)
+  useEffect(() => marks.read(talk.chat.items, talk.chat.messages), [marks, talk.chat])
   useLayoutEffect(() => {
     if (!chat.editor || !chat.viewing) return
 
