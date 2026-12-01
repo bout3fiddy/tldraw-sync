@@ -133,6 +133,9 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     },
     websocket: {
       maxPayloadLength: sync_message_size_bytes_max,
+
+      // One compressor for all sockets, reset after each message: no memory held per socket.
+      perMessageDeflate: { compress: 'shared', decompress: 'shared' },
       open: (socket) =>
         guard(
           () => {
@@ -187,11 +190,38 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
   if (!accepted) socket.close(1013, 'The board has too many connections.')
 }
 
-// Bun's socket already has the three members the sync room uses: readyState, send, close.
-function socket_minimal(socket: Socket): WebSocketMinimal {
+// A board's opening message carries every record it holds: megabytes of JSON for a large board,
+// and a tenth of that deflated. Send what is large compressed, to a page that can read it. A pen
+// stroke's small patches go as they are, so no stroke waits on a compressor.
+export const compress_from_chars = 16 * 1024
+
+const sockets_minimal = new WeakMap<object, WebSocketMinimal>()
+
+type SocketSends = {
+  readonly readyState: number
+  send(data: string, compress?: boolean): unknown
+  close(code?: number, reason?: string): void
+}
+
+// The three members the sync room uses. The room knows a connection by this object, so each
+// socket has one.
+export function socket_minimal(socket: SocketSends): WebSocketMinimal {
   assert(typeof socket.readyState === 'number', 'the socket reports its state')
   assert(typeof socket.send === 'function', 'the socket can send')
-  return socket as unknown as WebSocketMinimal
+  let minimal = sockets_minimal.get(socket)
+
+  if (minimal === undefined) {
+    minimal = {
+      get readyState() {
+        return socket.readyState
+      },
+      send: (data: string) => void socket.send(data, data.length >= compress_from_chars),
+      close: (code?: number, reason?: string) => socket.close(code, reason),
+    }
+    sockets_minimal.set(socket, minimal)
+  }
+
+  return minimal
 }
 
 function guard_create(on_fatal: (error: AssertionError) => void) {
