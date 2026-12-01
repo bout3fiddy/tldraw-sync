@@ -1,12 +1,16 @@
 // Both screens show the same native scene; only visibility and camera are local.
 import { cloneElement, useMemo, type ReactNode } from 'react'
 import {
+  defaultShapeUtils,
   DrawShapeUtil,
+  ShapeUtil,
   Tldraw,
   type Editor,
   type TLComponents,
   type TLGridProps,
+  type TLAnyShapeUtilConstructor,
   type TLDrawShape,
+  type TLShape,
   type TLStore,
 } from 'tldraw'
 import { dot_gap_px, dot_radius_px } from './dot_grid'
@@ -88,5 +92,23 @@ class SurfaceDraw extends DrawShapeUtil {
 }
 
 const writing_layer = { willChange: 'transform' }
-const surface_shapes = [SurfaceDraw]
+// The pinned SDK decides what is off screen by measuring every shape on the page, and a text
+// shape is measured by laying its words out in the document. A shape this view hides is never
+// drawn, hit or selected, so it is left out of that question unmeasured: a board opens, and a
+// tab changes, at the cost of what it shows, not of everything it holds.
+function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: Util): Util {
+  const Stock = Base as unknown as typeof ShapeUtil<TLShape>
+
+  // @ts-expect-error A default shape util is concrete; only its declared type is abstract.
+  class Shown extends Stock {
+    override canCull(shape: TLShape) {
+      return !this.editor.isShapeHidden(shape) && super.canCull(shape)
+    }
+  }
+
+  return Shown as unknown as Util
+}
+
+const stock_shapes = defaultShapeUtils.filter((util) => util.type !== SurfaceDraw.type)
+const surface_shapes = [...stock_shapes, SurfaceDraw].map(unmeasured_while_hidden)
 const surface_components: TLComponents = { ...components_quiet, Grid: DotGrid }

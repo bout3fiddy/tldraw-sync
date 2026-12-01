@@ -19,11 +19,11 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { useValue, type Editor } from 'tldraw'
+import { atom, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { use_board_menu } from './board_menu'
-import { native_view_envelope } from './native_view_envelope'
+import { bounds_measure, native_view_envelope } from './native_view_envelope'
 import { icon_check_small, icon_step_back, icon_step_next } from './icons'
 import type { BoxModel as SceneEnvelope } from 'tldraw'
 
@@ -98,13 +98,17 @@ function SwitchInline({ editor, choice }: { editor: Editor; choice: SwitchChoice
   const measure = useRef<HTMLDivElement>(null)
   const { controls } = choice
   const envelope = useMemo(() => native_view_envelope(editor, controls), [editor, controls])
+  const measured = useMemo(() => atom('bounds measured', false), [editor])
+  useEffect(() => bounds_measure(editor, measured), [editor, measured])
 
   // Only an inline switch needs page geometry. A camera move projects the current bounds;
   // neither measuring the controls nor choosing a view rebuilds that drawing-wide envelope.
-  const seen = useValue('switch envelope', () => envelope_seen(editor, envelope.get()), [
-    editor,
-    envelope,
-  ])
+  // The switch has no place until the page has been measured, after the board is on screen.
+  const seen = useValue(
+    'switch envelope',
+    () => (measured.get() ? envelope_seen(editor, envelope.get()) : null),
+    [editor, envelope, measured],
+  )
   const room = switch_room(seen)
   const size = use_size(measure)
   const place = switch_place(seen, size)
