@@ -1163,6 +1163,28 @@ button {
   touch-action: manipulation;
 }
 
+/* While a name is being typed the names are a list, one to a line, standing on the field.
+   The one Enter takes is doubled from the inside. */
+.chat__agents[data-typing='true'] {
+  flex-direction: column;
+  gap: 0;
+  margin-bottom: -1px;
+  border: 1px solid var(--ink);
+  background: var(--sheet);
+}
+
+.chat__agents[data-typing='true'] .chat__agent {
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  font-size: 16px;
+}
+
+.chat__agents[data-typing='true'] .chat__agent[data-next='true'] {
+  background: var(--blotter);
+  box-shadow: inset 3px 0 0 var(--agent);
+}
+
 .chat__agent[aria-pressed='true'] {
   background: var(--agent);
   color: var(--sheet);

@@ -377,7 +377,8 @@ export class BoardRegistry {
   }
 
   private reconcile(board: Board) {
-    board.events.staffed(this.members(board.session))
+    const { session } = board
+    board.events.staffed(this.members(session), (member) => this.listening(session, member))
 
     if (!this.reconcile_needed.has(board.session)) return
 

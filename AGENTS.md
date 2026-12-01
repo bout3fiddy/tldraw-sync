@@ -23,8 +23,9 @@ invariants in executable tests. Don't add a design or status document by default
 - Every Send is one `sketch_notify` with an optional note, and publishes nothing by itself. A
   retired request kind is never queued, replayed or handed to a host. Revisions published in a
   retired format stay shown and restorable, and are never authored again.
-- A Send that opens with `@` and an agent's name is claimed by that agent alone, and waits for it.
-  Any other Send goes to the first agent free. A name no current agent holds addresses no one.
+- A Send that opens with `@` and an agent's name is that agent's alone and reaches it at once,
+  whatever it holds. Any other Send goes to an agent with nothing in hand, or to a busy one when
+  no other is listening free. A name no current agent holds addresses no one.
 - Anyone who can reach a board link can read and send chat on that board. The QR opens the same URL;
   it does not enroll a device. Chat access grants no host control. Keep linked control credentials
   private and on loopback. Persist changes before acknowledging. The app calls no model.

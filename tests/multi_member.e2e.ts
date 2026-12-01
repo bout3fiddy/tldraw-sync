@@ -105,7 +105,7 @@ test('Send needs no recipient; live listeners compete and only the winner can an
   })
 })
 
-test('a message that names an agent reaches that agent alone, and waits while it is busy', async ({
+test('a message that names an agent reaches that agent alone, at once, even while it is busy', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
@@ -125,6 +125,12 @@ test('a message that names an agent reaches that agent alone, and waits while it
       await expect(names).toHaveText(['@Agent', '@Second'])
 
       // Typed: the names narrow, Enter finishes the name, and the next Enter sends.
+      await field.fill('@')
+      await expect(names).toHaveText(['@Agent', '@Second'])
+      await expect(names.first()).toHaveAttribute('data-next', 'true')
+      const rows = [await names.nth(0).boundingBox(), await names.nth(1).boundingBox()]
+      expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 2)
+      await ipad.screenshot({ path: test.info().outputPath('list.png') })
       await field.fill('@se')
       await expect(names).toHaveText(['@Second'])
       await field.press('Enter')
@@ -140,21 +146,32 @@ test('a message that names an agent reaches that agent alone, and waits while it
       await field.press('Enter')
       await expect.poll(() => texts(1)).toEqual(['@Second first'])
 
-      // Second is busy with that one. More for it wait; the other agent is given none.
+      // Second is busy with that one. More for it reaches it at once, and the other agent
+      // is given none of it.
       expect(ack(1, readers[1]!.lines[0]!.id, 'received')).toBe('acknowledged')
       await chat_send(ipad, '@second while busy')
+      await expect.poll(() => texts(1)).toEqual(['@Second first', '@second while busy'])
+      expect(texts(0)).toEqual([])
+
+      // Words for nobody go to the agent with nothing in hand, not the busy one.
+      await chat_send(ipad, 'for whoever is free')
+      await expect.poll(() => texts(0)).toEqual(['for whoever is free'])
 
       // Chosen by its name: a press addresses the words already written.
       await field.fill('for the first agent')
       await names.filter({ hasText: '@Agent' }).click()
       await expect(field).toHaveValue('@Agent for the first agent')
       await field.press('Enter')
-      await expect.poll(() => texts(0)).toEqual(['@Agent for the first agent'])
-      expect(texts(1)).toEqual(['@Second first'])
+      const first = ['for whoever is free', '@Agent for the first agent']
+      await expect.poll(() => texts(0)).toEqual(first)
+
+      // Both are busy: words for nobody still reach one of them, once.
+      await chat_send(ipad, 'nobody is free')
+      const got = () => [0, 1].filter((i) => texts(i).includes('nobody is free'))
+      await expect.poll(() => got().length).toBe(1)
       const done = ['--message', 'Done']
       expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
-      await expect.poll(() => texts(1)).toEqual(['@Second first', '@second while busy'])
-      expect(texts(0)).toEqual(['@Agent for the first agent'])
+      expect(texts(1).slice(0, 2)).toEqual(['@Second first', '@second while busy'])
       expect(await answers(ipad, 'Done').evaluate(tint)).toBe(tints[1])
       await ipad.screenshot({ path: test.info().outputPath('colours.png') })
     } finally {

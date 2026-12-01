@@ -17,7 +17,9 @@ const stream_instructions = [
 const instructions = [
   'Substitute whole arguments and run without a shell. Select a board explicitly.',
   'Use join to add a participant. The first available consumer claims each question,',
-  'unless it opens with @ and a participant’s name: then only that one receives it. Join',
+  'unless it opens with @ and a participant’s name: then only that one receives it, at once.',
+  'Several requests can be open with you at a time: work on them together when you can, or in',
+  'order, and ACK each by its own id. Join',
   'under a name people will recognise. To work on several boards, join each and keep one',
   'stream per board; a board’s content stays on that board unless its people ask otherwise.',
   'Only for explicit takeover: review target, leave, displace and delivery counts.',

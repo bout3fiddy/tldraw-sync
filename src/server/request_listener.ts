@@ -99,7 +99,7 @@ export class RequestListener {
 
       const claim = this.registry.managed(this.session) ? this.member : undefined
 
-      if (!this.crops && room.board.events.eligible(claim?.id).some((e) => e.crop)) {
+      if (!this.crops && room.board.events.eligible(claim?.id, true).some((e) => e.crop)) {
         return this.stop(peer, 1002)
       }
 

@@ -111,11 +111,13 @@ export class BoardEvents {
   // The board's agents, as the registry last listed them. Nothing durable: a message is for
   // the agent it names only while an agent of that name is on the board.
   private staff: readonly BoardMember[] = []
+  private attending: (member: string) => boolean = () => false
 
-  staffed(members: readonly BoardMember[]) {
+  staffed(members: readonly BoardMember[], attending: (member: string) => boolean) {
     assert(members.length <= count_max, 'a roster is bounded')
     assert(members.every(member_valid), 'a roster lists members')
     this.staff = members
+    this.attending = attending
   }
 
   // Whether this agent may take the request: it names no agent of the board, or names this one.
@@ -259,26 +261,38 @@ export class BoardEvents {
     return pending
   }
 
-  // Managed consumers may hold one new question at a time. Older single-agent journals can
-  // have several exposed receipts; finish those first, without giving them to another member.
-  eligible(member?: string): BoardEvent[] {
+  // What a member holds, then what it may newly take. A request that names it is its own at
+  // once, however much it holds. One that names nobody goes to a member with nothing in hand;
+  // a busy member takes it only while it listens and no other member is listening with
+  // nothing in hand, so work spreads while there is a choice and never waits on a member
+  // that is not there. A poll says nothing of who else is there: a busy one takes its own.
+  eligible(member?: string, listening = false): BoardEvent[] {
     if (member === undefined) {
       return this.outstanding().filter((e) => e.unpolled || lane(e) === 'initial')
     }
 
     const held = this.outstanding(member)
 
-    if (held.length) {
-      assert(
-        held.every((e) => !e.unpolled),
-        'busy members can only reconcile exposed work',
-      )
-      return held
+    assert(
+      held.every((e) => !e.unpolled),
+      'what a member holds has been shown to it',
+    )
+    const idle = (m: BoardMember) => this.attending(m.id) && this.outstanding(m.id).length === 0
+    const spare = this.staff.some((m) => m.id !== member && idle(m))
+    const labels = this.staff.map((m) => m.label)
+    const taken: BoardEvent[] = []
+
+    for (const event of this.events) {
+      if (!event.unpolled || terminal(event.state) || !this.open_to(event, member)) continue
+
+      const named = addressed_to(event.text, labels) !== null
+      const unburdened = held.length + taken.length === 0
+
+      if (named || unburdened || (listening && !spare)) taken.push(event)
     }
 
-    const free = (e: BoardEvent) => e.unpolled && !terminal(e.state) && this.open_to(e, member)
-    const next = this.events.find(free)
-    return next ? [next] : []
+    assert(taken.length <= events_count_max, 'what is taken fits the queue')
+    return [...held, ...taken]
   }
 
   handoff() {
@@ -353,8 +367,6 @@ export class BoardEvents {
 
     const fresh = new Set(this.eligible(claim?.id).filter((e) => e.unpolled))
 
-    assert(!claim || fresh.size <= 1, 'one ready shared consumer claims at most one question')
-
     if (fresh.size) {
       this.commit(this.events.map((event) => (fresh.has(event) ? expose(event, claim) : event)))
     }
@@ -376,7 +388,7 @@ export class BoardEvents {
   stream_next(seen: Set<string>, claim?: BoardMember): BoardEvent | null {
     const member = claim?.id ?? 'initial'
     assert(seen.size <= events_count_max, 'per-connection delivery memory fits the queue')
-    const pending = this.eligible(claim?.id)
+    const pending = this.eligible(claim?.id, true)
 
     for (const id of seen) {
       if (!pending.some((event) => event.id === id)) seen.delete(id)

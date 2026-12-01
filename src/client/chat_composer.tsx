@@ -90,7 +90,8 @@ export function ChatComposer(props: ChatProps) {
 }
 
 // The board's agents, when there is more than one. A message goes to whichever is free
-// unless one is chosen here, or named by typing @: the names narrow as it is typed.
+// unless one is chosen here, or named by typing @: then the names open as a list over the
+// field, narrowed to what is typed, and Enter takes the one marked.
 function Agents({ chat, composer, matches }: ChatProps & { matches: readonly string[] }) {
   const named = addressed_to(composer.text, chat.agents)
   const offered = matches.length > 0 ? matches : chat.agents
@@ -99,13 +100,19 @@ function Agents({ chat, composer, matches }: ChatProps & { matches: readonly str
     document.getElementById(composer_field_id)?.focus()
   }
   return (
-    <div className="chat__agents" role="group" aria-label="Send to">
-      {offered.map((name) => (
+    <div
+      className="chat__agents"
+      role="group"
+      aria-label="Send to"
+      data-typing={matches.length > 0}
+    >
+      {offered.map((name, index) => (
         <button
           key={name}
           type="button"
           className="chat__agent"
           aria-pressed={name === named}
+          data-next={matches.length > 0 && index === 0}
           disabled={composer.busy}
           style={agent_tint(name, chat.agents)}
           onClick={() => choose(name)}
