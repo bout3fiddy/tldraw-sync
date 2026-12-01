@@ -1,5 +1,6 @@
 import { DrawShapeTool, EraserTool, StateNode, type TLPointerEventInfo } from 'tldraw'
 import { assert } from '../shared/assert'
+import { contacts_listen } from './contacts'
 
 // A selection survives picking the pen or eraser back up. Only a blank Pencil press with
 // an existing selection is ambiguous. All other presses take the SDK's ordinary path.
@@ -33,22 +34,26 @@ class BlankPress extends StateNode {
   static override id = 'blank_press'
   private down!: TLPointerEventInfo
 
+  private unlisten: (() => void) | null = null
+
+  // A press whose lift never comes is ended by the page's one list of contacts: a cancel, a
+  // lost capture, a hidden page, or a new first Pencil contact that proves the lift was lost.
   override onEnter(info: TLPointerEventInfo) {
     this.down = info
-    window.addEventListener('pointercancel', this.cancel_pointer, true)
-    window.addEventListener('blur', this.cancel_press)
+    this.release()
+    this.unlisten = contacts_listen({
+      ended: (ending) => {
+        if (ending.contact.id === this.down.pointerId && ending.reason !== 'up') {
+          this.parent.transition('idle')
+        }
+      },
+    })
     this.editor.disposables.add(this.release)
   }
 
-  private cancel_pointer = (event: PointerEvent) => {
-    if (event.pointerId === this.down.pointerId) this.cancel_press()
-  }
-
-  private cancel_press = () => this.parent.transition('idle')
-
   private release = () => {
-    window.removeEventListener('pointercancel', this.cancel_pointer, true)
-    window.removeEventListener('blur', this.cancel_press)
+    this.unlisten?.()
+    this.unlisten = null
     this.editor.disposables.delete(this.release)
   }
 

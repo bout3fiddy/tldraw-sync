@@ -37,11 +37,10 @@ import {
   views_controls_read,
   type ViewInEffect,
 } from './native_views'
+import { contacts_listen, type Contact } from './contacts'
 import { SwitchPlaced, type SwitchChoice } from './view_switch'
 
 // A press that moves further than this, or lasts longer, is a drag or a hold, not a tap.
-const tap_slop_px = 8
-const tap_duration_ms_max = 500
 const hit_margin_px = 10
 
 export class NativeViewChoice {
@@ -157,108 +156,52 @@ function use_hidden_released(editor: Editor): void {
   )
 }
 
-type Press = { id: number; x: number; y: number; at_ms: number }
-
-// Taps that no tool takes, told apart from drags and pinches, answered as they lift.
+// Taps that no tool takes, answered as they lift. Which contacts are down, and whether one was
+// a tap or a drag, a pinch or a lost lift, is the page's one list to say (`contacts.ts`).
 function use_taps(editor: Editor, choice: NativeViewChoice): void {
   useEffect(() => {
     const container = editor.getContainer()
 
-    const pressed = new Map<number, string>()
-    let press: Press | null = null
+    // The contact that may yet be a tap here, by its serial: never a pointer id, which the
+    // browser reuses for the next contact.
+    let candidate: number | null = null
 
-    const down = (event: PointerEvent) => {
-      const count = contact_down(pressed, event)
-      press = tap_possible(editor, choice, event, count)
-        ? { id: event.pointerId, x: event.clientX, y: event.clientY, at_ms: event.timeStamp }
-        : null
-    }
-    const move = (event: PointerEvent) => {
-      if (press === null || press.id !== event.pointerId) return
-
-      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > tap_slop_px) press = null
-    }
-    const up = (event: PointerEvent) => {
-      pressed.delete(event.pointerId)
-      move(event)
-
-      if (press === null || press.id !== event.pointerId) return
-
-      const elapsed_ms = event.timeStamp - press.at_ms
-      press = null
-
-      if (elapsed_ms > tap_duration_ms_max) return
-
-      if (!(event.target instanceof Node) || !container.contains(event.target)) return
-
-      const tap = tap_find(editor, choice, { x: event.clientX, y: event.clientY })
-
-      if (tap !== null) choice.choose(editor, tap.control, tap.value)
-    }
-    const cancel = (event: PointerEvent) => {
-      pressed.delete(event.pointerId)
-
-      if (press?.id === event.pointerId) press = null
-    }
-    const reset = () => {
-      pressed.clear()
-      press = null
-    }
-    const events = new AbortController()
-    const options = { capture: true, signal: events.signal }
-    window.addEventListener('pointerdown', down, options)
-    window.addEventListener('pointermove', move, options)
-    window.addEventListener('pointerup', up, options)
-    window.addEventListener('pointercancel', cancel, options)
-    window.addEventListener(
-      'lostpointercapture',
-      (event) => {
-
-        // Capture can transfer while still down (including when the canvas takes the Pencil).
-        if (event.buttons === 0) cancel(event)
+    return contacts_listen({
+      began: (contact) => {
+        candidate = tap_possible(editor, choice, contact) ? contact.serial : null
       },
-      options,
-    )
-    window.addEventListener('blur', reset, { signal: events.signal })
-    window.addEventListener('pagehide', reset, options)
-    document.addEventListener('visibilitychange', reset, options)
-    return () => events.abort()
+      ended: (ending) => {
+        if (ending.contact.serial !== candidate) return
+
+        candidate = null
+
+        if (!ending.tap) return
+
+        if (!(ending.target instanceof Node) || !container.contains(ending.target)) return
+
+        const tap = tap_find(editor, choice, { x: ending.x, y: ending.y })
+
+        if (tap !== null) choice.choose(editor, tap.control, tap.value)
+      },
+    })
   }, [editor, choice])
-}
-
-// A new primary begins a fresh set of contacts of its type, even if the preceding gesture
-// lost its terminal event. Contacts of another type (such as a resting Pencil) may be live.
-function contact_down(pressed: Map<number, string>, event: PointerEvent): number {
-  if (event.isPrimary) {
-    for (const [id, type] of pressed) {
-      if (type === event.pointerType) pressed.delete(id)
-    }
-  }
-
-  pressed.set(event.pointerId, event.pointerType)
-  return pressed.size
 }
 
 // A press no tool takes: the stage's hand, or anything but the Pencil while the Pencil holds
 // the tools. One press at a time, on the canvas itself, of a drawing with views.
-function tap_possible(
-  editor: Editor,
-  choice: NativeViewChoice,
-  event: PointerEvent,
-  pressed_count: number,
-): boolean {
-  if (!event.isPrimary || pressed_count !== 1 || event.button !== 0) return false
+function tap_possible(editor: Editor, choice: NativeViewChoice, contact: Contact): boolean {
+  if (!contact.primary || !contact.alone || contact.button !== 0) return false
 
   if (choice.effect(editor) === null) return false
 
-  const target = event.target
+  const target = contact.target
 
   if (!(target instanceof Element) || !editor.getContainer().contains(target)) return false
 
   if (target.closest('.tl-canvas') === null) return false
 
   const hand = editor.getCurrentToolId() === 'hand'
-  const beside_pen = editor.getInstanceState().isPenMode && event.pointerType !== 'pen'
+  const beside_pen = editor.getInstanceState().isPenMode && contact.type !== 'pen'
   return hand || beside_pen
 }
 
