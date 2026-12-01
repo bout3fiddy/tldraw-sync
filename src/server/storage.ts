@@ -58,8 +58,9 @@ const registry_size_bytes_max = 128 * 1024
 const header_size_bytes_max = 256
 const payload_size_bytes_max = 1024 * 1024 * 1024
 
-// 64 requests with notes, selections and replies (4 MiB), plus 64 standalone replies (2 MiB).
-export const event_journal_bytes_max = 6 * 1024 * 1024
+// 64 requests with notes, selections and replies (4 MiB), plus 64 standalone replies (2 MiB),
+// plus the pictures still waiting for an agent (3 MiB: `crop_log_max`).
+export const event_journal_bytes_max = 9 * 1024 * 1024
 
 const file_size_limits: Partial<Record<FileName, number>> = {
   'events.state': event_journal_bytes_max,

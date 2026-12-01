@@ -365,16 +365,19 @@ async function composer_send(flight: Flight) {
     throw error
   }
 
+  // The request holds the picture from here on: a device keeps one copy of it, not two.
+  const sending = { ...current, crop: undefined, pending: request }
+
   // Strict: a request that cannot be saved cannot be retried, so it is not sent.
   try {
-    draft_save(session, stores, { ...current, pending: request })
+    draft_save(session, stores, sending)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
     return flight.refusal_set('This device cannot save the message. Nothing was sent.')
   }
 
-  flight.keep({ ...current, pending: request })
+  flight.keep(sending)
   await composer_fly(flight, request, true)
 }
 

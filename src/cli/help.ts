@@ -118,7 +118,8 @@ Create an empty native board. Without --name it is untitled until a person names
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
   'whiteboard-crop': `Usage: tldraw-sync whiteboard-crop --binding <file> --event <id> --out <png>
 After poll or listen delivers crop metadata, download before the terminal ACK. Use a new private
-file; compare its sha256 with crop.sha256. A crop grants no scene read or edit. Never use fetch
+file; compare its sha256 with crop.sha256. The PNG is a crop of the canvas or a picture the person
+attached, such as a screenshot. Either grants no scene read or edit. Never use fetch
 as a fallback. Pixels expire on completion or interruption; on replay reuse your saved result.`,
   'whiteboard-wake': `Usage:
        tldraw-sync whiteboard-wake enable --binding <file> --receiver <name>

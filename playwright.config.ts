@@ -1,5 +1,5 @@
-// Browser journeys against the real board, with the pinned Playwright and a host-installed
-// Chromium (`bun run test:browser` builds first). Each spec starts and restarts its own board on
+// Browser journeys against the real board, with the pinned Playwright and host-installed
+// Chromium and WebKit (`bun run test:browser` builds first). Each spec starts and restarts its own board on
 // a temporary data directory, so there is no shared web server here. The diagram journey saves
 // its screenshots with the test results, for review of the rendered layout.
 //
@@ -7,6 +7,8 @@
 // them.
 
 import { defineConfig } from '@playwright/test'
+
+const webkit_journeys = ['**/picture.e2e.ts', '**/webkit_board.e2e.ts']
 
 export default defineConfig({
   testDir: 'tests',
@@ -17,8 +19,12 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: [['list']],
-  use: {
-    browserName: 'chromium',
-    trace: 'retain-on-failure',
-  },
+  use: { trace: 'retain-on-failure' },
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+
+    // The iPad runs WebKit, whose canvas encoder, picker and clipboard are its own. The
+    // journeys that never need Chromium's pen input also run there.
+    { name: 'webkit', use: { browserName: 'webkit' }, testMatch: webkit_journeys },
+  ],
 })

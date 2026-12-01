@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto'
 import { crc32, inflateSync } from 'node:zlib'
 import { assert } from '../shared/assert'
-import { crop_bytes_max, crop_draft_valid, type CropRef } from '../shared/chat_crop'
+import {
+  crop_base64_max,
+  crop_bytes_max,
+  crop_draft_valid,
+  type CropRef,
+} from '../shared/chat_crop'
 import { event_state_terminal, type BoardEvent } from '../shared/whiteboard'
 import { StorageError } from './storage'
 
@@ -75,8 +80,9 @@ export function crop_decode(value: unknown, session: string) {
 
 export type CropImages = ReadonlyMap<string, string>
 
-// Under the existing 6 MiB journal ceiling, reserve 5 MiB for all notes, records and ACKs.
-export const crop_log_max = 1024 * 1024
+// Three pictures at their largest may wait for an agent at once. The journal's ceiling
+// (`event_journal_bytes_max`) keeps 6 MiB for all notes, records and ACKs beside them.
+export const crop_log_max = 3 * crop_base64_max
 export const crop_log_size = (images: CropImages) =>
   Array.from(images.values()).reduce((total, png) => total + png.length, 0)
 

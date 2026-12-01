@@ -258,7 +258,9 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await expect(stage.locator('.chat__standing')).toHaveCount(0)
   await expect(answers(stage, 'Tidied: three boxes')).toBeVisible()
   await expect(mine(stage, 'Is the gateway the slow part?')).toBeVisible()
-  await expect(selection_button(stage)).toHaveCount(0)
+
+  // The Mac only watches the canvas: it attaches a picture, and never a selection or a crop.
+  await expect(selection_button(stage)).toHaveAccessibleName('Add attachment')
   const edge = stage.getByRole('separator', { name: 'Chat width' })
   await expect(edge).toHaveAttribute('aria-valuenow', '440')
   await chat_send(stage, 'From the Mac: and the retry?')

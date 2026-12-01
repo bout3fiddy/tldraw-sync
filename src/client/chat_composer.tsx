@@ -1,8 +1,9 @@
 // A single attachment slot stays beside the field, never over its text.
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
-import type { KeyboardEvent } from 'react'
-import { ChatAttachment } from './chat_attachment'
+import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
+import { picture_among } from './picture_attach'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
 import { icon_send } from './icons'
@@ -20,6 +21,8 @@ const lost_text = {
 export function ChatComposer(props: ChatProps) {
   const { composer, composer_props, role } = props
   const ready = composer_ready(composer, composer_props)
+  const attachment = use_attachment(props)
+  const drop = use_picture_drop(attachment)
   const caption = caption_text(props)
   const send_key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation()
@@ -45,27 +48,13 @@ export function ChatComposer(props: ChatProps) {
           className="chat__composer"
           data-sketch={!!composer.selection}
           data-ready={ready}
+          data-dropping={drop.over}
           onKeyDown={(event) => event.stopPropagation()}
+          {...drop.events}
         >
           <div className="chat__plate">
-            <ChatAttachment {...props} />
-            <span className="chat__field-box">
-              <span className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
-              <textarea
-                id={composer_field_id}
-                className="chat__field"
-                aria-label="Message to agent"
-                autoComplete="off"
-                aria-describedby={caption ? caption_id : undefined}
-                placeholder={field_hint(props)}
-                rows={1}
-                value={composer.text}
-                readOnly={composer.busy}
-                disabled={!composer_props.linked || !composer.readable}
-                onChange={(event) => composer.change(event.target.value)}
-                onKeyDown={send_key}
-              />
-            </span>
+            <ChatAttachment {...props} attachment={attachment} />
+            <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
             <button
               type="button"
               className="chat__send"
@@ -85,6 +74,70 @@ export function ChatComposer(props: ChatProps) {
       </div>
     </div>
   )
+}
+
+type FieldProps = ChatProps & {
+  captioned: boolean
+  onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void
+  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
+}
+
+// The mirror behind the field gives it the height of its words.
+function Field(props: FieldProps) {
+  const { composer, composer_props, captioned, onPaste, onKeyDown } = props
+  return (
+    <span className="chat__field-box">
+      <span className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
+      <textarea
+        id={composer_field_id}
+        className="chat__field"
+        aria-label="Message to agent"
+        autoComplete="off"
+        aria-describedby={captioned ? caption_id : undefined}
+        placeholder={field_hint(props)}
+        rows={1}
+        value={composer.text}
+        readOnly={composer.busy}
+        disabled={!composer_props.linked || !composer.readable}
+        onChange={(event) => composer.change(event.target.value)}
+        onPaste={onPaste}
+        onKeyDown={onKeyDown}
+      />
+    </span>
+  )
+}
+
+// A picture pasted into the field or dropped on the composer is attached, as one chosen from
+// the menu is. Words pasted are words: only a clipboard that holds an image is taken.
+function use_picture_drop(attachment: Attachment) {
+  const [over, over_set] = useState(false)
+  const carries_file = (event: DragEvent) => event.dataTransfer.types.includes('Files')
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const picked = picture_among(event.clipboardData.files)
+
+    if (picked === null) return
+
+    event.preventDefault()
+    void attachment.chosen(picked)
+  }
+  const events = {
+    onDragOver: (event: DragEvent) => {
+      if (!carries_file(event) || attachment.blocked) return
+
+      event.preventDefault()
+      over_set(true)
+    },
+    onDragLeave: () => over_set(false),
+    onDrop: (event: DragEvent) => {
+      over_set(false)
+
+      if (!carries_file(event)) return
+
+      event.preventDefault()
+      void attachment.chosen(picture_among(event.dataTransfer.files))
+    },
+  }
+  return { over, paste, events }
 }
 
 function field_hint({ title, linked, composer, online }: ChatProps): string {

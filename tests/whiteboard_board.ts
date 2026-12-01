@@ -373,7 +373,16 @@ export async function scan(stage: Page) {
   await expect(stage.locator('.guide__address')).toHaveCount(0)
   await pair.press('Enter')
   await expect(qr).toBeVisible()
-  const { data, width, height } = await pixels_read(stage, action_ms)
+
+  // Only the code itself is read: in the whole screen WebKit's dotted paper can pass for one.
+  const box = (await qr.boundingBox())!
+  const clip = {
+    x: Math.floor(box.x),
+    y: Math.floor(box.y),
+    width: Math.ceil(box.width),
+    height: Math.ceil(box.height),
+  }
+  const { data, width, height } = await pixels_read(stage, action_ms, clip)
   const decoded = jsQR(
     new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
     width,

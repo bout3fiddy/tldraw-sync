@@ -5,13 +5,18 @@ import { useValue } from 'tldraw'
 import { Paperclip } from '@phosphor-icons/react/dist/csr/Paperclip'
 import { Crop } from '@phosphor-icons/react/dist/csr/Crop'
 import { Selection } from '@phosphor-icons/react/dist/csr/Selection'
+import { Image } from '@phosphor-icons/react/dist/csr/Image'
+import { picture_among, picture_draft, PictureError } from './picture_attach'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
 import { selection_capture } from './chat_delivery'
 import { icon_delete } from './icons'
 import type { ChatProps } from './chat_pane'
 
-function use_attachment({ composer, composer_props }: ChatProps) {
+export type Attachment = ReturnType<typeof use_attachment>
+
+export function use_attachment(props: ChatProps) {
+  const { composer, composer_props } = props
   const { editor, session } = composer_props
   const [panel, show] = useState<'menu' | 'inspect' | 'crop' | null>(null)
   const [error, fail] = useState('')
@@ -21,14 +26,7 @@ function use_attachment({ composer, composer_props }: ChatProps) {
   const count = useValue('attachable shapes', () => editor?.getSelectedShapeIds().length ?? 0, [
     editor,
   ])
-  const { selection, crop } = composer
-  const attached = !!selection || !!crop
-  const picture = crop ? `data:image/png;base64,${crop.png}` : composer.preview
-  const label = crop
-    ? `Picture of the canvas · ${crop.width} × ${crop.height}`
-    : `${selection?.ids.length ?? count} selected ${
-        (selection?.ids.length ?? count) === 1 ? 'shape' : 'shapes'
-      }`
+  const { attached, picture, label } = attached_read(composer, count)
   const close = () => {
     ticket.current++
     show(null)
@@ -64,34 +62,93 @@ function use_attachment({ composer, composer_props }: ChatProps) {
     }
   }
 
+  const refuse = (message: string) => {
+    fail(message)
+    show('menu')
+  }
+  const picking = use_picture(props, ticket, { fail, finish, refuse })
   const toggle = () => {
     if (panel) return finish()
 
     editing.current = document.activeElement?.id === 'chat-field'
+
+    // The Mac's screen only watches the canvas: a picture is all it has to attach.
+    if (!attached && props.role !== 'draw') return picking.pick()
+
     show(attached ? 'inspect' : 'menu')
   }
-  return { panel, root, show, finish, attached, label, toggle, picture, count, select, error }
+  const state = { panel, root, show, finish, attached, label, toggle, picture, count }
+  return { ...state, select, error, ...picking }
 }
 
-export function ChatAttachment(props: ChatProps) {
-  const { composer, composer_props, role } = props
-  const { editor, session } = composer_props
-  const { root, panel, show, finish, attached, label, toggle, picture, count, select, error } =
-    use_attachment(props)
+// What is attached, as the button shows and names it.
+function attached_read(composer: ChatProps['composer'], count: number) {
+  const { selection } = composer
 
-  if (role !== 'draw' && !attached) return null
+  // While a message is being sent its picture is the request's, and still shown here.
+  const crop = composer.crop ?? composer.pending?.crop
+  const shapes = selection?.ids.length ?? count
+  const picture = crop ? `data:image/png;base64,${crop.png}` : composer.preview
+  const label = crop
+    ? `Picture · ${crop.width} × ${crop.height}`
+    : `${shapes} selected ${shapes === 1 ? 'shape' : 'shapes'}`
+  return { attached: !!selection || !!crop, picture, label }
+}
+
+// A picture from this device: a screenshot, a photo, a file. The system's own picker opens,
+// and what it returns is fitted and attached; the menu opens to say why if it cannot be.
+function use_picture(
+  { composer, composer_props }: ChatProps,
+  ticket: React.MutableRefObject<number>,
+  panel: { fail: (text: string) => void; finish: () => void; refuse: (text: string) => void },
+) {
+  const file = useRef<HTMLInputElement>(null)
+  const [preparing, prepare] = useState(false)
+  const blocked =
+    !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
+  const chosen = async (picked: File | null) => {
+    if (picked === null || blocked || preparing) return
+
+    const current = ++ticket.current
+    prepare(true)
+    panel.fail('')
+
+    try {
+      const draft = await picture_draft(picked, composer_props.session)
+
+      if (ticket.current !== current) return
+
+      composer.attach({ crop: draft })
+      panel.finish()
+    } catch (e) {
+      if (!(e instanceof PictureError)) throw e
+
+      if (ticket.current === current) panel.refuse(e.message)
+    } finally {
+      prepare(false)
+    }
+  }
+  const pick = () => file.current?.click()
+  return { file, pick, chosen, preparing, blocked }
+}
+
+export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
+  const { composer, composer_props, role, attachment } = props
+  const { editor, session } = composer_props
+  const { root, panel, show, finish, attached, label, toggle, picture, count, select } = attachment
+  const { error, file, pick, chosen, preparing, blocked } = attachment
 
   return (
     <div ref={root} className="attachment" onMouseDown={(e) => e.preventDefault()}>
+      <PictureInput file={file} chosen={chosen} />
       <button
         type="button"
         className="chat__add"
         aria-pressed={attached}
         aria-expanded={!!panel}
         aria-label={attached ? `Inspect attachment: ${label}` : 'Add attachment'}
-        disabled={
-          !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
-        }
+        aria-busy={preparing}
+        disabled={blocked || preparing}
         aria-haspopup={attached ? 'dialog' : 'menu'}
         onClick={toggle}
       >
@@ -105,27 +162,24 @@ export function ChatAttachment(props: ChatProps) {
       </button>
       {panel === 'menu' && (
         <Choices
+          canvas={role === 'draw'}
           count={count}
           label={label}
           select={select}
           error={error}
           crop={() => show('crop')}
+          picture={pick}
         />
       )}
       {panel === 'inspect' && (
-        <div className="attachment__inspect" role="dialog" aria-label="Attachment">
-          {picture && <img src={picture} alt="Attachment preview" />}
-          <span>{label}</span>
-          <button
-            aria-label="Remove attachment"
-            onClick={() => {
-              composer.attach({})
-              finish()
-            }}
-          >
-            {icon_delete} Remove
-          </button>
-        </div>
+        <Inspect
+          picture={picture}
+          label={label}
+          remove={() => {
+            composer.attach({})
+            finish()
+          }}
+        />
       )}
       {panel === 'crop' && editor && (
         <CropDialog
@@ -138,6 +192,41 @@ export function ChatAttachment(props: ChatProps) {
           }}
         />
       )}
+    </div>
+  )
+}
+
+type PictureInputProps = {
+  file: React.RefObject<HTMLInputElement>
+  chosen: (picked: File | null) => Promise<void>
+}
+
+function PictureInput({ file, chosen }: PictureInputProps) {
+  return (
+    <input
+      ref={file}
+      type="file"
+      accept="image/*"
+      className="attachment__file"
+      tabIndex={-1}
+      aria-label="Picture to attach"
+      onChange={(e) => {
+        const picked = picture_among(e.target.files)
+        e.target.value = ''
+        void chosen(picked)
+      }}
+    />
+  )
+}
+
+function Inspect(props: { picture: string | undefined; label: string; remove: () => void }) {
+  return (
+    <div className="attachment__inspect" role="dialog" aria-label="Attachment">
+      {props.picture && <img src={props.picture} alt="Attachment preview" />}
+      <span>{props.label}</span>
+      <button aria-label="Remove attachment" onClick={props.remove}>
+        {icon_delete} Remove
+      </button>
     </div>
   )
 }
@@ -173,27 +262,39 @@ function use_popover(
 }
 
 type ChoicesProps = {
+  canvas: boolean
   count: number
   label: string
   error: string
   select: () => void
   crop: () => void
+  picture: () => void
 }
 
-function Choices({ count, label, error, select, crop }: ChoicesProps) {
+function Choices({ canvas, count, label, error, select, crop, picture }: ChoicesProps) {
   return (
     <div className="attachment__menu" role="menu" aria-label="Attach">
-      <button role="menuitem" disabled={!count} onClick={select}>
-        <Selection weight="light" />
+      {canvas && (
+        <button role="menuitem" disabled={!count} onClick={select}>
+          <Selection weight="light" />
+          <span>
+            {count ? label : 'Select shapes'}
+            <small>Editable, as drawn</small>
+          </span>
+        </button>
+      )}
+      {canvas && (
+        <button role="menuitem" onClick={crop}>
+          <Crop weight="light" />
+          <span>
+            Crop an area<small>A picture of what you see</small>
+          </span>
+        </button>
+      )}
+      <button role="menuitem" onClick={picture}>
+        <Image weight="light" />
         <span>
-          {count ? label : 'Select shapes'}
-          <small>Editable, as drawn</small>
-        </span>
-      </button>
-      <button role="menuitem" onClick={crop}>
-        <Crop weight="light" />
-        <span>
-          Crop an area<small>A picture of what you see</small>
+          Add a picture<small>A screenshot or photo</small>
         </span>
       </button>
       {error && <span role="alert">{error}</span>}

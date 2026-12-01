@@ -4,6 +4,7 @@
 // shape content. Only an explicit Attach reads the records to pin the selection hash.
 
 import {
+  crop_base64_max,
   crop_draft_valid,
   crop_ref_valid,
   preview_valid,
@@ -82,7 +83,14 @@ export const draft_key = (session: string) =>
   `tldraw-sync.chat.${session}${page_generation ? `.${page_generation}` : ''}`
 const draft_key_legacy = (session: string) => `tldraw-sync.notify.${session}`
 
+// The words, a selection with its preview, and one picture: in the draft or, once it is being
+// sent, in the request, never both.
+const draft_stored_length_max = crop_base64_max + 256 * 1024
+
 const request_timeout_ms = 5000
+
+// A picture is up to a megabyte, and the Mac may be reached over a relayed tailnet.
+const picture_timeout_ms = 20_000
 
 // A chat is at most sixty-four requests, each with a note and an answer of 16 KiB.
 const chat_size_bytes_max = 4 * 1024 * 1024
@@ -117,7 +125,9 @@ export function draft_save(session: string, stores: DraftStores, draft: Draft): 
 }
 
 function draft_parse(raw: string, legacy: boolean, session: string): Draft {
-  if (raw.length > 768 * 1024) throw Error('This board’s saved draft exceeds its size limit.')
+  if (raw.length > draft_stored_length_max) {
+    throw Error('This board’s saved draft exceeds its size limit.')
+  }
 
   const draft = JSON.parse(raw) as Partial<Draft> & { pending?: Partial<Send> | null }
   const text = draft.text
@@ -280,11 +290,11 @@ export function send_prepare(
 }
 
 // The board's link is all a page needs: no request carries a credential.
-const fetch_options = () =>
+const fetch_options = (timeout_ms = request_timeout_ms) =>
   ({
     redirect: 'error',
     cache: 'no-store',
-    signal: AbortSignal.timeout(request_timeout_ms),
+    signal: AbortSignal.timeout(timeout_ms),
   }) as const
 
 export type Receipt = Pick<BoardEvent, 'id' | 'state' | 'created_at_ms' | 'sketch_hash'>
@@ -306,7 +316,7 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
   const action = send.crop ? 'event/crop' : 'event/v2'
   const response = await page_write(`${whiteboard_path}${action}${query}`, {
-    ...fetch_options(),
+    ...fetch_options(send.crop ? picture_timeout_ms : request_timeout_ms),
     method: 'POST',
     body: JSON.stringify(send),
     headers: { 'content-type': 'application/json' },

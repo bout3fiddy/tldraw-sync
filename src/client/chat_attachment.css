@@ -172,3 +172,17 @@
   color: white;
   border-radius: 3px;
 }
+
+/* The system's picker is opened from the menu. The input itself is never seen or focused. */
+.attachment__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat__composer[data-dropping='true'] .chat__plate {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

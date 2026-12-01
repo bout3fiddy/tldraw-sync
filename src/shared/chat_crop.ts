@@ -1,10 +1,12 @@
 import { png_size } from './png'
 import { board_id_pattern } from './board_session'
 
-// At one pixel per screen CSS pixel a normal iPad detail fits without a giant bitmap.
+// At one pixel per screen CSS pixel a normal iPad detail fits without a giant bitmap. The
+// bytes leave room for a whole iPad screenshot, fitted to these edges, with its text legible:
+// a picture the person attaches goes the same way as a crop of the canvas.
 export const crop_edge_max = 1536
 export const crop_pixels_max = 1024 * 1024
-export const crop_bytes_max = 192 * 1024
+export const crop_bytes_max = 768 * 1024
 export const crop_base64_max = Math.ceil(crop_bytes_max / 3) * 4
 export const crop_dimensions_valid = (width: number, height: number) =>
   [width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= crop_edge_max) &&

@@ -3,6 +3,7 @@ import { region_png } from './crop_render'
 import { crop_bytes_max, crop_dimensions_valid, png_header } from '../shared/chat_crop'
 import type { Selection } from '../shared/chat_selection'
 import { png_pixels_only } from '../shared/png'
+import { bytes_base64 } from './picture_attach'
 
 const page_shapes_max = 4096
 const crop_shapes_max = 128
@@ -118,13 +119,7 @@ function pixels_base64(base64: string): string {
 
   if (pixels === null) throw Error('Could not render this area. Choose it again.')
 
-  let binary = ''
-
-  for (let start = 0; start < pixels.length; start += 0x4000) {
-    binary += String.fromCharCode(...pixels.subarray(start, start + 0x4000))
-  }
-
-  return btoa(binary)
+  return bytes_base64(pixels)
 }
 
 export async function capture_crop(editor: Editor, session: string, screen: Box) {

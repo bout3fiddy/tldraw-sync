@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
+import { crop_bytes_max } from '../shared/chat_crop'
 import { png_pixels_only } from '../shared/png'
 import { request_frame, request_line } from '../shared/request_stream'
 import { BoardRegistry } from './board_registry'
@@ -233,7 +234,8 @@ test('damaged or missing pixels stop recovery without a words-only replay', asyn
 
 test('crop byte quota rejects before commit and terminal cleanup returns capacity', async () => {
   const { body, visit, events, session, registry, disk } = setup()
-  const crop = { width: 250, height: 250, png: fixture_png(250, 17), session }
+  // Noise, so each picture is close to the most its bytes may be: three fill the quota.
+  const crop = { width: 500, height: 500, png: fixture_png(500, 17), session }
   const post = (i: number) =>
     visit('event/crop', {
       ...body,
@@ -242,16 +244,18 @@ test('crop byte quota rejects before commit and terminal cleanup returns capacit
     })
   const ids = []
 
-  for (let i = 0; i < 4; i++) ids.push((await (await post(i)).json()).id)
+  for (let i = 0; i < 3; i++) ids.push((await (await post(i)).json()).id)
 
   const original = disk.read('events.state')!
-  expect((await post(4)).status).toBe(409)
+  expect((await post(3)).status).toBe(409)
   expect(Buffer.compare(original, disk.read('events.state')!)).toBe(0)
   expect(events.stream_next(new Set())?.id).toBe(ids[0])
   events.ack(ids[0], 'received')
   events.ack(ids[0], 'updated')
-  expect((await post(4)).ok).toBe(true)
-  expect(crop_decode({ ...crop, png: fixture_png(260, 1) }, session)).toBeNull()
+  expect((await post(3)).ok).toBe(true)
+  const over = { session, width: 520, height: 520, png: fixture_png(520, 1) }
+  expect(Buffer.from(over.png, 'base64').length).toBeGreaterThan(crop_bytes_max)
+  expect(crop_decode(over, session)).toBeNull()
   registry.close()
 })
 
