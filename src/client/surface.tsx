@@ -1,5 +1,5 @@
 // Both screens show the same native scene; only visibility and camera are local.
-import { cloneElement, useMemo, type ReactNode } from 'react'
+import { cloneElement, useMemo, type MouseEvent, type ReactNode } from 'react'
 import {
   defaultShapeUtils,
   DrawShapeUtil,
@@ -35,7 +35,7 @@ export function Surface({
   children,
 }: SurfaceProps) {
   return (
-    <section className="surface" aria-label="Canvas">
+    <section className="surface" aria-label="Canvas" onContextMenu={menu_refuse}>
       <Tldraw
         store={store}
         shapeUtils={surface_shapes}
@@ -111,4 +111,16 @@ function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: U
 
 const stock_shapes = defaultShapeUtils.filter((util) => util.type !== SurfaceDraw.type)
 const surface_shapes = [...stock_shapes, SurfaceDraw].map(unmeasured_while_hidden)
-const surface_components: TLComponents = { ...components_quiet, Grid: DotGrid }
+
+// tldraw wraps its canvas in a context menu even with its interface hidden, and a touch held
+// still opens it: a resting or lingering finger put a menu over the drawing. The board has no
+// use for one, so the canvas is mounted bare, and the browser's own menu is refused there too.
+const surface_components: TLComponents = {
+  ...components_quiet,
+  Grid: DotGrid,
+  ContextMenu: null,
+}
+
+function menu_refuse(event: MouseEvent<HTMLElement>): void {
+  event.preventDefault()
+}
