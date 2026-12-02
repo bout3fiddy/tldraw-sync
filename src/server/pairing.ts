@@ -44,8 +44,15 @@ export function pairing_option(host: string, port: number, page: string): Pairin
   return option
 }
 
+// The same board at an https address this Mac fronts it with.
+export function pairing_secure(origin: string, page: string): Pairing {
+  assert(/^https:\/\/[a-z0-9.-]+$/.test(origin), 'a secure origin is a bare https host')
+  assert(page.startsWith('/s/'), 'a stage QR leads to one specific board')
+  return pairing_encode(`${origin}${page}`)
+}
+
 function pairing_encode(url: string): Pairing {
-  assert(url.startsWith('http://'), 'a pairing is a plain-HTTP address')
+  assert(/^https?:\/\//.test(url), 'a pairing is a web address')
   const code = qrcode(0, 'M')
   code.addData(url)
   code.make()

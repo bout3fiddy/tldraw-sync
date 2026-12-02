@@ -20,7 +20,10 @@ const mac_clients = [
   '/usr/local/bin/tailscale',
 ] as const
 
-function mac_status(): Promise<string | null> {
+const status_args = ['status', '--json', '--peers=false']
+const serve_args = ['serve', 'status', '--json']
+
+function mac_asked(args: readonly string[]): Promise<string | null> {
   if (process.platform === 'darwin') {
     for (const file of mac_clients) {
       try {
@@ -29,21 +32,26 @@ function mac_status(): Promise<string | null> {
         continue
       }
 
-      return tailnet_status(file)
+      return tailnet_status(file, args)
     }
   }
 
   return Promise.resolve(null)
 }
 
-export function tailnet_status(file: string): Promise<string | null> {
+const mac_status = () => mac_asked(status_args)
+
+export function tailnet_status(
+  file: string,
+  args: readonly string[] = status_args,
+): Promise<string | null> {
   assert(file.startsWith('/'), 'only a local absolute executable path is used')
   assert(status_timeout_ms < cache_ttl_ms, 'a slow probe cannot consume every refresh')
 
   return new Promise((resolve) => {
     execFile(
       file,
-      ['status', '--json', '--peers=false'],
+      [...args],
       {
         env: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, TAILSCALE_BE_CLI: '1' },
         encoding: 'utf8',
@@ -98,6 +106,73 @@ function tailnet_ipv4(status: string | null, interfaces: typeof networkInterface
   }
 
   return null
+}
+
+type Site = { Handlers?: Record<string, { Proxy?: unknown }> }
+
+// The https address at which this Mac's own Tailscale already fronts the board, if it does:
+// a tailnet name serving its root from this port on loopback. A browser calls that page
+// secure, which the microphone needs. An address also open to the internet is never offered.
+export function serve_origin(status: string | null, port: number): string | null {
+  assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
+
+  if (!status || Buffer.byteLength(status) > status_bytes_max) return null
+
+  let parsed: { Web?: unknown; AllowFunnel?: unknown } | null
+
+  try {
+    parsed = JSON.parse(status)
+  } catch {
+    return null
+  }
+
+  const web = parsed?.Web
+
+  if (!web || typeof web !== 'object') return null
+
+  const funnel = (parsed?.AllowFunnel ?? {}) as Record<string, unknown>
+  assert(port < 65536, 'a port fits sixteen bits')
+  assert(typeof funnel === 'object', 'what is open to the internet is listed by front')
+  const backs = [`http://127.0.0.1:${port}`, `http://localhost:${port}`]
+
+  for (const [front, site] of Object.entries(web as Record<string, unknown>)) {
+    const host = /^([a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net):443$/.exec(front)?.[1]
+    const root = (site as Site | null)?.Handlers?.['/']
+
+    if (host && funnel[front] !== true && backs.some((back) => back === root?.Proxy)) {
+      return `https://${host}`
+    }
+  }
+
+  return null
+}
+
+// Asked when a pairing sheet opens, and remembered for a moment.
+export function secure_discovery(
+  read = () => mac_asked(serve_args),
+  now_ms = () => performance.now(),
+): (port: number) => Promise<string | null> {
+  let expires_ms = -Infinity
+  let origin: string | null = null
+  let probing: Promise<string | null> | null = null
+
+  return async (port) => {
+    assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
+    assert(cache_ttl_ms > 0, 'an answer is remembered for a moment')
+
+    if (now_ms() < expires_ms) return origin
+
+    probing ??= read()
+      .then((status) => {
+        origin = serve_origin(status, port)
+        expires_ms = now_ms() + cache_ttl_ms
+        return origin
+      })
+      .finally(() => {
+        probing = null
+      })
+    return probing
+  }
 }
 
 export function tailnet_discovery(
