@@ -1,6 +1,7 @@
 // Use real pen input, a disposable linked room and its read-only stage. An SVG existing in
 // the room isn't enough: it must paint inside the exposed part of the matching stage view.
 import { devices, expect, test, type Page } from '@playwright/test'
+import { record_plain } from '../src/shared/ink_points'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -163,7 +164,9 @@ async function other_view(ipad: Page, stage: Page, scene: string) {
   const editor = await canvas_editor(stage)
 
   try {
-    await expect.poll(() => editor.evaluate((e, id) => e.store.get(id), hidden.id)).toEqual(hidden)
+    await expect
+      .poll(async () => record_plain(await editor.evaluate((e, id) => e.store.get(id), hidden.id)))
+      .toEqual(hidden)
   } finally {
     await editor.dispose()
   }

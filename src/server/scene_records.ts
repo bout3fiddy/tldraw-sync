@@ -8,6 +8,7 @@
 // positions throughout; tldraw places a grouped shape relative to its group, so that is worked
 // out here. Every record is checked against tldraw's own schema: a failure is a bug here.
 
+import { segments_free } from '../shared/ink_points'
 import { toRichText, type TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { cleaned_page_id } from '../shared/canvas_types'
@@ -269,6 +270,8 @@ function geo_props(element: SceneGeoShape) {
     h: element.h,
     growY: 0,
     scale: 1,
+    flipX: false,
+    flipY: false,
     labelColor: element.label_color,
     color: element.color,
     fill: element.fill,
@@ -315,11 +318,13 @@ function draw_props(element: SceneStroke) {
     fill: element.fill,
     dash: element.dash,
     size: element.size,
-    segments: [{ type: 'free', points }],
+    segments: segments_free(points),
     isComplete: true,
     isClosed: element.closed,
     isPen: false,
     scale: 1,
+    scaleX: 1,
+    scaleY: 1,
   }
 }
 

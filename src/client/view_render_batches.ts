@@ -1,7 +1,7 @@
 // The pinned SDK rebuilds two scene-wide lists on each change to a draw record. Bound their
 // dependencies to blocks of siblings or page geometry. Neither membership, hit testing, export
 // nor any shared record is patched.
-import { computed, type Editor, type TLShapeId } from 'tldraw'
+import { computed, Editor, type TLShapeId, type TLStore } from 'tldraw'
 import type { NativeViewChoice } from './native_view_choice'
 import { shape_batches } from './shape_batches'
 import { sheet_paint_order } from './sheet_paint_order'
@@ -34,10 +34,10 @@ function viewport_batch(editor: Editor, ids: readonly TLShapeId[]) {
   )
 }
 
-export function view_render_install(editor: Editor, views: NativeViewChoice) {
-  const render = editor.getRenderingShapes
-  const not_visible = editor.getNotVisibleShapes
-  const painting = sheet_paint_order(editor)
+type Lists = { painting: { get(): ReturnType<Editor['getRenderingShapes']> }; outside: Outside }
+type Outside = { get(): Set<TLShapeId> }
+
+function lists_build(editor: Editor): Lists {
   const blocks = shape_batches(
     () => [...editor.getCurrentPageShapeIds()],
     (ids) => {
@@ -53,11 +53,46 @@ export function view_render_install(editor: Editor, views: NativeViewChoice) {
 
     return result
   })
-  editor.getRenderingShapes = () => (views.effect(editor) ? painting.get() : render.call(editor))
-  editor.getNotVisibleShapes = () =>
-    views.effect(editor) ? outside.get() : not_visible.call(editor)
+  return { painting: sheet_paint_order(editor), outside }
+}
+
+// The canvas asks both questions as it first renders, before a page is told it has mounted,
+// and its own answer to the second measures every shape on the page. So the board's answers
+// are in place from the start: a drawing's views are named with its store, before its canvas
+// is made, and the canvas's two methods ask here first.
+const views_named = new WeakMap<TLStore, NativeViewChoice>()
+const lists_kept = new WeakMap<Editor, Lists>()
+const stock = {
+  render: Editor.prototype.getRenderingShapes,
+  not_visible: Editor.prototype.getNotVisibleShapes,
+}
+
+function lists_of(editor: Editor): Lists | null {
+  if (!views_named.get(editor.store)?.effect(editor)) return null
+
+  let lists = lists_kept.get(editor)
+
+  if (lists === undefined) lists_kept.set(editor, (lists = lists_build(editor)))
+
+  return lists
+}
+
+Editor.prototype.getRenderingShapes = function (this: Editor) {
+  return lists_of(this)?.painting.get() ?? stock.render.call(this)
+}
+Editor.prototype.getNotVisibleShapes = function (this: Editor) {
+  return lists_of(this)?.outside.get() ?? stock.not_visible.call(this)
+}
+
+// Called while the page renders, with the store its canvas is about to be made on.
+export function view_render_expect(store: TLStore, views: NativeViewChoice): void {
+  if (views_named.get(store) !== views) views_named.set(store, views)
+}
+
+export function view_render_install(editor: Editor, views: NativeViewChoice) {
+  view_render_expect(editor.store, views)
   return () => {
-    editor.getRenderingShapes = render
-    editor.getNotVisibleShapes = not_visible
+    views_named.delete(editor.store)
+    lists_kept.delete(editor)
   }
 }

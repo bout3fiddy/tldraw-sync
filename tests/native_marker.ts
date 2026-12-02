@@ -18,6 +18,8 @@ export function marker_write(root: string, bound: Cli, name: string, x: number):
     geo: 'rectangle',
     dash: 'solid',
     growY: 0,
+    flipX: false,
+    flipY: false,
     url: '',
     scale: 1,
     color: 'green',

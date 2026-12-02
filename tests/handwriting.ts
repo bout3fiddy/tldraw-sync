@@ -1,6 +1,7 @@
 import { expect, type CDPSession, type Page } from '@playwright/test'
 import type { Editor, TLDrawShape, TLHistoryEntry, TLRecord } from 'tldraw'
 import { canvas_editor } from './canvas_editor'
+import { record_plain, segment_points, segment_points_count } from '../src/shared/ink_points'
 
 type Point = readonly [x: number, y: number]
 type Schedule = 'active tab' | 'no tabs' | 'missed pen-up'
@@ -230,14 +231,14 @@ async function first_undo(page: Page, local: Canvas, mode: Schedule) {
     expect(ink.length).toBe(tab ? stops : stops + 1)
 
     if (tab) expect(['svg', 'path']).toContain(target)
-    else expect(ink[0]!.props.segments[0]!.points.length).toBeGreaterThan(600)
+    else expect(segment_points_count(ink[0]!.props.segments[0]!)).toBeGreaterThan(600)
 
     for (const [i, points] of word.entries()) {
       if (!tab && !i) continue // The flourish is split across two shape-local origins.
 
       const record = ink[i + (tab ? 0 : 1)]!
       const [x, y] = points[0]!
-      const actual = record.props.segments.flatMap((s) => s.points.map((p) => [p.x, p.y]))
+      const actual = record.props.segments.flatMap((s) => segment_points(s).map((p) => [p.x, p.y]))
       expect(actual).toEqual(points.map(([px, py]) => [px - x, py - y]))
     }
 
@@ -271,11 +272,14 @@ export async function handwriting_history(page: Page, peer: Page, url: string, m
   try {
     expect(await local.evaluate((e) => e.getInstanceState().isPenMode)).toBe(true)
     const { ink, stops } = await first_undo(page, local, mode)
-    const saved = (n: number) => ink.slice(0, n === 0 ? 0 : n + ink.length - stops)
+    // The board answers with points, as an agent reads them; the screens are read the same.
+    const plain = ink.map(record_plain)
+    const shown = async (e: typeof local) => (await e.evaluate(records)).map(record_plain)
+    const saved = (n: number) => plain.slice(0, n === 0 ? 0 : n + ink.length - stops)
     const check = (n: number) =>
       Promise.all([
         expect.poll(() => ink_records(url)).toEqual(saved(n)),
-        ...[local, remote].map((e) => expect.poll(() => e.evaluate(records)).toEqual(saved(n))),
+        ...[local, remote].map((e) => expect.poll(() => shown(e)).toEqual(saved(n))),
       ])
     await check(stops - 1)
 

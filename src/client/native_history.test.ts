@@ -3,6 +3,7 @@
 // marker, and the board answering a revert the way `native_scene.ts` does. The journey is the
 // one a person makes: a rough box, the agent tidies it, an arrow, Undo, Undo, Redo, Redo.
 
+import { segment_points, segments_free } from '../shared/ink_points'
 import { expect, test } from 'bun:test'
 import {
   createTLSchema,
@@ -35,11 +36,14 @@ import {
 
 type Point = { x: number; y: number; z: number }
 
-const rough_points: Point[] = [
-  { x: 0, y: 0, z: 0.31 },
-  { x: 98, y: 3, z: 0.47 },
-  { x: 101, y: 77, z: 0.52 },
-]
+// As the canvas keeps them: pressure is stored in steps, not to the last digit.
+const rough_points: Point[] = segment_points(
+  segments_free([
+    { x: 0, y: 0, z: 0.31 },
+    { x: 98, y: 3, z: 0.47 },
+    { x: 101, y: 77, z: 0.52 },
+  ])[0]!,
+)
 const tidy_points: Point[] = [
   { x: 0, y: 0, z: 0.5 },
   { x: 100, y: 0, z: 0.5 },
@@ -131,7 +135,7 @@ class Pad {
 
   points(id: string): Point[] | null {
     const shape = this.store.get(id as TLRecord['id']) as { props: { segments: any[] } } | undefined
-    return shape === undefined ? null : shape.props.segments[0].points
+    return shape === undefined ? null : segment_points(shape.props.segments[0])
   }
 
   // Undo or Redo pressed, and the board's answer awaited.
@@ -162,11 +166,13 @@ function stroke(pad: Pad, id: string, points: Point[], x = 100): TLRecord {
       fill: 'none',
       dash: 'draw',
       size: 'm',
-      segments: [{ type: 'free', points }],
+      segments: segments_free(points),
       isComplete: true,
       isClosed: false,
       isPen: true,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
     },
   } as unknown as TLRecord
 }

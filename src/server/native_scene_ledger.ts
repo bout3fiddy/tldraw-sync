@@ -36,7 +36,8 @@ export type RoomView = {
 
 // The subset of sync-core's `RoomSnapshot` the ledger reads, as `getCurrentSnapshot()` returns.
 export type RoomSnapshotLike = {
-  readonly clock: number
+  // Rooms saved by the earlier sync library also kept a clock that presence advanced.
+  readonly clock?: number
   readonly documentClock?: number
   readonly documents: readonly { readonly state: unknown; readonly lastChangedClock: number }[]
   readonly tombstones?: Readonly<Record<string, number>>
@@ -273,7 +274,7 @@ export function room_view_create(snapshot: RoomSnapshotLike, room_epoch: string)
   assert(room_epoch_pattern.test(room_epoch), 'the server owns a well-formed room epoch')
   assert(typeof snapshot === 'object' && snapshot !== null, 'a snapshot is an object')
 
-  const clock = snapshot.clock
+  const clock = snapshot.clock ?? snapshot.documentClock
   const document_clock = snapshot.documentClock ?? clock
 
   if (!clock_valid(clock) || !clock_valid(document_clock)) {

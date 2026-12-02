@@ -222,6 +222,8 @@ function geo(id: string, options: Options = {}): SceneRecord {
     geo: 'rectangle',
     dash: 'draw',
     growY: 0,
+    flipX: false,
+    flipY: false,
     url: '',
     scale: 1,
     color: options.color ?? 'black',

@@ -3,6 +3,7 @@
 // the iPad's Undo and Redo reach the agent's work. Bodies are untrusted, bounded and fully checked
 // before the board sees them; the board decides every write against the room as it is.
 
+import { record_packed, record_plain } from '../shared/ink_points'
 import type { BoardMember } from '../shared/board_member'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -30,6 +31,9 @@ export function native_scene_route(board: Board): Response {
     session: board.session,
     native: true,
     ...scene,
+
+    // Hashes are of the records as kept; strokes are shown with their points written out.
+    records: scene.records.map(record_plain),
   })
 }
 
@@ -65,7 +69,7 @@ export async function native_edit_route(
     return edit_invalid(['base_sequence must be the base_sequence the scene was read at'])
   }
 
-  const parsed = scene_request_parse(value)
+  const parsed = scene_request_parse(edit_packed(value))
 
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
@@ -78,6 +82,22 @@ export async function native_edit_route(
 
   assert(lookup.board.session === session, 'the edit targets the authenticated room')
   return outcome_response(session, await lookup.board.native.edit(edit, current))
+}
+
+// Strokes an agent wrote as plain points, packed as the board keeps them.
+function edit_packed(value: Record<string, unknown>): Record<string, unknown> {
+  assert(typeof value === 'object' && value !== null, 'an edit is an object')
+  const { adds, updates } = value
+  return {
+    ...value,
+    ...(Array.isArray(adds) && { adds: adds.map(record_packed) }),
+    ...(Array.isArray(updates) && {
+      updates: updates.map((update: unknown) => {
+        const u = update as { record?: unknown } | null
+        return u && typeof u === 'object' ? { ...u, record: record_packed(u.record) } : update
+      }),
+    }),
+  }
 }
 
 export async function native_revert_route(

@@ -1,6 +1,7 @@
 // New Pencil ink belongs to the view where the pen touched down. Exercise the real room and
 // two independently chosen views; neither a sync push nor a redo is a new pen stroke.
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
+import { record_plain } from '../src/shared/ink_points'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -46,7 +47,9 @@ async function stored(page: Page, id: string) {
   const editor = await canvas_editor(page)
 
   try {
-    return await editor.evaluate((e, id) => e.store.get(id as `shape:${string}`) ?? null, id)
+    // As an agent reads it: a stroke's samples as a list of points.
+    const kept = await editor.evaluate((e, id) => e.store.get(id as `shape:${string}`) ?? null, id)
+    return record_plain(kept)
   } finally {
     await editor.dispose()
   }
@@ -127,6 +130,15 @@ async function open_drawing(page: Page, url: string) {
   await page.goto(url)
   await board_menu(page, 'Fit drawing')
   await expect(painted(page, 'shape:scene-house')).toBeVisible()
+  // A pen put down while the canvas is still gliding into place stops it there, short of the
+  // drawing. A person waits the moment it takes; so does this.
+  const editor = await canvas_editor(page)
+
+  try {
+    await expect.poll(() => editor.evaluate((e) => e.getCameraState())).toBe('idle')
+  } finally {
+    await editor.dispose()
+  }
 }
 
 test.use({ viewport: ipad_portrait, hasTouch: true })

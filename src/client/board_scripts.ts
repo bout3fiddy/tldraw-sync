@@ -13,6 +13,7 @@ import {
   type TLRecord,
   type TLShape,
   type TLShapeId,
+  type TLShapePartial,
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import {
@@ -93,7 +94,7 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
       const shape = editor.getShape(id as TLShapeId)!
       const worded = text !== undefined && 'richText' in shape.props
       const props = worded ? { props: { richText: toRichText(text) } } : {}
-      editor.updateShape({ id: shape.id, type: shape.type, ...placed, ...props })
+      editor.updateShape({ id: shape.id, type: shape.type, ...placed, ...props } as TLShapePartial)
     }
 
     editor.deleteShapes(edit.remove as TLShapeId[])

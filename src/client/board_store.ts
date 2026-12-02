@@ -3,7 +3,18 @@
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
 import { useEffect, useMemo, useRef } from 'react'
-import { atom, type Atom, type TLAssetStore, type TLComponents, type TLRecord } from 'tldraw'
+import {
+  atom,
+  CollaboratorBrushOverlayUtil,
+  CollaboratorHintOverlayUtil,
+  CollaboratorScribbleOverlayUtil,
+  CollaboratorShapeIndicatorOverlayUtil,
+  type Atom,
+  type TLAssetStore,
+  type TLComponents,
+  type TLRecord,
+  type TLUser,
+} from 'tldraw'
 import type { TLStore } from 'tldraw'
 import * as sync_core from '@tldraw/sync-core'
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
@@ -23,13 +34,33 @@ const { ClientWebSocketAdapter } = sync_core as unknown as {
 export const asset_urls = getAssetUrlsByImport()
 
 // Nobody else's cursor belongs on this board: there is one pen, and the stage only watches.
-export const components_quiet: TLComponents = {
-  CollaboratorCursor: null,
-  CollaboratorBrush: null,
-  CollaboratorScribble: null,
-  CollaboratorHint: null,
-  CollaboratorShapeIndicator: null,
+export const components_quiet: TLComponents = { CollaboratorCursor: null }
+
+// The rest of another person's presence is drawn by the canvas's overlays. Each of these takes
+// the place of the one it is named for and draws nothing.
+const never = { isActive: () => false, getOverlays: () => [] }
+
+class BrushQuiet extends CollaboratorBrushOverlayUtil {
+  override isActive = never.isActive
+  override getOverlays = never.getOverlays
 }
+
+class ScribbleQuiet extends CollaboratorScribbleOverlayUtil {
+  override isActive = never.isActive
+  override getOverlays = never.getOverlays
+}
+
+class HintQuiet extends CollaboratorHintOverlayUtil {
+  override isActive = never.isActive
+  override getOverlays = never.getOverlays
+}
+
+class IndicatorQuiet extends CollaboratorShapeIndicatorOverlayUtil {
+  override isActive = never.isActive
+  override getOverlays = never.getOverlays
+}
+
+export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQuiet]
 
 // The shared scene has no storage for pasted images.
 const asset_store: TLAssetStore = {
@@ -49,7 +80,9 @@ export function use_board_store(role: Role, session: string) {
     return url.href
   }, [role, session])
   // The stage tells a connected pen apart from another stage by this name.
-  const user = useMemo(() => ({ id: `${role}-${user_suffix()}`, name: role }), [role])
+  // Nobody is named on this board. With a current user the canvas would write a record of
+  // them into the drawing each time a page opened, and the drawing is only what was drawn.
+  const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
   const loading = useMemo(() => ({ whole: atom('board whole', true), finish: () => {} }), [uri])
   const socket = useRef<StagedSocket | null>(null)
@@ -79,7 +112,7 @@ export function use_board_store(role: Role, session: string) {
       return staged
     }
   }, [uri, role, loading])
-  const board = useSync({ connect, assets: asset_store, userInfo: user })
+  const board = useSync({ connect, assets: asset_store, users })
   const store = board.status === 'synced-remote' ? board.store : null
 
   // Known before the canvas first renders: what it mounts asks whether the drawing is whole.
@@ -101,10 +134,4 @@ const loadings = new WeakMap<TLStore, BoardLoading>()
 
 export function board_loading(store: TLStore): BoardLoading | null {
   return loadings.get(store) ?? null
-}
-
-// `crypto.randomUUID` is withheld from plain-HTTP pages, which is how the iPad loads this.
-function user_suffix(): string {
-  const values = crypto.getRandomValues(new Uint32Array(2))
-  return `${values[0]?.toString(36)}${values[1]?.toString(36)}`
 }

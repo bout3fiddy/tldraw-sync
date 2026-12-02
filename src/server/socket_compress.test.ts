@@ -1,6 +1,7 @@
 // What the sync socket puts on the wire. A board's opening message holds every record, so a
 // large board's is sent deflated; small messages, as a pen stroke's are, go as they are.
 
+import { segments_free } from '../shared/ink_points'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -156,11 +157,13 @@ function stroke(id: string, n: number): TLRecord {
       fill: 'none',
       dash: 'draw',
       size: 's',
-      segments: [{ type: 'free', points }],
+      segments: segments_free(points),
       isComplete: true,
       isClosed: false,
       isPen: true,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
     },
   } as unknown as TLRecord
 }

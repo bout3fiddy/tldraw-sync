@@ -1,6 +1,14 @@
 // One native sync room and its durable edit journal, chat and latest rendered PNG.
 import type { BoardMember } from '../shared/board_member'
-import { TLSocketRoom, type RoomSnapshot, type WebSocketMinimal } from '@tldraw/sync-core'
+import {
+  InMemorySyncStorage,
+  TLSocketRoom,
+  type RoomSnapshot,
+  type TLSyncStorageTransactionCallback,
+  type TLSyncStorageTransactionOptions,
+  type TLSyncStorageTransactionResult,
+  type WebSocketMinimal,
+} from '@tldraw/sync-core'
 import {
   createTLSchema,
   DocumentRecordType,
@@ -69,16 +77,27 @@ export class Board {
     readonly events: BoardEvents,
     journal: NonNullable<ReturnType<typeof journal_read>>,
   ) {
-    this.room = new TLSocketRoom<TLRecord>({
-      schema,
-      initialSnapshot: snapshot,
-      onDataChange: () => this.save_schedule(),
-    })
+    // A room saved by an earlier version of the canvas library is brought up to this one as
+    // it opens: its records change then, once, and are saved below before anyone connects.
+    let opened = false
+    const storage = new SavedStorage(snapshot, () => opened && this.save_schedule())
+    const clock_read = storage.getClock()
+
+    // A drawing holds what was drawn. A page that would add a record of who is drawing, as
+    // the canvas library does where people are named, has that record left out.
+    const authorizeRecord = { user: () => null }
+    this.room = new TLSocketRoom<TLRecord>({ schema, storage, authorizeRecord })
+    opened = true
     this.clock_saved = this.room.getCurrentDocumentClock()
     this.session = environment.session ?? board_default_id
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
-    assert(this.document_state().hash === document_hash(records), 'room matches the disk')
+    const upgraded = this.clock_saved !== clock_read
+    assert(this.clock_saved >= clock_read, 'opening never rewinds the room')
+    assert(
+      upgraded || this.document_state().hash === document_hash(records),
+      'room matches the disk',
+    )
 
     // Persist the restart clock before admitting a socket, even after consecutive crashes.
     this.save()
@@ -445,11 +464,12 @@ function room_read(disk: Disk) {
     throw new StorageError('board.snapshot is not UTF-8 JSON.')
   }
 
-  const clock = Math.max(snapshot?.clock, snapshot?.documentClock ?? 0) + restart_clock_jump
+  const saved_clock = snapshot?.clock ?? snapshot?.documentClock ?? NaN
+  const clock = Math.max(saved_clock, snapshot?.documentClock ?? 0) + restart_clock_jump
 
   if (
     !Array.isArray(snapshot?.documents) ||
-    !Number.isSafeInteger(snapshot.clock) ||
+    !Number.isSafeInteger(saved_clock) ||
     !Number.isSafeInteger(clock) ||
     snapshot.documents.some((item) => !item?.state)
   ) {
@@ -466,10 +486,45 @@ function room_read(disk: Disk) {
     throw new StorageError('Invalid native room records.')
   }
 
-  assert(clock > snapshot.clock, 'a restarted room cannot reuse a previous timeline')
+  assert(clock > saved_clock, 'a restarted room cannot reuse a previous timeline')
   return {
     journal,
-    snapshot: { ...snapshot, clock, tombstones: {}, tombstoneHistoryStartsAtClock: clock },
+
+    // The room has one clock, the document's, and that is the one that jumps.
+    snapshot: {
+      ...snapshot,
+      clock,
+      documentClock: clock,
+      tombstones: {},
+      tombstoneHistoryStartsAtClock: clock,
+    },
+  }
+}
+
+// The room's records, in memory. The library tells of a change a moment after it lands; the
+// board hears of it as it lands, so a save is owed from that instant and nothing between a
+// change and its notice can lose it.
+class SavedStorage extends InMemorySyncStorage<TLRecord> {
+  constructor(
+    snapshot: RoomSnapshot,
+    private readonly changed: () => void,
+  ) {
+    super({ snapshot })
+    assert(Array.isArray(snapshot.documents), 'a saved room lists its records')
+    assert(typeof changed === 'function', 'the board hears of each change')
+  }
+
+  override transaction<T>(
+    callback: TLSyncStorageTransactionCallback<TLRecord, T>,
+    options?: TLSyncStorageTransactionOptions,
+  ): TLSyncStorageTransactionResult<T, TLRecord> {
+    const before = this.getClock()
+    const result = super.transaction(callback, options)
+    assert(result.documentClock >= before, 'the document clock never rewinds')
+
+    if (result.documentClock !== before) this.changed()
+
+    return result
   }
 }
 

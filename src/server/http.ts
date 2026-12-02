@@ -6,6 +6,7 @@
 // board: an old page reconnecting must never send its ink to a successor. The server has no
 // active board: two pages, or a page and an agent, can each work on a board of their own.
 
+import { record_plain } from '../shared/ink_points'
 import { license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -467,7 +468,7 @@ function board_route(
   return board_with(registry, id, (board) => {
     if (pathname === path_stage_preview) return stage_preview(board, request)
 
-    if (pathname === path_drawing_json) return Response.json(board.shapes())
+    if (pathname === path_drawing_json) return Response.json(board.shapes().map(record_plain))
 
     if (pathname === path_status) {
       const home = !url.searchParams.has('session')

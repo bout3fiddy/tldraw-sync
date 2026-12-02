@@ -2,6 +2,7 @@
 // the agent with its binding and taken back by the iPad's Undo through its pairing. Boards run
 // on simulated disks in virtual time, so every crash point below is replayed exactly.
 
+import { record_packed, segment_points, segments_free } from '../shared/ink_points'
 import { afterEach, expect, test } from 'bun:test'
 import { createTLSchema, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
@@ -28,6 +29,8 @@ import { record_canonical, type SceneRecord } from './native_scene_ledger'
 import { journal_read } from './native_scene'
 import { revisions_retained_max } from './native_edit_revision'
 import { createHmac } from 'node:crypto'
+import schema_4_2_3 from '../../tests/fixtures/legacy/room_schema_4_2_3.json'
+import { envelope_decode, envelope_encode } from './storage'
 
 const key = '2'.repeat(64)
 const owner = 'native-owner'
@@ -71,11 +74,13 @@ function stroke(id: string, points: Point[], x = 100): SceneRecord {
       fill: 'none',
       dash: 'draw',
       size: 'm',
-      segments: [{ type: 'free', points }],
+      segments: segments_free(points),
       isComplete: true,
       isClosed: false,
       isPen: true,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
     },
   }
 }
@@ -193,6 +198,12 @@ function human(board: Board) {
 function record(board: Board, id: string): SceneRecord | undefined {
   return board.shapes().find((shape) => shape.id === id) as SceneRecord | undefined
 }
+
+// A stroke's samples as the board keeps them, and what plain points become once kept.
+const kept_points = (record: unknown) =>
+  segment_points(((record as { props: Json }).props as Json).segments[0])
+const packed = (points: { x: number; y: number; z: number }[]) =>
+  segment_points(segments_free(points)[0]!)
 
 async function scene(native: Native): Promise<Json> {
   const response = await native.run(request(`native/scene`, native.host))
@@ -329,7 +340,7 @@ test('a page on the board takes an agent tidy of a stroke back exactly', async (
   ).json()) as Json
   expect([written.result, written.sequence, written.reverts]).toEqual(['written', 1, null])
   const tidied = record(board_of(native), 'shape:rough')!
-  expect((tidied.props as Json).segments[0].points).toEqual(tidy_points)
+  expect(kept_points(tidied)).toEqual(packed(tidy_points))
   const document = board_of(native)['room'].getRecord(TLDOCUMENT_ID)
   expect(native_marker_read(document?.meta)).toEqual({ sequence: 1, reverts: null })
 
@@ -438,17 +449,15 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
 
     // The process dies; everything in memory is lost, the disk is what is left.
     restart(native, false)
-    const points = (record(board_of(native), 'shape:rough')!.props as Json).segments[0].points
+    const points = kept_points(record(board_of(native), 'shape:rough')!)
     const landed = crash_at >= 2
-    expect(points).toEqual(landed ? tidy_points : rough_points)
+    expect(points).toEqual(packed(landed ? tidy_points : rough_points))
     expect((await scene(native)).view_controls.controls).toEqual(landed ? controls : [])
     const retry = (await (
       await native.run(request('native/edit', native.host, edit))
     ).json()) as Json
     expect([retry.result, retry.sequence]).toEqual([landed ? 'replayed' : 'written', 1])
-    expect((record(board_of(native), 'shape:rough')!.props as Json).segments[0].points).toEqual(
-      tidy_points,
-    )
+    expect(kept_points(record(board_of(native), 'shape:rough')!)).toEqual(packed(tidy_points))
     expect(board_of(native).shapes()).toHaveLength(1)
     const reverted = await native.run(
       request(`native/revert?session=${native.session}`, native.pad, { sequence: 1 }),
@@ -684,7 +693,7 @@ test('independent writers share CAS and Undo but not their edit replay keys', as
   const revert = (sequence: number) =>
     native.run(request(`native/revert?session=${session}`, '', { sequence }))
   expect((await revert(2)).status).toBe(200)
-  expect(record(board_of(native), initial.id)).toEqual(a.updates[0].record)
+  expect(record(board_of(native), initial.id)).toEqual(record_packed(a.updates[0].record))
   expect((await revert(1)).status).toBe(200)
   expect(record(board_of(native), initial.id)).toEqual(initial)
   expect(board_of(native).events.outstanding()).toEqual([])
@@ -766,4 +775,52 @@ test('every revision writes the trail of retained revisions beside its marker', 
     null,
     null,
   ])
+})
+
+// A board saved by the canvas library the app used before (4.2.3): strokes as lists of points,
+// a room clock beside the document's, shapes without the fields added since. It opens, is
+// brought up to date once, and is the same drawing; an agent still reads and writes points.
+test('a board saved by the earlier canvas library opens as the same drawing', async () => {
+  const native = await native_linked()
+  const disk = native.env.disks.get(native.session)!
+  restart(native, true)
+  const decoded = envelope_decode(disk.read('board.snapshot')!, 'board')
+  assert(decoded.ok, 'the saved board decodes')
+  const saved = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+  const old_stroke = stroke('shape:rough', rough_points) as unknown as Json
+  delete old_stroke.props.scaleX
+  delete old_stroke.props.scaleY
+  old_stroke.props.segments = [{ type: 'free', points: rough_points }]
+  const earlier = {
+    ...saved,
+    clock: saved.documentClock + 7,
+    schema: schema_4_2_3,
+    documents: [...saved.documents, { state: old_stroke, lastChangedClock: saved.documentClock }],
+  }
+  const payload = new TextEncoder().encode(JSON.stringify(earlier))
+  disk.write_atomic('board.snapshot', envelope_encode({ kind: 'board', label: '-', payload }))
+
+  for (let opening = 0; opening < 2; opening += 1) {
+    restart(native, true)
+    const kept = record(board_of(native), 'shape:rough')!
+    const props = kept.props as Json
+    expect(typeof props.segments[0].path).toBe('string')
+    expect([props.scaleX, props.scaleY]).toEqual([1, 1])
+    expect(kept_points(kept)).toHaveLength(rough_points.length)
+    expect(board_of(native).shapes()).toHaveLength(1)
+
+    for (const [index, point] of kept_points(kept).entries()) {
+      expect(Math.abs(point.x - rough_points[index]!.x)).toBeLessThan(0.5)
+      expect(Math.abs(point.y - rough_points[index]!.y)).toBeLessThan(0.5)
+    }
+  }
+
+  // The agent's side of the board is unchanged: points out, points in.
+  const read = await scene(native)
+  const seen = read.records.find((r: SceneRecord) => r.id === 'shape:rough') as Json
+  expect(seen.props.segments[0].points).toHaveLength(rough_points.length)
+  expect(seen.props.segments[0].path).toBeUndefined()
+  const written = await native.run(request('native/edit', native.host, await tidy_edit(native)))
+  expect(((await written.json()) as Json).result).toBe('written')
+  expect(kept_points(record(board_of(native), 'shape:rough')!)).toEqual(packed(tidy_points))
 })

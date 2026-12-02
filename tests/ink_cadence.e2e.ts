@@ -117,6 +117,11 @@ for (const sheet of ['plain', 'tabs', 'study']) {
 
       const shapes = page.locator('.surface .tl-shape')
       await expect(shapes).toHaveCount(cards)
+
+      // The rest of a drawing follows its first view in, and the page is then measured in
+      // short slices between frames. That is the opening's work, not the pen's: let it end.
+      await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
+      await page.waitForTimeout(400)
       await page.evaluate(() => document.fonts.ready.then(() => null))
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle })
       await cdp.send('Performance.enable')

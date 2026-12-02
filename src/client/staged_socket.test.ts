@@ -74,6 +74,8 @@ function made(id: TLShapeId, index: string, options: Made = {}): TLShape {
     geo: 'rectangle',
     dash: 'draw',
     growY: 0,
+    flipX: false,
+    flipY: false,
     url: '',
     scale: 1,
     color: 'black',

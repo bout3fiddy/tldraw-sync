@@ -17,14 +17,14 @@
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "5.3.0",
     "@phosphor-icons/react": "2.1.10",
-    "@tldraw/assets": "4.2.3",
-    "@tldraw/sync": "4.2.3",
-    "@tldraw/sync-core": "4.2.3",
-    "@tldraw/tlschema": "4.2.3",
+    "@tldraw/assets": "5.7.0",
+    "@tldraw/sync": "5.7.0",
+    "@tldraw/sync-core": "5.7.0",
+    "@tldraw/tlschema": "5.7.0",
     "qrcode-generator": "^1.4.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "tldraw": "4.2.3"
+    "tldraw": "5.7.0"
   },
   "devDependencies": {
     "@playwright/test": "1.57.0",

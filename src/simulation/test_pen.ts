@@ -106,6 +106,8 @@ function square(shape_id: string): TLRecord {
       align: 'middle',
       verticalAlign: 'middle',
       growY: 0,
+      flipX: false,
+      flipY: false,
       url: '',
       scale: 1,
       richText: { type: 'doc', content: [] },

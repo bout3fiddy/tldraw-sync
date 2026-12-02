@@ -1,4 +1,5 @@
 // Read-only historical stroke records for the isolated renderer control and synthetic fixtures.
+import { segment_points_count } from '../shared/ink_points'
 import type { TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { cleaned_page_id } from '../shared/canvas_types'
@@ -79,7 +80,7 @@ export function ink_points_count(elements: readonly SceneElement[]): number {
       const segments = Array.isArray(stroke.props.segments) ? stroke.props.segments : []
 
       for (const segment of segments as Array<Json | null>) {
-        if (Array.isArray(segment?.points)) count += segment.points.length
+        count += segment_points_count(segment)
       }
     }
   }

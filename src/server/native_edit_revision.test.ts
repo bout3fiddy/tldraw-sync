@@ -7,6 +7,7 @@
 // as before. Each write checks every record outside the revision is byte-identical afterwards,
 // and that the journal acknowledging it was saved first.
 
+import { segments_free } from '../shared/ink_points'
 import { afterEach, expect, test } from 'bun:test'
 import { TLSocketRoom, type RoomSnapshot } from '@tldraw/sync-core'
 import {
@@ -270,11 +271,13 @@ function stroke(id: string, options: Options = {}): SceneRecord {
     fill: 'none',
     dash: 'draw',
     size: 'm',
-    segments: [{ type: 'free', points }],
+    segments: segments_free(points),
     isComplete: true,
     isClosed: false,
     isPen: true,
     scale: 1,
+    scaleX: 1,
+    scaleY: 1,
   }
   return { ...shape_base(id, 'draw', options), props }
 }
@@ -286,6 +289,8 @@ function geo(id: string, options: Options = {}): SceneRecord {
     geo: 'rectangle',
     dash: 'draw',
     growY: 0,
+    flipX: false,
+    flipY: false,
     url: '',
     scale: 1,
     color: 'black',
@@ -435,7 +440,7 @@ test('an agent tidies an original human stroke, and a revert restores its bytes'
     index: 'a5',
     props: {
       ...(board.record('shape:rough')['props'] as object),
-      segments: [{ type: 'free', points: tidied_points }],
+      segments: segments_free(tidied_points),
     },
   })
   const sequence = written(
@@ -727,7 +732,7 @@ test('a restart settles a pending revision from the room and never reuses minted
 
 // A board restart as `board.ts` makes one: the clock jumps and every tombstone is dropped.
 function restarted_view(snapshot: RoomSnapshot): RoomView {
-  const clock = Math.max(snapshot.clock, snapshot.documentClock ?? 0) + 1_000
+  const clock = Math.max(snapshot.clock ?? 0, snapshot.documentClock ?? 0) + 1_000
   const room = new TLSocketRoom<TLRecord>({
     schema,
     initialSnapshot: { ...snapshot, clock, tombstones: {}, tombstoneHistoryStartsAtClock: clock },

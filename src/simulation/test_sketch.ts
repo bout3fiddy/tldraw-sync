@@ -1,6 +1,7 @@
 // Fixtures for canvas tests: a disk holding a saved sketch of a few squares, as an older
 // version of the board would have left it, and a valid scene proposal for any snapshot.
 
+import { segments_free } from '../shared/ink_points'
 import {
   createTLSchema,
   DocumentRecordType,
@@ -25,7 +26,8 @@ export function sketch_square(shape_id: string, x: number): TLRecord {
     props: {
       w: 10, h: 10, geo: 'rectangle', color: 'black', labelColor: 'black', fill: 'none',
       dash: 'draw', size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle',
-      growY: 0, url: '', scale: 1, richText: { type: 'doc', content: [] },
+      growY: 0, url: '', scale: 1, flipX: false, flipY: false,
+      richText: { type: 'doc', content: [] },
     },
   } as unknown as TLRecord
 }
@@ -46,8 +48,8 @@ export function sketch_stroke(
     parentId: 'page:page', isLocked: false, opacity: 1, meta: {},
     props: {
       color, fill: 'none', dash: 'draw', size: 'm', isComplete: true, isClosed: false,
-      isPen: true, scale: 1,
-      segments: [{ type: 'free', points: points.map(([px, py]) => ({ x: px, y: py, z: 0.5 })) }],
+      isPen: true, scale: 1, scaleX: 1, scaleY: 1,
+      segments: segments_free(points.map(([px, py]) => ({ x: px, y: py, z: 0.5 }))),
     },
   } as unknown as TLRecord
 }

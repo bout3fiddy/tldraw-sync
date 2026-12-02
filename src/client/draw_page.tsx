@@ -25,7 +25,7 @@ import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { selection_navigation_install } from './selection_navigation'
 import { Surface } from './surface'
-import { view_render_install } from './view_render_batches'
+import { view_render_expect, view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
 import { pen_ink_set, ToolStrip } from './tool_strip'
 import { UndoLog } from './undo_log'
@@ -62,10 +62,13 @@ export function DrawPage({ session, title }: { session: string; title: string })
     return <Notice text="The board is not answering. Start it on your Mac, then reload." />
   }
 
+  view_render_expect(board.store, views)
+
   return (
     <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
       <Surface
         store={board.store}
+        initial_tool="draw"
         onMount={mount}
         visibility={scripts.visibility}
         tools={pencil_tools}

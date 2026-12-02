@@ -258,6 +258,8 @@ function geo(id: TLShapeId, options: GeoOptions = {}, meta: TLShape['meta'] = {}
       geo: 'rectangle',
       dash: 'draw',
       growY: 0,
+      flipX: false,
+      flipY: false,
       url: '',
       scale: 1,
       color: options.color ?? 'black',
@@ -509,7 +511,7 @@ test('an updateStore batch applies at one clock, or not at all', async () => {
     store.put({ ...(store.get(agent_id) as TLGeoShape), x: 999 })
     store.put(invalid as unknown as TLGeoShape)
   })
-  await expect(batch).rejects.toThrow('INVALID_RECORD')
+  await expect(batch).rejects.toThrow('props.color')
   scene.network_settle()
 
   expect(scene.room.getCurrentDocumentClock()).toBe(clock_before)
@@ -818,9 +820,9 @@ test('a client push applies whole or not at all, and read-only pushes never appl
 
     if (push.applies) {
 
-      // Refused and discarded pushes still advance the room clock, so document clocks are
-      // monotonic but not dense: guards compare them, never count them.
-      expect(scene.room.getCurrentDocumentClock()).toBeGreaterThan(clock_before + 1)
+      // Document clocks are monotonic; whether a refused push spends one is the library's
+      // business, so guards compare them and never count them.
+      expect(scene.room.getCurrentDocumentClock()).toBeGreaterThan(clock_before)
       expect(scene.changed_clock(agent_id)).toBe(scene.room.getCurrentDocumentClock())
       expect(scene.record<TLGeoShape>(agent_id)!.meta).toEqual({ origin: 'agent' })
     } else {

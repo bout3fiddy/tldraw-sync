@@ -6,6 +6,7 @@
 // Records made here are checked against tldraw's own schema. Records read back from a saved
 // canvas are untrusted like any input, and are checked the same way before they are served.
 
+import { segment_points_count } from '../shared/ink_points'
 import { createTLSchema, type TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { cleaned_page_id, type CanvasRecord } from '../shared/canvas_types'
@@ -227,7 +228,7 @@ export function shape_points_count(record: Json): number {
   if (!Array.isArray(segments)) return 0
 
   for (const segment of segments as Array<Json | null>) {
-    if (Array.isArray(segment?.points)) count += segment.points.length
+    count += segment_points_count(segment)
   }
 
   assert(Number.isSafeInteger(count) && count >= 0, 'a count is a whole number')

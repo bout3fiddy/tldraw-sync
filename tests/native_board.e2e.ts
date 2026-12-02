@@ -9,6 +9,7 @@
 //
 // Run: bun run build && npx playwright test tests/native_board.e2e.ts
 
+import { record_plain, segment_points, segments_free } from '../src/shared/ink_points'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -122,7 +123,11 @@ test('one finger tap undoes an agent move of two pen strokes together', async ({
         try {
           for (const shape of expected) {
             await expect
-              .poll(() => editor.evaluate((e, id) => e.getShape(id), shape.id as `shape:${string}`))
+              .poll(async () =>
+                record_plain(
+                  await editor.evaluate((e, id) => e.getShape(id), shape.id as `shape:${string}`),
+                ),
+              )
               .toEqual(shape)
           }
         } finally {
@@ -353,7 +358,7 @@ test('revisions missed while away are placed in order: both iPads walk one histo
 
     // The board holds exactly these, and every screen shows exactly these.
     const left = async (expected: Shape[]) => {
-      await expect.poll(drawing).toEqual(sorted(expected))
+      await expect.poll(drawing).toEqual(sorted(expected).map(record_plain))
 
       for (const page of [ipad, peer, stage]) {
         await expect.poll(() => shown(page)).toEqual(sorted(expected).map((s) => s.id))
@@ -560,7 +565,7 @@ test('the agent tidies the person’s box in place, and one Undo and Redo walk b
       ]
       const tidied = {
         ...record,
-        props: { ...record.props, segments: [{ type: 'free', points: tidied_points }] },
+        props: { ...record.props, segments: segments_free(tidied_points) },
       }
       edit_file = path.join(root, 'tidy.json')
       const edit = {

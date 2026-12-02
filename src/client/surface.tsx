@@ -15,12 +15,12 @@ import {
   type TLStore,
 } from 'tldraw'
 import { dot_gap_px, dot_radius_px } from './dot_grid'
-import { asset_urls, board_loading, components_quiet } from './board_store'
+import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
 
 type SurfaceProps = {
   store: TLStore
-  initial_tool?: 'hand' | 'select'
+  initial_tool?: 'hand' | 'select' | 'draw'
   onMount: (editor: Editor) => void | (() => void)
   visibility: NativeViewChoice['visibility']
   tools?: React.ComponentProps<typeof Tldraw>['tools']
@@ -50,6 +50,7 @@ export function Surface({
         store={store}
         licenseKey={canvas_license}
         shapeUtils={surface_shapes}
+        overlayUtils={overlays_quiet}
         initialState={initial_tool}
         hideUi
         assetUrls={asset_urls}
@@ -107,6 +108,8 @@ const writing_layer = { willChange: 'transform' }
 // shape is measured by laying its words out in the document. A shape this view hides is never
 // drawn, hit or selected, so it is left out of that question unmeasured: a board opens, and a
 // tab changes, at the cost of what it shows, not of everything it holds.
+// The pen page starts on its pen for the same reason: the selection tool, entered, asks what
+// lies under the pointer, and that question is answered by measuring the whole page.
 function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: Util): Util {
   const Stock = Base as unknown as typeof ShapeUtil<TLShape>
 

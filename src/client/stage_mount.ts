@@ -83,7 +83,7 @@ function navigation_start(editor: Editor, following: Atom<boolean>) {
       if (event.delta.x || event.delta.y || zoom !== editor.getZoomLevel()) detach()
     }
 
-    if (event.type === 'click' && event.phase === 'settle') detach()
+    if (event.type === 'click' && event.phase === 'settle-up') detach()
 
     if (
       event.name === 'pointer_move' &&

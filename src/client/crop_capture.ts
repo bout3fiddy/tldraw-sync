@@ -1,3 +1,4 @@
+import { segment_points_count } from '../shared/ink_points'
 import { Box, FileHelpers, type Editor, type TLDrawShape, type TLShapeId } from 'tldraw'
 import { region_png } from './crop_render'
 import { crop_bytes_max, crop_dimensions_valid, png_header } from '../shared/chat_crop'
@@ -29,7 +30,7 @@ function region_ids(editor: Editor, box: Box) {
 
     if (shape.type === 'draw' || shape.type === 'highlight') {
       for (const segment of (shape as TLDrawShape).props.segments) {
-        points += 1 + segment.points.length
+        points += 1 + segment_points_count(segment)
 
         if (points > points_max) throw costly()
       }

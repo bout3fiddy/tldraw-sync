@@ -111,6 +111,8 @@ function agent_box(color: string, index: string): Shape {
       geo: 'rectangle',
       dash: 'solid',
       growY: 0,
+      flipX: false,
+      flipY: false,
       url: '',
       scale: 1,
       color,

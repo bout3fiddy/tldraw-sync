@@ -78,6 +78,19 @@ async function navigate(page: Page) {
   }
 }
 
+// The canvas paints a selection's outline on its own layer over the drawing. How much of that
+// layer is painted: none of it with nothing selected.
+function outline_painted(page: Page): Promise<number> {
+  return page.locator('canvas.tl-canvas-overlays').evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    let painted = 0
+
+    for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) painted += 1
+
+    return painted
+  })
+}
+
 const dot = { x: 0, y: 0 }
 const from = { x: 300, y: 1030 }
 const blank = { x: 620, y: 1120 }
@@ -117,8 +130,7 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
       await stroke(page, from, dot)
       const selected = (await state(page)).ids
       expect(selected).toHaveLength(1)
-      const outline = page.locator('.tl-selection__fg__outline')
-      await expect(outline).toBeVisible()
+      await expect.poll(() => outline_painted(page)).toBeGreaterThan(0)
 
       const artwork = page.locator(`.tl-shape[data-shape-id="${selected[0]}"] path`).first()
       const geometry = await artwork.getAttribute('d')
@@ -127,7 +139,7 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
       // Moving the camera without a dismissal must keep a deliberate selection.
       await navigate(page)
       expect((await state(page)).ids).toEqual(selected)
-      await expect(outline).toBeVisible()
+      await expect.poll(() => outline_painted(page)).toBeGreaterThan(0)
 
       if (sheet === 'ink-tabs') {
         await chat_open(page)
@@ -155,10 +167,10 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
 
       await stroke(page, blank, dot)
       expect(await state(page)).toMatchObject({ ids: [], hovered: null, shapes: before.shapes + 1 })
-      await expect(outline).toHaveCount(0)
+      await expect.poll(() => outline_painted(page)).toBe(0)
       await navigate(page)
       expect((await state(page)).ids).toEqual([])
-      await expect(outline).toHaveCount(0)
+      await expect.poll(() => outline_painted(page)).toBe(0)
       await expect(artwork).toHaveAttribute('d', geometry!)
       const undo = page.getByRole('button', { name: 'Undo', exact: true })
       await undo.tap()

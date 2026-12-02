@@ -690,7 +690,8 @@ function shape_create(id: TLShape['id'], prng: Prng): TLShape {
     props: {
       w: 100, h: 100, geo: 'rectangle', color: 'black', labelColor: 'black', fill: 'none',
       dash: 'draw', size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle',
-      growY: 0, url: '', scale: 1, richText: { type: 'doc', content: [] },
+      growY: 0, url: '', scale: 1, flipX: false, flipY: false,
+      richText: { type: 'doc', content: [] },
     },
   } as unknown as TLShape
 }
