@@ -6,6 +6,7 @@
 // board: an old page reconnecting must never send its ink to a successor. The server has no
 // active board: two pages, or a page and an agent, can each work on a board of their own.
 
+import { license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Server, ServerWebSocket } from 'bun'
@@ -57,8 +58,7 @@ import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
-import { pairing_board, pairing_option,
-  pairing_secure, type Pairing } from './pairing'
+import { pairing_board, pairing_option, pairing_secure, type Pairing } from './pairing'
 
 export type ServerOptions = {
   readonly work?: HttpWork
@@ -74,6 +74,9 @@ export type ServerOptions = {
   readonly pairing: Pairing
   readonly tailnet_address?: () => Promise<string | null>
   readonly secure_origin?: (port: number) => Promise<string | null>
+
+  // The canvas library's licence key. Without one it draws nothing on an https address.
+  readonly canvas_license?: string | null
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -126,6 +129,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
   const { registry } = options
   const guard = guard_create(options.on_fatal)
   const page = native_page(options)
+  const fronted = licensed_page(options, page)
   const work = options.work ?? new HttpWork()
 
   return Bun.serve<SocketData>({
@@ -136,7 +140,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     maxRequestBodySize: image_size_bytes_max,
     fetch: (request, server) => {
       return guard(
-        () => work.run(() => route(request, server, options, page)),
+        () => work.run(() => route(request, server, options, page, fronted)),
         () => text(500, 'Internal error.'),
       )
     },
@@ -253,6 +257,18 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
   }
 }
 
+// The page as the https front serves it. The licence key goes only there, the one address
+// that needs it, and nowhere else: not to plain-http visitors, logs, status or agents.
+function licensed_page(options: ServerOptions, page: string): string {
+  const license = options.canvas_license ?? null
+  assert(license === null || license_valid(license), 'only a plain key enters HTML')
+  assert(page.includes('<html data-board-native="true"'), 'the page is already bound')
+
+  if (license === null) return page
+
+  return page.replace('<html ', `<html data-canvas-license="${license}" `)
+}
+
 // Bind the immutable page to its root once, before listening, not on each poll or reconnect.
 function native_page(options: ServerOptions): string {
   const generation = options.registry.generation
@@ -288,6 +304,7 @@ function route(
   server: Server<SocketData>,
   options: ServerOptions,
   native_html: string,
+  fronted_html: string,
 ): Route {
   const url = new URL(request.url)
   const pathname = url.pathname
@@ -345,7 +362,7 @@ function route(
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
 
   if (page === '/index.html') {
-    return new Response(native_html, {
+    return new Response(url.hostname.endsWith('.ts.net') ? fronted_html : native_html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     })
   }
@@ -488,8 +505,8 @@ async function board_pairing(
   const local = pairing_option(host, port, page)
 
   // An https address this Mac already fronts the board with comes first: only there may a
-  // page use the microphone.
-  const secure = await options.secure_origin?.(port)
+  // page use the microphone. Without a licence key the canvas would be blank there.
+  const secure = options.canvas_license ? await options.secure_origin?.(port) : null
 
   if (secure) return json_no_store({ ...pairing_secure(secure, page), local })
 

@@ -2,6 +2,7 @@
 // command line runs this, in the foreground for `serve` and in a background process for
 // `start`. Each way it can fail to start is returned, so the caller can report it plainly.
 
+import { license_read } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
 import { binding_directory, binding_install } from '../cli/whiteboard_file'
@@ -98,6 +99,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
       pairing,
       tailnet_address: tailnet_discovery(),
       secure_origin: secure_discovery(),
+      canvas_license: license_read(options.data_directory),
       on_fatal,
     })
   } catch (error) {

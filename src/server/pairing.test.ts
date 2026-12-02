@@ -82,7 +82,11 @@ const tail_ip = '100.70.1.2'
 const qr = { 'x-board-stage': 'browser-qr' }
 type Sheet = Pairing & { local?: Pairing }
 
-function stage_fixture(hostname: string, tailnet_address: () => Promise<string | null>) {
+function stage_fixture(
+  hostname: string,
+  tailnet_address: () => Promise<string | null>,
+  front: { canvas_license?: string; secure_origin?: () => Promise<string | null> } = {},
+) {
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const linked = registry.link('test-owner')
 
@@ -93,6 +97,7 @@ function stage_fixture(hostname: string, tailnet_address: () => Promise<string |
     registry,
     hostname,
     tailnet_address,
+    ...front,
     port: 0,
     pairing: pairing_create('mac.local', 5173),
     machine_key: '01'.repeat(32),
@@ -154,7 +159,6 @@ test('both QR addresses scan to the plain board link a fresh visitor chats on', 
       [sheet, tail_ip],
       [sheet.local, 'mac.local'],
     ] as const) {
-
       // Exactly the address a person could type: no fragment, no query, nothing to enroll.
       const url = `http://${host}:${board.port}${route}`
       expect(pair.url).toBe(url)
@@ -325,5 +329,48 @@ test('removing the board during a probe issues neither QR', async () => {
   } finally {
     done.resolve(null)
     board.close()
+  }
+})
+
+test('with a licence key the QR is https, and only that page carries the key', async () => {
+  const key = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
+  const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
+  const fronted = { host: 'mac-mini.tail1234.ts.net' }
+  const licensed = stage_fixture('0.0.0.0', async () => tail_ip, {
+    canvas_license: key,
+    secure_origin,
+  })
+  const bare = stage_fixture('0.0.0.0', async () => tail_ip, { secure_origin })
+
+  try {
+    const sheet = await licensed.sheet()
+    expect(sheet.url).toBe(`https://mac-mini.tail1234.ts.net/s/${licensed.id}/draw`)
+    expect(decode(sheet)).toBe(sheet.url)
+    expect(sheet.local?.url.startsWith('http://')).toBe(true)
+
+    // Without a key the canvas would be blank over https, so that address is not offered.
+    expect((await bare.sheet()).url.startsWith('http://')).toBe(true)
+
+    const page = `/s/${licensed.id}/draw`
+    expect(await (await licensed.get(page, fronted)).text()).toContain(
+      `data-canvas-license="${key}"`,
+    )
+
+    // Not to a plain-http visitor, a status reader, or anything else the board answers.
+    for (const route of [page, `/s/${licensed.id}`, `/api/status?session=${licensed.id}`]) {
+      expect(await (await licensed.get(route)).text()).not.toContain(key)
+    }
+
+    for (const route of [
+      `/api/status?session=${licensed.id}`,
+      `/api/pairing?session=${licensed.id}`,
+    ]) {
+      expect(await (await licensed.get(route, fronted)).text()).not.toContain(key)
+    }
+
+    expect(await (await bare.get(`/s/${bare.id}/draw`, fronted)).text()).not.toContain('license')
+  } finally {
+    licensed.close()
+    bare.close()
   }
 })

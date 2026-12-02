@@ -27,6 +27,11 @@ type SurfaceProps = {
   children?: ReactNode
 }
 
+// The key the board's keeper holds, bound into the page by the Mac. Absent, the canvas draws
+// wherever the page is not https.
+const canvas_license =
+  typeof document === 'undefined' ? undefined : document.documentElement.dataset.canvasLicense
+
 export function Surface({
   store,
   initial_tool = 'select',
@@ -43,6 +48,7 @@ export function Surface({
     <section className="surface" aria-label="Canvas" aria-busy={busy} onContextMenu={menu_refuse}>
       <Tldraw
         store={store}
+        licenseKey={canvas_license}
         shapeUtils={surface_shapes}
         initialState={initial_tool}
         hideUi
