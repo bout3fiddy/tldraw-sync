@@ -33,6 +33,7 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
   assert(event_request_complete(event), 'words alone must carry the request text')
   assert(!event.selection || event.selection.session === session, 'stream only this board’s shapes')
   assert(!event.crop || event.crop.session === session, 'stream only this board’s crop reference')
+  assert(!event.voice || event.voice.session === session, 'stream only this board’s recording')
   const sketch_hash = include_sketch === false ? undefined : event.sketch_hash
   const frame = JSON.stringify({
     protocol: whiteboard_protocol,
@@ -47,6 +48,7 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     include_sketch,
     sketch_hash,
     crop: event.crop,
+    voice: event.voice,
     selection: event.selection,
     selected_shapes: event.selected_shapes,
   })
@@ -91,7 +93,8 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     (text !== undefined && !request_text_valid(text)) ||
     (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
     !event_request_complete(value) ||
-    (value.crop && value.crop.session !== session)
+    (value.crop && value.crop.session !== session) ||
+    (value.voice && value.voice.session !== session)
   )
     return null
 
@@ -116,6 +119,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
       include_sketch,
       sketch_hash,
       crop: value.crop,
+      voice: value.voice,
       selection,
       selected_shapes,
     }) + '\n'

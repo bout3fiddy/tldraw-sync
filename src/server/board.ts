@@ -122,7 +122,7 @@ export class Board {
     const session = environment.session ?? board_default_id
 
     for (const event of events.chat().events) {
-      const attachment = event.selection ?? event.crop
+      const attachment = event.selection ?? event.crop ?? event.voice
 
       if (attachment && attachment.session !== session) {
         throw new StorageError('Selected chat attachments belong to a different board.')
@@ -289,7 +289,8 @@ export class Board {
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
     const selection = request.selection
     assert(!selection || !sketch, 'a scoped attachment never authorizes a whole sketch')
-    const named = request.crop?.sha256.slice(0, 16) ?? selection?.hash ??
+    const carried = request.crop ?? request.voice
+    const named = carried?.sha256.slice(0, 16) ?? selection?.hash ??
       hash ?? this.document_state().hash
     const replay = this.events.replay('sketch_notify', named, request)
 

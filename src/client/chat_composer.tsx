@@ -5,6 +5,7 @@ import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } fro
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
+import { use_voice, VoiceButton, type Voice } from './chat_voice'
 import { picture_among } from './picture_attach'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
@@ -25,7 +26,8 @@ export function ChatComposer(props: ChatProps) {
   const ready = composer_ready(composer, composer_props)
   const attachment = use_attachment(props)
   const drop = use_picture_drop(attachment)
-  const caption = caption_text(props)
+  const voice = use_voice(props)
+  const caption = caption_text(props) ?? voice.caption
   const agents = props.chat.agents
   const matches = address_matches(composer.text, agents)
   const send_key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -68,15 +70,7 @@ export function ChatComposer(props: ChatProps) {
           <div className="chat__plate">
             <ChatAttachment {...props} attachment={attachment} />
             <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
-            <button
-              type="button"
-              className="chat__send"
-              aria-label="Send"
-              disabled={!ready}
-              onClick={composer.send}
-            >
-              <span className="chat__send-plate">{icon_send}</span>
-            </button>
+            <Last {...props} voice={voice} ready={ready} />
           </div>
         </div>
         {caption && (
@@ -86,6 +80,28 @@ export function ChatComposer(props: ChatProps) {
         )}
       </div>
     </div>
+  )
+}
+
+// The control after the field: Send, or the microphone while there is nothing to send.
+function Last({ composer, voice, ready }: ChatProps & { voice: Voice; ready: boolean }) {
+  const held = !!composer.crop || !!composer.selection || voice.attached || !!composer.pending
+  const content = composer.text.trim() !== '' || held || composer.busy
+
+  if (voice.ability !== 'none' && (voice.phase !== 'idle' || !content)) {
+    return <VoiceButton voice={voice} />
+  }
+
+  return (
+    <button
+      type="button"
+      className="chat__send"
+      aria-label="Send"
+      disabled={!ready}
+      onClick={composer.send}
+    >
+      <span className="chat__send-plate">{icon_send}</span>
+    </button>
   )
 }
 

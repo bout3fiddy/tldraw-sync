@@ -52,6 +52,7 @@ const event_keys = new Set([
   'selection',
   'selected_shapes',
   'crop',
+  'voice',
   'shapes_count',
   'revision_sent',
   'revision_answered',
@@ -241,6 +242,21 @@ export class BoardEvents {
     const bytes = Buffer.from(png, 'base64')
     assert(bytes.length === event.crop.bytes, 'serve exactly the committed crop')
     return { bytes, ref: event.crop }
+  }
+
+  // The recording of a request, for the member it was delivered to, until it is answered.
+  voice_audio(id: string, member = 'initial') {
+    const event = this.events.find((e) => e.id === id && lane(e) === member)
+
+    if (!event?.voice || event.unpolled || terminal(event.state)) return null
+
+    assert(lane(event) === member, 'only the claim holder can hear the recording')
+
+    const audio = this.images.get(id)
+    assert(audio !== undefined, 'every outstanding recording has its bytes')
+    const bytes = Buffer.from(audio, 'base64')
+    assert(bytes.length === event.voice.bytes, 'serve exactly the committed recording')
+    return { bytes, ref: event.voice }
   }
 
   latest(): BoardEvent | undefined {
@@ -524,6 +540,8 @@ export class BoardEvents {
 
     if (request.crop?.sha256 !== prior.crop?.sha256) return 'conflict'
 
+    if (request.voice?.sha256 !== prior.voice?.sha256) return 'conflict'
+
     if (!selection_equal(request.selection, prior.selection)) return 'conflict'
 
     if (sketch && prior.sketch_hash !== hash) return 'conflict'
@@ -571,7 +589,7 @@ export class BoardEvents {
     assert(event_valid(event), 'new events are replayable')
     const images = new Map(this.images)
 
-    if (event.crop) {
+    if (event.crop || event.voice) {
       assert(typeof context?.png === 'string', 'a new image reference must be backed by pixels')
 
       if (crop_log_size(images) + context.png.length > crop_log_max) return 'crop_full'
@@ -726,6 +744,7 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
     state: 'queued',
     unpolled: true,
     ...(request.crop && { crop: request.crop }),
+    ...(request.voice && { voice: request.voice }),
     ...(request.selection && {
       selection: request.selection,
       selected_shapes: context?.selected_shapes,
@@ -909,6 +928,7 @@ function event_valid(value: unknown): value is BoardEvent {
     (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&
     event_request_complete(e) &&
     (!e.crop || (e.kind === 'sketch_notify' && e.sketch_hash === e.crop.sha256.slice(0, 16))) &&
+    (!e.voice || (e.kind === 'sketch_notify' && e.sketch_hash === e.voice.sha256.slice(0, 16))) &&
     selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch) &&
     (e.request_id === undefined ||
       Buffer.byteLength(

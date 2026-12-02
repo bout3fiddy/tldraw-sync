@@ -7,6 +7,13 @@ import {
   crop_draft_valid,
   type CropRef,
 } from '../shared/chat_crop'
+import {
+  voice_bytes_max,
+  voice_container,
+  voice_draft_valid,
+  voice_ref_valid,
+  type VoiceRef,
+} from '../shared/chat_voice'
 import { event_state_terminal, type BoardEvent } from '../shared/whiteboard'
 import { StorageError } from './storage'
 
@@ -78,6 +85,24 @@ export function crop_decode(value: unknown, session: string) {
   return { ref, png: value.png }
 }
 
+// A recording is kept as it came: only its size, its length and the container its first bytes
+// claim are checked. Nothing here decodes sound.
+export function voice_decode(value: unknown, session: string) {
+  if (!voice_draft_valid(value, session)) return null
+
+  const bytes = Buffer.from(value.audio, 'base64')
+
+  if (bytes.toString('base64') !== value.audio || bytes.length > voice_bytes_max) return null
+
+  if (voice_container(bytes) !== value.type) return null
+
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const { type, seconds } = value
+  const ref: VoiceRef = { session, type, seconds, bytes: bytes.length, sha256 }
+  assert(voice_ref_valid(ref, session), 'only a bounded recording follows its reference')
+  return { ref, png: value.audio }
+}
+
 export type CropImages = ReadonlyMap<string, string>
 
 // Three pictures at their largest may wait for an agent at once. The journal's ceiling
@@ -95,10 +120,24 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
     throw new StorageError('Invalid crop archive.')
   }
 
-  for (const { id, crop, state } of events) {
-    if (!crop || event_state_terminal(state)) continue
+  for (const { id, crop, voice, state } of events) {
+    if (event_state_terminal(state)) continue
 
-    const png = (saved as Record<string, unknown>)[id]
+    const kept = (saved as Record<string, unknown>)[id]
+
+    if (voice) {
+      const { session, type, seconds } = voice
+      const heard = typeof kept === 'string' && (total += kept.length) <= crop_log_max
+      const read = heard ? voice_decode({ session, type, seconds, audio: kept }, session) : null
+
+      if (read?.ref.sha256 !== voice.sha256) throw new StorageError('Missing or damaged recording.')
+
+      images.set(id, read.png)
+    }
+
+    if (!crop) continue
+
+    const png = kept
 
     if (typeof png !== 'string' || (total += png.length) > crop_log_max) {
       throw new StorageError('Missing or damaged crop image.')

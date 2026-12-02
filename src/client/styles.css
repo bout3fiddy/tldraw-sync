@@ -1334,6 +1334,35 @@ button {
   cursor: default;
 }
 
+/* The microphone, in Send's place: an outline at rest, a plate of ink while it records. */
+.chat__voice {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__voice:disabled {
+  color: var(--ink-quiet);
+  cursor: default;
+}
+
+.chat__voice[aria-pressed='true'] svg {
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--vellum);
+}
+
 /* Send is always a plate of ink: an action, not a state. Quiet while there is nothing to go. */
 .chat__send-plate {
   display: grid;

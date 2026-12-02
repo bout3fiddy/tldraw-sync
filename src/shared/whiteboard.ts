@@ -6,6 +6,7 @@ import type { BoardMember } from './board_member'
 import { assert } from './assert'
 
 import { crop_ref_valid, type CropRef } from './chat_crop'
+import { voice_ref_valid, type VoiceRef } from './chat_voice'
 import type { Selection } from './chat_selection'
 import type { DocumentRecord } from './document_hash'
 
@@ -50,6 +51,7 @@ export type BoardEvent = {
   request_id?: string
   include_sketch?: boolean
   crop?: CropRef
+  voice?: VoiceRef
   selection?: Selection
   selected_shapes?: DocumentRecord[]
   shapes_count?: number
@@ -80,7 +82,7 @@ export const reply_text_valid = (value: unknown): value is string =>
 
 export type EventRequest = Pick<
   BoardEvent,
-  'request_id' | 'text' | 'include_sketch' | 'selection' | 'crop'
+  'request_id' | 'text' | 'include_sketch' | 'selection' | 'crop' | 'voice'
 >
 
 export const events_count_max = 64
@@ -114,11 +116,16 @@ export const delivery_text = (event: BoardEvent) =>
     ? 'Selected shapes attached. If unavailable, ask for an updated host. Do not fetch the board.'
     : event.text
 
-// Words alone need words. A request with a selection or a legacy sketch may have none.
+// Words alone need words. A request with a recording, a picture, a selection or a legacy
+// sketch may have none; a recording or a picture goes alone.
 export function event_request_complete(request: EventRequest): boolean {
-  if (request.crop !== undefined) {
-    return crop_ref_valid(request.crop) && !request.selection && request.include_sketch === false
+  const alone = !request.selection && request.include_sketch === false
+
+  if (request.voice !== undefined) {
+    return voice_ref_valid(request.voice) && request.crop === undefined && alone
   }
+
+  if (request.crop !== undefined) return crop_ref_valid(request.crop) && alone
 
   if (request.selection !== undefined) return request.include_sketch === false
 

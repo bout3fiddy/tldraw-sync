@@ -6,8 +6,9 @@
 import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember } from '../shared/board_member'
 import { membership_route } from './http_members'
-import { crop_base64_max } from '../shared/chat_crop'
-import { crop_decode } from './crop_images'
+import { crop_base64_max, type CropRef } from '../shared/chat_crop'
+import { crop_decode, voice_decode } from './crop_images'
+import type { VoiceRef } from '../shared/chat_voice'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { chat_item, type ChatResponse } from '../shared/board_chat'
@@ -58,6 +59,7 @@ export function event_public(event: BoardEvent) {
     ...(include_sketch === undefined ? {} : { include_sketch }),
     ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
+    ...(event.voice && { voice: event.voice }),
     ...(event.selection && { selection: event.selection }),
   }
   assert(!('message' in shown) && !('answer_seq' in shown), 'a host sees only the request')
@@ -163,6 +165,31 @@ function crop_route({ registry, session, url, request }: ScopedRequest, member: 
   })
 }
 
+// The recording of a request, as it was recorded, for the member it was delivered to.
+function voice_route({ registry, session, url, request }: ScopedRequest, member: string) {
+  if (url.searchParams.get('session') !== session) return denied(request)
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const audio = lookup.board.events.voice_audio(url.searchParams.get('event') ?? '', member)
+
+  if (!audio) return json_error(404, 'no_voice', 'No active delivered recording for this event.')
+
+  assert(audio.ref.session === lookup.board.session, 'a recording cannot cross board scope')
+  assert(audio.bytes.length === audio.ref.bytes, 'the recording served is the one committed')
+  return new Response(audio.bytes, {
+    headers: {
+      'content-type': audio.ref.type,
+      'cache-control': 'no-store',
+      'x-voice-sha256': audio.ref.sha256,
+      'content-length': String(audio.bytes.length),
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const member = registry.member_for_owner(session, owner)
@@ -176,6 +203,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   if (owner === null || !member || !current()) return denied(request)
 
   if (action === 'crop' && request.method === 'GET') return crop_route(scoped, member.id)
+
+  if (action === 'voice' && request.method === 'GET') return voice_route(scoped, member.id)
 
   if (action === 'say') {
     if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
@@ -263,7 +292,7 @@ type ScopedRequest = {
 // granted. Null is any other route, for the host's credentials to decide.
 function visitor_route(visit: ScopedRequest): Response | Promise<Response> | null {
   const { request, url, registry, session, action } = visit
-  const crop = action === 'event/crop'
+  const crop = action === 'event/crop' || action === 'event/voice'
   const posting = request.method === 'POST'
   const notifying = posting && (crop || action === 'event/v2' || action === 'event')
   const reading = action === 'chat' && request.method === 'GET'
@@ -299,7 +328,7 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const term = registry.membership_revision(visit.key, session)
   const current = () => registry.membership_revision(visit.key, session) === term
 
-  if (notifying && crop) return crop_submit_route(request, registry, session, current)
+  if (notifying && crop) return crop_submit_route(request, registry, session, current, action)
 
   if (notifying) return event_route(request, registry, session, current)
 
@@ -417,6 +446,7 @@ async function crop_submit_route(
   registry: BoardRegistry,
   session: string,
   current: () => boolean,
+  action: string,
 ) {
   if (crop_uploading) {
     await body_discard(request)
@@ -434,7 +464,8 @@ async function crop_submit_route(
 
     if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) return invalid()
 
-    const { crop, ...fields } = body.value as Record<string, unknown>
+    const { crop, voice, ...fields } = body.value as Record<string, unknown>
+    const spoken = action === 'event/voice'
     const strings = ['kind', 'request_id', 'text']
 
     if (
@@ -446,7 +477,13 @@ async function crop_submit_route(
     )
       return invalid()
 
-    const decoded = crop_decode(crop, session)
+    if ((spoken ? crop : voice) !== undefined) return invalid()
+
+    const heard = spoken ? voice_decode(voice, session) : null
+
+    if (spoken && !heard) return json_error(400, 'invalid_voice', 'Attach a bounded recording.')
+
+    const decoded = heard ? { voice: heard.ref, png: heard.png } : crop_decode(crop, session)
 
     if (!decoded) return json_error(400, 'invalid_crop', 'Attach a valid bounded PNG crop.')
 
@@ -473,7 +510,7 @@ function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
   registry: BoardRegistry,
-  crop?: NonNullable<ReturnType<typeof crop_decode>>,
+  crop?: { ref?: CropRef; voice?: VoiceRef; png: string },
 ) {
   const session = board.session
   const hash = value?.sketch_hash
@@ -519,6 +556,7 @@ function event_submit(
   const fields_sent = {
     request_id,
     crop: crop?.ref,
+    voice: crop?.voice,
     selection,
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),

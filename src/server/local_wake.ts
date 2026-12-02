@@ -23,11 +23,13 @@ export function wake_frame(session: string, event: BoardEvent) {
   )
   assert(event_request_complete(event), 'the attached content is complete')
   assert(!event.crop || event.crop.session === session, 'the image belongs to this board')
+  assert(!event.voice || event.voice.session === session, 'the recording belongs to this board')
   const sketch_hash = include_sketch ? event.sketch_hash : undefined
   const frame =
     JSON.stringify({
-      version: event.crop ? 2 : 1,
+      version: event.crop || event.voice ? 2 : 1,
       crop: event.crop,
+      voice: event.voice,
       session,
       id,
       kind,

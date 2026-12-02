@@ -1,6 +1,7 @@
 import { status_focused } from '../shared/agent_marks'
 import { membership_command } from './whiteboard_members'
 import { download_crop } from './whiteboard_crop'
+import { download_voice } from './whiteboard_voice'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
@@ -106,6 +107,8 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     const binding = binding_read(options.binding)
 
     if (command === 'whiteboard-crop') return await download_crop(binding, options)
+
+    if (command === 'whiteboard-voice') return await download_voice(binding, options)
 
     if (command === 'whiteboard-say') return await say(binding, options)
 
@@ -500,7 +503,9 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       (text !== undefined && (!request_text_valid(text) || !text.length)) ||
       (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
       !selection_delivery_valid(event.selection, event.selected_shapes, include_sketch, session) ||
-      (event.crop && event.crop.session !== session) || !event_request_complete(event)
+      (event.crop && event.crop.session !== session) ||
+      (event.voice && event.voice.session !== session) ||
+      !event_request_complete(event)
     )
       return null
 
@@ -517,6 +522,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       text,
       ...sketch,
       ...(event.crop && { crop: event.crop }),
+      ...(event.voice && { voice: event.voice }),
       ...(selection && { selection, selected_shapes }),
     })
   }

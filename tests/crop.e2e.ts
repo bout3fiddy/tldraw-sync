@@ -59,7 +59,7 @@ async function geometry(page: Page) {
     if (width === 320) await edge.press('Home')
 
     await expect(edge).toHaveAttribute('aria-valuenow', String(width))
-    const send = (await send_button(page).boundingBox())!
+    const send = (await page.locator('.chat__send, .chat__voice').boundingBox())!
 
     for (const n of [1, 2, 5, 9]) {
       await field(page).fill(Array(n).fill('Door swing').join('\n'))

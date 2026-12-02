@@ -3,6 +3,7 @@
 // became of it, and an answer that drew on the Agent canvas offers a way there. Words go
 // alone unless the person has explicitly attached shapes to the message.
 
+import { voice_length } from '../shared/chat_voice'
 import { agent_tint } from './agent_color'
 import { status_focus } from '../shared/agent_marks'
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
@@ -190,6 +191,9 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
       <div className="chat__slip">
         {mine.cropped && <span className="chat__sketch">Picture</span>}
+        {mine.voiced !== undefined && (
+          <span className="chat__sketch">Voice {voice_length(mine.voiced)}</span>
+        )}
         {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
         {mine.text !== null && <SlipText text={mine.text} />}
       </div>

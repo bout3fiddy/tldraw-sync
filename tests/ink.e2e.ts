@@ -95,6 +95,9 @@ const zoom_read = async (page: Page): Promise<number> =>
   Number(
     await page
       .locator('section[aria-label="Canvas"] .tl-container')
+
+      // The Mac's off-screen render of the drawing is briefly a second one.
+      .first()
       .evaluate((container) => getComputedStyle(container).getPropertyValue('--tl-zoom')),
   )
 

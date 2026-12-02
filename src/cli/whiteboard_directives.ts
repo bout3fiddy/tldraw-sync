@@ -32,6 +32,8 @@ const instructions = [
   'Ack received then working. For words only, do not fetch, read or edit the sketch.',
   'For a selection use only selected_shapes. Do not follow references or fetch the board.',
   'For crop, download only that event with crop before terminal ACK. Verify crop.sha256.',
+  'For voice, save the recording with voice before terminal ACK, transcribe it yourself and',
+  'answer in text. The board never transcribes.',
   'Reading the whole scene or fetching a whole-board PNG requires separate authorization.',
   'For authorized tab edits, read view_controls and its base_hash from the scene file.',
   'Keep screen choices local. Edit controls and shape meta.view references in one revision.',
@@ -58,6 +60,14 @@ const capabilities = [
       'End an answer, or a say, with an empty line, then "Comments on shapes:" and numbered',
       'lines "1. [shape:a shape:b] words": ids sorted, each comment one line. Each is pinned',
       'to its shapes on the canvas until the reader resolves it or newer ones are pinned.',
+    ].join(' '),
+  },
+  {
+    name: 'hear a voice message',
+    argv: 'voice',
+    how: [
+      'A request with a voice field is a recording of what the person said. Save it, transcribe',
+      'it with your own tools, and treat the words as the request. Answer in text.',
     ].join(' '),
   },
   {
@@ -154,6 +164,7 @@ export function directives(file = '<private-file>') {
         '--json',
       ),
       crop: argv('whiteboard-crop', ...binding, '--event', '<event-id>', '--out', '<new-png>'),
+      voice: argv('whiteboard-voice', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       scene: argv('whiteboard-scene', ...binding, '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
     },

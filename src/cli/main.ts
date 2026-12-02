@@ -55,6 +55,7 @@ const options_by_command = {
   },
   'whiteboard-say': { ...bound, message: string_option, 'idempotency-key': string_option },
   'whiteboard-crop': { ...bound, out: string_option, event: string_option },
+  'whiteboard-voice': { ...bound, out: string_option, event: string_option },
   'whiteboard-scene': { ...bound, out: string_option },
   'whiteboard-edit': { ...bound, file: string_option },
   'whiteboard-poll': { ...bound, protocol: string_option },

@@ -305,11 +305,11 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
-  const attach = (fields: Pick<Draft, 'selection' | 'preview' | 'crop'>) => {
+  const attach = (fields: Pick<Draft, 'selection' | 'preview' | 'crop' | 'voice'>) => {
     if (locked.current || !initial.readable || draft.current.pending) return
 
-    const { selection, preview, crop } = fields
-    keep({ ...draft.current, selection, preview, crop })
+    const { selection, preview, crop, voice } = fields
+    keep({ ...draft.current, selection, preview, crop, voice })
     refusal_set(null)
   }
   const aside = (text: string, selection: Selection, begun: (request_id: string) => void) =>
@@ -386,7 +386,7 @@ type Flight = {
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
   const { online, linked } = props
   const words = composer.text.trim() !== ''
-  const content = !!composer.crop || !!composer.selection || words
+  const content = !!composer.crop || !!composer.voice || !!composer.selection || words
   return (
     linked &&
     online &&
@@ -410,7 +410,7 @@ async function composer_send(flight: Flight) {
   let request: Send
 
   try {
-    request = send_prepare(current.text, current.selection, current.crop)
+    request = send_prepare(current.text, current.selection, current.crop, current.voice)
   } catch (error) {
     if (error instanceof SendError) return flight.refusal_set(error.message)
 
@@ -418,7 +418,7 @@ async function composer_send(flight: Flight) {
   }
 
   // The request holds the picture from here on: a device keeps one copy of it, not two.
-  const sending = { ...current, crop: undefined, pending: request }
+  const sending = { ...current, crop: undefined, voice: undefined, pending: request }
 
   // Strict: a request that cannot be saved cannot be retried, so it is not sent.
   try {
@@ -584,6 +584,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
       text: back,
       selection: request.selection,
       crop: request.crop,
+      voice: request.voice,
       preview: request.selection ? current.preview : undefined,
     })
     flight.refusal_set(outcome.message)
@@ -596,6 +597,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     text: sent_from_field ? '' : current.text,
     selection,
     crop: undefined,
+    voice: undefined,
     preview: undefined,
   })
 }

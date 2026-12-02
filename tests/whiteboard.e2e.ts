@@ -25,6 +25,7 @@ import {
   mine,
   retired_controls,
   send_button,
+  send_ready,
   sketch_open,
   step,
   step_long_ms,
@@ -393,7 +394,7 @@ async function delivery(ipad: Page, bound: Cli) {
   // Words alone need words: until there are some, Send stays quiet.
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
   await field(ipad).fill('   ')
-  await expect(send_button(ipad)).toBeDisabled()
+  await expect(send_ready(ipad)).toHaveCount(0)
 
   // Substitute a stale selection hash in transit. Keep the words and attachment, queue nothing.
   const question = 'Which way round is this?'

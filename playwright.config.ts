@@ -21,7 +21,17 @@ export default defineConfig({
   reporter: [['list']],
   use: { trace: 'retain-on-failure' },
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } },
+    {
+      name: 'chromium',
+
+      // A make-believe microphone, granted without a prompt, for the voice journey.
+      use: {
+        browserName: 'chromium',
+        launchOptions: {
+          args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+        },
+      },
+    },
 
     // The iPad runs WebKit, whose canvas encoder, picker and clipboard are its own. The
     // journeys that never need Chromium's pen input also run there.

@@ -3,6 +3,7 @@
 // loses no words and a retry is the same request, never a second one. Words alone never read
 // shape content. Only an explicit Attach reads the records to pin the selection hash.
 
+import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
 import { agents_shown_max } from '../shared/addressed'
 import { member_label_valid } from '../shared/board_member'
 import {
@@ -53,6 +54,7 @@ export type Send = {
   include_sketch: boolean
   sketch_hash?: string
   crop?: CropDraft
+  voice?: VoiceDraft
   selection?: Selection
   text?: string
 }
@@ -64,6 +66,7 @@ export type Draft = {
   selection?: Selection
   preview?: string
   crop?: CropDraft
+  voice?: VoiceDraft
   pending: Send | null
 
   // The pending request was made beside the field, which keeps its own words and attachment.
@@ -88,8 +91,8 @@ export const draft_key = (session: string) =>
   `tldraw-sync.chat.${session}${page_generation ? `.${page_generation}` : ''}`
 const draft_key_legacy = (session: string) => `tldraw-sync.notify.${session}`
 
-// The words, a selection with its preview, and one picture: in the draft or, once it is being
-// sent, in the request, never both.
+// The words, a selection with its preview, and one picture or recording: in the draft or,
+// once it is being sent, in the request, never both.
 const draft_stored_length_max = crop_base64_max + 256 * 1024
 
 const request_timeout_ms = 5000
@@ -167,9 +170,11 @@ export function drafts_lighten(
     try {
       const draft = JSON.parse(storage.getItem(key) ?? 'null') as Partial<Draft> | null
 
-      if (draft === null || typeof draft !== 'object' || draft.crop === undefined) continue
+      const heavy = draft !== null && typeof draft === 'object' && (draft.crop ?? draft.voice)
 
-      storage.setItem(key, JSON.stringify({ ...draft, crop: undefined }))
+      if (!heavy) continue
+
+      storage.setItem(key, JSON.stringify({ ...draft, crop: undefined, voice: undefined }))
       freed = true
     } catch {
       // A draft that cannot be read or rewritten is left for its own board to refuse.
@@ -177,6 +182,19 @@ export function drafts_lighten(
   }
 
   return freed
+}
+
+// A picture or a recording goes alone: with no selection, no sketch and not the other.
+function draft_carried(draft: Partial<Draft>, session: string, accompanied: boolean): void {
+  const { crop, voice } = draft
+
+  if (crop !== undefined && (!crop_draft_valid(crop, session) || accompanied)) {
+    throw Error('Cannot read this board’s cropped image.')
+  }
+
+  if (voice !== undefined && (!voice_draft_valid(voice, session) || accompanied || crop)) {
+    throw Error('Cannot read this board’s recording.')
+  }
 }
 
 function draft_parse(raw: string, legacy: boolean, session: string): Draft {
@@ -206,11 +224,8 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
 
   // Unsent old whole-board toggles do not authorize a new send. Exact pending retries survive.
 
-  const crop = draft.crop
-
-  if (crop !== undefined && (!crop_draft_valid(crop, session) || selection || include_sketch)) {
-    throw Error('Cannot read this board’s cropped image.')
-  }
+  const { crop, voice } = draft
+  draft_carried(draft, session, selection !== undefined || include_sketch)
 
   const preview = draft.preview
 
@@ -222,6 +237,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     text,
     include_sketch: false,
     ...(crop && { crop }),
+    ...(voice && { voice }),
     ...(preview && { preview }),
     ...(selection && { selection }),
   }
@@ -240,6 +256,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   if (
     !send_valid(send) ||
     (send.crop && send.crop.session !== session) ||
+    (send.voice && send.voice.session !== session) ||
     (send.selection && send.selection.session !== session)
   ) {
     throw Error('Cannot read this board’s unsent message. Check the chat before sending.')
@@ -260,9 +277,15 @@ function send_valid(value: Partial<Send>): value is Send {
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
     (value.crop === undefined ||
       (!sketch && !value.selection && crop_draft_valid(value.crop, value.crop?.session))) &&
+    (value.voice === undefined ||
+      (!sketch &&
+        !value.selection &&
+        !value.crop &&
+        voice_draft_valid(value.voice, value.voice?.session))) &&
     (sketch
       ? typeof value.sketch_hash === 'string' && document_hash_pattern.test(value.sketch_hash)
-      : value.sketch_hash === undefined && (!!value.crop || !!value.selection || !!text?.trim()))
+      : value.sketch_hash === undefined &&
+        (!!value.crop || !!value.voice || !!value.selection || !!text?.trim()))
   )
 }
 
@@ -323,12 +346,13 @@ export function send_prepare(
   text: string,
   selection?: Selection,
   crop?: CropDraft,
+  voice?: VoiceDraft,
 ): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
   }
 
-  if (!selection && !crop && text.trim() === '') {
+  if (!selection && !crop && !voice && text.trim() === '') {
     throw new SendError('Write a message, or attach a selection.')
   }
 
@@ -338,10 +362,11 @@ export function send_prepare(
     include_sketch: false,
     ...(selection && { selection }),
     ...(crop && { crop }),
+    ...(voice && { voice }),
     ...(text ? { text } : {}),
   }
 
-  const metadata = JSON.stringify({ ...body, crop: undefined })
+  const metadata = JSON.stringify({ ...body, crop: undefined, voice: undefined })
 
   if (new TextEncoder().encode(metadata).length > request_size_bytes_max) {
     throw new SendError('The message is over 16 KiB. Shorten it.')
@@ -376,9 +401,10 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   }
 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
-  const action = send.crop ? 'event/crop' : 'event/v2'
+  const heavy = !!send.crop || !!send.voice
+  const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
   const response = await page_write(`${whiteboard_path}${action}${query}`, {
-    ...fetch_options(send.crop ? picture_timeout_ms : request_timeout_ms),
+    ...fetch_options(heavy ? picture_timeout_ms : request_timeout_ms),
     method: 'POST',
     body: JSON.stringify(send),
     headers: { 'content-type': 'application/json' },
@@ -408,6 +434,9 @@ function receipt_checked(value: unknown, send: Send): Receipt {
         e.crop.width !== send.crop.width ||
         e.crop.height !== send.crop.height
       : e.crop !== undefined) ||
+    (send.voice
+      ? !voice_ref_valid(e.voice, send.voice.session) || e.voice.seconds !== send.voice.seconds
+      : e.voice !== undefined) ||
     (e.selection !== undefined && !selection_valid(e.selection)) ||
     !selection_equal(e.selection, send.selection) ||
     (send.include_sketch && e.sketch_hash !== send.sketch_hash) ||

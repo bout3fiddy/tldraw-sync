@@ -17,8 +17,9 @@ function reply_for(bytes: Buffer) {
   const { session, id, kind, text, request_id, include_sketch, selection, selected_shapes } = value
 
   if (
-    value.version !== (value.crop ? 2 : 1) ||
+    value.version !== (value.crop || value.voice ? 2 : 1) ||
     (value.crop && value.crop.session !== session) ||
+    (value.voice && value.voice.session !== session) ||
     kind !== 'sketch_notify' ||
     typeof id !== 'string' ||
     !/^[0-9a-f-]{36}$/.test(id) ||

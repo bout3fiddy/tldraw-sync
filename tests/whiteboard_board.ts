@@ -197,6 +197,9 @@ export async function phases(settle: () => Promise<void>, list: readonly Phase[]
 export const chat_button = (page: Page) => page.getByRole('button', { name: /^Chat/ })
 export const field = (page: Page) => page.getByRole('textbox', { name: 'Message to agent' })
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
+
+// With nothing to send, Send is quiet, or the microphone has its place.
+export const send_ready = (page: Page) => page.locator('.chat__send:enabled')
 export const selection_button = (page: Page) =>
   page.getByRole('button', {
     name: /^(Add attachment|Inspect attachment)/,
@@ -489,7 +492,7 @@ export async function open_link(
   // Opening the chat raised no keyboard: nothing in it took the focus by itself.
   await expect(field(ipad)).not.toBeFocused()
   await field(ipad).fill('')
-  await expect(send_button(ipad)).toBeDisabled()
+  await expect(send_ready(ipad)).toHaveCount(0)
   await sketch_open(ipad)
   return linked
 }
