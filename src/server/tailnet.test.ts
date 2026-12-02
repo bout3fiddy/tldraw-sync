@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { tailnet_discovery, tailnet_status } from './tailnet'
+import { origin_own } from './http_origin'
+import { serve_origin, tailnet_discovery, tailnet_status } from './tailnet'
 
 const ip = '100.65.2.3'
 const status = (state = 'Running', ips = [ip], online = true) =>
@@ -99,4 +100,38 @@ test('the local command is self-only, output-bounded and killed on timeout', asy
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('an https front is offered for this board on the tailnet, never a public one', () => {
+  const host = 'mac-mini.tail1234.ts.net'
+  const served = (proxy: string, front = `${host}:443`, funnel = false) =>
+    JSON.stringify({
+      TCP: { '443': { HTTPS: true } },
+      Web: { [front]: { Handlers: { '/': { Proxy: proxy } } } },
+      ...(funnel && { AllowFunnel: { [front]: true } }),
+    })
+  expect(serve_origin(served('http://127.0.0.1:50041'), 50041)).toBe(`https://${host}`)
+  expect(serve_origin(served('http://localhost:50041'), 50041)).toBe(`https://${host}`)
+
+  for (const status of [
+    served('http://127.0.0.1:3000'),
+    served('http://127.0.0.1:50041', `${host}:8443`),
+    served('http://127.0.0.1:50041', 'evil.example.com:443'),
+    served('http://127.0.0.1:50041', `${host}:443`, true),
+    served('http://10.0.0.5:50041'),
+    '{}',
+    'No serve config',
+    null,
+  ]) {
+    expect(serve_origin(status, 50041)).toBeNull()
+  }
+})
+
+test('the page this Mac fronts with https is the board’s own; another site is not', () => {
+  const url = new URL('http://mac-mini.tail1234.ts.net/api/whiteboard/event/v2')
+  expect(origin_own('https://mac-mini.tail1234.ts.net', url)).toBe(true)
+  expect(origin_own('http://mac-mini.tail1234.ts.net', url)).toBe(true)
+  expect(origin_own('https://evil.example.com', url)).toBe(false)
+  expect(origin_own('https://mac-mini.tail1234.ts.net.evil.example.com', url)).toBe(false)
+  expect(origin_own('null', url)).toBe(false)
 })

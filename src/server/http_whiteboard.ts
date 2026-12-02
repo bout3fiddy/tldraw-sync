@@ -3,6 +3,7 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import { origin_own } from './http_origin'
 import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember } from '../shared/board_member'
 import { membership_route } from './http_members'
@@ -95,7 +96,7 @@ export async function whiteboard_route(
   const owner = request.headers.get('x-board-owner')
   const origin = request.headers.get('origin')
 
-  if (origin !== null && origin !== url.origin) return denied(request)
+  if (origin !== null && !origin_own(origin, url)) return denied(request)
 
   const scoped = { request, url, registry, session, key, owner, action }
 
