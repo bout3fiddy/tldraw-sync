@@ -57,8 +57,7 @@ import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
-import { pairing_board, pairing_option,
-  pairing_secure, type Pairing } from './pairing'
+import { pairing_board, pairing_option, type Pairing } from './pairing'
 
 export type ServerOptions = {
   readonly work?: HttpWork
@@ -73,7 +72,6 @@ export type ServerOptions = {
   // The default board's pairing. Every other board's QR code is made from it.
   readonly pairing: Pairing
   readonly tailnet_address?: () => Promise<string | null>
-  readonly secure_origin?: (port: number) => Promise<string | null>
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -486,12 +484,6 @@ async function board_pairing(
   const host = new URL(options.pairing.url).hostname
   assert(port !== undefined && port > 0, 'a stage shows the listening port')
   const local = pairing_option(host, port, page)
-
-  // An https address this Mac already fronts the board with comes first: only there may a
-  // page use the microphone.
-  const secure = await options.secure_origin?.(port)
-
-  if (secure) return json_no_store({ ...pairing_secure(secure, page), local })
 
   if (!address || address === host) return json_no_store(local)
 

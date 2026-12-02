@@ -2,7 +2,6 @@
 // JSON, bounded like every other body; a name is plain text and is refused, never corrected,
 // when it is not one.
 
-import { origin_own } from './http_origin'
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import {
@@ -89,7 +88,7 @@ export async function session_delete_route(request: Request, registry: BoardRegi
   const site = request.headers.get('sec-fetch-site')
 
   if (
-    (origin !== null && !origin_own(origin, new URL(request.url))) ||
+    (origin !== null && origin !== new URL(request.url).origin) ||
     site === 'cross-site' ||
     site === 'same-site'
   ) {
