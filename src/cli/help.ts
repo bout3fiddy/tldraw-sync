@@ -171,7 +171,9 @@ as a fallback. Pixels expire on completion or interruption; on replay reuse your
   'whiteboard-voice': `Usage:
        tldraw-sync whiteboard-voice --binding <file> --event <id> --out <file>
 A request whose voice field is set carries something the person said, recorded by their browser:
-voice gives type (audio/webm, audio/mp4 or audio/ogg), seconds, bytes and sha256. Save it to a
+voice gives type (audio/webm, audio/mp4 or audio/ogg), seconds, bytes and sha256. A request that
+already carries transcript was heard by your listener's --transcriber: answer those words and
+skip this command. Otherwise save it to a
 new private file before the terminal ACK and compare its sha256. The board does not transcribe:
 turn it into words with whatever you have (for example whisper or ffmpeg plus a speech model),
 treat those words as the request, with any text sent beside it, and answer in text. If you
@@ -268,6 +270,7 @@ Check for work. On a shared board, finish your outstanding requests before takin
 Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
+    [--transcriber <program>]
 Spawn this command directly as a child of the owning session process, with no runtime deadline:
   tldraw-sync whiteboard-listen --binding "$binding" --jsonl
 There is no application session or idle deadline. A foreground command or a line-watching tool
@@ -278,6 +281,14 @@ pipe as stdin instead. Only the session owns the write end: keep it open, write 
 on session end. Do not let intermediaries inherit a writer. Without this flag stdin is ignored.
 Use the pipe if adoption could happen before startup or the real owner is PID 1; an already
 orphaned child cannot identify its original parent. On session_owner_unavailable, check the pipe.
+
+With --transcriber <program>, a request that carries a recording is heard before its line is
+written: the listener marks it received, saves the recording to a private temporary file, runs
+<program> <file> and takes what it prints as the words. The line then has state received and
+transcript: answer the transcript, with any text beside it, as the request. The program is
+yours, on this machine: keep a speech model loaded behind it and it answers in a fraction of a
+second. If it fails or takes over a minute the line comes without transcript: use
+whiteboard-voice. The person sees “Heard: …” on their message.
 
 Transient disconnects reconnect automatically. Sends wait for the first ready member.
 For runtimes notified on child exit, a session-owned adapter can read and preserve one complete
@@ -314,6 +325,12 @@ for a retry. An expired or conflicting key is not a confirmation; check the chat
 Use whiteboard-ack, not say, to answer a particular request.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text>] [--at <shape ids>] --json
+       <your answer, as it is written> | tldraw-sync whiteboard-ack --binding <file>
+    --event <id> --stream --json
+With --stream the answer is read from stdin and shown on the board as it arrives: the person
+reads the first words while the rest is written. The request is taken to working, and what
+has arrived when stdin closes is the answer, acknowledged as updated. Or tell it yourself:
+--state working --draft <the answer so far>, as often as it grows, then updated with the whole.
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
 answer of 1 to ${text_code_points_max} characters. The board's chat shows that answer.
 While working, --at "shape:a shape:b" marks up to 16 shapes on the canvas as the ones in hand.

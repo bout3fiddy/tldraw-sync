@@ -1,14 +1,15 @@
 // Voice in the composer. The microphone stands where Send is while there is nothing to send.
-// Pressed, the field becomes a strip that moves with the person's voice until they stop or
-// discard it; what was said is then held in its own row above the field, drawn whole, and
-// sent, or let go, from there. The microphone is shown where this page can record, and
+// Pressed, the field becomes a strip that moves with the person's voice until they send it,
+// stop or discard it. Sent from the strip it goes in one touch. Stopped, what was said is
+// held in its own row above the field, drawn whole, to have words put beside it and be sent,
+// or let go, from there. The microphone is shown where this page can record, and
 // where it could over a secure link, to say so; elsewhere Send stays.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AssertionError } from '../shared/assert'
 import { voice_length, voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
-import { icon_close_small, icon_microphone, icon_stop } from './icons'
+import { icon_close_small, icon_microphone, icon_send, icon_stop } from './icons'
 import {
   levels_per_second,
   voice_ability,
@@ -28,26 +29,17 @@ export function use_voice({ composer, composer_props }: ChatProps) {
   const [seconds, seconds_set] = useState(0)
   const [trouble, trouble_set] = useState('')
   const recording = useRef<Recording | null>(null)
-  const finish = useRef<() => void>(() => undefined)
+  const finish = useRef<(send?: boolean) => void>(() => undefined)
   const attached = composer.voice ?? composer.pending?.voice
   const blocked =
     !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
 
-  finish.current = () => {
+  finish.current = (send = false) => {
     const held = recording.current
     recording.current = null
     phase_set('idle')
 
-    if (held === null) return
-
-    held.finish().then(
-      (voice) => composer.attach({ voice }),
-      (error) => {
-        if (!(error instanceof VoiceError)) throw error
-
-        trouble_set(error.message)
-      },
-    )
+    if (held !== null) recording_keep(held, composer, send, trouble_set)
   }
   const start = async () => {
     phase_set('starting')
@@ -80,7 +72,7 @@ export function use_voice({ composer, composer_props }: ChatProps) {
   use_elapsed(phase === 'recording', seconds_set)
   useEffect(() => () => recording.current?.cancel(), [])
 
-  const controls = { ability, phase, press, discard }
+  const controls = { ability, phase, press, discard, send: () => finish.current(true) }
   return {
     ...controls,
     blocked,
@@ -91,6 +83,28 @@ export function use_voice({ composer, composer_props }: ChatProps) {
     levels: () => recording.current?.levels ?? no_levels,
     caption: trouble || null,
   }
+}
+
+// A stopped recording becomes the composer's, and is sent at once when that was asked.
+function recording_keep(
+  held: Recording,
+  composer: ChatProps['composer'],
+  send: boolean,
+  trouble_set: (text: string) => void,
+) {
+  held.finish().then(
+    (voice) => {
+      composer.attach({ voice })
+
+      // Where it cannot go now, it is held like any stopped recording.
+      if (send) composer.send()
+    },
+    (error) => {
+      if (!(error instanceof VoiceError)) throw error
+
+      trouble_set(error.message)
+    },
+  )
 }
 
 // The time said so far, while recording.
@@ -160,7 +174,7 @@ function LiveWave({ voice }: { voice: Voice }) {
   )
 }
 
-// The composer while recording: let it go, watch it, or stop and keep it.
+// The composer while recording: let it go, watch it, stop and keep it, or send it as it is.
 export function VoiceStrip({ voice }: { voice: Voice }) {
   return (
     <>
@@ -177,6 +191,15 @@ export function VoiceStrip({ voice }: { voice: Voice }) {
         {voice.said}
       </span>
       <VoiceButton voice={voice} />
+      <button
+        type="button"
+        className="chat__send"
+        aria-label="Send recording"
+        disabled={voice.blocked}
+        onClick={voice.send}
+      >
+        <span className="chat__send-plate">{icon_send}</span>
+      </button>
     </>
   )
 }

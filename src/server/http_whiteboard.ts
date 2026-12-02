@@ -730,9 +730,11 @@ async function ack_route(
 
   if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
-  const value = body.value as { event?: unknown; state?: unknown; message?: unknown } | null
+  type Told = { event?: unknown; state?: unknown; message?: unknown; draft?: unknown }
+  const value = body.value as Told | null
   const state = event_states.find((s) => s === value?.state)
   const message = value?.message
+  const draft = value?.draft
 
   if (typeof value?.event !== 'string' || !state || state === 'queued') return invalid()
 
@@ -742,13 +744,19 @@ async function ack_route(
       : json_error(400, 'invalid_message', 'A status line is up to 280 characters.')
   }
 
+  // The answer so far is told only by an agent at work, and is an answer's kind of text.
+  if (draft !== undefined && (state !== 'working' || !reply_text_valid(draft) || draft === '')) {
+    return json_error(400, 'invalid_message', 'A draft is 1 to 4000 characters, while working.')
+  }
+
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(current(), 'ACK commits in the same owner term as its body check')
   const lane = registry.managed(session) ? member : undefined
-  const event = lookup.board.event_ack(value.event, state, message as string | undefined, lane)
+  const told = [message as string | undefined, lane, draft as string | undefined] as const
+  const event = lookup.board.event_ack(value.event, state, ...told)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')
 

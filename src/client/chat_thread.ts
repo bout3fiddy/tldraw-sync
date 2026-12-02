@@ -50,6 +50,9 @@ export type Answer = {
   readonly failed: boolean
   readonly canvas_revision: number | null
   readonly unread: boolean
+
+  // Still being written: the words so far, in the place the answer will take.
+  readonly writing?: true
 }
 
 export type Entry = Mine | Answer
@@ -152,6 +155,8 @@ function mine_of(item: ChatItem): Mine {
 // The agent's words, once the request has ended with some. A request closed by the board
 // itself, because its kind was retired, has the board's line under it and no answer.
 function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
+  if (item.draft !== undefined && !event_state_terminal(item.state)) return answer_begun(item)
+
   if (!event_state_terminal(item.state) || item.reply === null) return null
 
   if (event_kind_retired(item.kind)) return null
@@ -166,6 +171,24 @@ function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
     failed: item.state === 'failed',
     canvas_revision: item.canvas_revision,
     unread: seq !== null && read_seq !== null && seq > read_seq,
+  }
+}
+
+// An answer on its way. It has the key the finished answer will have, so the words on screen
+// stay where they are as the rest arrives. It is not news until it is whole.
+function answer_begun(item: ChatItem): Answer {
+  assert(item.draft !== undefined && item.draft !== '', 'something has been written')
+  assert(item.state === 'working', 'only an agent at work is writing')
+  return {
+    type: 'answer',
+    key: `${item.id}:answer`,
+    ...(item.claim && { author: item.claim.label }),
+    text: item.draft,
+    at_ms: item.created_at_ms,
+    failed: false,
+    canvas_revision: null,
+    unread: false,
+    writing: true,
   }
 }
 

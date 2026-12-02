@@ -47,6 +47,9 @@ export type BoardEvent = {
   unpolled?: true
   interrupted?: true
   message?: string
+
+  // The answer as far as it is written, while the agent is still writing it.
+  draft?: string
   text?: string
   request_id?: string
   include_sketch?: boolean

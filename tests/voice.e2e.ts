@@ -93,6 +93,36 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     expect(cli('whiteboard-voice', ...bound, '--out', `${saved}.again`).code).toBe(
       'voice_unavailable',
     )
+
+    // Said and sent in one touch: the strip's own Send stops the recording and sends it.
+    await record.click()
+    await expect.poll(() => loud.count()).toBeGreaterThan(8)
+    await ipad.waitForTimeout(1200)
+    await ipad.screenshot({ path: test.info().outputPath('recording-send.png') })
+    await ipad.getByRole('button', { name: 'Send recording' }).click()
+    await expect(mine(ipad, /Voice 0:0[1-9]/)).toHaveCount(2)
+    await expect(held).toHaveCount(0)
+    await expect(record).toBeVisible()
+    const quick = await read_event(root, file)
+    expect(quick.id).not.toBe(event.id)
+    expect(quick.voice.seconds).toBeGreaterThan(1)
+    expect(quick.text).toBeUndefined()
+
+    // The answer is read as it is written: its first words stand where the whole will be.
+    const quickly = ['--binding', file, '--event', quick.id]
+    const told = (...rest: string[]) => cli('whiteboard-ack', ...quickly, ...rest).code
+    expect(told('--state', 'received')).toBe('acknowledged')
+    expect(told('--state', 'working', '--draft', 'Moving the')).toBe('acknowledged')
+    const writing = ipad.locator('.chat__answer[data-writing="true"]')
+    await expect(writing).toContainText('Moving the')
+    await expect(writing).toHaveAttribute('aria-busy', 'true')
+    expect(told('--state', 'working', '--draft', 'Moving the door left')).toBe('acknowledged')
+    await expect(writing).toContainText('Moving the door left')
+    await ipad.screenshot({ path: test.info().outputPath('writing.png') })
+    expect(told('--state', 'updated', '--message', 'Moved the door left.')).toBe('acknowledged')
+    await expect(writing).toHaveCount(0)
+    await expect(answers(ipad, 'Moved the door left.')).toBeVisible()
+    await expect(answers(ipad, 'Moving the door left')).toHaveCount(0)
   })
 })
 

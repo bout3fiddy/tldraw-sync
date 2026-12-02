@@ -54,7 +54,10 @@ export function ChatPane(props: ChatProps) {
 
   // The shapes a status names are marked on the canvas. Here it is read as its words.
   const status = working?.status ? status_focus(working.status).text : ''
-  const log = use_follow(entries.length)
+  // An answer being written grows in place: the newest words are kept in sight too.
+  const last = entries.at(-1)
+  const growth = last?.type === 'answer' && last.writing ? last.text.length : 0
+  const log = use_follow(entries.length * 100_000 + growth)
   const root = use_keyboard_inset()
   const standing = standing_text(props)
 
@@ -246,6 +249,8 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
       className="chat__answer"
       data-failed={answer.failed}
       data-unread={answer.unread}
+      data-writing={answer.writing === true}
+      aria-busy={answer.writing === true}
       style={agent_tint(answer.author, agents)}
     >
       <p className="chat__from">
@@ -253,7 +258,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
           <span className="chat__agent-mark" aria-hidden="true" />
           {answer.author ?? 'Agent'}
         </span>
-        <span className="chat__when">{time_of(answer.at_ms)}</span>
+        {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}
         {answer.unread && <span className="chat__new">New</span>}
       </p>
       <AnswerText text={answer.text} />

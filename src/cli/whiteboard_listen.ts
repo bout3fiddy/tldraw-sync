@@ -1,4 +1,5 @@
 import { createWriteStream } from 'node:fs'
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -7,6 +8,7 @@ import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/wh
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
 import { help_commands } from './help'
+import { ear_open, transcriber_usable, type Ear } from './listen_ear'
 import { owner_unavailable, watch_owner } from './listen_owner'
 import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
@@ -24,7 +26,8 @@ const fail = (code: string) => {
 
 const usage = () =>
   fail(
-    'usage_error: use whiteboard-listen --binding <file> --jsonl [--session-stdin]; ' +
+    'usage_error: use whiteboard-listen --binding <file> --jsonl [--session-stdin] ' +
+      '[--transcriber <program>]; ' +
       'read complete lines and cancel the process with SIGTERM.',
   )
 
@@ -37,6 +40,7 @@ export async function listen_main(args: string[]): Promise<number> {
       options: {
         binding: { type: 'string' },
         'session-stdin': { type: 'boolean' },
+        transcriber: { type: 'string' },
         jsonl: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -62,10 +66,16 @@ export async function listen_main(args: string[]): Promise<number> {
     return fail('invalid_binding')
   }
 
-  return listen(binding, values['session-stdin'] === true)
+  const transcriber = values.transcriber === undefined ? null : path.resolve(values.transcriber)
+
+  if (transcriber !== null && !transcriber_usable(transcriber)) {
+    return fail('usage_error: --transcriber names a program this user can run.')
+  }
+
+  return listen(binding, values['session-stdin'] === true, transcriber)
 }
 
-async function listen(binding: Binding, session_stdin: boolean) {
+async function listen(binding: Binding, session_stdin: boolean, transcriber: string | null) {
   const controller = new AbortController()
   const stop = () => controller.abort()
   let release
@@ -88,7 +98,8 @@ async function listen(binding: Binding, session_stdin: boolean) {
 
   try {
     const { signal } = controller
-    const result = await listen_retry(signal, () => attempt_stream(binding, signal, write))
+    const dial = () => attempt_stream(binding, signal, write, transcriber)
+    const result = await listen_retry(signal, dial)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
 
@@ -102,7 +113,12 @@ async function listen(binding: Binding, session_stdin: boolean) {
   }
 }
 
-async function attempt_stream(binding: Binding, signal: AbortSignal, write: WriteLine) {
+async function attempt_stream(
+  binding: Binding,
+  signal: AbortSignal,
+  write: WriteLine,
+  transcriber: string | null,
+) {
 
   // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
   // on each dial; never send the binding to a different generation or via a redirect.
@@ -136,7 +152,8 @@ async function attempt_stream(binding: Binding, signal: AbortSignal, write: Writ
 
   if (signal.aborted) return 'stopped'
 
-  return stream_session(new HostSocket(url, { headers }), binding, signal, write)
+  const ear = transcriber === null ? null : ear_open(binding, port, transcriber, signal)
+  return stream_session(new HostSocket(url, { headers }), binding, signal, write, ear)
 }
 
 function close_reason(code: number): StreamResult {
@@ -156,6 +173,7 @@ export function stream_session(
   binding: Binding,
   signal: AbortSignal,
   write: WriteLine,
+  ear: Ear | null = null,
 ): Promise<StreamResult> {
   return new Promise((resolve) => {
     let closed: StreamResult | null = null
@@ -198,19 +216,25 @@ export function stream_session(
       if (writing || line === null) return finish('invalid_frame')
 
       writing = true
-      timer = setTimeout(() => finish('output_failed'), stdout_timeout_ms)
-      write(line, (error) => {
-        clearTimeout(timer)
-        writing = false
+      const emit = (heard: string) => {
+        timer = setTimeout(() => finish('output_failed'), stdout_timeout_ms)
+        write(heard, (error) => {
+          clearTimeout(timer)
+          writing = false
 
-        if (error) return finish('output_failed')
+          if (error) return finish('output_failed')
 
-        delivered = true
+          delivered = true
 
-        if (closed !== null) return finish(closed)
+          if (closed !== null) return finish(closed)
 
-        if (socket.readyState === WebSocket.OPEN) socket.send('next')
-      })
+          if (socket.readyState === WebSocket.OPEN) socket.send('next')
+        })
+      }
+
+      // A recording is heard first. Whatever goes wrong there, the request itself goes out.
+      if (ear === null) emit(line)
+      else void ear(line).then(emit, () => emit(line))
     }
   })
 }

@@ -37,6 +37,7 @@ import { session_find, start, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
+import { answer_stream } from './whiteboard_stream'
 
 export type BoardFlags = Partial<
   Record<
@@ -49,6 +50,7 @@ export type BoardFlags = Partial<
     | 'owner'
     | 'event'
     | 'message'
+    | 'draft'
     | 'at'
     | 'idempotency-key'
     | 'state'
@@ -60,7 +62,7 @@ export type BoardFlags = Partial<
     | 'interrupt',
     string
   >
->
+> & { readonly stream?: boolean }
 const usage = (command: string, message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: `tldraw-sync ${command} --help` })
 
@@ -404,12 +406,25 @@ async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
   )
 }
 
+// The answer so far is an answer's kind of text, told by an agent at work.
+const draft_tellable = (state: string | undefined, draft: string) =>
+  state === 'working' && draft !== '' && reply_text_valid(draft)
+
+function streamed(port: number, binding: Binding, options: Options): Promise<Outcome> | Outcome {
+  const lone = options.event && !options.state && !options.message && !options.draft
+  return lone
+    ? answer_stream(port, binding, options.event!, refusal)
+    : usage('whiteboard-ack', 'Give --stream with --event alone: the answer is read from stdin.')
+}
+
 async function delivery(command: string, binding: Binding, options: Options): Promise<Outcome> {
   const port = await board_port()
 
   if (typeof port !== 'number') return port
 
   const ack = command === 'whiteboard-ack'
+
+  if (ack && options.stream) return streamed(port, binding, options)
 
   const state = event_states.find((s) => s !== 'queued' && s === options.state)
 
@@ -437,8 +452,14 @@ async function delivery(command: string, binding: Binding, options: Options): Pr
 
   const query = `?protocol=${protocol_text}&${board_query(binding.session)}`
   const route = `${whiteboard_path}${ack ? 'ack' : 'poll'}${query}`
+  const { draft } = options
+
+  if (draft !== undefined && !draft_tellable(state, draft)) {
+    return usage(command, 'Give --draft with working: the answer so far, as an answer is.')
+  }
+
   const body = ack
-    ? JSON.stringify({ event: options.event, state: options.state, message })
+    ? JSON.stringify({ event: options.event, state: options.state, message, draft })
     : null
   const answer = await api_request(port, route, body, binding_headers(binding))
 

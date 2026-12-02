@@ -148,6 +148,146 @@ async function read(reader: ReturnType<typeof listener>) {
   return JSON.parse(value)
 }
 
+// An answer piped in is shown as it grows and is the answer when the pipe closes.
+test('an answer piped to ack --stream is shown as written, then is the answer', async () => {
+  const asked = await send('how wide is the door?')
+  const reader = listener()
+  expect((await read(reader)).id).toBe(asked.id)
+  const file = path.join(root, 'stream-binding')
+  fs.writeFileSync(file, JSON.stringify(binding), { mode: 0o600 })
+  const args = ['src/cli/main.ts', 'whiteboard-ack', '--binding', file, '--event', asked.id]
+  const child = spawn(process.execPath, [...args, '--stream', '--json'], {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  const out = createInterface({ input: child.stdout! })[Symbol.asyncIterator]()
+  const chat_read = async () =>
+    (await fetch(`${origin}/api/whiteboard/chat?session=${binding.session}`)).json()
+  const item = async () =>
+    (await chat_read()).items.find((entry: { id: string }) => entry.id === asked.id)
+  const shows = async (draft: string) => {
+    for (let tries = 0; tries < 100 && (await item()).draft !== draft; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+
+    return item()
+  }
+  child.stdin!.write('Ninety')
+  expect(await shows('Ninety')).toMatchObject({ state: 'working', draft: 'Ninety', reply: null })
+  child.stdin!.write(' centimetres,\nas drawn. ')
+  expect((await shows('Ninety centimetres,\nas drawn.')).state).toBe('working')
+  child.stdin!.end()
+  expect(JSON.parse((await out.next()).value)).toMatchObject({ code: 'acknowledged' })
+  const ended = await item()
+  expect(ended).toMatchObject({ state: 'updated', reply: 'Ninety centimetres,\nas drawn.' })
+  expect(ended.draft).toBeUndefined()
+
+  // Told by hand, a draft belongs to an agent at work and to nothing else.
+  const next = await send('and how tall?')
+  expect((await read(reader)).id).toBe(next.id)
+  const tell = (state: string, draft?: string, message?: string) =>
+    fetch(`${origin}/api/whiteboard/ack?session=${binding.session}`, {
+      method: 'POST',
+      headers: { ...binding_headers(binding), 'content-type': 'application/json' },
+      body: JSON.stringify({ event: next.id, state, draft, message }),
+    })
+  expect((await tell('received', 'Two')).status).toBe(400)
+  expect((await tell('received')).status).toBe(200)
+  expect((await tell('working', undefined, 'Measuring')).status).toBe(200)
+  expect((await tell('working', '')).status).toBe(400)
+  expect((await tell('working', 'Two metres')).status).toBe(200)
+  expect((await chat_read()).items.at(-1)).toMatchObject({
+    status: 'Measuring',
+    draft: 'Two metres',
+  })
+
+  // The draft is in the journal: a restart shows the same words, and the answer replaces them.
+  await server.stop(true)
+  registry.close()
+  start()
+  const kept = () => {
+    const lookup = registry.board(binding.session)
+
+    if (lookup.kind !== 'board') throw Error('the board reopens')
+
+    return lookup.board.events.chat().events.at(-1)!
+  }
+  expect(kept().draft).toBe('Two metres')
+  expect((await tell('updated', undefined, 'Two metres ten.')).status).toBe(200)
+  expect(kept().draft).toBeUndefined()
+}, 20_000)
+
+// The first bytes of a WebM file, then sound nobody decodes here.
+const said = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 3)])
+
+async function say(request_id = Bun.randomUUIDv7()) {
+  const { session } = binding
+  const voice = { session, type: 'audio/webm', seconds: 2.5, audio: said.toString('base64') }
+  const body = JSON.stringify({ voice, kind: 'sketch_notify', include_sketch: false, request_id })
+  const response = await fetch(`${origin}/api/whiteboard/event/voice?session=${session}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  })
+  expect(response.status).toBe(200)
+  return response.json()
+}
+
+function program(name: string, script: string) {
+  const file = path.join(root, name)
+  fs.writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o700 })
+  return file
+}
+
+// The agent's own transcriber, named on its listener: a recording is marked received, saved
+// where only this user reads it, heard, and delivered once as words. The recording is whole,
+// and gone from the temporary place afterwards.
+test('a listener with a transcriber delivers a recording as words', async () => {
+  const seen = path.join(root, 'seen')
+  const hear = program(
+    'hear',
+    [
+      `printf '%s %s' "$1" "$(wc -c < "$1" | tr -d ' ')" > ${seen}`,
+      String.raw`printf ' move the  door\nleft \n'`,
+    ].join('\n'),
+  )
+  const spoken = await say()
+  const reader = listener(binding, ['--jsonl', '--transcriber', hear])
+  const line = await read(reader)
+  expect(line).toMatchObject({ id: spoken.id, state: 'received', transcript: 'move the door left' })
+  expect(line.voice).toEqual(spoken.voice)
+  const [file, bytes] = fs.readFileSync(seen, 'utf8').split(' ')
+  expect(Number(bytes)).toBe(said.length)
+  expect(path.basename(file!)).toBe('said.webm')
+  expect(fs.existsSync(path.dirname(file!))).toBe(false)
+  const chat_url = `${origin}/api/whiteboard/chat?session=${binding.session}`
+  const chat = await (await fetch(chat_url)).json()
+  expect(JSON.stringify(chat.items)).toContain('Heard: “move the door left”')
+
+  // A transcriber that fails leaves the request whole: received, with its recording to fetch.
+  reader.process.kill('SIGTERM')
+  expect(await reader.exited).toBe(0)
+  await ack(spoken.id, 'updated', 'Moved.')
+  const mute = listener(binding, ['--jsonl', '--transcriber', program('mute', 'exit 3')])
+  const unheard = await say()
+  const plain = await read(mute)
+  expect(plain).toMatchObject({ id: unheard.id, state: 'received' })
+  expect(plain.transcript).toBeUndefined()
+  const fetched = await fetch(
+    `${origin}/api/whiteboard/voice?session=${binding.session}&event=${unheard.id}`,
+    { headers: binding_headers(binding) },
+  )
+  expect(Buffer.from(await fetched.arrayBuffer()).equals(said)).toBe(true)
+
+  // Words alone pass through untouched, and a program that cannot be run is refused at once.
+  await ack(unheard.id, 'updated', 'Say again?')
+  const typed = await send('typed')
+  expect(await read(mute)).toMatchObject({ id: typed.id, state: 'queued', text: 'typed' })
+  const absent = listener(binding, ['--jsonl', '--transcriber', path.join(root, 'nowhere')])
+  expect(await absent.exited).toBe(1)
+  expect(absent.diagnostic()).toStartWith('usage_error')
+}, 20_000)
+
 test('CLI catches up then pushes, retries by stable id and stops on takeover', async () => {
   const first = await send('words\nonly')
   const room = registry.board_open(binding.session)!

@@ -46,6 +46,7 @@ const event_keys = new Set([
   'created_at_ms',
   'state',
   'message',
+  'draft',
   'request_id',
   'text',
   'include_sketch',
@@ -613,6 +614,7 @@ export class BoardEvents {
     message?: string,
     answered?: { revision: number; now_ms: number },
     member?: string,
+    draft?: string,
   ): BoardEvent | 'missing' | 'transition' {
     const prior = this.events.find((event) => event.id === id)
 
@@ -624,7 +626,10 @@ export class BoardEvents {
     // agent says what it has moved on to. Told the same, or told nothing, it stays as it is.
     const restated = !terminal(state) && message !== undefined && message !== prior.message
 
-    if (prior.state === state && !restated) {
+    // An answer may be shown as it is written: each telling replaces what was shown before.
+    const drafted = state === 'working' && draft !== undefined && draft !== prior.draft
+
+    if (prior.state === state && !restated && !drafted) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
       if (prior.claim && terminal(state) && message !== prior.message) return 'transition'
@@ -638,14 +643,19 @@ export class BoardEvents {
 
     if (prior.state === 'working' && !terminal(state) && state !== 'working') return 'transition'
 
-    const { message: _, unpolled: _unpolled, ...rest } = prior
+    const { message: _, unpolled: _unpolled, draft: _draft, ...rest } = prior
     const ending = terminal(state)
+
+    // More of the answer says nothing new about the work: its status line stays.
+    const said = message ?? (prior.state === state ? prior.message : undefined)
+    const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
     const updated: BoardEvent = {
       ...rest,
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
-      ...(message === undefined ? {} : { message }),
+      ...(said === undefined ? {} : { message: said }),
+      ...(written === undefined ? {} : { draft: written }),
       ...(ending ? { answer_seq: answers_count } : {}),
       ...(ending && answered !== undefined
         ? { revision_answered: answered.revision, answered_at_ms: answered.now_ms }
@@ -915,6 +925,8 @@ function event_valid(value: unknown): value is BoardEvent {
         e.answer_seq === undefined &&
         e.answered_at_ms === undefined &&
         e.revision_answered === undefined)) &&
+    (e.draft === undefined ||
+      (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&
     typeof e.sketch_hash === 'string' &&
     document_hash_pattern.test(e.sketch_hash) &&
     Number.isSafeInteger(e.created_at_ms) &&

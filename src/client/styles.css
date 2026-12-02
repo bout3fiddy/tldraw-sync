@@ -1334,7 +1334,8 @@ button {
   cursor: default;
 }
 
-/* The microphone, in Send's place: an outline at rest, a plate of ink while it records. */
+/* The microphone, in Send's place: an outline at rest. While it records it is Stop, drawn in
+   outline beside Send, which is the plate of ink: sending is the touch that is wanted. */
 .chat__voice {
   display: grid;
   flex: none;
@@ -1357,10 +1358,9 @@ button {
 
 .chat__voice[aria-pressed='true'] svg {
   box-sizing: content-box;
-  padding: 8px;
+  padding: 7px;
+  border: 1px solid var(--ink);
   border-radius: 3px;
-  background: var(--ink);
-  color: var(--vellum);
 }
 
 /* Discarding a recording, or letting a held one go: there, and not asking to be pressed. */
