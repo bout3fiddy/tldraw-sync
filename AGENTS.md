@@ -12,6 +12,10 @@ the board. Don't add design or status documents.
 - When a bug escapes, add a regression at the boundary that missed it. For visual defects, look at
   the rendered board, not just its records.
 - [Tiger Style](TIGER_STYLE.md) is the house style. Use judgment; it is not a checklist.
+- Keep this file and agent memory small. Everything here is read on every task, so add a line only
+  if it holds across the whole repository and leaving it out would cause a mistake. A rule for one
+  area belongs beside that code, as a comment or a test. Don't record what the code, tests or git
+  history already say.
 
 For product changes run `bun test`, `bun run typecheck`, `bun run simulate` and
 `bun run test:browser` (builds the app; on a cold host,
