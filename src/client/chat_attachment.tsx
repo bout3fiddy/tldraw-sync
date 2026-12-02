@@ -10,8 +10,7 @@ import { picture_among, picture_draft, PictureError } from './picture_attach'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
 import { selection_capture } from './chat_delivery'
-import { voice_length } from '../shared/chat_voice'
-import { icon_delete, icon_microphone } from './icons'
+import { icon_delete } from './icons'
 import type { ChatProps } from './chat_pane'
 
 export type Attachment = ReturnType<typeof use_attachment>
@@ -27,7 +26,7 @@ export function use_attachment(props: ChatProps) {
   const count = useValue('attachable shapes', () => editor?.getSelectedShapeIds().length ?? 0, [
     editor,
   ])
-  const { attached, picture, label, spoken } = attached_read(composer, count)
+  const { attached, picture, label } = attached_read(composer, count)
   const close = () => {
     ticket.current++
     show(null)
@@ -78,7 +77,7 @@ export function use_attachment(props: ChatProps) {
 
     show(attached ? 'inspect' : 'menu')
   }
-  const state = { panel, root, show, finish, attached, label, toggle, picture, count, spoken }
+  const state = { panel, root, show, finish, attached, label, toggle, picture, count }
   return { ...state, select, error, ...picking }
 }
 
@@ -88,15 +87,12 @@ function attached_read(composer: ChatProps['composer'], count: number) {
 
   // While a message is being sent its picture is the request's, and still shown here.
   const crop = composer.crop ?? composer.pending?.crop
-  const voice = composer.voice ?? composer.pending?.voice
   const shapes = selection?.ids.length ?? count
   const picture = crop ? `data:image/png;base64,${crop.png}` : composer.preview
   const label = crop
     ? `Picture · ${crop.width} × ${crop.height}`
-    : voice
-      ? `Voice message ${voice_length(voice.seconds)}`
-      : `${shapes} selected ${shapes === 1 ? 'shape' : 'shapes'}`
-  return { attached: !!selection || !!crop || !!voice, picture, label, spoken: !!voice }
+    : `${shapes} selected ${shapes === 1 ? 'shape' : 'shapes'}`
+  return { attached: !!selection || !!crop, picture, label }
 }
 
 // A picture from this device: a screenshot, a photo, a file. The system's own picker opens,
@@ -108,8 +104,13 @@ function use_picture(
 ) {
   const file = useRef<HTMLInputElement>(null)
   const [preparing, prepare] = useState(false)
+  // A recording goes alone: while one is held, nothing else is attached beside it.
   const blocked =
-    !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
+    !composer.readable ||
+    composer.busy ||
+    !!composer.pending ||
+    !!composer.voice ||
+    !composer_props.linked
   const chosen = async (picked: File | null) => {
     if (picked === null || blocked || preparing) return
 
@@ -158,8 +159,6 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
       >
         {picture ? (
           <img alt="" src={picture} />
-        ) : attachment.spoken ? (
-          icon_microphone
         ) : attached ? (
           <Selection weight="light" />
         ) : (

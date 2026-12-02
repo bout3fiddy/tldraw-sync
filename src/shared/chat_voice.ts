@@ -18,7 +18,18 @@ export const voice_bits_per_second = 32_000
 export const voice_types = ['audio/webm', 'audio/mp4', 'audio/ogg'] as const
 export type VoiceType = (typeof voice_types)[number]
 
-export type VoiceDraft = { session: string; type: VoiceType; seconds: number; audio: string }
+// How loud the recording was along its length, for drawing it: a few dozen steps, each a small
+// whole number. It is a picture for the thread and says nothing an agent needs.
+export const voice_peaks_max = 48
+export const voice_peak_max = 31
+
+export type VoiceDraft = {
+  session: string
+  type: VoiceType
+  seconds: number
+  audio: string
+  peaks?: number[]
+}
 export type VoiceRef = Omit<VoiceDraft, 'audio'> & { bytes: number; sha256: string }
 
 export function voice_container(bytes: Uint8Array): VoiceType | null {
@@ -34,6 +45,32 @@ export function voice_container(bytes: Uint8Array): VoiceType | null {
   if (ascii(4, 8) === 'ftyp') return 'audio/mp4'
 
   return ascii(0, 4) === 'OggS' ? 'audio/ogg' : null
+}
+
+export const voice_peaks_valid = (peaks: unknown): peaks is number[] =>
+  Array.isArray(peaks) &&
+  peaks.length > 0 &&
+  peaks.length <= voice_peaks_max &&
+  peaks.every((peak) => Number.isInteger(peak) && peak >= 0 && peak <= voice_peak_max)
+
+const drawn_valid = (value: { peaks?: unknown }, keys: number) =>
+  value.peaks === undefined
+    ? Object.keys(value).length === keys
+    : Object.keys(value).length === keys + 1 && voice_peaks_valid(value.peaks)
+
+// Loudness sampled while recording, each from 0 to 1, as the few steps that are kept: the
+// loudest moment of each stretch.
+export function voice_peaks(levels: readonly number[]): number[] {
+  assert(levels.length > 0, 'a recording was heard')
+  const count = Math.min(voice_peaks_max, levels.length)
+  const peaks = Array.from({ length: count }, (_, index) => {
+    const from = Math.floor((index * levels.length) / count)
+    const to = Math.max(from + 1, Math.floor(((index + 1) * levels.length) / count))
+    const loudest = Math.max(...levels.slice(from, to))
+    return Math.round(Math.min(1, Math.max(0, loudest)) * voice_peak_max)
+  })
+  assert(voice_peaks_valid(peaks), 'the steps are few and small')
+  return peaks
 }
 
 const seconds_valid = (seconds: unknown) =>
@@ -54,7 +91,7 @@ export const voice_draft_valid = (value: unknown, session: string): value is Voi
   return (
     !!v &&
     typeof v === 'object' &&
-    Object.keys(v).length === 4 &&
+    drawn_valid(v, 4) &&
     scope_valid(v, session) &&
     seconds_valid(v.seconds) &&
     typeof v.audio === 'string' &&
@@ -68,7 +105,7 @@ export const voice_ref_valid = (value: unknown, session?: string): value is Voic
   return (
     !!v &&
     typeof v === 'object' &&
-    Object.keys(v).length === 5 &&
+    drawn_valid(v, 5) &&
     scope_valid(v, session) &&
     seconds_valid(v.seconds) &&
     Number.isSafeInteger(v.bytes) &&

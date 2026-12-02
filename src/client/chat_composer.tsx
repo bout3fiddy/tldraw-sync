@@ -5,7 +5,7 @@ import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } fro
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
-import { use_voice, VoiceButton, type Voice } from './chat_voice'
+import { use_voice, VoiceButton, VoiceStrip, VoiceTake, type Voice } from './chat_voice'
 import { picture_among } from './picture_attach'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
@@ -67,11 +67,18 @@ export function ChatComposer(props: ChatProps) {
           onKeyDown={(event) => event.stopPropagation()}
           {...drop.events}
         >
-          <div className="chat__plate">
-            <ChatAttachment {...props} attachment={attachment} />
-            <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
-            <Last {...props} voice={voice} ready={ready} />
-          </div>
+          <VoiceTake voice={voice} />
+          {voice.phase === 'recording' ? (
+            <div className="chat__plate" data-recording="true">
+              <VoiceStrip voice={voice} />
+            </div>
+          ) : (
+            <div className="chat__plate">
+              <ChatAttachment {...props} attachment={attachment} />
+              <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
+              <Last {...props} voice={voice} ready={ready} />
+            </div>
+          )}
         </div>
         {caption && (
           <p id={caption_id} className="chat__caption" role="status">
@@ -85,7 +92,7 @@ export function ChatComposer(props: ChatProps) {
 
 // The control after the field: Send, or the microphone while there is nothing to send.
 function Last({ composer, voice, ready }: ChatProps & { voice: Voice; ready: boolean }) {
-  const held = !!composer.crop || !!composer.selection || voice.attached || !!composer.pending
+  const held = !!composer.crop || !!composer.selection || !!voice.held || !!composer.pending
   const content = composer.text.trim() !== '' || held || composer.busy
 
   if (voice.ability !== 'none' && (voice.phase !== 'idle' || !content)) {

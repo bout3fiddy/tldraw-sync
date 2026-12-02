@@ -2,6 +2,7 @@
 // chat without including their pixels or selected records. The winning consumer gets those
 // through its binding. Public status contains no conversation text.
 
+import { voice_peaks_valid } from './chat_voice'
 import { member_valid, type BoardMember } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
@@ -51,6 +52,7 @@ export type ChatItem = {
 
   // A recording went with the request: its length in seconds.
   readonly voiced?: number
+  readonly voiced_peaks?: readonly number[]
   readonly selected_count?: number
   readonly text: string | null
 
@@ -101,6 +103,7 @@ export function chat_item(event: BoardEvent): ChatItem {
     include_sketch: sketch,
     ...(event.crop && { cropped: true }),
     ...(event.voice && { voiced: event.voice.seconds }),
+    ...(event.voice?.peaks && { voiced_peaks: event.voice.peaks }),
     ...(event.selection && { selected_count: event.selection.ids.length }),
     text: event.text ?? null,
     sketch_hash: sketch ? event.sketch_hash : null,
@@ -149,6 +152,8 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     typeof item.include_sketch === 'boolean' &&
     (item.voiced === undefined ||
       (typeof item.voiced === 'number' && item.voiced > 0 && !item.include_sketch)) &&
+    (item.voiced_peaks === undefined ||
+      (item.voiced !== undefined && voice_peaks_valid(item.voiced_peaks))) &&
     (item.cropped === undefined ||
       (item.cropped === true && !item.include_sketch && item.selected_count === undefined)) &&
     (item.selected_count === undefined ||

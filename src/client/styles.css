@@ -1363,6 +1363,73 @@ button {
   color: var(--vellum);
 }
 
+/* Discarding a recording, or letting a held one go: there, and not asking to be pressed. */
+.chat__voice--quiet {
+  color: var(--lead);
+}
+
+/* While recording the plate keeps the height of its controls and the strip takes the field's
+   place. */
+.chat__plate[data-recording='true'] {
+  align-items: center;
+}
+
+/* A recording drawn as bars of ink, square-cut, each as tall as that moment was loud. */
+.chat__wave {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 28px;
+  overflow: hidden;
+}
+
+.chat__wave i {
+  flex: none;
+  width: 2px;
+  min-height: 2px;
+  background: var(--ink);
+}
+
+.chat__wave i[data-quiet='true'] {
+  background: var(--ink-quiet);
+}
+
+/* Newest at the right edge; older sound leaves at the left. */
+.chat__wave[data-live='true'] {
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.chat__voice-time {
+  flex: none;
+  padding: 0 8px 0 12px;
+  color: var(--ink);
+  font: 400 16px / 24px var(--type);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What was said, held above the field. */
+.chat__take {
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 4px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* In the thread the strip is the same one, smaller, beside its length. */
+.chat__said {
+  gap: 10px;
+}
+
+.chat__said .chat__wave {
+  flex: none;
+  justify-content: flex-start;
+  gap: 2px;
+  height: 20px;
+}
+
 /* Send is always a plate of ink: an action, not a state. Quiet while there is nothing to go. */
 .chat__send-plate {
   display: grid;

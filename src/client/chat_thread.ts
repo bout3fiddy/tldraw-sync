@@ -29,6 +29,7 @@ export type Mine = {
   readonly include_sketch: boolean
   readonly cropped?: true
   readonly voiced?: number
+  readonly voiced_peaks?: readonly number[]
   readonly selected_count?: number
   readonly sketch_hash: string | null
   readonly shapes_count: number | null
@@ -137,6 +138,7 @@ function mine_of(item: ChatItem): Mine {
     include_sketch: item.include_sketch,
     ...(item.cropped && { cropped: true }),
     ...(item.voiced !== undefined && { voiced: item.voiced }),
+    ...(item.voiced_peaks && { voiced_peaks: item.voiced_peaks }),
     selected_count: item.selected_count,
     sketch_hash: item.sketch_hash,
     shapes_count: item.shapes_count,
@@ -177,6 +179,7 @@ function mine_local(local: Local): Mine {
     include_sketch: send.include_sketch,
     ...(send.crop && { cropped: true }),
     ...(send.voice && { voiced: send.voice.seconds }),
+    ...(send.voice?.peaks && { voiced_peaks: send.voice.peaks }),
     selected_count: send.selection?.ids.length,
     sketch_hash: send.sketch_hash ?? null,
     shapes_count: null,

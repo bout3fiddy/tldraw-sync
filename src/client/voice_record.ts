@@ -8,6 +8,7 @@ import {
   voice_bytes_max,
   voice_container,
   voice_draft_valid,
+  voice_peaks,
   voice_seconds_max,
   type VoiceDraft,
 } from '../shared/chat_voice'
@@ -30,11 +31,48 @@ export function voice_ability(): VoiceAbility {
 }
 
 export type Recording = {
+  // How loud it has been so far, each from 0 to 1, twenty to the second. It grows as the
+  // person speaks, for drawing; it is empty where the browser cannot measure.
+  levels: readonly number[]
+
   // Ends the recording and gives what was said.
   finish: () => Promise<VoiceDraft>
 
   // Ends it and keeps nothing.
   cancel: () => void
+}
+
+export const levels_per_second = 20
+
+// Listens beside the recorder to how loud the microphone is. Nothing here is kept but numbers.
+function meter(stream: MediaStream): { levels: number[]; stop: () => void } {
+  const levels: number[] = []
+  const Context =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+
+  if (Context === undefined) return { levels, stop: () => undefined }
+
+  const context = new Context()
+  const analyser = context.createAnalyser()
+  analyser.fftSize = 1024
+  context.createMediaStreamSource(stream).connect(analyser)
+  void context.resume()
+  const wave = new Uint8Array(analyser.fftSize)
+  const timer = window.setInterval(() => {
+    analyser.getByteTimeDomainData(wave)
+    let peak = 0
+
+    for (const sample of wave) peak = Math.max(peak, Math.abs(sample - 128))
+
+    // The root lifts ordinary speech, which sits well below full scale, into view.
+    levels.push(Math.sqrt(Math.min(1, peak / 128)))
+  }, 1000 / levels_per_second)
+  const stop = () => {
+    window.clearInterval(timer)
+    void context.close()
+  }
+  return { levels, stop }
 }
 
 async function microphone(): Promise<MediaStream> {
@@ -61,9 +99,11 @@ export async function voice_record(session: string, full: () => void): Promise<R
   const recorder = new MediaRecorder(stream, options)
   const parts: Blob[] = []
   const began_ms = performance.now()
+  const heard = meter(stream)
   let bytes = 0
   const release = () => {
     window.clearTimeout(limit)
+    heard.stop()
 
     for (const track of stream.getTracks()) track.stop()
   }
@@ -95,7 +135,8 @@ export async function voice_record(session: string, full: () => void): Promise<R
     }
 
     const length = Math.min(Math.max(seconds, 0.1), voice_seconds_max)
-    const draft = { session, type, seconds: length, audio: bytes_base64(data) }
+    const drawn = heard.levels.length > 0 && { peaks: voice_peaks(heard.levels) }
+    const draft = { session, type, seconds: length, audio: bytes_base64(data), ...drawn }
 
     if (!voice_draft_valid(draft, session)) throw new VoiceError('Cannot send this recording.')
 
@@ -108,5 +149,5 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
     release()
   }
-  return { finish, cancel }
+  return { levels: heard.levels, finish, cancel }
 }

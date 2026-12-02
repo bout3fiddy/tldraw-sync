@@ -27,17 +27,32 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await record.click()
     const stop = ipad.getByRole('button', { name: 'Stop recording' })
     await expect(stop).toBeVisible()
-    await expect(status).toHaveText(/^Recording 0:0[1-9]$/)
-    await ipad.waitForTimeout(1200)
+
+    // The field gives way to a strip that moves with the voice, and a count of the time.
+    await expect(ipad.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+    await expect(field(ipad)).toHaveCount(0)
+    const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+    await expect.poll(() => loud.count()).toBeGreaterThan(8)
     await ipad.screenshot({ path: test.info().outputPath('recording.png') })
+
+    // Discarded, nothing is kept and the composer is as it was.
+    await ipad.getByRole('button', { name: 'Discard recording' }).click()
+    await expect(field(ipad)).toBeVisible()
+    await expect(ipad.locator('.chat__take')).toHaveCount(0)
+    await record.click()
+    await expect.poll(() => loud.count()).toBeGreaterThan(8)
+    await ipad.waitForTimeout(1200)
     await stop.click()
 
-    // Held as the one attachment until it is sent, and removed as any attachment is.
-    await expect(status).toHaveText(/^Voice message 0:0[1-9]$/)
+    // Held in its own row, drawn whole, until it is sent or let go; nothing joins it.
+    const held = ipad.getByRole('group', { name: /^Voice message 0:0[1-9]$/ })
+    await expect(held.locator('.chat__wave i')).not.toHaveCount(0)
+    await expect(held.locator('.chat__wave i[data-quiet="false"]')).not.toHaveCount(0)
     await expect(send_button(ipad)).toBeEnabled()
-    const held = ipad.getByRole('button', { name: /^Inspect attachment: Voice message 0:0[1-9]$/ })
-    await held.click()
-    await ipad.getByRole('button', { name: 'Remove attachment' }).click()
+    await expect(ipad.getByRole('button', { name: 'Add attachment' })).toBeDisabled()
+    await ipad.screenshot({ path: test.info().outputPath('held.png') })
+    await ipad.getByRole('button', { name: /^Remove voice message 0:0[1-9]$/ }).click()
+    await expect(held).toHaveCount(0)
     await expect(status).toHaveCount(0)
     await expect(send_button(ipad)).toHaveCount(0)
 
@@ -53,13 +68,16 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await field(ipad).fill('and one typed line')
     await send_button(ipad).click()
     await expect(mine(ipad, /Voice 0:0[1-9]/)).toContainText('and one typed line')
+    await expect(mine(ipad, /Voice/).locator('.chat__wave i')).not.toHaveCount(0)
     await expect(record).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('sent.png') })
 
     // The agent is told a recording came, saves exactly those bytes, and answers in text.
     const event = await read_event(root, file)
     expect(event.text).toBe('and one typed line')
     expect(event.voice.type).toBe('audio/webm')
     expect(event.voice.seconds).toBeGreaterThan(1)
+    expect(event.voice.peaks.length).toBeGreaterThan(8)
     const saved = path.join(root, 'said.webm')
     const bound = ['--binding', file, '--event', event.id]
     const result = cli('whiteboard-voice', ...bound, '--out', saved)
