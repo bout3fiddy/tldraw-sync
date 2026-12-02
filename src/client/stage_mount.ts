@@ -12,6 +12,15 @@ import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import { drawing_uploader_create } from './drawing_uploader'
+import {
+  follow_idle_ms,
+  follow_move_ms,
+  follow_moves,
+  follow_rest_ms,
+  grown_past,
+  zoom_fitting,
+  type Box,
+} from './stage_follow'
 import { preview_cache } from './stage_preview_cache'
 import type { NativeViewChoice } from './native_view_choice'
 
@@ -102,47 +111,114 @@ function navigation_start(editor: Editor, following: Atom<boolean>) {
   }
 }
 
-// While following, frame the shared drawing. At most one fit waits for the next paint.
+// When someone was last at the Mac: a press, a key or a scroll anywhere on the page.
+function touch_watch() {
+  let touched_ms = -follow_idle_ms
+  const touched = () => (touched_ms = performance.now())
+  const names = ['pointerdown', 'keydown', 'wheel'] as const
+
+  for (const name of names) window.addEventListener(name, touched, { capture: true, passive: true })
+
+  const stop = () => {
+    for (const name of names) window.removeEventListener(name, touched, { capture: true })
+  }
+  return { idle_in_ms: () => touched_ms + follow_idle_ms - performance.now(), stop }
+}
+
+const fit_limits = { inset: fit_inset_px, min: fit_zoom_min, max: fit_zoom_max }
+
+// Whether a following frame should move, now that the drawing has rested.
+function frame_strays(editor: Editor): boolean {
+  const bounds = editor.getCurrentPageBounds()
+
+  if (bounds === undefined) return false
+
+  const zoom_fit = zoom_fitting(bounds, editor.getViewportScreenBounds(), fit_limits)
+  return follow_moves(bounds, editor.getViewportPageBounds(), editor.getZoomLevel(), zoom_fit)
+}
+
+// What the frame answers to: the drawing's bounds, and the window it is shown in.
+function stage_seen(editor: Editor, board: HTMLElement | null) {
+  const ink = editor.getCurrentPageBounds()
+  const viewport = editor.getViewportScreenBounds()
+  const ink_key = [ink?.x, ink?.y, ink?.w, ink?.h].join(' ')
+
+  // Follow a resized window, not movements of the chat divider.
+  const width = board?.clientWidth ?? viewport.w
+  return { ink, ink_key, layout: [width, viewport.h, board?.dataset.chat].join(' ') }
+}
+
+// While following, keep the whole drawing framed: at once for a board just opened, a window
+// resized or a frame given back, and otherwise once the pen has rested, and only when the
+// drawing has left the frame or shrunk well inside it. A frame someone moved is given back
+// to following when the drawing grows past it and nobody has been at the Mac for a while.
 function fit_start(editor: Editor, following: Atom<boolean>) {
-  let key_fitted = ''
-  let frame = 0
+  let layout_fitted = ''
+  let ink_seen = ''
+  let released: Box | null = null
+
+  // Whether the frame followed when last looked at, and whether a drawing was ever framed.
+  let followed: boolean | null = null
+  let [fitted, frame, timer] = [false, 0, 0]
   const board = editor.getContainer().closest<HTMLElement>('.board')
+  const touch = touch_watch()
 
-  const fit = (): void => {
-    frame = 0
-
-    if (!following.get()) return
-
+  const fit = (moving: boolean): void => {
     const bounds = editor.getCurrentPageBounds()
 
-    if (bounds === undefined) return
+    if (!following.get() || bounds === undefined) return
 
+    fitted = true
     editor.updateViewportScreenBounds(editor.getContainer())
-    editor.zoomToBounds(bounds, { inset: fit_inset_px, targetZoom: fit_zoom_max })
+    const animation = moving ? { duration: follow_move_ms } : undefined
+    editor.zoomToBounds(bounds, { inset: fit_inset_px, targetZoom: fit_zoom_max, animation })
+  }
+
+  // The drawing has held still for the rest interval.
+  const rested = (): void => {
+    timer = 0
+    const bounds = editor.getCurrentPageBounds()
+
+    if (following.get()) return frame_strays(editor) ? fit(true) : undefined
+
+    if (bounds === undefined || !grown_past(released, bounds, editor.getViewportPageBounds()))
+      return
+
+    const wait_ms = touch.idle_in_ms()
+
+    if (wait_ms > 0) timer = window.setTimeout(rested, wait_ms)
+    else following.set(true)
+  }
+  const fit_soon = (moving: boolean) => {
+    window.clearTimeout(timer)
+    window.cancelAnimationFrame(frame)
+    frame = window.requestAnimationFrame(() => fit(moving))
   }
 
   const react_stop = react('stage fit', () => {
-    if (!following.get()) {
-      key_fitted = ''
-      return
+    const follows = following.get()
+    const { ink, ink_key, layout } = stage_seen(editor, board)
+
+    // A frame just let go remembers the drawing it was let go on.
+    if (!follows && followed !== false) released = ink ?? null
+
+    if (follows && followed === false) fit_soon(true)
+    else if (follows && (!fitted || layout !== layout_fitted)) fit_soon(false)
+    else if (ink_key !== ink_seen) {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(rested, follow_rest_ms)
     }
 
-    const ink = editor.getCurrentPageBounds()
-    const viewport = editor.getViewportScreenBounds()
+    if (follows) layout_fitted = layout
 
-    // Follow drawing bounds or a resized window, not movements of the chat divider.
-    const width = board?.clientWidth ?? viewport.w
-    const key = [ink?.x, ink?.y, ink?.w, ink?.h, width, viewport.h, board?.dataset.chat].join(' ')
-
-    if (key !== key_fitted) {
-      if (frame === 0) frame = window.requestAnimationFrame(fit)
-
-      key_fitted = key
-    }
+    followed = follows
+    ink_seen = ink_key
   })
   return () => {
     react_stop()
+    touch.stop()
     window.cancelAnimationFrame(frame)
+    window.clearTimeout(timer)
   }
 }
 
@@ -154,33 +230,36 @@ function upload_start(
   views: NativeViewChoice,
   image_hash?: string,
 ): () => void {
-  const uploader = drawing_uploader_create({
-    time: time_real,
-    records: () => {
-      const types = editor.store.scopedTypes.document
-      return editor.store.allRecords().filter((record) => types.has(record.typeName))
-    },
-    render: () => views.at_rest(() => canvas_image(editor)),
+  const uploader = drawing_uploader_create(
+    {
+      time: time_real,
+      records: () => {
+        const types = editor.store.scopedTypes.document
+        return editor.store.allRecords().filter((record) => types.has(record.typeName))
+      },
+      render: () => views.at_rest(() => canvas_image(editor)),
 
-    // Called straight after the uploader has checked that the records still hash to `hash`,
-    // so these bounds are the bounds of the drawing in the image.
-    upload: async (hash, bytes) => {
-      const bounds = editor.getCurrentPageBounds()
-      const bounds_query =
-        bounds === undefined
-          ? ''
-          : `&bounds=${[bounds.x, bounds.y, bounds.w, bounds.h].map(rounded).join(',')}`
-      const query = `document_hash=${hash}&${board_query(session)}${bounds_query}`
-      const png = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' })
-      preview_cache.remember(session, hash, png)
-      const response = await page_write(`${path_drawing_png}?${query}`, {
-        method: 'PUT',
-        headers: { 'content-type': 'image/png' },
-        body: png,
-      })
-      return response.ok
+      // Called straight after the uploader has checked that the records still hash to `hash`,
+      // so these bounds are the bounds of the drawing in the image.
+      upload: async (hash, bytes) => {
+        const bounds = editor.getCurrentPageBounds()
+        const bounds_query =
+          bounds === undefined
+            ? ''
+            : `&bounds=${[bounds.x, bounds.y, bounds.w, bounds.h].map(rounded).join(',')}`
+        const query = `document_hash=${hash}&${board_query(session)}${bounds_query}`
+        const png = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' })
+        preview_cache.remember(session, hash, png)
+        const response = await page_write(`${path_drawing_png}?${query}`, {
+          method: 'PUT',
+          headers: { 'content-type': 'image/png' },
+          body: png,
+        })
+        return response.ok
+      },
     },
-  }, image_hash)
+    image_hash,
+  )
 
   const listen_stop = editor.store.listen(() => uploader.change_notify(), { scope: 'document' })
 

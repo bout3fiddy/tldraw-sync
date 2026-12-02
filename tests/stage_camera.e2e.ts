@@ -19,10 +19,12 @@ test.use({ trace: 'off' })
 const camera = (page: Page) =>
   surface(page)
     .locator('.tl-shapes')
+    .first()
     .evaluate((layer) => getComputedStyle(layer).transform)
 const zoom = (page: Page) =>
   surface(page)
     .locator('.tl-container')
+    .first()
     .evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--tl-zoom')))
 const fit = (page: Page) => page.getByRole('button', { name: 'Recenter board', exact: true })
 
@@ -164,3 +166,43 @@ async function detached_updates(board: Linked) {
   expect(await capture(board)).toEqual(detached)
   expect(cli('status', '--session', session).document_hash).toBe(detached.hash)
 }
+
+test('the Mac frame holds for a change it already shows, and comes back by itself', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000)
+  await board_linked(browser, async (board) => {
+    const { stage } = board
+    const marker = marker_on(stage)
+    marker_write(board.root, board.bound, 'Marker', 0)
+    await expect_framed(marker)
+    const framed = await camera(stage)
+
+    // Moved a little, the marker is still whole in the frame: nothing on the Mac moves.
+    marker_write(board.root, board.bound, 'Marker', 60)
+    await expect.poll(async () => (await marker.boundingBox())!.x).toBeGreaterThan(640)
+    await stage.waitForTimeout(1200)
+    expect(await camera(stage)).toBe(framed)
+
+    // Out of the frame, it is brought back once the change has rested.
+    marker_write(board.root, board.bound, 'Marker', 6000)
+    await expect.poll(() => camera(stage)).not.toBe(framed)
+    await expect_framed(marker)
+
+    // Someone moves the frame, and the drawing then grows past it. The frame is theirs
+    // while they are there, and follows again once the Mac has been left alone.
+    await stage.mouse.move(420, 320)
+
+    for (let tick = 0; tick < 3; tick++) await stage.mouse.wheel(100, 150)
+
+    await expect(fit(stage)).toBeVisible()
+    await stage.waitForTimeout(400)
+    const held = await camera(stage)
+    marker_write(board.root, board.bound, 'Marker', 12000)
+    await expect(marker).not.toBeInViewport()
+    await stage.waitForTimeout(2000)
+    expect(await camera(stage)).toBe(held)
+    await expect(fit(stage)).toHaveCount(0, { timeout: 20_000 })
+    await expect_framed(marker)
+  })
+})
