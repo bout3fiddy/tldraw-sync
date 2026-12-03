@@ -10,6 +10,7 @@
 */
 
 @import '@fontsource-variable/figtree/wght.css';
+@import '@fontsource-variable/figtree/wght-italic.css';
 @import '@fontsource-variable/newsreader/wght.css';
 @import '@fontsource-variable/newsreader/wght-italic.css';
 
@@ -990,7 +991,7 @@ button {
   align-self: flex-start;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
+  padding: 10px 16px 4px;
   color: var(--lead);
   font-size: 14px;
   line-height: 18px;
@@ -1287,13 +1288,20 @@ button {
   color: var(--ink);
 }
 
+/* What was heard is set aslant under its recording; typed words follow below a rule. */
 .chat__heard {
   min-height: 22px;
-  padding: 8px 14px 10px;
-  border-top: 1px solid var(--rule);
-  color: var(--ink);
+  padding: 2px 16px 10px;
+  color: var(--lead);
   font-size: 15px;
+  font-style: italic;
   line-height: 22px;
+}
+
+.chat__heard + .chat__words {
+  margin: 0 16px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--rule);
 }
 
 .chat__status::after,
@@ -1732,6 +1740,8 @@ button {
 
 /* In the thread the strip is the same one, smaller, beside its length. */
 .chat__said {
+  align-self: stretch;
+  justify-content: space-between;
   gap: 10px;
 }
 
