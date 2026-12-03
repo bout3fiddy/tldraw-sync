@@ -87,7 +87,10 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     return usage('request_id is 8 to 64 letters, digits, - or _.')
   }
 
-  const body = JSON.stringify({ ...fields, request_id })
+  // A dry run is the same edit, decided by the board against the scene as it stands, and
+  // not written: its request id is not used up.
+  const dry = options.dry_run === true
+  const body = JSON.stringify({ ...fields, request_id, ...(dry && { dry_run: true }) })
   const route = `${whiteboard_path}${native_route_edit}?${board_query(binding.session)}`
   const answer = await api_request(port, route, body, binding_headers(binding))
 
@@ -97,7 +100,9 @@ export async function native_edit(port: number, binding: Binding, options: Optio
 
   if (
     session !== binding.session ||
-    !['written', 'replayed', 'unchanged'].includes(String(result))
+    !['written', 'replayed', 'unchanged', 'checked'].includes(String(result)) ||
+    (result === 'checked' && !dry) ||
+    (result === 'written' && dry)
   ) {
     return failure('invalid_response', 'Unexpected response from the board.', {
       action: 'ask_human',
@@ -106,7 +111,12 @@ export async function native_edit(port: number, binding: Binding, options: Optio
   }
 
   const data = { session, result, sequence, minted, request_id }
-  const human = result === 'unchanged' ? 'Nothing to change.' : `Revision ${String(sequence)}.`
+  const human =
+    result === 'checked'
+      ? 'The edit fits the scene as it stands. Nothing was written.'
+      : result === 'unchanged'
+        ? 'Nothing to change.'
+        : `Revision ${String(sequence)}.`
   return success(`edit_${String(result)}`, human, String(sequence ?? ''), data)
 }
 

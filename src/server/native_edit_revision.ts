@@ -966,7 +966,11 @@ export type RevisionAction =
 
 export type RevisionWriteResult = {
   readonly kind:
-    Exclude<RevisionPlanOutcome['kind'], 'planned'> | 'written' | 'diverged' | 'rejected'
+    | Exclude<RevisionPlanOutcome['kind'], 'planned'>
+    | 'written'
+    | 'checked'
+    | 'diverged'
+    | 'rejected'
   readonly journal: RevisionJournal
   readonly plan: RevisionPlanOutcome | null
   readonly sequence: number | null
@@ -981,6 +985,7 @@ export type RevisionWriteResult = {
 // `annotate` adds records outside the revision to the same push, such as a marker pages read;
 // it never changes what the journal tracks. `room_save` makes the room durable before the
 // settle is saved, so an acknowledged revision survives a crash; it throws on failure.
+// With `check` nothing is written: the result says whether the write would have been made.
 export async function revision_write<R>(options: {
   room: SceneRoom<R>
   room_epoch: string
@@ -989,6 +994,7 @@ export async function revision_write<R>(options: {
   saver: RevisionJournalSaver
   annotate?: (store: SceneStore<R>, entry: RevisionEntry) => void
   room_save?: () => void
+  check?: (plan: RevisionPlan) => boolean
 }): Promise<RevisionWriteResult> {
   const { room, room_epoch, journal, action, saver } = options
   const viewed = room_view_create(room.getCurrentSnapshot(), room_epoch)
@@ -1004,6 +1010,13 @@ export async function revision_write<R>(options: {
   if (planned.kind !== 'planned') {
     const sequence = 'sequence' in planned ? planned.sequence : null
     return { ...base, kind: planned.kind, plan: planned, sequence, room_problem: null }
+  }
+
+  // A dry run is decided exactly as a write is, and stops here: nothing is saved or pushed.
+  // `check` stands for the room, which would refuse the push if a record did not fit.
+  if (options.check !== undefined) {
+    const kind = options.check(planned.plan) ? 'checked' : 'rejected'
+    return { ...base, kind, plan: planned, room_problem: null }
   }
 
   const intended = revision_intend(journal, planned.plan)

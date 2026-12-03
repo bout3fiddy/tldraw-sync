@@ -4,7 +4,12 @@
 
 import { record_packed, segment_points, segments_free } from '../shared/ink_points'
 import { afterEach, expect, test } from 'bun:test'
-import { createTLSchema, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
+import {
+  createTLSchema,
+  PageRecordType,
+  TLDOCUMENT_ID,
+  toRichText as schema_text,
+} from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { native_view_controls_bytes_max, native_view_mark_bytes_max } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
@@ -823,4 +828,49 @@ test('a board saved by the earlier canvas library opens as the same drawing', as
   const written = await native.run(request('native/edit', native.host, await tidy_edit(native)))
   expect(((await written.json()) as Json).result).toBe('written')
   expect(kept_points(record(board_of(native), 'shape:rough')!)).toEqual(packed(tidy_points))
+})
+
+// An agent can try an edit before making it, and write a shape's words plainly.
+test('a dry run decides an edit and writes nothing; plain words become rich text', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const box = (text: unknown) => ({
+    ...stroke('shape:new-box', rough_points),
+    type: 'geo',
+    props: {
+      geo: 'rectangle', dash: 'draw', url: '', w: 120, h: 60, growY: 0, scale: 1,
+      flipX: false, flipY: false, labelColor: 'black', color: 'black', fill: 'none',
+      size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle', text,
+    },
+  })
+  const edit = (text: unknown, dry_run?: unknown) => ({
+    request_id: 'boxed-request-1',
+    base_sequence: read.base_sequence,
+    adds: [box(text)],
+    updates: [],
+    deletes: [],
+    ...(dry_run !== undefined && { dry_run }),
+  })
+  const run = async (body: object): Promise<Json> => {
+    const response = await native.run(request('native/edit', native.host, body))
+    return { status: response.status, ...((await response.json()) as Json) }
+  }
+  const before = board_of(native).native.revision
+  expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'checked' })
+  expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'checked' })
+
+  // A record the room would refuse, and a flag that is not one, are refused the same way dry.
+  expect(await run(edit(7, true))).toMatchObject({ status: 400, code: 'invalid_records' })
+  expect((await run(edit('Gateway', 'yes'))).status).toBe(400)
+  expect(board_of(native).native.revision).toBe(before)
+  expect(board_of(native).shapes()).toEqual([])
+  expect((await scene(native)).base_sequence).toBe(read.base_sequence)
+
+  // The same request, not dry, is written once: the dry runs did not use its id up.
+  const written = await run(edit('Gateway'))
+  expect(written).toMatchObject({ status: 200, result: 'written' })
+  const kept = record(board_of(native), written.minted[0].id)!.props as Json
+  expect(kept.text).toBeUndefined()
+  expect(kept.richText).toEqual(schema_text('Gateway'))
+  expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'replayed' })
 })

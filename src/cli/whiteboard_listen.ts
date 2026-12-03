@@ -17,6 +17,7 @@ import {
   type Hearer,
 } from './listen_ear'
 import { owner_unavailable, watch_owner } from './listen_owner'
+import { spool_open, spool_put } from './listen_spool'
 import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
 import { binding_headers } from './whiteboard_scope'
@@ -34,7 +35,7 @@ const fail = (code: string) => {
 const usage = () =>
   fail(
     'usage_error: use whiteboard-listen --binding <file> --jsonl [--session-stdin] ' +
-      '[--transcriber <program> [--transcriber-stays]]; ' +
+      '[--transcriber <program> [--transcriber-stays]] [--spool <dir>]; ' +
       'read complete lines and cancel the process with SIGTERM.',
   )
 
@@ -49,6 +50,7 @@ export async function listen_main(args: string[]): Promise<number> {
         'session-stdin': { type: 'boolean' },
         transcriber: { type: 'string' },
         'transcriber-stays': { type: 'boolean' },
+        spool: { type: 'string' },
         jsonl: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -87,12 +89,54 @@ export async function listen_main(args: string[]): Promise<number> {
   }
 
   const hears = transcriber === null ? null : { program: transcriber, stays }
-  return listen(binding, values['session-stdin'] === true, hears)
+  const spool = values.spool === undefined ? null : path.resolve(values.spool)
+  return listen(binding, values['session-stdin'] === true, hears, spool)
 }
 
 type Hears = { program: string; stays: boolean } | null
 
-async function listen(binding: Binding, session_stdin: boolean, hears: Hears) {
+// Where the lines go: this process's stdout, or a spool that whiteboard-next reads.
+function output_open(spool: string | null): { write: WriteLine; close: () => void } | string {
+  if (spool !== null) {
+    let close
+
+    try {
+      close = spool_open(spool)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+
+      return 'usage_error: --spool names a private directory this user can write.'
+    }
+
+    if (close === null) return 'spool_busy'
+
+    const write: WriteLine = (line, done) => {
+      try {
+        spool_put(spool, line)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+
+        return done(error as Error)
+      }
+
+      done()
+    }
+    return { write, close }
+  }
+
+  // Bun's stdout.write may report success on a closed pipe. Check the descriptor write before
+  // granting credit so EPIPE stops delivery instead of silently consuming more requests.
+  const stdout = createWriteStream('', { fd: 1, autoClose: false })
+  stdout.once('error', () => process.exit(fail('output_failed')))
+  return { write: (line, done) => stdout.write(line, done), close: () => stdout.end() }
+}
+
+async function listen(
+  binding: Binding,
+  session_stdin: boolean,
+  hears: Hears,
+  spool: string | null,
+) {
   const controller = new AbortController()
   const stop = () => controller.abort()
   let release
@@ -105,11 +149,14 @@ async function listen(binding: Binding, session_stdin: boolean, hears: Hears) {
     return fail(owner_unavailable)
   }
 
-  // Bun's stdout.write may report success on a closed pipe. Check the descriptor write before
-  // granting credit so EPIPE stops delivery instead of silently consuming more requests.
-  const stdout = createWriteStream('', { fd: 1, autoClose: false })
-  stdout.once('error', () => process.exit(fail('output_failed')))
-  const write: WriteLine = (line, done) => stdout.write(line, done)
+  const output = output_open(spool)
+
+  if (typeof output === 'string') {
+    release()
+    return fail(output)
+  }
+
+  const { write } = output
 
   for (const signal of signals) process.once(signal, stop)
 
@@ -128,7 +175,7 @@ async function listen(binding: Binding, session_stdin: boolean, hears: Hears) {
 
     for (const signal of signals) process.off(signal, stop)
 
-    stdout.end()
+    output.close()
   }
 }
 
@@ -184,6 +231,15 @@ function close_reason(code: number): StreamResult {
 
 type WriteLine = (line: string, done: (error?: Error | null) => void) => void
 
+// When the line reached this listener, and how long its recording took to turn into words:
+// with created_at_ms, what the board, the transcriber and the agent each cost is read off.
+function timed(line: string, arrived_at_ms: number, hears: boolean): string {
+  const request = JSON.parse(line) as Record<string, unknown>
+  const heard_ms = Date.now() - arrived_at_ms
+  const heard = hears && request.voice !== undefined ? { heard_ms } : {}
+  return `${JSON.stringify({ ...request, arrived_at_ms, ...heard })}\n`
+}
+
 // One transport credit per completed stdout write. Never start a second write (even after a
 // disconnect) until the previous line has finished. Only the HTTP ack advances request state.
 export function stream_session(
@@ -234,9 +290,10 @@ export function stream_session(
       if (writing || line === null) return finish('invalid_frame')
 
       writing = true
+      const arrived_at_ms = Date.now()
       const emit = (heard: string) => {
         timer = setTimeout(() => finish('output_failed'), stdout_timeout_ms)
-        write(heard, (error) => {
+        write(timed(heard, arrived_at_ms, ear !== null), (error) => {
           clearTimeout(timer)
           writing = false
 
@@ -251,8 +308,7 @@ export function stream_session(
       }
 
       // A recording is heard first. Whatever goes wrong there, the request itself goes out.
-      if (ear === null) emit(line)
-      else void ear(line).then(emit, () => emit(line))
+      void (ear === null ? emit(line) : ear(line).then(emit, () => emit(line)))
     }
   })
 }

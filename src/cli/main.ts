@@ -6,6 +6,7 @@
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
 import { fetch_drawing, serve, start, status, stop, type Options } from './commands'
+import { next_main } from './listen_spool'
 import { listen_main } from './whiteboard_listen'
 import { whiteboard } from './whiteboard_commands'
 import { commands, help_commands, help_top, type Command } from './help'
@@ -53,11 +54,16 @@ const options_by_command = {
     out: string_option,
     native: { type: 'boolean' },
   },
-  'whiteboard-say': { ...bound, message: string_option, 'idempotency-key': string_option },
+  'whiteboard-say': {
+    ...bound,
+    message: string_option,
+    'message-file': string_option,
+    'idempotency-key': string_option,
+  },
   'whiteboard-crop': { ...bound, out: string_option, event: string_option },
   'whiteboard-voice': { ...bound, out: string_option, event: string_option },
   'whiteboard-scene': { ...bound, out: string_option },
-  'whiteboard-edit': { ...bound, file: string_option },
+  'whiteboard-edit': { ...bound, file: string_option, 'dry-run': { type: 'boolean' } },
   'whiteboard-picture': { ...bound, file: string_option },
   'whiteboard-poll': { ...bound, protocol: string_option },
   'whiteboard-ack': {
@@ -65,6 +71,7 @@ const options_by_command = {
     event: string_option,
     state: string_option,
     message: string_option,
+    'message-file': string_option,
     draft: string_option,
     heard: string_option,
     stream: { type: 'boolean' },
@@ -112,6 +119,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (command === 'whiteboard-listen') return listen_main(rest)
 
+  if (command === 'whiteboard-next') return next_main(rest, help_commands[command])
+
   const parsed = arguments_parse(command, rest)
 
   if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
@@ -130,7 +139,9 @@ async function main(argv: readonly string[]): Promise<number> {
 
 type Parsed = { options: Options; help: boolean } | { outcome: Outcome }
 
-function arguments_parse(command: Exclude<Command, 'whiteboard-listen'>, rest: string[]): Parsed {
+type Parsable = Exclude<Command, 'whiteboard-listen' | 'whiteboard-next'>
+
+function arguments_parse(command: Parsable, rest: string[]): Parsed {
   const help_command = `tldraw-sync ${command} --help`
   const action = command === 'whiteboard-wake' && !rest[0]?.startsWith('-') ? rest.shift() : null
   let values: Record<string, string | boolean | undefined>
@@ -179,6 +190,7 @@ function arguments_parse(command: Exclude<Command, 'whiteboard-listen'>, rest: s
     port,
     no_open: values['no-open'] === true,
     ...(values.stream === true && { stream: true }),
+    ...(values['dry-run'] === true && { dry_run: true }),
     out: typeof values.out === 'string' ? values.out : null,
     terminal: process.stdout.isTTY === true && values.json !== true && values.quiet !== true,
     file: typeof values.file === 'string' ? values.file : null,

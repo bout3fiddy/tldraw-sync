@@ -15,6 +15,7 @@ import {
   sequence_valid,
 } from '../shared/native_scene'
 import { whiteboard_protocol } from '../shared/whiteboard'
+import { toRichText } from '@tldraw/tlschema'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_read, json_error, lookup_error } from './http_body'
@@ -22,7 +23,15 @@ import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_plan'
 import type { NativeOutcome } from './native_scene'
 
-const edit_fields = ['request_id', 'base_sequence', 'adds', 'updates', 'deletes', 'view_controls']
+const edit_fields = [
+  'request_id',
+  'base_sequence',
+  'adds',
+  'updates',
+  'deletes',
+  'view_controls',
+  'dry_run',
+]
 
 export function native_scene_route(board: Board): Response {
   const scene = board.native.scene_read()
@@ -70,11 +79,18 @@ export async function native_edit_route(
     return edit_invalid(['base_sequence must be the base_sequence the scene was read at'])
   }
 
-  const parsed = scene_request_parse(edit_packed(value))
+  const { dry_run, ...fields } = value
+
+  if (dry_run !== undefined && typeof dry_run !== 'boolean') {
+    return edit_invalid(['dry_run is true or false'])
+  }
+
+  const parsed = scene_request_parse(edit_packed(fields))
 
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
-  const edit = { request_id, base_sequence, request: parsed.request, author }
+  const dry = dry_run === true
+  const edit = { request_id, base_sequence, request: parsed.request, author, dry }
 
   // Resolve the authorized identity after the await, never write to a deleted or evicted room.
   const lookup = registry.board(session)
@@ -92,17 +108,38 @@ export async function native_edit_route(
   return outcome_response(session, await board.native.edit(edit, current))
 }
 
-// Strokes an agent wrote as plain points, packed as the board keeps them.
+// Words an agent wrote plainly as props.text, kept as the rich text the canvas draws. A shape
+// that says richText itself is left as written, and the schema judges both.
+function record_worded(record: unknown): unknown {
+  const shape = record as { typeName?: unknown; props?: Record<string, unknown> } | null
+
+  if (typeof shape !== 'object' || shape === null || shape.typeName !== 'shape') return record
+
+  const props = shape.props
+
+  if (typeof props !== 'object' || props === null || typeof props.text !== 'string') return record
+
+  if (props.richText !== undefined) return record
+
+  const { text, ...rest } = props
+  assert(typeof text === 'string', 'plain words are a string')
+  assert(Buffer.byteLength(text) <= native_edit_bytes_max, 'and came in a bounded edit')
+  return { ...shape, props: { ...rest, richText: toRichText(text) } }
+}
+
+// What an agent may write plainly, put as the board keeps it: a stroke's points packed, and a
+// shape's words as rich text.
 function edit_packed(value: Record<string, unknown>): Record<string, unknown> {
   assert(typeof value === 'object' && value !== null, 'an edit is an object')
   const { adds, updates } = value
+  const kept = (record: unknown) => record_packed(record_worded(record))
   return {
     ...value,
-    ...(Array.isArray(adds) && { adds: adds.map(record_packed) }),
+    ...(Array.isArray(adds) && { adds: adds.map(kept) }),
     ...(Array.isArray(updates) && {
       updates: updates.map((update: unknown) => {
         const u = update as { record?: unknown } | null
-        return u && typeof u === 'object' ? { ...u, record: record_packed(u.record) } : update
+        return u && typeof u === 'object' ? { ...u, record: kept(u.record) } : update
       }),
     }),
   }
@@ -174,8 +211,8 @@ function refusal(status: number, code: string, message: string, extra = {}): Nat
 
 function outcome_response(session: string, outcome: NativeOutcome): Response {
   const reply = native_outcome_reply(session, outcome)
-  assert(reply.ok === (outcome.kind === 'written' || outcome.kind === 'replayed' ||
-    outcome.kind === 'unchanged'), 'only a decided edit is answered as one')
+  const decided = ['written', 'replayed', 'unchanged', 'checked'].includes(outcome.kind)
+  assert(reply.ok === decided, 'only a decided edit is answered as one')
 
   if (reply.ok) return json_no_store(reply.body)
 
@@ -204,8 +241,9 @@ export function native_outcome_reply(session: string, outcome: NativeOutcome): N
       assert(sequence >= 1, 'a revision has a sequence')
       return { ok: true, body: { session, result: kind, sequence, reverts, minted } }
     }
-    case 'unchanged': {
-      const body = { session, result: 'unchanged', sequence: null, reverts: null, minted: [] }
+    case 'unchanged':
+    case 'checked': {
+      const body = { session, result: outcome.kind, sequence: null, reverts: null, minted: [] }
       return { ok: true, body }
     }
     case 'refused': {
@@ -241,6 +279,7 @@ type Unwritten = Exclude<
   | 'written'
   | 'replayed'
   | 'unchanged'
+  | 'checked'
   | 'refused'
   | 'already_reverted'
   | 'stale_history'

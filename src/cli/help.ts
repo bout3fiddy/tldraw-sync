@@ -10,6 +10,7 @@ import {
 } from '../shared/constants'
 import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
 import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
+import { spool_taken_max } from './listen_spool'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
 
@@ -35,6 +36,7 @@ export const commands = [
   'whiteboard-voice',
   'whiteboard-poll',
   'whiteboard-listen',
+  'whiteboard-next',
   'whiteboard-say',
   'whiteboard-ack',
   'whiteboard-scene',
@@ -121,6 +123,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-voice  Save the voice recording of a delivered, unfinished event
   whiteboard-poll   Read outstanding durable requests once
   whiteboard-listen Stay attached to a board and read requests as JSON Lines
+  whiteboard-next   Print one request from a listener's --spool, then exit
   whiteboard-say    Send standalone text to this board's chat, without a user request
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
@@ -275,7 +278,7 @@ Check for work. On a shared board, finish your outstanding requests before takin
 Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
-    [--transcriber <program> [--transcriber-stays]]
+    [--transcriber <program> [--transcriber-stays]] [--spool <dir>]
 Spawn this command directly as a child of the owning session process, with no runtime deadline:
   tldraw-sync whiteboard-listen --binding "$binding" --jsonl
 There is no application session or idle deadline. A foreground command or a line-watching tool
@@ -316,20 +319,23 @@ it is passing it on, and hands you the line. You finish it under the same bindin
 that is already fast needs none of this and listens itself.
 
 Transient disconnects reconnect automatically. Sends wait for the first ready member.
-For runtimes notified on child exit, a session-owned adapter can read and preserve one complete
-JSON line, send SIGTERM to its listener, wait for exit, then exit to wake the caller. Forward
-cancellation and wait on that path too. Process and ACK the event before starting the adapter
-again. The queue bridges the gap; this is not uninterrupted listening. Deduplicate by session
-and event ID on replay. This does not start a stopped agent.
+For runtimes notified on child exit, do not stop the listener to be woken: that drops the
+socket and unloads a transcriber that stays. Add --spool <dir> and leave the listener running.
+It then prints nothing, and keeps each request as a file in that private directory. Run
+tldraw-sync whiteboard-next --spool <dir> as the child that exits: it prints one request and
+ends. See whiteboard-next --help. One listener writes to a spool; a second gets spool_busy.
 For a separately running daemon receiver instead, see tldraw-sync whiteboard-wake --help.
 
 Read stdout line by line. Silence is normal: a caller's read timeout does not mean the stream died.
 When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed until another
 write. Reads and cancellation do not acknowledge events.
 Keep one listener per binding. Stdout: one JSON object per line, no banner, heartbeat or end marker.
-Fields: protocol, session, owner, id, kind, created_at_ms, state; optional request_id, text,
-include_sketch, crop, voice or selection and selected_shapes; sketch_hash only for legacy
-shared sketches.
+Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
+request_id, text, include_sketch, crop, voice or selection and selected_shapes; sketch_hash only
+for legacy shared sketches.
+arrived_at_ms is when the line reached this listener, by this machine's clock like
+created_at_ms. With a transcriber, a recording's line has heard_ms: how long fetching and
+transcribing it took. Time after arrived_at_ms + heard_ms is the agent's own.
 A selection gives session, ids and hash; selected_shapes contains those records as sent.
 At least once: connect/reconnect catches up unfinished queued, received and working requests;
 then new commits arrive over the private socket. Delivery is not an ack. Terminal events stay off
@@ -340,22 +346,42 @@ Report terminal failures; do not silently retry them.
 Transient failures retry indefinitely with capped, jittered backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
+  'whiteboard-next': `Usage: tldraw-sync whiteboard-next --spool <dir>
+Print the oldest request that whiteboard-listen --spool <dir> has kept, as its one JSON line,
+and exit 0. With nothing kept, wait for one. This is the waiter for a runtime that is woken
+when a child exits: the listener stays, with its socket and its transcriber, and this ends.
+  tldraw-sync whiteboard-listen --binding "$binding" --jsonl --spool "$spool" \\
+    --transcriber "$transcriber" --transcriber-stays       (once; leave it running)
+  tldraw-sync whiteboard-next --spool "$spool"             (each time you wait)
+Each request is printed once, however many waiters run and however often the board replays it,
+so the first thing to do with a line is ACK it. A request printed and never finished is not
+printed again: whiteboard-poll lists it. Only the last ${spool_taken_max} printed are remembered.
+It reads files only: no board, binding or network, so it runs where the network is closed.
+Exit 0 with a line, or with none on SIGINT, SIGTERM or SIGHUP. Exit 1 with one code on stderr:
+listener_stopped when nothing is kept and no listener is writing (start it again, then wait
+again), output_failed when the line could not be written (it is kept for the next waiter),
+usage_error when the directory is not a listener's spool.
+Delivery is not an ack. Reply with whiteboard-ack as in whiteboard-listen --help.`,
   'whiteboard-say': `Usage: tldraw-sync whiteboard-say --binding <file> --message <text>
     --idempotency-key <uuidv7> [--json]
 Send 1 to ${text_code_points_max} characters from the agent. No sketch or event is read or changed.
+Instead of --message, --message-file <path> sends the words in a UTF-8 file as they are written.
 ${pinned_help}
 Generate a key once with bun -e 'console.log(Bun.randomUUIDv7())' and save it before sending.
 If confirmation is lost, retry with the same binding, key and exact text. Never generate a new key
 for a retry. An expired or conflicting key is not a confirmation; check the chat before acting.
 Use whiteboard-ack, not say, to answer a particular request.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
-    --state <received|working|updated|failed> [--message <text>] [--at <shape ids>] --json
+    --state <received|working|updated|failed> [--message <text> | --message-file <path>]
+    [--at <shape ids>] --json
        <your answer, as it is written> | tldraw-sync whiteboard-ack --binding <file>
     --event <id> --stream --json
 With --stream the answer is read from stdin and shown on the board as it arrives: the person
 reads the first words while the rest is written. The request is taken to working, and what
 has arrived when stdin closes is the answer, acknowledged as updated. Or tell it yourself:
 --state working --draft <the answer so far>, as often as it grows, then updated with the whole.
+Instead of --message, --message-file <path> gives the words in a UTF-8 file, as they are
+written: several lines, quotes and backticks need no escaping, and no shell or pipe is needed.
 If you transcribed a recording yourself, say what you heard while the request is open:
 --state received --heard <the words>. They stay under the person's recording.
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
@@ -369,8 +395,12 @@ ${request_workflow}`,
 Read native pages, shapes and bindings. The private JSON file at scene_path includes session,
 records, hashes keyed by record id, base_sequence and view_controls: {base_hash, controls}.
 The controls are shared; each screen chooses its own values. No document record is exported.`,
-  'whiteboard-edit': `Usage: tldraw-sync whiteboard-edit --binding <file> --file <edit.json> --json
+  'whiteboard-edit': `Usage: tldraw-sync whiteboard-edit --binding <file> --file <edit.json>
+    [--dry-run] --json
 Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes it back in one step.
+With --dry-run the board decides the edit against the scene as it stands and writes nothing:
+edit_checked means it would be written now, and a refusal reads as it would for the edit. Run
+the same file again without the flag to apply it.
 
   {"base_sequence": n,          from whiteboard-scene
    "adds": [record, …],         shapes or bindings, using shape:new-<key> or binding:new-<key>
@@ -378,6 +408,9 @@ Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes i
    "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
    "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
    "request_id": "…"}           optional: 8 to 64 letters, digits, - or _
+
+A shape's words may be written plainly as props.text in adds and updates: the board keeps them
+as props.richText, which is what the scene shows. A shape that gives richText is kept as given.
 
 Copy view_controls from the scene and edit its controls list; [] removes the controls.
 For example: {"id":"topic","kind":"choice","label":"Topic","options":[

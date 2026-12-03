@@ -340,7 +340,9 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
     request_id: first.request_id,
     include_sketch: false,
     kind: 'sketch_notify',
+    arrived_at_ms: expect.any(Number),
   })
+  expect(line.arrived_at_ms).toBeGreaterThanOrEqual(first.created_at_ms)
   expect(room.events.handoff().counts).toMatchObject({ queued: 1, unpolled: 0 })
   const other = link('other')
   await send('not for the original', other)
@@ -915,4 +917,100 @@ test('blocked stdout holds one exposure, not the backlog; a broken pipe never ac
     controller.abort()
     await run
   }
+})
+
+// A runtime woken by a child's exit waits on whiteboard-next, and the listener stays: the
+// socket and the transcriber are not given up to wake it, and no request is handed over twice.
+test('a spool hands each request to one waiter once, across replays and restarts', async () => {
+  const spool = path.join(root, 'spool')
+  const flags = ['--jsonl', '--spool', spool]
+  const next = () => cli('whiteboard-next', '--spool', spool)
+  const kept = async (count: number) => {
+    const ready = () =>
+      fs.existsSync(spool) ? fs.readdirSync(path.join(spool, 'ready')).length : -1
+
+    for (let tries = 0; tries < 200 && ready() !== count; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+
+    return ready()
+  }
+  expect(next().exitCode).toBe(1)
+  const first = await send('one')
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const second = await send('two')
+  const staying = listener(binding, flags)
+  expect(await kept(2)).toBe(2)
+  const rival = listener(binding, flags)
+  expect(await rival.exited).toBe(1)
+  expect(rival.diagnostic()).toBe('spool_busy\n')
+  const taken = next()
+  const line = JSON.parse(taken.stdout.toString())
+  expect(line).toMatchObject({ id: first.id, text: 'one', state: 'queued' })
+  expect(line.arrived_at_ms).toBeGreaterThanOrEqual(first.created_at_ms)
+  expect(taken.stdout.toString().endsWith('\n')).toBe(true)
+
+  // The listener goes: what it kept is still handed over, and then the waiter says so.
+  staying.process.kill('SIGTERM')
+  expect(await staying.exited).toBe(0)
+  expect((await staying.lines.next()).done).toBe(true)
+  expect(JSON.parse(next().stdout.toString()).id).toBe(second.id)
+  const alone = next()
+  expect(alone.exitCode).toBe(1)
+  expect(alone.stderr.toString()).toBe('listener_stopped\n')
+  expect(alone.stdout.toString()).toBe('')
+
+  // Both are unanswered, so the board sends them again. A waiter already waiting gets only
+  // the new one.
+  const again = listener(binding, flags)
+  await sockets_open(1)
+  const waiter = spawn(process.execPath, ['src/cli/main.ts', 'whiteboard-next', '--spool', spool], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const printed = new Response(waiter.stdout as unknown as ReadableStream).text()
+  const third = await send('three')
+  expect(JSON.parse(await printed).id).toBe(third.id)
+  expect(await kept(0)).toBe(0)
+  expect(fs.readdirSync(path.join(spool, 'taken')).length).toBe(3)
+  again.process.kill('SIGTERM')
+  expect(await again.exited).toBe(0)
+  expect(again.diagnostic()).toBe('')
+}, 20_000)
+
+// Words in a file reach the board as written: no shell reads them on the way.
+test('ack and say take their words from a file, as written', async () => {
+  const asked = await send('what does it print?')
+  const reader = listener()
+  expect((await read(reader)).id).toBe(asked.id)
+  await ack(asked.id, 'received')
+  await ack(asked.id, 'working')
+  const file = path.join(root, 'file-binding')
+  fs.writeFileSync(file, JSON.stringify(binding), { mode: 0o600 })
+  const words = 'It prints `$(date)`:\n\n```sh\necho "$HOME" \'now\'\n```'
+  const answer = path.join(root, 'answer.md')
+  fs.writeFileSync(answer, `${words}\n`)
+
+  // The board is served by this process, so the command must not block it.
+  const run = async (...args: string[]) => {
+    const child = Bun.spawn([process.execPath, 'src/cli/main.ts', ...args, '--json'], {
+      env: { ...process.env, BOARD_DATA_DIR: root },
+      stdout: 'pipe',
+    })
+    return JSON.parse(await new Response(child.stdout).text()).code
+  }
+  const tell = (...flags: string[]) =>
+    run('whiteboard-ack', '--binding', file, '--event', asked.id, ...flags)
+  const updated = ['--state', 'updated', '--message-file']
+  expect(await tell(...updated, answer, '--message', 'Both')).toBe('usage_error')
+  expect(await tell(...updated, path.join(root, 'absent'))).toBe('usage_error')
+  expect(await tell(...updated, answer)).toBe('acknowledged')
+  const chat_read = async () =>
+    (await fetch(`${origin}/api/whiteboard/chat?session=${binding.session}`)).json()
+  const chat = await chat_read()
+  const item = chat.items.find((entry: { id: string }) => entry.id === asked.id)
+  expect(item).toMatchObject({ state: 'updated', reply: words })
+  const key = Bun.randomUUIDv7()
+  const say_args = ['--binding', file, '--message-file', answer, '--idempotency-key', key]
+  expect(await run('whiteboard-say', ...say_args)).toBe('message_sent')
+  expect(JSON.stringify((await chat_read()).items)).toContain(JSON.stringify(words).slice(1, -1))
 })

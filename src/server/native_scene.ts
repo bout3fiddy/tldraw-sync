@@ -37,9 +37,11 @@ import {
   type RevisionJournal,
   type RevisionMarker,
   type RevisionMinted,
+  type RevisionPlan,
   type RevisionWriteResult,
   revisions_retained_max,
 } from './native_edit_revision'
+import { record_valid } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_scene_ledger'
 import { controls_project, controls_snapshot, type ControlsEdit } from './native_view_edit'
 import type { SceneRequest, SceneStore } from './native_scene_plan'
@@ -50,6 +52,8 @@ export type NativeEdit = {
   readonly request_id: string
   readonly base_sequence: number
   readonly request: SceneRequest
+  // Decide the edit and write nothing.
+  readonly dry?: boolean
 }
 
 export type NativeOutcome =
@@ -59,7 +63,7 @@ export type NativeOutcome =
       readonly reverts: number | null
       readonly minted: readonly RevisionMinted[]
     }
-  | { readonly kind: 'unchanged' }
+  | { readonly kind: 'unchanged' | 'checked' }
   | {
       readonly kind: 'refused'
       readonly conflicts: readonly RevisionConflict[]
@@ -208,7 +212,7 @@ export class NativeScene {
       let result: RevisionWriteResult
 
       try {
-        result = await this.write(action)
+        result = await this.write(action, edit.dry === true)
       } finally {
         assert(this.writer === (edit.author?.id ?? 'initial'), 'the write never changes owners')
         this.writer = null
@@ -271,9 +275,10 @@ export class NativeScene {
     return run
   }
 
-  private async write(action: RevisionAction): Promise<RevisionWriteResult> {
+  private async write(action: RevisionAction, dry = false): Promise<RevisionWriteResult> {
     assert(!this.recovery_needed, 'a write starts from a settled journal')
     assert(this.journal.pending === null, 'a write starts with nothing pending')
+    assert(!dry || action.kind === 'edit', 'only an edit is tried dry')
 
     try {
       const result = await revision_write({
@@ -284,7 +289,9 @@ export class NativeScene {
         saver: { save: (journal) => journal_save(this.disk, journal) },
         annotate: (store, entry) => marker_put(store, this.journal, entry),
         room_save: this.room_save,
+        ...(dry && { check: plan_fits }),
       })
+      assert(!dry || result.journal === this.journal, 'a dry run leaves the journal alone')
       this.journal = result.journal
       this.recovery_needed = result.journal.pending !== null
       return result
@@ -367,6 +374,18 @@ function minted_replayed(entry: RevisionEntry, request: SceneRequest): RevisionM
   })
   assert(minted.length === request.adds.length, 'every placeholder is named')
   return minted
+}
+
+// Whether the room would take a plan's records: it checks every put against the tldraw schema
+// and refuses the whole push when one fails.
+function plan_fits(plan: RevisionPlan): boolean {
+  assert(plan.entry.changes.length >= 1, 'a plan writes something')
+  const puts = plan.entry.changes.flatMap((change) => change.after ?? [])
+  assert(puts.length <= plan.entry.changes.length, 'a change puts at most one record')
+  const fits = (record: SceneRecord) =>
+    !['shape', 'binding'].includes(record.typeName) ||
+    record_valid(record as unknown as TLRecord, true)
+  return puts.every(fits)
 }
 
 function outcome(result: RevisionWriteResult): NativeOutcome {

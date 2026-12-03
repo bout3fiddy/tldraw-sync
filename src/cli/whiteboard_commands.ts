@@ -35,6 +35,7 @@ import { native_edit, native_picture, native_scene } from './native_commands'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
+import { file_read_bounded } from './proposal_reader'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { answer_stream } from './whiteboard_stream'
@@ -50,6 +51,7 @@ export type BoardFlags = Partial<
     | 'owner'
     | 'event'
     | 'message'
+    | 'message-file'
     | 'draft'
     | 'heard'
     | 'at'
@@ -63,7 +65,7 @@ export type BoardFlags = Partial<
     | 'interrupt',
     string
   >
-> & { readonly stream?: boolean }
+> & { readonly stream?: boolean; readonly dry_run?: boolean }
 const usage = (command: string, message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: `tldraw-sync ${command} --help` })
 
@@ -143,7 +145,38 @@ export async function whiteboard(command: string, options: Options): Promise<Out
   }
 }
 
-async function say(binding: Binding, options: Options): Promise<Outcome> {
+// Words too long or too marked up for an argument are read from a file, where no shell reads
+// them: backticks, quotes and new lines arrive as written. An answer is at most four bytes a
+// character. Null when the file cannot stand for --message.
+const message_file_bytes_max = text_code_points_max * 4
+
+function message_filed(options: Options): Options | null {
+  const file = options['message-file']
+
+  if (file === undefined) return options
+
+  if (options.message !== undefined || options.stream) return null
+
+  const read = file_read_bounded(file, message_file_bytes_max)
+
+  if (read.kind !== 'read') return null
+
+  try {
+    const message = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes).trim()
+    return { ...options, message }
+  } catch {
+    return null
+  }
+}
+
+const message_file_usage = (command: string) =>
+  usage(command, 'Give --message-file alone: a readable UTF-8 file of 1 to 4000 characters.')
+
+async function say(binding: Binding, said: Options): Promise<Outcome> {
+  const options = message_filed(said)
+
+  if (options === null) return message_file_usage('whiteboard-say')
+
   const key = options['idempotency-key']
   const message = options.message
 
@@ -436,7 +469,11 @@ function streamed(port: number, binding: Binding, options: Options): Promise<Out
     : usage('whiteboard-ack', 'Give --stream with --event alone: the answer is read from stdin.')
 }
 
-async function delivery(command: string, binding: Binding, options: Options): Promise<Outcome> {
+async function delivery(command: string, binding: Binding, given: Options): Promise<Outcome> {
+  const options = message_filed(given)
+
+  if (options === null) return message_file_usage(command)
+
   const port = await board_port()
 
   if (typeof port !== 'number') return port
