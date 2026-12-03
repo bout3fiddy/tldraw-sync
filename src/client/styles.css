@@ -1610,12 +1610,38 @@ button {
   border-radius: 16px;
 }
 
-/* The board's agents, above the field, each in its colour: the filled one is the one this
-   message is for. */
-.chat__agents {
+/* The board's agents at the head of the chat, each in its colour: the filled one is the
+   conversation on screen, and the one a message is for. More than fit are scrolled. */
+.chat__lanes {
   display: flex;
   gap: 6px;
-  margin: 0 0 4px;
+  /* Room for a chip's focus ring inside the scroller, which would cut it off. */
+  margin: -4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* The answers waiting unseen in a lane, as the Chat button counts them for the board. */
+.chat__agent-unread {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  margin-right: -6px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--green);
+  color: #fffefb;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.chat__agents {
+  display: flex;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1638,8 +1664,8 @@ button {
   touch-action: manipulation;
 }
 
-/* An agent at work: its creature in its own colour inside a ring, and the word after its
-   name. The ring turns, for a reader who has not asked for stillness. */
+/* An agent at work: its creature in its own colour inside a ring. The ring turns, for a
+   reader who has not asked for stillness. */
 .chat__agent[data-working='true'] .chat__disc {
   position: relative;
   background: transparent;
@@ -1652,12 +1678,6 @@ button {
   border: 2.5px solid var(--agent);
   border-radius: 50%;
   content: '';
-}
-
-.chat__agent-state {
-  color: var(--lead);
-  font-size: 13px;
-  font-weight: 400;
 }
 
 @media (prefers-reduced-motion: no-preference) {

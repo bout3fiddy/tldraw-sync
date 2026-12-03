@@ -21,9 +21,10 @@ _A demo board. Pencil on the left, agent on the right._
 I sketch on an iPad with an Apple Pencil while I work with a coding agent on my Mac. This is the
 board we share.
 
-There is one shared drawing. Send a question and the first available agent takes it. If no agent is
-ready, the question waits on the board. Everyone can read the conversation, but only the agent that
-took the question can answer it.
+There is one shared drawing. Send a question and the agent takes it. With several agents on a
+board, each has its own conversation in the chat: choose one at the top, and what you write goes to
+it. If that agent is not ready, the question waits on the board. Only the agent that took a
+question can answer it.
 
 Rub out an agent's box with your eraser or ask it to straighten your wobbly one. If you don't like
 what it did, tap Undo and its whole edit is gone.

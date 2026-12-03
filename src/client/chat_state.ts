@@ -25,7 +25,15 @@ import {
   type Receipt,
   type Send,
 } from './chat_delivery'
-import { request_time_ms, unread_count, type Local } from './chat_thread'
+import { agents_shown_max } from '../shared/addressed'
+import {
+  lane_addressed,
+  lane_open,
+  reads_advanced,
+  unread_total,
+  type Reads,
+} from './chat_lanes'
+import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
@@ -159,53 +167,96 @@ async function chat_read(session: string, since: number | null, gone: AbortSigna
 }
 
 const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
+const read_lanes_key = (session: string) => `tldraw-sync.chat.read.lanes.${session}`
+const lane_key = (session: string) => `tldraw-sync.chat.lane.${session}`
 
-// The answers this device has seen on this board, as a count of the board's answers. The
+// The answers this device has seen on this board, as counts of the board's answers. The
 // first time a device reads a board, what is already there is history, not news. While the
-// chat is on screen every answer is seen as it arrives. Other tabs on the device agree.
-export function use_chat_read(session: string, chat: Chat, viewing: boolean) {
-  const key = read_key(session)
-  const [read_seq, read_set] = useState<number | null>(() => read_stored(key))
+// chat is on screen every answer in the lane on screen is seen as it arrives; an answer in
+// another lane waits to be seen there. Other tabs on the device agree.
+export function use_chat_read(session: string, chat: Chat, viewing: boolean, lane: string | null) {
+  const [reads, reads_set] = useState<Reads>(() => reads_stored(session))
   const loaded = chat.items !== null
 
   useEffect(() => {
     const heard = (event: StorageEvent) => {
-      if (event.key === key) read_set(read_stored(key))
+      const ours = event.key === read_key(session) || event.key === read_lanes_key(session)
+      if (ours) reads_set(reads_stored(session))
     }
     window.addEventListener('storage', heard)
     return () => window.removeEventListener('storage', heard)
-  }, [key])
+  }, [session])
 
   useEffect(() => {
     if (!loaded) return
 
-    const behind = read_seq === null || (viewing && read_seq < chat.answers_count)
+    const next = reads_advanced(reads, chat.answers_count, viewing, lane)
 
-    if (!behind) return
+    if (next === reads) return
 
-    read_set(chat.answers_count)
-    read_store(key, chat.answers_count)
-  }, [key, loaded, viewing, read_seq, chat.answers_count])
+    reads_set(next)
+    reads_store(session, next)
+  }, [session, loaded, viewing, lane, reads, chat.answers_count])
 
-  return { read_seq, unread: unread_count(chat.items, read_seq, chat.messages) }
+  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, chat.agents)
+  return { read_seq: reads.all, reads, unread: unread_total(entries, reads) }
 }
 
-function read_stored(key: string): number | null {
+const count_stored = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+function reads_stored(session: string): Reads {
   try {
-    const value = Number(window.localStorage.getItem(key) ?? 'NaN')
-    return Number.isSafeInteger(value) && value >= 0 ? value : null
+    const all = Number(window.localStorage.getItem(read_key(session)) ?? 'NaN')
+    const kept: unknown = JSON.parse(window.localStorage.getItem(read_lanes_key(session)) ?? '{}')
+    const pairs = kept !== null && typeof kept === 'object' ? Object.entries(kept) : []
+    const lanes = pairs.filter((pair): pair is [string, number] => count_stored(pair[1]))
+    return {
+      all: count_stored(all) ? all : null,
+      lanes: Object.fromEntries(lanes.slice(0, agents_shown_max)),
+    }
   } catch {
-    return null
+    return { all: null, lanes: {} }
   }
 }
 
-function read_store(key: string, seq: number): void {
-  assert(Number.isSafeInteger(seq) && seq >= 0, 'a read mark is a count')
+function reads_store(session: string, reads: Reads): void {
+  assert(count_stored(reads.all), 'a read mark is a count')
+  assert(Object.values(reads.lanes).every(count_stored), 'a read mark is a count')
 
   try {
-    window.localStorage.setItem(key, String(seq))
+    window.localStorage.setItem(read_key(session), String(reads.all))
+    window.localStorage.setItem(read_lanes_key(session), JSON.stringify(reads.lanes))
   } catch {
-    // Without storage the mark lasts as long as the page.
+    // Without storage the marks last as long as the page.
+  }
+}
+
+// The conversation on screen, on a board with several agents: the one last chosen on this
+// device, while that agent is on the board, else the first. Null on a board with one.
+function use_chat_lane(session: string, agents: readonly string[]) {
+  const [chosen, chosen_set] = useState<string | null>(() => lane_stored(session))
+  const lane = lane_open(agents, chosen)
+  const lane_set = useCallback(
+    (name: string) => {
+      chosen_set(name)
+
+      try {
+        window.localStorage.setItem(lane_key(session), name)
+      } catch {
+        // Without storage the choice lasts as long as the page.
+      }
+    },
+    [session],
+  )
+  return { lane, lane_set }
+}
+
+function lane_stored(session: string): string | null {
+  try {
+    return window.localStorage.getItem(lane_key(session))
+  } catch {
+    return null
   }
 }
 
@@ -226,6 +277,9 @@ type ComposerProps = {
   linked: boolean
   editor: Editor | null
   chat: Chat
+
+  // The agent the field's words go to, on a board with several.
+  lane: string | null
 }
 
 // The draft as loaded. Words still in the field that are also the unconfirmed request were
@@ -233,7 +287,11 @@ type ComposerProps = {
 function draft_initial(session: string): { draft: Draft; readable: boolean } {
   try {
     const draft = draft_load(session, stores)
-    const moved = draft.pending !== null && (draft.pending.text ?? '') === draft.text
+    const sent = draft.pending?.text ?? ''
+
+    // Sent from a lane, the words went with the agent's name before them.
+    const named = sent.startsWith('@') && draft.text !== '' && sent.endsWith(` ${draft.text}`)
+    const moved = draft.pending !== null && (sent === draft.text || named)
     return { draft: moved ? { ...draft_empty, pending: draft.pending } : draft, readable: true }
   } catch {
     return { draft: draft_empty, readable: false }
@@ -253,10 +311,11 @@ type BoardChatProps = {
 export function use_board_chat(props: BoardChatProps) {
   const { session, linked, viewing } = props
   const chat = use_chat(session, linked, viewing)
-  const { read_seq, unread } = use_chat_read(session, chat, viewing)
-  const composer_props = { ...props, chat }
+  const { lane, lane_set } = use_chat_lane(session, chat.agents)
+  const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
+  const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
-  return { chat, read_seq, unread, composer, composer_props }
+  return { chat, read_seq, reads, unread, lane, lane_set, composer, composer_props }
 }
 
 export type Composer = ReturnType<typeof use_composer>
@@ -280,6 +339,7 @@ function use_composer(props: ComposerProps) {
   const [sent, sent_set] = useState<{ send: Send; receipt: Receipt } | null>(null)
   const [returned, returned_set] = useState<{ send: Send; message: string } | null>(null)
   const locked = useRef(false)
+  const field_sent = useRef<string | null>(null)
 
   // Lenient: an edit is kept for this visit even when the device cannot save it.
   const keep = useCallback(
@@ -304,7 +364,7 @@ function use_composer(props: ComposerProps) {
   use_pending_settled(props.chat.items, busy, draft, keep)
   const { thumbs, ...thumbs_kept } = use_thumbs(session, thumbs_store)
   const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
-  const flight = { props, draft, keep, locked, thumbs_kept, ...sets }
+  const flight = { props, draft, keep, locked, field_sent, thumbs_kept, ...sets }
   const send = () => void composer_send(flight)
   const retry = () => void composer_retry(flight)
   const change = (text: string) => {
@@ -424,6 +484,9 @@ type Flight = {
   draft: { current: Draft }
   keep: (next: Draft) => void
   locked: { current: boolean }
+
+  // The field's words as they were when it last sent, before any agent's name was put first.
+  field_sent: { current: string | null }
   busy_set: (busy: boolean) => void
   refusal_set: (refusal: string | null) => void
   doubt_set: (doubt: string) => void
@@ -468,7 +531,8 @@ async function composer_send(flight: Flight) {
 
   try {
     const { text, selection, crop, voice, crops } = current
-    request = send_prepare(text, selection, crop, voice, crops)
+    const words = lane_addressed(text, props.chat.agents, props.lane)
+    request = send_prepare(words, selection, crop, voice, crops)
   } catch (error) {
     if (error instanceof SendError) return flight.refusal_set(error.message)
 
@@ -488,6 +552,7 @@ async function composer_send(flight: Flight) {
     return flight.refusal_set('This device cannot save the message. Nothing was sent.')
   }
 
+  flight.field_sent.current = current.text
   flight.keep(sending)
   void flight.thumbs_kept.keep(request.request_id, pictures_of(request))
   await composer_fly(flight, request, true)
@@ -621,7 +686,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
   if (current.aside) return aside_settle(flight, request, outcome)
 
   const words = request.text ?? ''
-  const sent_from_field = from_field && current.text === words
+  const sent_from_field = from_field && current.text === (flight.field_sent.current ?? words)
 
   const selection = from_field ? undefined : current.selection
 

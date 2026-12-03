@@ -16,6 +16,7 @@ import { AgentDisc } from './agent_disc'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
+import { lane_entries, lane_words, lanes_unread, type Reads } from './chat_lanes'
 import type { Chat } from './chat_state'
 import { composer_ready, type Composer } from './chat_state'
 import {
@@ -39,6 +40,11 @@ export type ChatProps = {
   online: boolean
   chat: Chat
   read_seq: number | null
+  reads: Reads
+
+  // The conversation on screen, on a board with several agents, and how another is chosen.
+  lane: string | null
+  lane_set: (name: string) => void
   composer: Composer
   composer_props: Parameters<typeof composer_ready>[1]
   onOpenCanvas: () => void
@@ -54,13 +60,15 @@ const time_of = (ms: number) => time_format.format(ms)
 const day_of = (ms: number) => day_format.format(ms)
 
 export function ChatPane(props: ChatProps) {
-  const { chat, composer } = props
-  const entries = thread_entries(chat.items ?? [], composer.locals, props.read_seq, chat.messages)
+  const { chat, composer, lane } = props
+  const items = chat.items ?? []
+  const all = thread_entries(items, composer.locals, props.read_seq, chat.messages, chat.agents)
+  const entries = lane_entries(all, lane, props.reads)
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
-  const log = use_follow(entries.length * 100_000 + growth)
+  const log = use_follow(entries.length * 100_000 + growth, lane)
   const root = use_keyboard_inset()
   const standing = standing_text(props)
 
@@ -68,6 +76,7 @@ export function ChatPane(props: ChatProps) {
     <div className="chat" ref={root}>
       <header className="chat__head">
         <h2 className="visually-hidden">Chat for {props.title}</h2>
+        {lane !== null && <Lanes {...props} lane={lane} unread={lanes_unread(all, props.reads)} />}
         {standing && (
           <p className="chat__standing" role="status">
             {standing}
@@ -89,6 +98,42 @@ export function ChatPane(props: ChatProps) {
   )
 }
 
+// The board's agents at the head of the chat, when there is more than one, each in its
+// colour. The filled one is the conversation on screen and the agent the field writes to;
+// another shows how many of its answers wait unseen, and turns its ring while it works.
+type LanesProps = ChatProps & { lane: string; unread: ReadonlyMap<string, number> }
+
+function Lanes({ chat, lane, lane_set, unread }: LanesProps) {
+  const at_work = new Set(
+    (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
+  )
+  return (
+    <div className="chat__lanes" role="group" aria-label="Conversation with">
+      {chat.agents.map((name) => {
+        const count = name === lane ? 0 : (unread.get(name) ?? 0)
+        const working = at_work.has(name) ? ', working' : ''
+        const news = count > 0 ? `, ${count} new ${count === 1 ? 'answer' : 'answers'}` : ''
+        return (
+          <button
+            key={name}
+            type="button"
+            className="chat__agent"
+            aria-label={name + working + news}
+            aria-pressed={name === lane}
+            data-working={at_work.has(name)}
+            style={agent_tint(name, chat.agents)}
+            onClick={() => lane_set(name)}
+          >
+            <AgentDisc name={name} agents={chat.agents} />
+            {name}
+            {count > 0 && <span className="chat__agent-unread">{count > 9 ? '9+' : count}</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 // A chat with nothing in it yet says so, and what a first message can carry from this screen.
 function ChatEmpty({ role }: { role: Role }) {
   return (
@@ -104,9 +149,14 @@ function ChatEmpty({ role }: { role: Role }) {
 }
 
 // Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
-function use_follow(count: number) {
+function use_follow(count: number, lane: string | null) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+
+  // Another conversation is read from its newest words, wherever the last one was left.
+  useLayoutEffect(() => {
+    following.current = true
+  }, [lane])
   useEffect(() => {
     const element = scroller.current
 
@@ -123,7 +173,7 @@ function use_follow(count: number) {
     const element = scroller.current
 
     if (element !== null && following.current) element.scrollTop = element.scrollHeight
-  }, [count])
+  }, [count, lane])
   return scroller
 }
 
@@ -217,7 +267,9 @@ function PicturesSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
   )
 }
 
-function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Mine }) {
+function MineMessage({ mine, composer, composer_props, chat, lane }: ChatProps & { mine: Mine }) {
+  // In a lane the agent's name is not repeated before every message sent to it.
+  const words = mine.text === null ? null : lane_words(mine.text, chat.agents, lane)
   const retry_possible =
     mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
   return (
@@ -236,7 +288,7 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
           </p>
         )}
         {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
-        {mine.text !== null && <SlipText text={mine.text} />}
+        {words !== null && words !== '' && <SlipText text={words} />}
       </div>
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
         <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />

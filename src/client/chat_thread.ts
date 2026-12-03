@@ -13,6 +13,7 @@ import {
   type WorkStep,
 } from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
+import { lane_of } from './chat_lanes'
 
 // What this device alone knows of a request: it is on its way, or nobody knows whether the
 // board has it. A request the board has confirmed is the board's from then on.
@@ -31,6 +32,10 @@ export type Local = {
 export type Mine = {
   readonly type: 'mine'
   readonly key: string
+
+  // Whose conversation it belongs to, on a board with several agents: null where there is
+  // one conversation, or when it is for no agent of the board, and is shown in each.
+  readonly lane: string | null
   readonly text: string | null
   readonly include_sketch: boolean
   readonly cropped?: true
@@ -61,6 +66,10 @@ export type Answer = {
   readonly type: 'answer'
   readonly author?: string
   readonly key: string
+  readonly lane: string | null
+
+  // Its place in the board's count of answers, once it is whole.
+  readonly seq?: number
   readonly text: string
   readonly at_ms: number
   readonly failed: boolean
@@ -106,6 +115,7 @@ export function thread_entries(
   locals: readonly Local[],
   read_seq: number | null,
   messages: readonly AgentMessage[] = [],
+  agents: readonly string[] = [],
 ): Entry[] {
   const ordered: { order: number; entry: Entry }[] = []
 
@@ -115,8 +125,9 @@ export function thread_entries(
     // answer after that send. Use journal counters, not clocks that can tie or run backwards.
     const prior = item.prior_answers ?? 0
     const order = prior * 2 + 1
-    ordered.push({ order, entry: mine_of(item) })
-    const answer = answer_of(item, read_seq)
+    const lane = lane_of(agents, item.claim?.label, item.text)
+    ordered.push({ order, entry: mine_of(item, lane) })
+    const answer = answer_of(item, read_seq, lane)
 
     if (answer !== null) {
       const seq = item.answer_seq ?? 0
@@ -134,6 +145,8 @@ export function thread_entries(
       entry: {
         type: 'answer',
         key: `agent:${message.answer_seq}`,
+        lane: lane_of(agents, message.author?.label ?? '', null),
+        seq: message.answer_seq,
         ...(message.author && { author: message.author.label }),
         text: message.text,
         at_ms: message.created_at_ms,
@@ -150,7 +163,9 @@ export function thread_entries(
     const known = items.some((item) => item.request_id === local.send.request_id)
     const shown = entries.some((entry) => entry.key === local.send.request_id)
 
-    if (!known && !shown) entries.push(mine_local(local))
+    const lane = lane_of(agents, undefined, local.send.text)
+
+    if (!known && !shown) entries.push(mine_local(local, lane))
   }
 
   assert(entries.length <= 2 * items.length + messages.length + locals.length, 'one row per send')
@@ -158,11 +173,12 @@ export function thread_entries(
   return entries
 }
 
-function mine_of(item: ChatItem): Mine {
+function mine_of(item: ChatItem, lane: string | null): Mine {
   const retired = event_kind_retired(item.kind)
   return {
     type: 'mine',
     key: item.id,
+    lane,
     text: retired ? (item.text ?? 'Interpret my sketch') : item.text,
     include_sketch: item.include_sketch,
     ...(item.cropped && { cropped: true }),
@@ -186,10 +202,10 @@ function mine_of(item: ChatItem): Mine {
 
 // The agent's words, once the request has ended with some. A request closed by the board
 // itself, because its kind was retired, has the board's line under it and no answer.
-function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
+function answer_of(item: ChatItem, read_seq: number | null, lane: string | null): Answer | null {
   if (event_kind_retired(item.kind)) return null
 
-  if (item.state === 'received' || item.state === 'working') return answer_begun(item)
+  if (item.state === 'received' || item.state === 'working') return answer_begun(item, lane)
 
   if (!event_state_terminal(item.state) || item.reply === null) return null
 
@@ -197,6 +213,8 @@ function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
   return {
     type: 'answer',
     key: `${item.id}:answer`,
+    lane,
+    ...(seq !== null && { seq }),
     ...(item.claim && { author: item.claim.label }),
     text: item.reply,
     ...(item.steps && { steps: item.steps }),
@@ -211,13 +229,14 @@ function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
 // finished answer will have, so what is on screen stays where it is as the rest arrives: the
 // agent's line of what it is doing, then the words it writes. The shapes a status names are
 // marked on the canvas; here it is read as its words. It is not news until it is whole.
-function answer_begun(item: ChatItem): Answer {
+function answer_begun(item: ChatItem, lane: string | null): Answer {
   assert(!event_state_terminal(item.state) && item.state !== 'queued', 'an agent has it')
   assert(item.draft === undefined || item.state === 'working', 'only an agent at work writes')
   const status = item.status === null ? '' : status_focus(item.status).text
   return {
     type: 'answer',
     key: `${item.id}:answer`,
+    lane,
     ...(item.claim && { author: item.claim.label }),
     text: item.draft ?? '',
     ...(status !== '' && { status }),
@@ -231,12 +250,13 @@ function answer_begun(item: ChatItem): Answer {
   }
 }
 
-function mine_local(local: Local): Mine {
+function mine_local(local: Local, lane: string | null): Mine {
   const { send } = local
   assert(send.include_sketch === (send.sketch_hash !== undefined), 'a sketch is named if it goes')
   return {
     type: 'mine',
     key: send.request_id,
+    lane,
     text: send.text ?? null,
     include_sketch: send.include_sketch,
     ...(send.crop && { cropped: true }),
@@ -252,23 +272,6 @@ function mine_local(local: Local): Mine {
     local: local.state === 'sending' || local.state === 'unconfirmed',
     detail: local.detail === '' ? null : local.detail,
   }
-}
-
-// How many answers this device has not yet seen on this board. Only answers count: a request
-// that moves from queued to working is the agent's business, not news.
-export function unread_count(
-  items: readonly ChatItem[] | null,
-  read_seq: number | null,
-  messages: readonly AgentMessage[] = [],
-): number {
-  if (items === null || read_seq === null) return 0
-
-  const unread = items.filter((item) => item.answer_seq !== null && item.answer_seq > read_seq)
-  assert(
-    unread.every((item) => event_state_terminal(item.state)),
-    'only an end is news',
-  )
-  return unread.length + messages.filter((message) => message.answer_seq > read_seq).length
 }
 
 // The request the agent holds and has not ended, for the line at the foot of the chat: the

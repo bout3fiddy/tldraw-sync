@@ -32,15 +32,16 @@ const lost_text = {
 } as const
 
 export function ChatComposer(props: ChatProps) {
-  const { composer, composer_props, role } = props
+  const composer = use_lane_names(props)
+  const { composer_props, role, chat } = props
   const ready = composer_ready(composer, composer_props)
   const attachment = use_attachment(props)
   const drop = use_picture_drop(attachment)
   const voice = use_voice(props)
   const caption = caption_text(props) ?? voice.caption
-  const agents = props.chat.agents
-  const matches = address_matches(composer.text, agents)
-  const names = use_name_keys(props, matches)
+  const matches = address_matches(composer.text, chat.agents)
+  const named = { ...props, composer }
+  const names = use_name_keys(named, matches)
   const send_key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation()
 
@@ -53,7 +54,7 @@ export function ChatComposer(props: ChatProps) {
     // A name being typed is finished first: the message is sent by the next Enter.
     if (matches.length > 0 && !composer.busy) {
       event.preventDefault()
-      return composer.change(address_set(composer.text, agents, matches[names.marked]!))
+      return composer.change(address_set(composer.text, chat.agents, matches[names.marked]!))
     }
 
     if (event.key === 'Tab') return
@@ -74,7 +75,7 @@ export function ChatComposer(props: ChatProps) {
             {lost_text[role]}
           </p>
         )}
-        {agents.length > 1 && <Agents {...props} matches={matches} marked={names.marked} />}
+        {matches.length > 0 && <Agents {...named} matches={matches} marked={names.marked} />}
         <div
           className="chat__composer"
           data-sketch={!!composer.selection}
@@ -87,7 +88,7 @@ export function ChatComposer(props: ChatProps) {
           <VoiceTake voice={voice} />
           <div className="chat__plate">
             <ChatAttachment {...props} attachment={attachment} />
-            <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
+            <Field {...named} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
             <Last {...props} voice={voice} ready={ready} />
           </div>
         </div>
@@ -99,6 +100,23 @@ export function ChatComposer(props: ChatProps) {
       </div>
     </div>
   )
+}
+
+// On a board with several agents, a name finished in the field chooses that agent's
+// conversation: the name comes out of the words, and the chat turns to it. So an agent is
+// still chosen from the keyboard, with @ or the arrow keys, and the field holds only words.
+function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProps['composer'] {
+  if (lane === null) return composer
+
+  const change = (text: string) => {
+    const name = addressed_to(text, chat.agents)
+
+    if (name === null) return composer.change(text)
+
+    lane_set(name)
+    composer.change(address_set(text, chat.agents, null))
+  }
+  return { ...composer, change }
 }
 
 // The controls after the field. The microphone is there while a recording is open, and
@@ -208,43 +226,29 @@ function use_name_keys({ composer, chat }: ChatProps, matches: readonly string[]
   return { marked, arrow }
 }
 
-// The board's agents, when there is more than one. A message goes to whichever is free
-// unless one is chosen here, or named by typing @: then the names open as a list over the
-// field, narrowed to what is typed, and Enter takes the one marked.
+// The names an @ being typed could still become, as a list standing on the field, narrowed
+// to what is typed. Enter takes the one marked, and a press takes the one pressed.
 type AgentsProps = ChatProps & { matches: readonly string[]; marked: number }
 
 function Agents({ chat, composer, matches, marked }: AgentsProps) {
-  const named = addressed_to(composer.text, chat.agents)
-  const offered = matches.length > 0 ? matches : chat.agents
-  const at_work = new Set(
-    (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
-  )
   const choose = (name: string) => {
-    composer.change(address_set(composer.text, chat.agents, name === named ? null : name))
+    composer.change(address_set(composer.text, chat.agents, name))
     document.getElementById(composer_field_id)?.focus()
   }
   return (
-    <div
-      className="chat__agents"
-      role="group"
-      aria-label="Send to"
-      data-typing={matches.length > 0}
-    >
-      {offered.map((name, index) => (
+    <div className="chat__agents" role="group" aria-label="Send to" data-typing="true">
+      {matches.map((name, index) => (
         <button
           key={name}
           type="button"
           className="chat__agent"
-          aria-pressed={name === named}
-          data-working={at_work.has(name)}
-          data-next={matches.length > 0 && index === marked}
+          data-next={index === marked}
           disabled={composer.busy}
           style={agent_tint(name, chat.agents)}
           onClick={() => choose(name)}
         >
           <AgentDisc name={name} agents={chat.agents} />
           {name}
-          {at_work.has(name) && <small className="chat__agent-state">working</small>}
         </button>
       ))}
     </div>
@@ -316,14 +320,14 @@ function use_picture_drop(attachment: Attachment) {
   return { over, paste, events }
 }
 
-function field_hint({ title, linked, composer, online }: ChatProps): string {
+function field_hint({ title, linked, composer, online, lane }: ChatProps): string {
   if (!online) return 'Reconnect to the Mac to chat here'
 
   if (!linked) return 'Link an agent on the Mac to chat here'
 
   if (!composer.readable) return 'Cannot read this board’s draft. Check the chat.'
 
-  return `Message the agent about ${title}`
+  return `Message ${lane ?? 'the agent'} about ${title}`
 }
 
 function caption_text({ composer, linked }: ChatProps): string | null {

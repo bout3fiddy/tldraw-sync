@@ -266,7 +266,8 @@ Substitute remaining arguments without a shell.`,
   'whiteboard-join': `Usage: tldraw-sync whiteboard-join --session <board> --label <name>
   --out <new-private-file>
 Add a participant without moving any other binding. Labels must be unique on this board.
-Run whiteboard-listen with the new binding. Each question waits for the first available agent.
+Run whiteboard-listen with the new binding. In the chat each agent has its own conversation, and
+a question goes to the one that is open. Words that name no agent wait for the first one free.
 Reconnect with the same binding and reconcile unfinished work before acting again.
 All participants share the drawing and public chat. Agent replies, messages and edits do not wake
 other agents.`,

@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import jsQR from 'jsqr'
-import { whiteboard_protocol } from '../src/shared/whiteboard'
+import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
 import { pixels_read, type Box } from './screen_pixels'
 
 // The protocol a host names when it links and polls, as the command line takes it.
@@ -215,6 +215,45 @@ export async function attach_shapes(page: Page) {
 export async function select_stroke(ipad: Page) {
   await ipad.getByRole('button', { name: 'Pen', exact: true }).click()
   await stroke(ipad, { x: 300, y: 305 }, { x: 0, y: 0 })
+}
+
+// The board's agents at the head of the chat, when it has several: one conversation each.
+export const lanes = (page: Page) =>
+  page.getByRole('group', { name: 'Conversation with' }).getByRole('button')
+
+// Words for no agent in particular, sent as the page sends them where no lane names one,
+// such as comments pinned to shapes: whichever agent is free takes them.
+export async function loose_send(page: Page, session: string, words: string) {
+  const status = await page.evaluate(
+    async ({ url, words }) => {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      let time = Date.now()
+
+      for (let i = 5; i >= 0; i--) {
+        bytes[i] = time % 256
+        time = Math.floor(time / 256)
+      }
+
+      bytes[6] = 0x70 | (bytes[6]! & 15)
+      bytes[8] = 0x80 | (bytes[8]! & 63)
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+      const cut = [0, 8, 12, 16, 20, 32]
+      const request_id = cut.slice(1).map((end, i) => hex.slice(cut[i], end)).join('-')
+      const generation = document.documentElement.dataset.boardGeneration
+      const body = { kind: 'sketch_notify', request_id, include_sketch: false, text: words }
+      const response = await fetch(url, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: {
+          'content-type': 'application/json',
+          ...(generation && { 'x-board-generation': generation }),
+        },
+      })
+      return response.status
+    },
+    { url: `${whiteboard_path}event/v2?session=${session}`, words },
+  )
+  expect(status).toBe(200)
 }
 
 export const messages = (page: Page) => page.getByRole('log', { name: 'Messages' })

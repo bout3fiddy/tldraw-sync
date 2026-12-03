@@ -4,7 +4,16 @@ import { once } from 'node:events'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { marker_write } from './native_marker'
-import { answers, board_linked, chat_open, chat_send, soon } from './whiteboard_board'
+import {
+  answers,
+  board_linked,
+  chat_open,
+  chat_send,
+  lanes,
+  loose_send,
+  mine,
+  soon,
+} from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -25,7 +34,7 @@ function listener(root: string, binding: string) {
   return { child, lines, exited }
 }
 
-test('Send needs no recipient; live listeners compete and only the winner can answer', async ({
+test('for words that name no agent, live listeners compete and only the winner can answer', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
@@ -45,19 +54,21 @@ test('Send needs no recipient; live listeners compete and only the winner can an
     await ipad.reload()
     await chat_open(ipad)
     await expect(ipad.locator('.chat__foot select')).toHaveCount(0)
-    await expect(ipad.getByRole('button', { name: /address|recipient/i })).toHaveCount(0)
-    const sending = ipad.waitForRequest((r) => r.url().includes('/event/v2?'))
-    await chat_send(ipad, 'While nobody is listening')
-    expect(Object.keys((await sending).postDataJSON()).sort()).toEqual([
-      'include_sketch', 'kind', 'request_id', 'text',
-    ])
+    const lane = (i: number) => lanes(ipad).nth(i)
+    await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
+    await loose_send(ipad, session, 'While nobody is listening')
+
+    // Words nobody has taken are in every lane, so they are never out of sight.
+    await expect(mine(ipad, 'While nobody is listening')).toHaveCount(1)
+    await lane(1).click()
+    await expect(mine(ipad, 'While nobody is listening')).toHaveCount(1)
     const b = listener(root, files[1]!)
     const readers = [b]
 
     try {
       await expect.poll(() => b.lines.map((e) => e.text)).toEqual(['While nobody is listening'])
       finish(1, b.lines[0]!.id, 'Caught up')
-      await chat_send(ipad, 'Only B is online')
+      await loose_send(ipad, session, 'Only B is online')
       await expect.poll(() => b.lines.length).toBe(2)
       const id = b.lines[1]!.id
       expect(ack(0, id, 'received')).toBe('unknown_event')
@@ -66,7 +77,7 @@ test('Send needs no recipient; live listeners compete and only the winner can an
       const a = listener(root, files[0]!)
       readers.unshift(a)
       await expect.poll(() => list().listening?.length).toBe(2)
-      await chat_send(ipad, 'Both listeners ready')
+      await loose_send(ipad, session, 'Both listeners ready')
       const deliveries = (text: string) =>
         readers.flatMap((r) => r.lines.filter((e) => e.text === text))
       await expect.poll(() => deliveries('Both listeners ready').length).toBe(1)
@@ -75,7 +86,7 @@ test('Send needs no recipient; live listeners compete and only the winner can an
       const sibling = 1 - winner
       expect(ack(sibling, race.id, 'received')).toBe('unknown_event')
       expect(ack(winner, race.id, 'received')).toBe('acknowledged')
-      await chat_send(ipad, 'One listener busy')
+      await loose_send(ipad, session, 'One listener busy')
       await expect.poll(() => readers[sibling]!.lines.at(-1)?.text).toBe('One listener busy')
       const next = readers[sibling]!.lines.at(-1)!.id
       readers[winner]!.child.kill('SIGKILL')
@@ -84,6 +95,7 @@ test('Send needs no recipient; live listeners compete and only the winner can an
       await expect.poll(() => readers[winner]!.lines.map((line) => line.id)).toEqual([race.id])
       finish(winner, race.id, 'Answered once')
       expect(ack(winner, race.id, 'updated', '--message', 'Answered once')).toBe('acknowledged')
+      await lane(winner).click()
       await expect(answers(ipad, 'Answered once')).toHaveCount(1)
       const revision = list().revision
       expect(cli('whiteboard-revoke', ...target, '--member', ids[sibling], '--revision', revision)
@@ -105,7 +117,7 @@ test('Send needs no recipient; live listeners compete and only the winner can an
   })
 })
 
-test('a message that names an agent reaches that agent alone, at once, even while it is busy', async ({
+test('each agent has its own conversation: the lane on screen is read and written to', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
@@ -118,84 +130,111 @@ test('a message that names an agent reaches that agent alone, at once, even whil
     const texts = (i: number) => readers[i]!.lines.map((line) => line.text)
     const field = ipad.getByRole('textbox', { name: 'Message to agent' })
     const names = ipad.getByRole('group', { name: 'Send to' }).getByRole('button')
+    const lane = (name: string) => lanes(ipad).filter({ hasText: name })
+    const open = (name: string) => expect(lane(name)).toHaveAttribute('aria-pressed', 'true')
 
     try {
       await ipad.reload()
       await chat_open(ipad)
-      await expect(names).toHaveText(['Agent', 'Second'])
+      await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
+      await open('Agent')
+      await expect(field).toHaveAttribute('placeholder', /^Message Agent about /)
+      await expect(names).toHaveCount(0)
 
-      // Typed: the names narrow, Enter finishes the name, and the next Enter sends.
+      // The chips lie in one row at the head, over the messages and clear of the field.
+      const chips = [await lane('Agent').boundingBox(), await lane('Second').boundingBox()]
+      expect(Math.abs(chips[0]!.y - chips[1]!.y)).toBeLessThan(2)
+      expect(chips[0]!.y + chips[0]!.height).toBeLessThan((await field.boundingBox())!.y)
+
+      // Typed: the names open as a list on the field, and narrow. The arrow keys move the
+      // mark, round the ends; in an empty field an arrow opens the list, so no @ need be typed.
       await field.fill('@')
       await expect(names).toHaveText(['Agent', 'Second'])
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       const rows = [await names.nth(0).boundingBox(), await names.nth(1).boundingBox()]
       expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 2)
       await ipad.screenshot({ path: test.info().outputPath('list.png') })
-      // The arrow keys move the mark, round the ends, and Enter takes the marked name. In an
-      // empty field an arrow opens the list, so no @ need be typed.
       await field.press('ArrowDown')
       await expect(names.nth(1)).toHaveAttribute('data-next', 'true')
       await expect(names.first()).toHaveAttribute('data-next', 'false')
       await field.press('ArrowDown')
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       await field.press('ArrowUp')
+
+      // Enter takes the marked name: the chat turns to that conversation, and the name
+      // does not stay in the words.
       await field.press('Enter')
-      await expect(field).toHaveValue('@Second ')
-      await field.fill('')
+      await expect(field).toHaveValue('')
+      await open('Second')
+      await lane('Agent').click()
+      await open('Agent')
       await field.press('ArrowDown')
       await expect(field).toHaveValue('@')
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       await field.fill('@se')
       await expect(names).toHaveText(['Second'])
       await field.press('Enter')
-      await expect(field).toHaveValue('@Second ')
-      await expect(names.filter({ hasText: 'Second' })).toHaveAttribute('aria-pressed', 'true')
-      await ipad.screenshot({ path: test.info().outputPath('addressed.png') })
+      await expect(field).toHaveValue('')
+      await open('Second')
+      await expect(field).toHaveAttribute('placeholder', /^Message Second about /)
+      await ipad.screenshot({ path: test.info().outputPath('lane.png') })
 
-      // Each agent has its own colour, the same beside the field and over its answers.
+      // Each agent has its own colour, the same on its chip and over its answers.
       const tint = (el: Element) => getComputedStyle(el).getPropertyValue('--agent').trim()
-      const tints = [await names.nth(0).evaluate(tint), await names.nth(1).evaluate(tint)]
+      const tints = [await lane('Agent').evaluate(tint), await lane('Second').evaluate(tint)]
       expect(tints[0]).not.toBe(tints[1])
+
+      // Words written in a lane go to its agent alone, and are read there without its name.
       await field.pressSequentially('first')
       await field.press('Enter')
       await expect.poll(() => texts(1)).toEqual(['@Second first'])
+      await expect(mine(ipad, 'first')).toHaveText(/^first/)
 
       // Second is busy with that one. More for it reaches it at once, and the other agent
       // is given none of it.
       expect(ack(1, readers[1]!.lines[0]!.id, 'received')).toBe('acknowledged')
-      await chat_send(ipad, '@second while busy')
-      await expect.poll(() => texts(1)).toEqual(['@Second first', '@second while busy'])
+      await chat_send(ipad, 'while busy')
+      await expect.poll(() => texts(1)).toEqual(['@Second first', '@Second while busy'])
       expect(texts(0)).toEqual([])
 
-      // Words for nobody go to the agent with nothing in hand, not the busy one.
-      await chat_send(ipad, 'for whoever is free')
-      await expect.poll(() => texts(0)).toEqual(['for whoever is free'])
-
-      // Chosen by its name: a press addresses the words already written.
+      // Another conversation, chosen by its chip: the words already written go there, and
+      // what was said to Second is not in it.
       await field.fill('for the first agent')
-      await names.filter({ hasText: 'Agent' }).click()
-      await expect(field).toHaveValue('@Agent for the first agent')
+      await lane('Agent').click()
+      await open('Agent')
+      await expect(field).toHaveValue('for the first agent')
+      await expect(mine(ipad, 'first')).toHaveCount(0)
       await field.press('Enter')
-      const first = ['for whoever is free', '@Agent for the first agent']
-      await expect.poll(() => texts(0)).toEqual(first)
+      await expect.poll(() => texts(0)).toEqual(['@Agent for the first agent'])
+      await expect(mine(ipad, 'for the first agent')).toHaveCount(1)
+      expect(texts(1)).toHaveLength(2)
 
-      // Both are busy: words for nobody still reach one of them, once.
-      await chat_send(ipad, 'nobody is free')
-      const got = () => [0, 1].filter((i) => texts(i).includes('nobody is free'))
-      await expect.poll(() => got().length).toBe(1)
-      // An agent that says it is working is shown so on its name, and no longer once it answers.
-      const second = names.filter({ hasText: 'Second' })
+      // An agent that says it is working is shown so on its chip, and no longer once it
+      // answers. Its answer waits in its own lane, counted on the chip until it is read.
+      const second = lane('Second')
       await expect(second).toHaveAttribute('data-working', 'false')
       expect(ack(1, readers[1]!.lines[0]!.id, 'working')).toBe('acknowledged')
       await expect(second).toHaveAttribute('data-working', 'true')
-      await expect(second).toHaveText('Secondworking')
-      await expect(names.filter({ hasText: 'Agent' })).toHaveAttribute('data-working', 'false')
+      await expect(second).toHaveAccessibleName('Second, working')
+      await expect(lane('Agent')).toHaveAttribute('data-working', 'false')
       await ipad.screenshot({ path: test.info().outputPath('working.png') })
       const done = ['--message', 'Done']
       expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
       await expect(second).toHaveAttribute('data-working', 'false')
-      expect(texts(1).slice(0, 2)).toEqual(['@Second first', '@second while busy'])
+      await expect(second.locator('.chat__agent-unread')).toHaveText('1')
+      await expect(second).toHaveAccessibleName('Second, 1 new answer')
+      await expect(answers(ipad, 'Done')).toHaveCount(0)
+      await ipad.screenshot({ path: test.info().outputPath('unread.png') })
+      await second.click()
+      await expect(answers(ipad, 'Done')).toHaveCount(1)
+      await expect(second.locator('.chat__agent-unread')).toHaveCount(0)
       expect(await answers(ipad, 'Done').evaluate(tint)).toBe(tints[1])
+      await expect(mine(ipad, 'for the first agent')).toHaveCount(0)
+
+      // The lane chosen is kept by this device.
+      await ipad.reload()
+      await chat_open(ipad)
+      await open('Second')
       await ipad.screenshot({ path: test.info().outputPath('colours.png') })
     } finally {
       for (const reader of readers) reader.child.kill('SIGTERM')

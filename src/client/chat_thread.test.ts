@@ -5,7 +5,8 @@
 import { expect, test } from 'bun:test'
 import type { ChatItem } from '../shared/board_chat'
 import type { Send } from './chat_delivery'
-import { thread_entries, thread_working, unread_count, type Local } from './chat_thread'
+import { unread_total } from './chat_lanes'
+import { thread_entries, thread_working, type Local } from './chat_thread'
 
 const item = (n: number, change: Partial<ChatItem> = {}): ChatItem => ({
   id: `0000000${n}-0000-4000-8000-000000000000`,
@@ -24,6 +25,13 @@ const item = (n: number, change: Partial<ChatItem> = {}): ChatItem => ({
   canvas_revision: null,
   ...change,
 })
+
+// The count on the Chat button, as a page with one mark for the whole board works it out.
+const unread_count = (
+  items: readonly ChatItem[] | null,
+  seq: number | null,
+  messages: Parameters<typeof thread_entries>[3] = [],
+) => unread_total(thread_entries(items ?? [], [], seq, messages), { all: seq, lanes: {} })
 
 const send = (n: number): Send => ({
   kind: 'sketch_notify',
