@@ -42,10 +42,12 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(32)
   await expect(chip.locator('svg')).toBeVisible()
 
+  // Words keep the microphone beside Send, so the narrowest field is the one with words in it.
   const input = field(page)
+  await input.fill('Which step comes first?')
   const single = (await input.boundingBox())!
   const plate = (await page.locator('.chat__plate').boundingBox())!
-  expect(single.width).toBeGreaterThan(plate.width * 0.6)
+  expect(single.width).toBeGreaterThan(plate.width * 0.4)
   await input.fill('Which step comes first?\nAnd which one can wait?')
   const multi = (await input.boundingBox())!
   expect(multi.width).toBe(single.width)

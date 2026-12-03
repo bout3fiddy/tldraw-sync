@@ -109,11 +109,11 @@
   background: transparent;
 }
 
-.board[data-chat="true"] .surface:has(.crop) {
+.board[data-chat='true'] .surface:has(.crop) {
   visibility: visible;
 }
 
-.board:has(.crop) .drawer:has(.chat[data-cramped="true"]) {
+.board:has(.crop) .drawer:has(.chat[data-cramped='true']) {
   visibility: hidden;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .crop [data-handle]::after {
-  content: "";
+  content: '';
   width: 10px;
   height: 10px;
   border: 1.5px solid white;
@@ -184,7 +184,7 @@
   pointer-events: none;
 }
 
-.chat__composer[data-dropping="true"] .chat__plate {
+.chat__composer[data-dropping='true'] .chat__plate {
   outline: 2px solid var(--green);
   outline-offset: 2px;
   border-radius: var(--card);

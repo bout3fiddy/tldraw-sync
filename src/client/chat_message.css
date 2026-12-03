@@ -10,7 +10,7 @@
 .chat-text,
 .chat-code {
   --type-mono:
-    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
     monospace;
   /* 7.6:1 on the vellum, 8.6:1 on the sheet. */
   --reference: #8e2f1f;
@@ -40,7 +40,7 @@
 }
 
 /* The lead opens a longer answer with its conclusion. */
-.chat-text__paragraph[data-lead="true"] {
+.chat-text__paragraph[data-lead='true'] {
   font-size: 1.1875rem;
   font-weight: 450;
   line-height: 1.8125rem;
@@ -81,15 +81,15 @@
   display: flex;
 }
 
-.chat-text__item[data-depth="1"] {
+.chat-text__item[data-depth='1'] {
   padding-left: var(--chat-gutter);
 }
 
-.chat-text__item[data-depth="2"] {
+.chat-text__item[data-depth='2'] {
   padding-left: calc(2 * var(--chat-gutter));
 }
 
-.chat-text__item[data-depth="3"] {
+.chat-text__item[data-depth='3'] {
   padding-left: calc(3 * var(--chat-gutter));
 }
 
@@ -164,8 +164,8 @@
 }
 
 /* More to the right: the code fades into the sheet at the edge. */
-.chat-code[data-more="true"]::after {
-  content: "";
+.chat-code[data-more='true']::after {
+  content: '';
   position: absolute;
   top: 0;
   right: 0;

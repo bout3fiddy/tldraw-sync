@@ -89,14 +89,16 @@ export function ChatComposer(props: ChatProps) {
 }
 
 // The controls after the field. The microphone is there while a recording is open, and
-// while one could be started: beside a picture, never beside typed words, shapes or a
-// recording already held, where the narrow field keeps its room. Send is there once there is
-// something to go, and takes an open recording with everything else.
+// whenever one could be started: beside a picture, shapes or typed words, never beside a
+// recording already held or a message on its way. Send is there once there is something to
+// go, and takes an open recording with everything else.
 function Last({ composer, voice, ready }: ChatProps & { voice: Voice; ready: boolean }) {
   const words = composer.text.trim() !== ''
-  const held = !!composer.selection || !!voice.held || !!composer.pending || composer.busy
-  const speakable = voice.ability !== 'none' && (voice.open || (!words && !held))
-  const content = words || held || !!composer.crop || voice.open
+  const going = !!voice.held || !!composer.pending || composer.busy
+  // The microphone stays beside words already typed: a message to one agent begins with its
+  // name, and is spoken like any other.
+  const speakable = voice.ability !== 'none' && (voice.open || !going)
+  const content = words || going || !!composer.selection || !!composer.crop || voice.open
   return (
     <>
       {speakable && <VoiceButton voice={voice} />}
