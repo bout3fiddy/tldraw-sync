@@ -2383,10 +2383,9 @@ button {
 
 /* A project: a heading in the serif over its boards. It is never the chosen row, so it never
    takes the evergreen; only a board can be the one on screen. */
+/* Projects are set apart by space alone: the one rule in the list is the one above it. */
 .rail__project {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--rule);
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .rail__project-head {
