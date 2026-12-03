@@ -55,6 +55,7 @@ import {
   session_rename_route,
   sessions_list_response,
 } from './http_sessions'
+import { project_paths, projects_route } from './http_projects'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
@@ -325,7 +326,7 @@ function route(
     )
   }
 
-  if ([path_sessions, path_sessions_rename, path_sessions_delete].includes(pathname)) {
+  if (registry_paths.includes(pathname)) {
     return sessions_route(request, options.registry).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
@@ -392,8 +393,19 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
   return json_no_store(status)
 }
 
+// The routes that change the list of boards and its projects, not any one board.
+const registry_paths: readonly string[] = [
+  path_sessions,
+  path_sessions_rename,
+  path_sessions_delete,
+  ...project_paths,
+]
+
 async function sessions_route(request: Request, registry: BoardRegistry): Promise<Response> {
   const pathname = new URL(request.url).pathname
+  assert(registry_paths.includes(pathname), 'only registry routes are routed here')
+
+  if (project_paths.includes(pathname)) return projects_route(request, registry)
 
   if (pathname === path_sessions_delete && request.method === 'POST') {
     return session_delete_route(request, registry)

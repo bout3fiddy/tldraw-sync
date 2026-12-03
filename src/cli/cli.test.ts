@@ -359,6 +359,44 @@ test('a dead listener needs exact human confirmation, never replay of exposed wo
   expect((await poll(out)).events.map((e: Json) => e.id)).toEqual([unpolled.id, fresh.id])
 }, 60_000)
 
+test('a project files boards without changing them, and survives a restart', async () => {
+  const board = await daemon()
+  const { run } = board
+  const tempo = (await run('project-create', '--name', 'Tempo')).project.id
+  const inside = (await run('session-create', '--name', 'FastBridge', '--project', tempo)).session
+  const loose = (await run('session-create', '--name', 'testing board')).session
+  expect(await run('project-list')).toMatchObject({
+    projects: [{ id: tempo, name: 'Tempo', boards: [inside.id], kept: null }],
+    loose: [loose.id, 'default'],
+  })
+  expect(await run('session-move', '--session', loose.id, '--project', tempo)).toMatchObject({
+    code: 'session_moved',
+    project: { id: tempo, boards: [inside.id, loose.id] },
+  })
+  expect(await run('session-move', '--session', inside.id, '--loose')).toMatchObject({
+    code: 'session_moved',
+    project: null,
+  })
+  expect((await run('session-move', '--session', inside.id)).code).toBe('usage_error')
+  const both = ['--project', tempo, '--loose']
+  expect((await run('session-move', '--session', inside.id, ...both)).code).toBe('usage_error')
+  const unknown = ['--session', inside.id, '--project', 'f'.repeat(16)]
+  expect((await run('session-move', ...unknown)).code).toBe('unknown_project')
+  expect((await run('project-create')).code).toBe('usage_error')
+
+  // The boards are the boards they were: same ids, names and addresses.
+  const sessions = (await run('session-list')).sessions
+  expect(sessions.map((s: Json) => [s.id, s.name])).toEqual([
+    ['default', null],
+    [inside.id, 'FastBridge'],
+    [loose.id, 'testing board'],
+  ])
+
+  expect((await run('stop')).code).toBe('stopped')
+  await board.start()
+  expect((await run('project-list')).projects).toMatchObject([{ id: tempo, boards: [loose.id] }])
+}, 60_000)
+
 test('inspect accepts an exact id or local stage, never a label or arbitrary URL', async () => {
   const { run, port } = await daemon()
   const first = await run('session-create', '--name', 'Notes')

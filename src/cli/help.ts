@@ -24,6 +24,9 @@ export const commands = [
   'session-list',
   'session-create',
   'session-rename',
+  'session-move',
+  'project-list',
+  'project-create',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
@@ -111,6 +114,9 @@ Usage: tldraw-sync <command> [options]
   session-list    List board ids, names and addresses
   session-create  Create a board with one shared scene
   session-rename  Name a board
+  session-move    File a board in a project, or in none
+  project-list    List projects and the boards in each
+  project-create  Create a project: a name over some boards
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake   Route requests to a named private local receiver
@@ -170,8 +176,22 @@ When Tailscale is active, also the same board's draw page on this Mac's tailnet 
 (JSON tailnet_draw_url, otherwise null).`,
   'session-list': `Usage: tldraw-sync session-list [--json | --quiet]
 List boards oldest first. The first one opens at / and /draw. Only the original board is default.`,
-  'session-create': `Usage: tldraw-sync session-create [--name <name>] [--json | --quiet]
-Create an empty native board. Without --name it is untitled until a person names it.`,
+  'session-create': `Usage: tldraw-sync session-create [--name <name>] [--project <id>]
+    [--json | --quiet]
+Create an empty native board. Without --name it is untitled until a person names it.
+With --project it is filed in that project as it is made; take the id from project-list.`,
+  'session-move': `Usage: tldraw-sync session-move --session <id> (--project <id> | --loose)
+    [--json]
+File the board in a project, or in none with --loose. A board is in one project at most.
+Only where it is listed changes: its id, addresses, chat and bindings stay as they are.
+A move made on an old list is refused with project_changed; run project-list and try again.`,
+  'project-list': `Usage: tldraw-sync project-list [--json | --quiet]
+List each project with its boards, then the boards in no project. A project is a name over
+some boards and grants nothing. JSON gives projects (id, name, boards, kept) and loose ids.`,
+  'project-create': `Usage: tldraw-sync project-create --name <name> [--json | --quiet]
+Create an empty project. Its name is plain text on one line, at most
+${board_name_length_max} characters.
+File boards in it with session-move, or make them there with session-create --project.`,
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
   'whiteboard-crop': `Usage:

@@ -38,6 +38,9 @@ export type Options = BoardFlags & {
   // The board session a command is about: null to resolve home once. A name for a board.
   readonly session: string | null
   readonly name: string | null
+  // The project a new board is filed in, or a board is moved to; --loose moves it to none.
+  readonly project?: string
+  readonly loose?: boolean
   // Whether a person is reading: only then is the QR code worth printing.
   readonly terminal: boolean
 }

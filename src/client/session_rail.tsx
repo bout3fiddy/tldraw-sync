@@ -16,9 +16,18 @@ import {
   board_stage_path,
   type BoardSession,
 } from '../shared/board_session'
+import { boards_loose, project_boards, project_of } from '../shared/board_project'
 import { board_name_length_max, type Role } from '../shared/constants'
-import { session_create, session_rename, type SessionsState } from './board_sessions'
-import { icon_boards, icon_close, icon_pin, icon_plus } from './icons'
+import {
+  project_create,
+  projects_refiled,
+  projects_with,
+  session_create,
+  session_rename,
+  type SessionsState,
+} from './board_sessions'
+import { icon_boards, icon_close, icon_pin, icon_plus, icon_project_new } from './icons'
+import { filing_items, NameField, ProjectSection } from './rail_projects'
 import { BoardActions } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 
@@ -27,8 +36,10 @@ type ShellProps = {
   sessions: SessionsState
   active: string | null
 
-  // The name of the board on screen, shown beside the button for the list.
+  // The name of the board on screen, shown beside the button for the list, after the name of
+  // its project when it is in one.
   title: string | null
+  project: string | null
   onChoose: (id: string) => void
   children: ReactNode
 }
@@ -37,7 +48,7 @@ const rail_id = 'board-rail'
 const wide_query = '(min-width: 1200px)'
 
 export function SessionShell(props: ShellProps) {
-  const { role, sessions, active, title, onChoose, children } = props
+  const { role, sessions, active, title, project, onChoose, children } = props
   const wide = use_media(wide_query)
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
   const [open, open_set] = useState(false)
@@ -83,7 +94,7 @@ export function SessionShell(props: ShellProps) {
           >
             {icon_boards}
           </button>
-          {title !== null && <h1 className="title__name">{title}</h1>}
+          {title !== null && <Title name={title} project={project} />}
         </div>
       )}
       {shown && !empty && !docked && <div className="rail-scrim" onPointerDown={close} />}
@@ -107,6 +118,16 @@ export function SessionShell(props: ShellProps) {
   )
 }
 
+// The board's name, after the name of its project when it is in one.
+function Title({ name, project }: { name: string; project: string | null }) {
+  return (
+    <h1 className="title__name">
+      {project !== null && <span className="title__project">{project}</span>}
+      {name}
+    </h1>
+  )
+}
+
 type RailProps = {
   role: Role
   sessions: SessionsState
@@ -123,10 +144,9 @@ type RailProps = {
 function Rail(props: RailProps) {
   const { role, sessions, active, docked, wide, menu, onMenu, onChoose, onPin, onClose } = props
   const rail = useRef<HTMLElement>(null)
-  const [creating, creating_set] = useState(false)
-  const [problem, problem_set] = useState<string | null>(null)
-
-  const empty = sessions.list?.length === 0
+  const making = use_making(sessions, onChoose)
+  const { creating, naming, naming_set, problem, problem_set, create, name_project } = making
+  const empty = sessions.list?.length === 0 && sessions.projects.length === 0
 
   // Opened as a drawer, the list takes the focus, on the board shown, and Escape gives it back.
   useEffect(() => {
@@ -138,22 +158,6 @@ function Rail(props: RailProps) {
       element?.querySelector<HTMLElement>('.rail__new')
     target?.focus()
   }, [docked, empty])
-
-  const create = async () => {
-    if (creating) return
-
-    creating_set(true)
-    problem_set(null)
-    const outcome = await session_create()
-    creating_set(false)
-
-    if (outcome.kind === 'full') return problem_set('There are as many boards as there can be.')
-
-    if (outcome.kind === 'failed') return problem_set('The Mac did not answer. Try again.')
-
-    sessions.merge(outcome.session, true)
-    onChoose(outcome.session.id)
-  }
 
   return (
     <aside
@@ -167,11 +171,27 @@ function Rail(props: RailProps) {
     >
       {empty ? (
         <header className="rail__header"><h2 className="rail__title">Boards</h2></header>
-      ) : <RailHeader docked={docked} wide={wide} onPin={onPin} onClose={onClose} />}
+      ) : (
+        <RailHeader
+          docked={docked}
+          wide={wide}
+          onProject={() => naming_set(true)}
+          onPin={onPin}
+          onClose={onClose}
+        />
+      )}
       <button type="button" className="rail__new" disabled={creating} onClick={() => void create()}>
         {icon_plus}
         <span>New board</span>
       </button>
+      {naming && (
+        <NameField
+          initial=""
+          label="Project name"
+          placeholder="Name this project"
+          onDone={(name) => void name_project(name)}
+        />
+      )}
       {problem !== null && (
         <p className="rail__problem" role="status">
           {problem}
@@ -182,20 +202,79 @@ function Rail(props: RailProps) {
         sessions={sessions}
         active={active}
         menu={menu}
+        creating={creating}
         onMenu={onMenu}
         onChoose={onChoose}
+        onCreate={(project) => void create(project)}
+        onProblem={problem_set}
       />
     </aside>
   )
 }
 
-type HeaderProps = { docked: boolean; wide: boolean; onPin: () => void; onClose: () => void }
+// Making a board, in a project or in none, and making a project: what is in hand, and what
+// went wrong with the last one.
+function use_making(sessions: SessionsState, onChoose: (id: string) => void) {
+  const [creating, creating_set] = useState(false)
+  const [naming, naming_set] = useState(false)
+  const [problem, problem_set] = useState<string | null>(null)
+
+  const create = async (project: string | null = null) => {
+    if (creating) return
+
+    creating_set(true)
+    problem_set(null)
+    const outcome = await session_create(project)
+    creating_set(false)
+
+    if (outcome.kind === 'full') return problem_set('There are as many boards as there can be.')
+
+    if (outcome.kind === 'failed') return problem_set('The Mac did not answer. Try again.')
+
+    const id = outcome.session.id
+    sessions.merge(outcome.session, true)
+
+    if (project !== null) sessions.file((all) => projects_refiled(all, id, project))
+
+    onChoose(id)
+  }
+
+  const name_project = async (name: string | null) => {
+    naming_set(false)
+
+    if (name === null) return
+
+    const made = await project_create(name)
+    problem_set(made === null ? 'Project not made. Check the list and try again.' : null)
+
+    if (made !== null) sessions.file((all) => projects_with(all, made))
+  }
+
+  return { creating, naming, naming_set, problem, problem_set, create, name_project }
+}
+
+type HeaderProps = {
+  docked: boolean
+  wide: boolean
+  onProject: () => void
+  onPin: () => void
+  onClose: () => void
+}
 
 // Pinning is offered only where there is room to keep the list beside the board.
-function RailHeader({ docked, wide, onPin, onClose }: HeaderProps) {
+function RailHeader({ docked, wide, onProject, onPin, onClose }: HeaderProps) {
   return (
     <header className="rail__header">
       <h2 className="rail__title">Boards</h2>
+      <button
+        type="button"
+        className="rail__icon"
+        aria-label="New project"
+        title="New project"
+        onClick={onProject}
+      >
+        {icon_project_new}
+      </button>
       {wide && (
         <button
           type="button"
@@ -226,12 +305,22 @@ type ListProps = {
   sessions: SessionsState
   active: string | null
   menu: readonly BoardMenuItem[]
+  creating: boolean
   onMenu: () => void
   onChoose: (id: string) => void
+  onCreate: (project: string) => void
+  onProblem: (text: string | null) => void
 }
 
-// Newest first, as a chat app lists its conversations.
-function RailList({ role, sessions, active, menu, onMenu, onChoose }: ListProps) {
+// Each project under its heading, then the boards in none. Newest first within each, as a
+// chat app lists its conversations, after the one board a project keeps on top.
+function RailList(props: ListProps) {
+  const { role, sessions, active, menu, creating, onMenu, onChoose, onCreate, onProblem } = props
+
+  // A heading the person folded or unfolded stays as they left it for this visit. Otherwise
+  // the project of the board on screen is open, and so is one with nothing in it yet.
+  const [folds, folds_set] = useState<Readonly<Record<string, boolean>>>({})
+
   if (sessions.list === null) {
     const text = sessions.failed ? 'The Mac is not answering.' : 'Loading the boards'
     return (
@@ -241,26 +330,55 @@ function RailList({ role, sessions, active, menu, onMenu, onChoose }: ListProps)
     )
   }
 
-  if (sessions.list.length === 0) return <p className="rail__problem">No boards yet.</p>
+  const { list, projects } = sessions
 
-  const newest_first = [...sessions.list].reverse()
+  if (list.length === 0 && projects.length === 0) {
+    return <p className="rail__problem">No boards yet.</p>
+  }
+
+  const here = active === null ? null : (project_of(projects, active)?.id ?? null)
+  const loose = boards_loose(projects, list)
+  const headed = projects.length > 0
+
+  const row = (session: BoardSession, kept: boolean) => (
+    <RailItem
+      key={session.id}
+      role={role}
+      session={session}
+      active={session.id === active}
+      kept={kept}
+      menu={[
+        ...filing_items(session, sessions, onProblem),
+        ...(session.id === active ? menu : none),
+      ]}
+      onMenu={onMenu}
+      onChoose={onChoose}
+      onRenamed={sessions.merge}
+      onRemoved={sessions.remove}
+    />
+  )
+
   return (
     <nav className="rail__nav" aria-label="All boards">
-      <ul className="rail__list">
-        {newest_first.map((session) => (
-          <RailItem
-            key={session.id}
-            role={role}
-            session={session}
-            active={session.id === active}
-            menu={session.id === active ? menu : none}
-            onMenu={onMenu}
-            onChoose={onChoose}
-            onRenamed={sessions.merge}
-            onRemoved={sessions.remove}
-          />
-        ))}
-      </ul>
+      {projects.map((project) => {
+        const open = folds[project.id] ?? (project.id === here || project.boards.length === 0)
+        return (
+          <ProjectSection
+            key={project.id}
+            project={project}
+            open={open}
+            sessions={sessions}
+            creating={creating}
+            onToggle={() => folds_set({ ...folds, [project.id]: !open })}
+            onCreate={() => onCreate(project.id)}
+            onProblem={onProblem}
+          >
+            {project_boards(project, list).map((s) => row(s, s.id === project.kept))}
+          </ProjectSection>
+        )
+      })}
+      {headed && loose.length > 0 && <h3 className="rail__loose">In no project</h3>}
+      <ul className="rail__list" data-headed={headed}>{loose.map((s) => row(s, false))}</ul>
     </nav>
   )
 }
@@ -269,6 +387,9 @@ type ItemProps = {
   role: Role
   session: BoardSession
   active: boolean
+
+  // The one board its project keeps on top.
+  kept: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
@@ -279,7 +400,7 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { role, session, active, menu, onMenu, onChoose, onRenamed, onRemoved } = props
+  const { role, session, active, kept, menu, onMenu, onChoose, onRenamed, onRemoved } = props
   const row = useRef<HTMLLIElement>(null)
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
@@ -326,6 +447,7 @@ function RailItem(props: ItemProps) {
         <span className={session.name === null ? 'rail__name rail__name--untitled' : 'rail__name'}>
           {label}
         </span>
+        {kept && <span className="rail__meta">Kept on top</span>}
         {session.name === null && session.id !== board_default_id && (
           <span className="rail__meta">{created_text(session.created_at_ms)}</span>
         )}

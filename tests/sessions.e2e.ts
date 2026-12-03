@@ -299,6 +299,75 @@ test('row actions preserve native links, confirm the exact target and isolate ot
   }
 })
 
+test('a project heads its boards in the rail, files and frees them, and deletes none', async ({
+  page,
+}) => {
+  const origin = `http://127.0.0.1:${port}`
+  const made = await page.request.post(`${origin}/api/sessions`, {
+    headers,
+    data: { name: 'Loose sketch' },
+  })
+  const loose = String((await made.json()).session.id)
+  await page.goto(`${origin}/s/${loose}/draw`)
+  await rail_open(page)
+  const list = rail(page)
+  await list.getByRole('button', { name: 'New project' }).click()
+  const field = list.getByRole('textbox', { name: 'Project name' })
+  await field.fill('Tempo')
+  await field.press('Enter')
+  const tempo = list.getByRole('region', { name: 'Tempo' })
+  const fold = tempo.getByRole('button', { name: /^Tempo/ })
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+
+  // A board made under the heading is filed there, and its title says so.
+  await tempo.getByRole('button', { name: 'New board in Tempo' }).click()
+  await expect(page).toHaveTitle('Untitled board · Tempo · Board')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Tempo')
+  const inside = board_id_of(page)
+  await rail_open(page)
+  await expect(tempo.getByRole('link')).toHaveCount(1)
+
+  // Filing a board changes where it is listed and nothing else; the list stays open.
+  const actions = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
+  await actions('Loose sketch').click()
+  await list.getByRole('menuitem', { name: 'Move to Tempo' }).click()
+  await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
+  await actions('Loose sketch').click()
+  await list.getByRole('menuitem', { name: 'Keep on top' }).click()
+  await expect(tempo.getByRole('link').first()).toContainText('Loose sketch')
+  await expect(tempo.getByRole('link').first()).toContainText('Kept on top')
+  await expect(list.getByRole('heading', { name: 'In no project' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('rail-project.png') })
+
+  // The heading only folds its boards away: it is not a board and opens nothing.
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(tempo.getByRole('link')).toHaveCount(0)
+  await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
+  await fold.click()
+
+  await page.reload()
+  await rail_open(page)
+  await expect(tempo.getByRole('link')).toHaveCount(2)
+  await actions('Loose sketch').click()
+  await list.getByRole('menuitem', { name: 'Move out of Tempo' }).click()
+  await expect(tempo.getByRole('link')).toHaveCount(1)
+
+  // Deleting the project leaves every board in the list, at its own address.
+  await list.getByRole('button', { name: 'Actions for project Tempo' }).click()
+  await list.getByRole('menuitem', { name: 'Delete project' }).click()
+  await page
+    .getByRole('dialog', { name: 'Delete the project “Tempo”?' })
+    .getByRole('button', { name: 'Delete project' })
+    .click()
+  await expect(tempo).toHaveCount(0)
+  await expect(list.getByRole('link')).toHaveCount(3)
+  await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
+  const listed = await (await page.request.get(`${origin}/api/sessions`)).json()
+  expect(listed.projects).toEqual([])
+  expect(listed.sessions.map((s: { id: string }) => s.id)).toEqual(['default', loose, inside])
+})
+
 async function rename_inactive(page: Page, peer: Page) {
   const list = rail(page)
   const link = list.getByRole('link', { name: 'Review sketch' })

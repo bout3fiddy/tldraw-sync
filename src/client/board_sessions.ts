@@ -6,13 +6,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { page_write } from './page_generation'
 import { assert } from '../shared/assert'
+import {
+  project_id_pattern,
+  projects_consistent,
+  type BoardProject,
+} from '../shared/board_project'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
 import {
+  board_projects_count_max,
   board_sessions_count_max,
   board_sessions_poll_interval_ms,
   path_sessions,
   path_sessions_rename,
   path_sessions_delete,
+  path_sessions_move,
+  path_projects,
+  path_projects_rename,
+  path_projects_keep,
+  path_projects_delete,
 } from '../shared/constants'
 
 export type SessionsState = {
@@ -20,11 +31,19 @@ export type SessionsState = {
   // Null until the first list arrives.
   readonly list: readonly BoardSession[] | null
 
+  // The projects the boards are filed in, from the same answer as the list.
+  readonly projects: readonly BoardProject[]
+
   // The board did not answer the last request for the list.
   readonly failed: boolean
   merge(session: BoardSession, created?: boolean): void
   remove(id: string): void
+
+  // Applies a change the board has confirmed to the projects, ahead of the next list.
+  file(change: (projects: readonly BoardProject[]) => readonly BoardProject[]): void
 }
+
+type Listed = { sessions: readonly BoardSession[]; projects: readonly BoardProject[] }
 
 export type CreateOutcome =
   { kind: 'created'; session: BoardSession } | { kind: 'full' } | { kind: 'failed' }
@@ -35,6 +54,7 @@ const request_timeout_ms = 5000
 
 export function use_sessions(): SessionsState {
   const [list, list_set] = useState<readonly BoardSession[] | null>(null)
+  const [projects, projects_set] = useState<readonly BoardProject[]>([])
   const [failed, failed_set] = useState(false)
 
   // Counts merges, so a list requested before a merge is known to be older than it.
@@ -61,7 +81,8 @@ export function use_sessions(): SessionsState {
         if (sessions !== null && changed && merges.current === merges_before) {
           shown_generation = merges_before
           text_shown = text as string
-          list_set(sessions)
+          list_set(sessions.sessions)
+          projects_set(sessions.projects)
         }
       }
 
@@ -90,9 +111,15 @@ export function use_sessions(): SessionsState {
   const remove = useCallback((id: string) => {
     merges.current += 1
     list_set((previous) => previous?.filter((session) => session.id !== id) ?? null)
+    projects_set((previous) => projects_without(previous, id))
   }, [])
 
-  return { list, failed, merge, remove }
+  const file = useCallback<SessionsState['file']>((change) => {
+    merges.current += 1
+    projects_set(change)
+  }, [])
+
+  return { list, projects, failed, merge, remove, file }
 }
 
 async function list_get(): Promise<string | null> {
@@ -109,7 +136,7 @@ async function list_get(): Promise<string | null> {
 }
 
 // Only what a page needs, checked: a list from the board is still read as untrusted.
-function sessions_parse(text: string): BoardSession[] | null {
+function sessions_parse(text: string): Listed | null {
   let json: unknown
 
   try {
@@ -125,7 +152,62 @@ function sessions_parse(text: string): BoardSession[] | null {
   if (!sessions.every(session_valid)) return null
 
   const ids = new Set(sessions.map((session) => session.id))
-  return ids.size === sessions.length ? sessions : null
+
+  if (ids.size !== sessions.length) return null
+
+  // A board from before projects sends none.
+  const projects = (json as { projects?: unknown }).projects ?? []
+
+  if (!Array.isArray(projects) || projects.length > board_projects_count_max) return null
+
+  if (!projects.every(project_valid) || !projects_consistent(projects, ids)) return null
+
+  return { sessions, projects }
+}
+
+function project_valid(value: unknown): value is BoardProject {
+  if (value === null || typeof value !== 'object') return false
+
+  const project = value as Record<string, unknown>
+  return (
+    typeof project.id === 'string' &&
+    project_id_pattern.test(project.id) &&
+    typeof project.name === 'string' &&
+    typeof project.created_at_ms === 'number' &&
+    Array.isArray(project.boards) &&
+    project.boards.every((board) => typeof board === 'string' && board_id_pattern.test(board)) &&
+    (project.kept === null || typeof project.kept === 'string')
+  )
+}
+
+// The projects with `session` filed in `to`, or in none.
+export function projects_refiled(
+  projects: readonly BoardProject[],
+  session: string,
+  to: string | null,
+): readonly BoardProject[] {
+  assert(board_id_pattern.test(session), 'a filed board has a valid id')
+  return projects_without(projects, session).map((project) =>
+    project.id === to ? { ...project, boards: [...project.boards, session] } : project,
+  )
+}
+
+// The projects with `project` as the board now has it: in its place, or added at the end.
+export function projects_with(
+  projects: readonly BoardProject[],
+  project: BoardProject,
+): readonly BoardProject[] {
+  if (!projects.some((other) => other.id === project.id)) return [...projects, project]
+
+  return projects.map((other) => (other.id === project.id ? project : other))
+}
+
+function projects_without(projects: readonly BoardProject[], session: string) {
+  return projects.map((project) => ({
+    ...project,
+    boards: project.boards.filter((board) => board !== session),
+    kept: project.kept === session ? null : project.kept,
+  }))
 }
 
 function session_valid(value: unknown): value is BoardSession {
@@ -140,8 +222,8 @@ function session_valid(value: unknown): value is BoardSession {
   )
 }
 
-export async function session_create(): Promise<CreateOutcome> {
-  const response = await post(path_sessions, {})
+export async function session_create(project: string | null = null): Promise<CreateOutcome> {
+  const response = await post(path_sessions, project === null ? {} : { project })
 
   if (response === null) return { kind: 'failed' }
 
@@ -170,6 +252,36 @@ export async function session_rename(id: string, name: string): Promise<RenameOu
 export async function session_delete(session: BoardSession): Promise<boolean> {
   const response = await post(path_sessions_delete, { session: session.id, name: session.name })
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === session.id
+}
+
+// A project as the board now has it, or null when the change was not confirmed.
+export async function project_create(name: string): Promise<BoardProject | null> {
+  return project_answer(await post(path_projects, { name }))
+}
+
+export async function project_rename(id: string, name: string): Promise<BoardProject | null> {
+  return project_answer(await post(path_projects_rename, { project: id, name }))
+}
+
+export async function project_keep(id: string, session: string | null) {
+  return project_answer(await post(path_projects_keep, { project: id, session }))
+}
+
+export async function project_delete(project: BoardProject): Promise<boolean> {
+  const response = await post(path_projects_delete, { project: project.id, name: project.name })
+  return response?.ok === true && (response.body as { deleted?: unknown }).deleted === project.id
+}
+
+// Files `session` in `to`, given that it is in `from`; null is no project.
+export async function session_move(session: string, to: string | null, from: string | null) {
+  assert(board_id_pattern.test(session), 'a moved board has a valid id')
+  const response = await post(path_sessions_move, { session, project: to, from })
+  return response?.ok === true && (response.body as { session?: unknown }).session === session
+}
+
+function project_answer(response: Posted | null): BoardProject | null {
+  const project = (response?.body as { project?: unknown } | undefined)?.project
+  return response?.ok === true && project_valid(project) ? project : null
 }
 
 type Posted = { ok: boolean; status: number; body: object }

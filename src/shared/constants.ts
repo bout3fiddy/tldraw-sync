@@ -22,6 +22,13 @@ export const path_status = '/api/status'
 export const path_sessions = '/api/sessions'
 export const path_sessions_rename = '/api/sessions/rename'
 export const path_sessions_delete = '/api/sessions/delete'
+export const path_sessions_move = '/api/sessions/move'
+
+// Project routes. A project is a name over some boards; see `board_project.ts`.
+export const path_projects = '/api/projects'
+export const path_projects_rename = '/api/projects/rename'
+export const path_projects_keep = '/api/projects/keep'
+export const path_projects_delete = '/api/projects/delete'
 
 // The response header that names the document an image shows.
 export const header_document_hash = 'x-document-hash'
@@ -39,6 +46,9 @@ export const sessions_count_max = 16
 export const board_sessions_count_max = 64
 export const boards_open_count_max = 8
 export const board_name_length_max = 80
+
+// Projects are few: a name over some of the boards above.
+export const board_projects_count_max = 32
 
 // A title an agent proposes on the first cleanup of an untitled board: a few words.
 export const board_title_length_max = 60

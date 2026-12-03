@@ -11,6 +11,7 @@ import {
   board_stage_path,
   type BoardSession,
 } from '../shared/board_session'
+import { project_of } from '../shared/board_project'
 import type { Role } from '../shared/constants'
 import { use_sessions } from './board_sessions'
 import { DrawPage } from './draw_page'
@@ -62,7 +63,11 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
     board_set(null)
   }, [board, role, session])
 
-  const title = session === null ? 'Board' : `${board_label(session)} · Board`
+  // The project a board is in is said with its name, wherever the name is said.
+  const filed = session === null ? null : project_of(sessions.projects, session.id)
+  const project = filed?.name ?? null
+  const place = project === null ? '' : `${project} · `
+  const title = session === null ? 'Board' : `${board_label(session)} · ${place}Board`
   useEffect(() => {
     window.document.title = title
   }, [title])
@@ -73,6 +78,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
       sessions={sessions}
       active={active}
       title={session === null ? null : board_label(session)}
+      project={project}
       onChoose={choose}
     >
       {board_content(role, active, session, sessions.list === null, sessions.failed)}

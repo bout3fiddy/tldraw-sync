@@ -54,7 +54,9 @@ export function BoardActions({ session, extra, onRename, onRemove, onError, onEx
           onRename={onRename}
           onExtra={(item) => {
             open_set(false)
-            onExtra()
+
+            if (item.stay !== true) onExtra()
+
             item.run()
           }}
           onDelete={() => {
@@ -129,21 +131,7 @@ function ActionMenu(props: MenuProps) {
   useEffect(() => {
     menu.current?.querySelector('button')?.focus()
   }, [])
-  useEffect(() => {
-    const outside = (event: Event) => {
-      const target = event.target
-
-      if (!(target instanceof Node) || menu.current?.contains(target)) return
-
-      if (!trigger.current?.contains(target)) onOutside()
-    }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('focusin', outside)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('focusin', outside)
-    }
-  }, [onOutside, trigger])
+  use_menu_outside(menu, trigger, onOutside)
 
   return (
     <div
@@ -174,7 +162,35 @@ function ActionMenu(props: MenuProps) {
   )
 }
 
-function menu_keys(event: KeyboardEvent<HTMLDivElement>, dismiss: () => void) {
+// A press or a focus anywhere but the menu and its button closes the menu. A null menu is
+// one that is not open.
+export function use_menu_outside(
+  menu: RefObject<HTMLDivElement> | null,
+  trigger: RefObject<HTMLButtonElement>,
+  onOutside: () => void,
+): void {
+  const close = useRef(onOutside)
+  close.current = onOutside
+  useEffect(() => {
+    if (menu === null) return
+
+    const outside = (event: Event) => {
+      const target = event.target
+
+      if (!(target instanceof Node) || menu.current?.contains(target)) return
+
+      if (!trigger.current?.contains(target)) close.current()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside)
+    }
+  }, [menu, trigger])
+}
+
+export function menu_keys(event: KeyboardEvent<HTMLDivElement>, dismiss: () => void) {
   const key = event.key
 
   if (key === 'Escape' || key === 'Tab') {

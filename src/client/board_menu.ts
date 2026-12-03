@@ -7,6 +7,9 @@ export type BoardMenuItem = {
   label: string
   run: () => void
   disabled: boolean
+
+  // An action on the list itself, such as filing the board: the list stays open after it.
+  stay?: boolean
 }
 
 type Menu = readonly BoardMenuItem[]

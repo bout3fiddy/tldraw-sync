@@ -57,7 +57,8 @@ export async function session_create(options: Options): Promise<Outcome> {
   if (found.status.native_only !== true) return daemon_upgrade()
 
   const { port, generation } = found.status
-  const body = JSON.stringify({ name: options.name })
+  const filed = options.project === undefined ? {} : { project: options.project }
+  const body = JSON.stringify({ name: options.name, ...filed })
   const answer = await api_request(port, path_sessions, body, generation_headers(generation))
 
   if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })

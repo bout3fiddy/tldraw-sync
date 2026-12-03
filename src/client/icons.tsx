@@ -10,6 +10,7 @@ import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
 import { DotsThreeVertical } from '@phosphor-icons/react/dist/csr/DotsThreeVertical'
+import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
 import { Microphone } from '@phosphor-icons/react/dist/csr/Microphone'
@@ -101,6 +102,7 @@ export const icon_rename = glyph(PencilSimpleLine, 20)
 export const icon_pair = glyph(QrCode)
 export const icon_offline = glyph(WifiSlash, 20)
 export const icon_recenter = glyph(FrameCorners)
+export const icon_project_new = glyph(FolderPlus)
 
 // The chat's: adding the sketch, a sent sketch's place, sending again, opening the canvas.
 export const icon_sketch = glyph(Scribble)

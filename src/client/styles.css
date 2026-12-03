@@ -2346,6 +2346,99 @@ button {
   min-width: 0;
 }
 
+/* A project: a heading in the serif over its boards. It is never the chosen row, so it never
+   takes the evergreen; only a board can be the one on screen. */
+.rail__project {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 6px;
+}
+
+.rail__project-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.rail__project-fold {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail__project-caret {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--lead);
+  transition: transform 180ms ease-out;
+}
+
+.rail__project-fold[aria-expanded='false'] .rail__project-caret {
+  transform: rotate(-90deg);
+}
+
+.rail__project-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 1.3125rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail__project-count,
+.rail__loose {
+  color: var(--lead);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* A project's boards sit in from its heading, under the name and clear of the caret. Once
+   there is a project, the boards in none keep the same lane under their own label. */
+.rail__project .rail__list,
+.rail__list[data-headed='true'] {
+  padding: 0 0 0 20px;
+}
+
+.rail__project .rail__problem {
+  padding: 0 0 6px 28px;
+}
+
+.rail__loose {
+  margin: 0;
+  padding: 12px 12px 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail__project-caret {
+    transition: none;
+  }
+}
+
+/* In the title, the project comes first and quieter, then the board. */
+.title__project {
+  color: var(--lead);
+  font-weight: 500;
+}
+
+.title__project::after {
+  content: '›';
+  margin: 0 0.4em;
+}
+
 .rail__input {
   box-sizing: border-box;
   width: 100%;

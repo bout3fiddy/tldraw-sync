@@ -4,6 +4,7 @@
 
 import { origin_own } from './http_origin'
 import { assert } from '../shared/assert'
+import { project_id_pattern } from '../shared/board_project'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import {
   board_name_length_max,
@@ -21,12 +22,16 @@ export function sessions_list_response(registry: BoardRegistry): Response {
   assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
   return json_no_store({
     sessions,
+
+    // In the same answer as the boards, so a page never sees half of a move.
+    projects: registry.projects(),
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })
 }
 
 // `{"name": "..."}` names the new board; `{}` or `{"name": null}` leaves it for a title.
+// `{"project": "<id>"}` files it in that project as it is made.
 export async function session_create_route(
   request: Request,
   registry: BoardRegistry,
@@ -43,7 +48,17 @@ export async function session_create_route(
     return json_error(400, 'invalid_name', name_problem)
   }
 
-  const result = registry.create(name)
+  const project = value.project ?? null
+
+  if (project !== null && (typeof project !== 'string' || !project_id_pattern.test(project))) {
+    return json_error(400, 'malformed_project', 'Name the project with its id.')
+  }
+
+  if (project !== null && registry.project_find(project) === null) {
+    return json_error(404, 'unknown_project', 'No project has that id. List the boards.')
+  }
+
+  const result = registry.create(name, undefined, project)
 
   if (result.kind === 'full') {
     const message = `There are ${board_sessions_count_max} boards already, the most there can be.`
