@@ -41,6 +41,8 @@ import { authorized } from './whiteboard_keys'
 import { attach_route, type PrepareBinding } from './http_attach'
 import { native_edit_route, native_revert_route, native_scene_route } from './http_native'
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
+import { picture_route } from '../shared/board_picture'
+import { picture_put_route } from './http_picture'
 
 // An answer of 4000 code points, escaped as JSON by any host, with the fields around it.
 const ack_body_bytes_max = 64 * 1024
@@ -232,6 +234,10 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   // A binding check proves identity without polling or opening the event journal.
   if (action === 'binding' && request.method === 'GET') {
     return json_no_store({ session, owner, protocol: whiteboard_protocol })
+  }
+
+  if (action === picture_route && request.method === 'POST') {
+    return picture_put_route(request, registry, session, current)
   }
 
   if (action === native_route_edit && request.method === 'POST') {

@@ -122,6 +122,14 @@ export class NativeScene {
     assert(disk.read(journal_file) !== null, 'the native journal was saved')
   }
 
+  // Every record the journal could still put back: both sides of each retained change.
+  records_retained(): SceneRecord[] {
+    assert(this.journal.entries.length <= revisions_retained_max, 'the journal is bounded')
+    const records = journal_records(this.journal)
+    assert(records.every((record) => typeof record.id === 'string'), 'records are named')
+    return records
+  }
+
   // Settle a pending revision left by a crash before anyone connects.
   static open(
     disk: Disk,
@@ -441,6 +449,14 @@ export function journal_read(disk: Disk): RevisionJournal | null {
   if (!journal.ok) throw new StorageError(`native.journal is damaged: ${journal.reason}`)
 
   return journal.journal
+}
+
+export function journal_records(journal: RevisionJournal): SceneRecord[] {
+  const entries = journal.pending ? [...journal.entries, journal.pending.entry] : journal.entries
+  const sides = entries.flatMap((entry) => entry.changes.flatMap((c) => [c.before, c.after]))
+  assert(entries.length <= revisions_retained_max + 1, 'retained revisions are bounded')
+  assert(sides.length % 2 === 0, 'every change has a before and an after')
+  return sides.filter((record) => record !== null)
 }
 
 function journal_save(disk: Disk, journal: RevisionJournal): void {

@@ -1,0 +1,115 @@
+// A picture on a board: a PNG the board itself keeps, named by the sha256 of its bytes. The
+// canvas holds an image shape and an asset record that name the file by that hash. Neither
+// ever carries bytes or an address outside the board, and the board refuses any that would.
+
+import { assert } from './assert'
+import { board_id_pattern, board_query } from './board_session'
+
+export const path_picture = '/api/picture'
+export const picture_route = 'picture'
+
+// A design at twice its size, as a design tool exports it, fits. A board keeps a few dozen.
+export const picture_bytes_max = 8 * 1024 * 1024
+export const picture_base64_max = Math.ceil(picture_bytes_max / 3) * 4
+export const picture_edge_max = 8192
+export const picture_pixels_max = 32 * 1024 * 1024
+export const pictures_count_max = 64
+export const pictures_bytes_max = 64 * 1024 * 1024
+export const picture_hash_pattern = /^[0-9a-f]{64}$/
+
+export type Picture = { hash: string; width: number; height: number; bytes: number }
+
+// The record the canvas keeps for a picture. Every field follows from the file and the board,
+// so there is one record a picture can have, and the board can tell any other from it.
+export type PictureAsset = ReturnType<typeof picture_asset>
+
+export const picture_asset_id = (hash: string) => `asset:${hash}`
+
+export function picture_hash_of(asset_id: unknown): string | null {
+  if (typeof asset_id !== 'string' || !asset_id.startsWith('asset:')) return null
+
+  const hash = asset_id.slice('asset:'.length)
+  return picture_hash_pattern.test(hash) ? hash : null
+}
+
+export function picture_src(session: string, hash: string): string {
+  assert(board_id_pattern.test(session), 'a picture belongs to one board')
+  assert(picture_hash_pattern.test(hash), 'a picture is named by its hash')
+  return `${path_picture}?${board_query(session)}&hash=${hash}`
+}
+
+export function picture_asset(session: string, picture: Picture) {
+  assert(picture.width >= 1 && picture.height >= 1, 'a picture has a size')
+  assert(picture.bytes >= 1 && picture.bytes <= picture_bytes_max, 'a picture is bounded')
+  return {
+    id: picture_asset_id(picture.hash),
+    typeName: 'asset' as const,
+    type: 'image' as const,
+    props: {
+      name: 'picture',
+      src: picture_src(session, picture.hash),
+      w: picture.width,
+      h: picture.height,
+      mimeType: 'image/png',
+      isAnimated: false,
+      fileSize: picture.bytes,
+    },
+    meta: {},
+  }
+}
+
+// Whether an asset record a page or an agent offers is exactly the board's own for a picture.
+export function picture_asset_proper(record: unknown, session: string, picture: Picture): boolean {
+  assert(picture_hash_pattern.test(picture.hash), 'the picture is one the board keeps')
+  assert(board_id_pattern.test(session), 'a record is judged for one board')
+  const own = picture_asset(session, picture)
+  const offered = record as Partial<PictureAsset> | null
+
+  if (typeof offered !== 'object' || offered === null || offered.id !== own.id) return false
+
+  if (offered.typeName !== 'asset' || offered.type !== 'image') return false
+
+  if (typeof offered.meta !== 'object' || offered.meta === null) return false
+
+  if (Object.keys(offered.meta).length !== 0) return false
+
+  const props = offered.props as Record<string, unknown> | undefined
+  const keys = Object.keys(own.props) as (keyof typeof own.props)[]
+  return (
+    typeof props === 'object' &&
+    props !== null &&
+    Object.keys(props).length === keys.length &&
+    keys.every((key) => props[key] === own.props[key])
+  )
+}
+
+// What a canvas may not hold: anything that shows bytes or pages from outside the board.
+export const shape_types_foreign = ['video', 'bookmark', 'embed'] as const
+
+// Why a shape may not be on this board, or null. `kept` says whether a picture is on hand.
+export function picture_shape_problem(
+  shape: { type?: unknown; props?: unknown; id?: unknown },
+  kept: (hash: string) => boolean,
+): string | null {
+  assert(typeof kept === 'function', 'the board says which pictures it keeps')
+  assert(typeof shape === 'object' && shape !== null, 'a shape is a record')
+
+  if ((shape_types_foreign as readonly unknown[]).includes(shape.type)) {
+    return `${String(shape.id)}: a board holds no ${String(shape.type)}`
+  }
+
+  if (shape.type !== 'image') return null
+
+  const props = (shape.props ?? {}) as { assetId?: unknown; url?: unknown }
+  const hash = picture_hash_of(props.assetId)
+
+  if (hash === null || !kept(hash)) {
+    return `${String(shape.id)}: an image names a picture this board keeps, as asset:<sha256>`
+  }
+
+  if (props.url !== undefined && props.url !== '') {
+    return `${String(shape.id)}: a picture on a board is not a link`
+  }
+
+  return null
+}

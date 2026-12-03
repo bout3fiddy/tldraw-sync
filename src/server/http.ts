@@ -46,6 +46,8 @@ import { png_signed, png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, json_error, lookup_error } from './http_body'
+import { picture_get_route, picture_put_route } from './http_picture'
+import { path_picture } from '../shared/board_picture'
 import {
   json_no_store,
   session_create_route,
@@ -455,6 +457,8 @@ function board_route(
     return text(405, 'Use GET to fetch the drawing.')
   }
 
+  if (pathname === path_picture) return picture_page_route(request, url, id, options)
+
   if (method !== 'GET') return text(405, 'Method not allowed.')
 
   if (pathname === path_pairing) {
@@ -592,6 +596,25 @@ function status_read(
     protocol: whiteboard_protocol,
     agent_revision: board.native.revision,
   }
+}
+
+// A page on a board hands it a picture to keep, or fetches one it keeps by name.
+function picture_page_route(request: Request, url: URL, id: string, options: ServerOptions) {
+  const { registry } = options
+  assert(url.pathname === path_picture, 'only the picture address is routed here')
+  assert(board_id_pattern.test(id), 'a routed board id is well formed')
+
+  if (request.method === 'GET') {
+    return board_with(registry, id, (board) => picture_get_route(board, url))
+  }
+
+  if (request.method !== 'POST') return text(405, 'Use GET to fetch a picture, POST to keep one.')
+
+  return picture_put_route(request, registry, id, () => true).catch((error) => {
+    if (error instanceof AssertionError) options.on_fatal(error)
+
+    return json_error(503, 'storage_failure', 'The picture was not kept. Check storage.')
+  })
 }
 
 // A stage checks the existing rendering once. Never enqueue an image waiter or start an

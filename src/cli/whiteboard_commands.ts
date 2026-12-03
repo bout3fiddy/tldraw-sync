@@ -31,7 +31,7 @@ import {
 } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
 import { browser_open } from './board_process'
-import { native_edit, native_scene } from './native_commands'
+import { native_edit, native_picture, native_scene } from './native_commands'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
@@ -116,6 +116,11 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     if (command === 'whiteboard-say') return await say(binding, options)
 
     if (command === 'whiteboard-wake') return await wake_command(options, binding)
+
+    if (command === 'whiteboard-picture') {
+      const port = await board_port()
+      return typeof port === 'number' ? await native_picture(port, binding, options) : port
+    }
 
     if (command === 'whiteboard-scene' || command === 'whiteboard-edit') {
       const port = await board_port()

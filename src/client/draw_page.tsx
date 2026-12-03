@@ -20,6 +20,7 @@ import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
+import { canvas_pictures_install, picture_choose } from './canvas_pictures'
 import { removal_repaint_install } from './removal_repaint'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
@@ -81,7 +82,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
       </Surface>
       {notice && <Notice floating text={notice} />}
       {logging && <UndoLogPanel log={log} />}
-      <DrawingMenu editor={editor} />
+      <DrawingMenu editor={editor} session={session} notice_show={notice_show} />
       <DrawChat
         chat={chat}
         comments={comments}
@@ -199,11 +200,20 @@ function fit(editor: Editor | null) {
   if (editor && box) camera_fit(editor, box)
 }
 
-function DrawingMenu({ editor }: { editor: Editor | null }) {
+type MenuProps = { editor: Editor | null; session: string; notice_show: (text: string) => void }
+
+function DrawingMenu({ editor, session, notice_show }: MenuProps) {
   const empty = useValue('empty', () => !editor?.getCurrentPageShapeIds().size, [editor])
   const items = useMemo(
-    () => [{ label: 'Fit drawing', run: () => fit(editor), disabled: empty }],
-    [editor, empty],
+    () => [
+      { label: 'Fit drawing', run: () => fit(editor), disabled: empty },
+      {
+        label: 'Add picture',
+        run: () => editor && picture_choose(editor, session, notice_show),
+        disabled: editor === null,
+      },
+    ],
+    [editor, empty, session, notice_show],
   )
   use_board_menu(items)
   return null
@@ -230,10 +240,12 @@ function use_draw_mount(
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show, log)
       const stop_repaint = removal_repaint_install(editor)
+      const stop_pictures = canvas_pictures_install(editor, session, notice_show)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
+        stop_pictures()
         stop_repaint()
         uninstall()
         unscope()

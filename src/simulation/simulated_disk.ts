@@ -4,12 +4,14 @@
 // between writing the temporary file and renaming it.
 
 import { assert } from '../shared/assert'
+import { picture_hash_pattern } from '../shared/board_picture'
 import { board_file_names, file_names, type Disk, type FileName } from '../server/storage'
 
 export class SimulatedCrash extends Error {}
 
 export class SimulatedDisk implements Disk {
   private readonly files = new Map<FileName, Uint8Array>()
+  private readonly pictures = new Map<string, Uint8Array>()
   write_fault_armed = false
 
   // When set, a faulted write is the process dying, not one failed call: nothing can be read
@@ -27,6 +29,41 @@ export class SimulatedDisk implements Disk {
 
   remove_board_files(): void {
     for (const name of board_file_names) this.files.delete(name)
+
+    this.pictures.clear()
+  }
+
+  // Pictures fail as files do: a write that faults stores nothing.
+  picture_hashes(): string[] {
+    if (this.dead) throw new SimulatedCrash()
+
+    return [...this.pictures.keys()]
+  }
+
+  picture_read(hash: string): Uint8Array | null {
+    assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+    if (this.dead) throw new SimulatedCrash()
+
+    return this.pictures.get(hash)?.slice() ?? null
+  }
+
+  picture_write(hash: string, bytes: Uint8Array): void {
+    assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+    if (this.dead) throw new SimulatedCrash()
+
+    if (this.write_fault_armed) {
+      this.write_fault_armed = false
+      this.dead = this.dies_on_fault
+      throw new SimulatedCrash()
+    }
+    this.pictures.set(hash, bytes.slice())
+  }
+
+  picture_remove(hash: string): void {
+    assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+    if (this.dead) throw new SimulatedCrash()
+
+    this.pictures.delete(hash)
   }
 
   read(name: FileName): Uint8Array | null {

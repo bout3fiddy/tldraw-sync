@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { picture_bytes_max, picture_hash_of, picture_route } from '../shared/board_picture'
 import { board_query } from '../shared/board_session'
 import {
   native_edit_bytes_max,
@@ -24,6 +25,7 @@ import { binding_headers } from './whiteboard_scope'
 
 const scene_help = 'tldraw-sync whiteboard-scene --help'
 const edit_help = 'tldraw-sync whiteboard-edit --help'
+const picture_help = 'tldraw-sync whiteboard-picture --help'
 
 export async function native_scene(port: number, binding: Binding, options: Options) {
   const route = `${whiteboard_path}${native_route_scene}?${board_query(binding.session)}`
@@ -108,6 +110,71 @@ export async function native_edit(port: number, binding: Binding, options: Optio
   return success(`edit_${String(result)}`, human, String(sequence ?? ''), data)
 }
 
+// Hand the board a PNG to keep. What comes back names it, with an image shape of it at its
+// own size for the edit that places it.
+export async function native_picture(port: number, binding: Binding, options: Options) {
+  if (!options.file) return usage('Name the picture with --file <picture.png>.', picture_help)
+
+  const read = file_read_bounded(options.file, picture_bytes_max)
+
+  if (read.kind === 'too_large') {
+    return usage(`Keep the picture to ${picture_bytes_max} bytes.`, picture_help)
+  }
+
+  if (read.kind === 'unreadable') return usage('The picture cannot be read.', picture_help)
+
+  const body = JSON.stringify({ png: Buffer.from(read.bytes).toString('base64') })
+  const route = `${whiteboard_path}${picture_route}?${board_query(binding.session)}`
+  const answer = await api_request(port, route, body, binding_headers(binding))
+
+  if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer, picture_help)
+
+  const { session, hash, asset_id, width, height, bytes } = answer.body
+  const sized = [width, height].every((side) => Number.isInteger(side) && Number(side) >= 1)
+
+  if (session !== binding.session || picture_hash_of(asset_id) !== hash || !sized) {
+    return failure('invalid_response', 'Unexpected response from the board.', {
+      action: 'ask_human',
+      message: 'Upgrade the Mac board and the CLI together.',
+    })
+  }
+
+  const shape = picture_shape(String(asset_id), Number(width), Number(height))
+  const data = { session, hash, asset_id, width, height, bytes, shape }
+  const human = `Kept ${String(width)} by ${String(height)} as ${String(asset_id)}.`
+  return success('picture_kept', human, String(asset_id), data)
+}
+
+// An image shape of a picture at its own size, for the adds of an edit.
+function picture_shape(asset_id: string, width: number, height: number) {
+  assert(picture_hash_of(asset_id) !== null, 'the shape names a kept picture')
+  assert(width >= 1 && height >= 1, 'a picture has a size')
+  return {
+    id: 'shape:new-picture',
+    typeName: 'shape',
+    type: 'image',
+    parentId: 'page:page',
+    index: 'a1',
+    x: 0,
+    y: 0,
+    rotation: 0,
+    isLocked: false,
+    opacity: 1,
+    meta: {},
+    props: {
+      assetId: asset_id,
+      w: width,
+      h: height,
+      playing: true,
+      url: '',
+      crop: null,
+      flipX: false,
+      flipY: false,
+      altText: '',
+    },
+  }
+}
+
 function scene_path(session: string, base_sequence: number): string {
   assert(sequence_valid(base_sequence), 'a scene is read at a base')
 
@@ -130,8 +197,8 @@ function digest(bytes: Uint8Array): string {
   return hex
 }
 
-function usage(message: string): Outcome {
-  return failure('usage_error', message, { action: 'fix_usage', command: edit_help })
+function usage(message: string, help = edit_help): Outcome {
+  return failure('usage_error', message, { action: 'fix_usage', command: help })
 }
 
 // The board's own code and sentence, with the next step for the ones a host can act on.

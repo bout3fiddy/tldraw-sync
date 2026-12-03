@@ -44,7 +44,7 @@ function region_ids(editor: Editor, box: Box) {
 
     if (
       editor.getSortedChildIdsForParent(id).length ||
-      !['geo', 'draw', 'text', 'arrow', 'note', 'line', 'highlight'].includes(shape.type)
+      !['geo', 'draw', 'text', 'arrow', 'note', 'line', 'highlight', 'image'].includes(shape.type)
     ) {
       throw Error('This area contains an unsupported shape. Choose another area.')
     }

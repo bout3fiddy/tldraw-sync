@@ -9,6 +9,9 @@ import {
   port_default,
 } from '../shared/constants'
 import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
+import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
+
+const picture_megabytes = picture_bytes_max / (1024 * 1024)
 
 export const commands = [
   'start',
@@ -36,6 +39,7 @@ export const commands = [
   'whiteboard-ack',
   'whiteboard-scene',
   'whiteboard-edit',
+  'whiteboard-picture',
 ] as const
 export type Command = (typeof commands)[number]
 
@@ -121,6 +125,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
+  whiteboard-picture Give the board a PNG to show on the canvas
 
 ${request_workflow}
 
@@ -390,4 +395,20 @@ ${script_help}
 If request_id is omitted the file bytes identify the request. Retrying the same edit does not
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read
 the scene again before editing; do not blindly retry stale record hashes.`,
+  'whiteboard-picture': `Usage: tldraw-sync whiteboard-picture --binding <file> --file <png> --json
+Give the board a PNG to keep, so that it can be shown on the canvas: a design, a screenshot,
+a rendering. A whole PNG of up to ${picture_megabytes} MiB and ${picture_edge_max} pixels a side.
+
+JSON reports picture_kept with the picture's asset_id, width and height, and shape: an image
+shape of the picture at its own size, ready for the adds of one whiteboard-edit. Set its x and
+y, and its parentId to a page from whiteboard-scene; scale props.w and props.h together to
+show it smaller. The person can then draw and write over it, and ask about it in the chat.
+
+  tldraw-sync whiteboard-picture --binding <file> --file design.png --json
+  {"base_sequence": n, "adds": [<shape>], "updates": [], "deletes": []}
+
+The same file is kept once, under the same name. An image shape may only name a picture this
+board keeps: nothing on a canvas shows bytes or pages from anywhere else, so there are no
+embeds, bookmarks or videos. A picture no shape shows any more is let go when the board next
+opens, or sooner if the board is full: place it in the edit that follows.`,
 }

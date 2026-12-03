@@ -4,6 +4,7 @@ import {
   InMemorySyncStorage,
   TLSocketRoom,
   type RoomSnapshot,
+  type TLRecordAuthorizers,
   type TLSyncStorageTransactionCallback,
   type TLSyncStorageTransactionOptions,
   type TLSyncStorageTransactionResult,
@@ -37,8 +38,15 @@ import {
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import type { Time, TimerHandle } from '../shared/time'
 import type { EventRequest, EventState } from '../shared/whiteboard'
+import {
+  picture_asset,
+  picture_asset_proper,
+  picture_hash_of,
+  picture_shape_problem,
+} from '../shared/board_picture'
 import { BoardEvents, type HandoffCut } from './board_events'
-import { journal_read, NativeScene } from './native_scene'
+import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
+import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_scene_ledger'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -76,6 +84,7 @@ export class Board {
     private image: Image | null,
     readonly events: BoardEvents,
     journal: NonNullable<ReturnType<typeof journal_read>>,
+    private readonly pictures: BoardPictures,
   ) {
     // A room saved by an earlier version of the canvas library is brought up to this one as
     // it opens: its records change then, once, and are saved below before anyone connects.
@@ -85,7 +94,17 @@ export class Board {
 
     // A drawing holds what was drawn. A page that would add a record of who is drawing, as
     // the canvas library does where people are named, has that record left out.
-    const authorizeRecord = { user: () => null }
+    //
+    // A page may put a picture on the canvas only as the board's own record of a file the
+    // board keeps, and may put nothing that shows bytes or pages from anywhere else. What it
+    // offers otherwise is left out, and the page takes the board's word for it.
+    const kept = (hash: string) => this.picture_kept(hash)
+    const authorizeRecord: TLRecordAuthorizers<TLRecord, void> = {
+      user: () => null,
+      asset: ({ next, prev }) => (next === null ? prev : this.asset_own(next) ? next : null),
+      shape: ({ next, prev }) =>
+        next === null ? prev : picture_shape_problem(next, kept) === null ? next : null,
+    }
     this.room = new TLSocketRoom<TLRecord>({ schema, storage, authorizeRecord })
     opened = true
     this.clock_saved = this.room.getCurrentDocumentClock()
@@ -135,10 +154,20 @@ export class Board {
   }
 
   static open(environment: BoardEnvironment, cut?: HandoffCut): Board {
-    const { journal, snapshot } = room_read(environment.disk)
+    const { journal, snapshot: saved } = room_read(environment.disk)
     const image = image_read(environment.disk)
     const events = BoardEvents.open(environment.disk, cut)
     const session = environment.session ?? board_default_id
+
+    // A picture stays while a shape shows it, or a retained revision could put one back.
+    // The rest go as the board opens: first their records, saved, and only then their files.
+    const pictures = BoardPictures.open(environment.disk)
+    const states = saved.documents.map((document) => document.state)
+    const named = pictures_named([...states, ...journal_records(journal)])
+    const documents = saved.documents.filter(({ state }) => {
+      return asset_stays(state, session, pictures, named)
+    })
+    const snapshot = { ...saved, documents }
 
     for (const event of events.chat().events) {
       const attachment = event.selection ?? event.crop ?? event.voice
@@ -148,7 +177,70 @@ export class Board {
       }
     }
 
-    return new Board(environment, snapshot, image, events, journal)
+    const board = new Board(environment, snapshot, image, events, journal, pictures)
+    pictures.keep(named)
+    return board
+  }
+
+  // Keep a picture and give the canvas its record. Both are on disk before the name is told.
+  // A full board first lets go of the pictures nothing shows any more.
+  async picture_put(bytes: Uint8Array): Promise<PicturePut> {
+    assert(!this.closed, 'pictures are kept only by an open board')
+    assert(bytes.byteLength > 0, 'a picture has bytes')
+    let kept = this.pictures.put(bytes)
+
+    if (kept === 'full' && (await this.pictures_sweep()) > 0) kept = this.pictures.put(bytes)
+
+    if (typeof kept === 'string') return kept
+
+    if (!this.picture_kept(kept.hash)) {
+      const asset = picture_asset(this.session, kept) as unknown as TLRecord
+      await this.room.updateStore((store) => store.put(asset))
+      this.save()
+    }
+
+    assert(this.picture_kept(kept.hash), 'a kept picture has its record on the canvas')
+    return kept
+  }
+
+  picture_read(hash: string): Uint8Array | null {
+    assert(!this.closed, 'pictures are read only from an open board')
+    assert(typeof hash === 'string', 'a picture is asked for by name')
+    return this.pictures.read(hash)
+  }
+
+  // Whether an image shape may name this picture: its file and its record are both here.
+  picture_kept(hash: string): boolean {
+    const picture = this.pictures.info(hash)
+    assert(!this.closed, 'only an open board is asked what it keeps')
+    assert(picture === null || picture.hash === hash, 'a picture answers to its own name')
+
+    if (picture === null) return false
+
+    const record = this.room.getRecord(picture_asset(this.session, picture).id)
+    return picture_asset_proper(record, this.session, picture)
+  }
+
+  private asset_own(record: TLRecord): boolean {
+    assert(record.typeName === 'asset', 'only an asset is asked about')
+    assert(typeof record.id === 'string', 'a record is named')
+    const picture = this.pictures.info(picture_hash_of(record.id) ?? '')
+    return picture !== null && picture_asset_proper(record, this.session, picture)
+  }
+
+  private async pictures_sweep(): Promise<number> {
+    assert(!this.closed, 'only an open board lets pictures go')
+    const retained = this.native.records_retained()
+    const named = pictures_named([...this.document_records(), ...retained])
+    await this.room.updateStore((store) => {
+      for (const record of store.getAll()) {
+        if (!asset_stays(record, this.session, this.pictures, named)) store.delete(record.id)
+      }
+    })
+    this.save()
+    const dropped = this.pictures.keep(named)
+    assert(dropped >= 0, 'a sweep never adds a picture')
+    return dropped
   }
 
   session_open(session_id: string, role: Role, socket: WebSocketMinimal): boolean {

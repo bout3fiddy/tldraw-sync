@@ -6,6 +6,7 @@
 import { record_packed, record_plain } from '../shared/ink_points'
 import type { BoardMember } from '../shared/board_member'
 import { assert } from '../shared/assert'
+import { picture_shape_problem } from '../shared/board_picture'
 import { board_id_pattern } from '../shared/board_session'
 import {
   native_edit_bytes_max,
@@ -81,7 +82,14 @@ export async function native_edit_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(lookup.board.session === session, 'the edit targets the authenticated room')
-  return outcome_response(session, await lookup.board.native.edit(edit, current))
+  const { board } = lookup
+  const shapes = [...parsed.request.adds, ...parsed.request.updates.map((u) => u.record)]
+  const kept = (hash: string) => board.picture_kept(hash)
+  const foreign = shapes.flatMap((shape) => picture_shape_problem(shape, kept) ?? [])
+
+  if (foreign.length > 0) return edit_invalid(foreign.slice(0, 8))
+
+  return outcome_response(session, await board.native.edit(edit, current))
 }
 
 // Strokes an agent wrote as plain points, packed as the board keeps them.

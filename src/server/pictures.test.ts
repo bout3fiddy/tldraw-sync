@@ -1,0 +1,202 @@
+// A board's pictures: what is kept, what is refused, and what the canvas may name.
+
+import { expect, test } from 'bun:test'
+import { png_make, red } from '../../tests/picture_file'
+import { picture_asset_id, pictures_count_max } from '../shared/board_picture'
+import { whiteboard_protocol } from '../shared/whiteboard'
+import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { VirtualTime } from '../simulation/virtual_time'
+import { BoardPictures, png_measure } from './board_pictures'
+import { BoardRegistry } from './board_registry'
+import { whiteboard_route } from './http_whiteboard'
+import { StorageError } from './storage'
+
+const key = '1'.repeat(64)
+const owner = 'session-one'
+const picture = (shade = 0) => png_make(3, 2, () => [shade, red[1], red[2]])
+
+test('a picture is a whole PNG, and anything else is not one', () => {
+  const png = picture()
+  expect(png_measure(png)).toEqual({ width: 3, height: 2 })
+  expect(png_measure(png.subarray(0, png.length - 1))).toBeNull()
+  expect(png_measure(Buffer.concat([png, Buffer.from([0])]))).toBeNull()
+  expect(png_measure(Buffer.from('<svg/>'.padEnd(80)))).toBeNull()
+  const flipped = Buffer.from(png)
+  flipped[flipped.length - 20]! ^= 1
+  expect(png_measure(flipped)).toBeNull()
+  const wide = Buffer.from(png)
+  wide.writeUInt32BE(9000, 16)
+  expect(png_measure(wide)).toBeNull()
+})
+
+test('a picture is kept once and is on disk before it is named; a refusal changes nothing', () => {
+  const disk = new SimulatedDisk()
+  const pictures = BoardPictures.open(disk)
+  const kept = pictures.put(picture())
+
+  if (typeof kept === 'string') throw new Error(kept)
+
+  expect(kept).toMatchObject({ width: 3, height: 2, bytes: picture().length })
+  expect(disk.picture_hashes()).toEqual([kept.hash])
+  expect(pictures.put(picture())).toEqual(kept)
+  expect(pictures.put(Buffer.from('not a picture'))).toBe('not_png')
+  expect(disk.picture_hashes()).toEqual([kept.hash])
+
+  // The write fails: nothing is known that is not on disk, and the board opens as it was.
+  disk.write_fault_armed = true
+  expect(() => pictures.put(picture(1))).toThrow(SimulatedCrash)
+  expect(disk.picture_hashes()).toEqual([kept.hash])
+  const reopened = BoardPictures.open(disk)
+  expect(reopened.info(kept.hash)).toEqual(kept)
+  expect(Buffer.from(reopened.read(kept.hash)!)).toEqual(picture())
+  expect(reopened.keep(new Set())).toBe(1)
+  expect(disk.picture_hashes()).toEqual([])
+})
+
+test('a board holds a bounded number of pictures, and a damaged one stops it opening', () => {
+  const disk = new SimulatedDisk()
+  const pictures = BoardPictures.open(disk)
+
+  for (let shade = 0; shade < pictures_count_max; shade++) {
+    expect(typeof pictures.put(picture(shade))).toBe('object')
+  }
+
+  expect(pictures.put(picture(pictures_count_max))).toBe('full')
+  expect(disk.picture_hashes()).toHaveLength(pictures_count_max)
+  disk.picture_write('a'.repeat(64), picture(200))
+  expect(() => BoardPictures.open(disk)).toThrow(StorageError)
+})
+
+function request(action: string, token: string, value?: object) {
+  const body = value && JSON.stringify(value)
+  return new Request(`http://127.0.0.1/api/whiteboard/${action}`, {
+    method: body ? 'POST' : 'GET',
+    body,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'x-board-owner': owner,
+      ...(body && { 'content-type': 'application/json', 'content-length': `${body.length}` }),
+    },
+  })
+}
+
+async function linked() {
+  const env = registry_environment_simulated(new VirtualTime())
+  let registry = BoardRegistry.open(env)
+  env.disk.write_atomic('whiteboard.key', Buffer.from(key))
+  const link = request('link', key, { owner, protocol: whiteboard_protocol })
+  const binding = await (await whiteboard_route(link, registry, 'default', key, true)).json()
+  const session = String(binding.session)
+  const run = async (action: string, value?: object, token = String(binding.token)) => {
+    const asked = request(action, token, value)
+    const answer = await whiteboard_route(asked, registry, session, key, true)
+    return { status: answer.status, body: (await answer.json()) as Record<string, any> }
+  }
+  const board = () => {
+    const lookup = registry.board(session)
+
+    if (lookup.kind !== 'board') throw new Error(lookup.kind)
+
+    return lookup.board
+  }
+  const restart = () => {
+    registry.close()
+    registry = BoardRegistry.open(env)
+  }
+  return { run, board, restart, close: () => registry.close() }
+}
+
+const image = (asset_id: string, id = 'shape:new-picture') => ({
+  id,
+  typeName: 'shape',
+  type: 'image',
+  parentId: 'page:page',
+  index: 'a1',
+  x: 0,
+  y: 0,
+  rotation: 0,
+  isLocked: false,
+  opacity: 1,
+  meta: {},
+  props: {
+    assetId: asset_id,
+    w: 3,
+    h: 2,
+    playing: true,
+    url: '',
+    crop: null,
+    flipX: false,
+    flipY: false,
+    altText: '',
+  },
+})
+const edit = (adds: object[], request_id: string, base_sequence = 1) => {
+  return { request_id, base_sequence, adds, updates: [], deletes: [] }
+}
+
+test('an agent gives the board a picture and places it; it is there after a restart', async () => {
+  const { run, board, restart, close } = await linked()
+  const png = picture().toString('base64')
+  expect((await run('picture', { png: 'bm90IGEgcGljdHVyZQ==' })).status).toBe(415)
+  expect((await run('picture', { png, name: 'x' })).status).toBe(400)
+  expect((await run('picture', { png }, 'f'.repeat(64))).status).toBe(403)
+
+  const kept = await run('picture', { png })
+  expect(kept).toMatchObject({ status: 200, body: { width: 3, height: 2 } })
+  const { hash, asset_id } = kept.body
+  expect(asset_id).toBe(picture_asset_id(hash))
+  expect(board().picture_kept(hash)).toBe(true)
+
+  const placed = await run('native/edit', edit([image(asset_id)], 'place_picture'))
+  expect(placed).toMatchObject({ status: 200, body: { result: 'written' } })
+  restart()
+  expect(board().picture_kept(hash)).toBe(true)
+  expect(Buffer.from(board().picture_read(hash)!)).toEqual(picture())
+  expect(board().shapes()).toMatchObject([{ type: 'image' }])
+  close()
+})
+
+test('a canvas names only pictures its board keeps, and holds nothing from elsewhere', async () => {
+  const { run, board, close } = await linked()
+  const absent = await run('native/edit', edit([image(`asset:${'b'.repeat(64)}`)], 'no_picture'))
+  expect(absent.status).toBe(400)
+  expect(absent.body.errors[0]).toContain('names a picture this board keeps')
+  const outside = await run('native/edit', edit([image('asset:elsewhere')], 'outside_asset'))
+  expect(outside.status).toBe(400)
+
+  const { asset_id } = (await run('picture', { png: picture().toString('base64') })).body
+  const props = { ...image(asset_id).props, url: 'https://x.test' }
+  const linked_out = { ...image(asset_id), props }
+  expect((await run('native/edit', edit([linked_out], 'picture_link'))).status).toBe(400)
+
+  for (const type of ['embed', 'bookmark', 'video']) {
+    const foreign = { ...image(asset_id), type }
+    const refused = await run('native/edit', edit([foreign], `foreign_${type}`))
+    expect(refused.status).toBe(400)
+    expect(refused.body.errors[0]).toContain(`a board holds no ${type}`)
+  }
+
+  expect(board().shapes()).toEqual([])
+  close()
+})
+
+test('an unshown picture goes as the board opens; one Undo could restore stays', async () => {
+  const { run, board, restart, close } = await linked()
+  const first = (await run('picture', { png: picture(1).toString('base64') })).body
+  const second = (await run('picture', { png: picture(2).toString('base64') })).body
+  const placed = await run('native/edit', edit([image(first.asset_id)], 'place_first'))
+  const id = String(placed.body.minted[0].id)
+  const scene = (await run('native/scene')).body
+  const deletes = [{ id, base_hash: scene.hashes[id] }]
+  const taken = { ...edit([], 'take_first', scene.base_sequence), deletes }
+  expect((await run('native/edit', taken)).status).toBe(200)
+  expect(board().shapes()).toEqual([])
+  restart()
+
+  // The first is on no canvas, but a retained revision could put it back. The second never was.
+  expect(board().picture_kept(first.hash)).toBe(true)
+  expect(board().picture_kept(second.hash)).toBe(false)
+  expect(board().picture_read(second.hash)).toBeNull()
+  close()
+})

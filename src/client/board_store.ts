@@ -23,6 +23,7 @@ import { StagedSocket } from './staged_socket'
 import { page_generation } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
+import { path_picture } from '../shared/board_picture'
 
 // The sync library's own connection. It is exported, though left out of the published types.
 type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>
@@ -62,12 +63,17 @@ class IndicatorQuiet extends CollaboratorShapeIndicatorOverlayUtil {
 
 export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQuiet]
 
-// The shared scene has no storage for pasted images.
+// A picture is kept by the board before the canvas names it (see canvas_pictures.ts), so the
+// canvas library is never asked to store one. An asset is shown only from the board's own
+// address for pictures: a record that names any other place shows nothing.
 const asset_store: TLAssetStore = {
   upload: async () => {
     throw new Error('Images cannot be added to this board.')
   },
-  resolve: (asset) => asset.props.src,
+  resolve: (asset) => {
+    const src = asset.props.src
+    return typeof src === 'string' && src.startsWith(`${path_picture}?`) ? src : null
+  },
 }
 
 // One board session's room. The sync library adds its own `sessionId` for this connection.

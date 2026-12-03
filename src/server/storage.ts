@@ -6,10 +6,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
+import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
 
+// A board's pictures are files of their own beside its named files, each named by the sha256
+// of its bytes: the name is the check, so they carry no envelope.
 export type Disk = {
   read(name: FileName): Uint8Array | null
   write_atomic(name: FileName, bytes: Uint8Array): void
+  picture_hashes(): string[]
+  picture_read(hash: string): Uint8Array | null
+  picture_write(hash: string, bytes: Uint8Array): void
+  picture_remove(hash: string): void
 }
 
 // A board's files live in one directory: the data directory itself for the default board,
@@ -148,6 +155,7 @@ export function disk_open(directory: string): Disk {
   assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
 
   return {
+    ...pictures_open(path.join(directory, pictures_directory)),
     read(name) {
       assert(file_names.includes(name), 'file name is known')
       const file = path.join(directory, name)
@@ -180,34 +188,97 @@ export function disk_open(directory: string): Disk {
     },
     write_atomic(name, bytes) {
       assert(file_names.includes(name), 'file name is known')
-      assert(bytes.byteLength > 0, 'a file is never written empty')
-      const file = path.join(directory, name)
-      const file_temporary = `${file}.tmp`
-      assert(path.dirname(file) === directory, 'files live directly in the data directory')
+      file_replace(directory, name, bytes)
+    },
+  }
+}
 
-      // A daemon owns this directory exclusively. Retire a partial left by a crash without
-      // opening it: an old symlink must never be followed, nor can partials grow without bound.
-      fs.rmSync(file_temporary, { force: true })
-      const descriptor = fs.openSync(file_temporary, 'wx', 0o600)
+function file_replace(directory: string, name: string, bytes: Uint8Array): void {
+  assert(bytes.byteLength > 0, 'a file is never written empty')
+  const file = path.join(directory, name)
+  const file_temporary = `${file}.tmp`
+  assert(path.dirname(file) === directory, 'files live directly in their directory')
 
-      try {
-        try {
-          fs.writeFileSync(descriptor, bytes)
-          fs.fsyncSync(descriptor)
-        } finally {
-          fs.closeSync(descriptor)
-        }
+  // A daemon owns this directory exclusively. Retire a partial left by a crash without
+  // opening it: an old symlink must never be followed, nor can partials grow without bound.
+  fs.rmSync(file_temporary, { force: true })
+  const descriptor = fs.openSync(file_temporary, 'wx', 0o600)
 
-        fs.renameSync(file_temporary, file)
-      } finally {
-        fs.rmSync(file_temporary, { force: true })
+  try {
+    try {
+      fs.writeFileSync(descriptor, bytes)
+      fs.fsyncSync(descriptor)
+    } finally {
+      fs.closeSync(descriptor)
+    }
+
+    fs.renameSync(file_temporary, file)
+  } finally {
+    fs.rmSync(file_temporary, { force: true })
+  }
+
+  directory_sync(directory)
+
+  // Pair assertion: the file now on disk is as long as the bytes it was given.
+  assert(fs.statSync(file).size === bytes.byteLength, 'the whole file was written')
+  assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
+}
+
+// A board's pictures, in a directory of their own beside its files. The directory is made
+// with the first picture, never followed if it is a link, and only names that are a sha256
+// are read, listed or removed in it.
+export const pictures_directory = 'pictures'
+type Pictures = Pick<Disk, 'picture_hashes' | 'picture_read' | 'picture_write' | 'picture_remove'>
+
+function pictures_open(directory: string): Pictures {
+  assert(path.isAbsolute(directory), 'pictures live under the data directory')
+  assert(path.basename(directory) === pictures_directory, 'pictures have their own directory')
+  const present = () => {
+    const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+
+    if (stat && !stat.isDirectory()) throw new StorageError('Unsafe pictures directory.')
+
+    return stat !== undefined
+  }
+  const file_of = (hash: string) => {
+    assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+    return path.join(directory, hash)
+  }
+
+  return {
+    picture_hashes: () =>
+      present() ? fs.readdirSync(directory).filter((name) => picture_hash_pattern.test(name)) : [],
+    picture_read(hash) {
+      const file = file_of(hash)
+      assert(path.dirname(file) === directory, 'a picture is read from its own directory')
+      const stat = present() ? fs.lstatSync(file, { throwIfNoEntry: false }) : undefined
+
+      if (!stat) return null
+
+      if (!stat.isFile() || stat.size === 0 || stat.size > picture_bytes_max) {
+        throw new StorageError('Invalid picture file.')
       }
 
-      directory_sync(directory)
+      return new Uint8Array(fs.readFileSync(file))
+    },
+    picture_write(hash, bytes) {
+      assert(bytes.byteLength <= picture_bytes_max, 'a picture is bounded')
+      assert(bytes.byteLength > 0, 'a picture has bytes')
 
-      // Pair assertion: the file now on disk is as long as the bytes it was given.
-      assert(fs.statSync(file).size === bytes.byteLength, 'the whole file was written')
-      assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
+      if (!present()) fs.mkdirSync(directory, { mode: 0o700 })
+
+      file_replace(directory, path.basename(file_of(hash)), bytes)
+    },
+    picture_remove(hash) {
+      const file = file_of(hash)
+      assert(path.dirname(file) === directory, 'a picture is removed from its own directory')
+
+      if (!present()) return
+
+      fs.rmSync(file, { force: true })
+      fs.rmSync(`${file}.tmp`, { force: true })
+      directory_sync(directory)
+      assert(!fs.existsSync(file), 'the picture is gone')
     },
   }
 }
@@ -234,6 +305,7 @@ export function session_storage(root: string) {
     root_unused: () =>
       [
         'sessions',
+        pictures_directory,
         'whiteboard.key',
         'takeover.key',
         'bindings',
@@ -280,6 +352,8 @@ function session_files_remove(directory: string): void {
 }
 
 function board_files_unlink(directory: string): void {
+  pictures_unlink(path.join(directory, pictures_directory))
+
   for (const name of board_file_names) {
     for (const suffix of ['', '.tmp']) {
       const file = path.join(directory, name + suffix)
@@ -292,6 +366,30 @@ function board_files_unlink(directory: string): void {
   }
 
   directory_sync(directory)
+}
+
+// A deleted board's pictures go with it. Only files named as pictures are removed, and the
+// directory only once it is empty: anything else left there is not ours to delete.
+function pictures_unlink(directory: string): void {
+  assert(path.basename(directory) === pictures_directory, 'only a pictures directory is emptied')
+  assert(path.isAbsolute(directory), 'the directory is named in full')
+  const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+
+  if (!stat) return
+
+  if (!stat.isDirectory()) throw new StorageError('Unsafe pictures directory.')
+
+  for (const name of fs.readdirSync(directory)) {
+    const hash = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name
+
+    if (picture_hash_pattern.test(hash)) fs.rmSync(path.join(directory, name), { force: true })
+  }
+
+  try {
+    fs.rmdirSync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error
+  }
 }
 
 // Never issue credentials from a public, linked or oversized key file, even if its contents
