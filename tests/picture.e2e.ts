@@ -72,7 +72,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await ipad.screenshot({ path: test.info().outputPath('menu.png') })
     await selection_button(ipad).click()
     await choose(ipad, 'IMG_0042.PNG', screen_quarters(screenshot.width, screenshot.height), true)
-    const thumb = selection_button(ipad).locator('img')
+    const thumb = ipad.locator('.chat__take--picture img').first()
     await expect(thumb).toBeVisible()
     const label = `Inspect attachment: Picture · ${fitted.width} × ${fitted.height}`
     await expect(selection_button(ipad)).toHaveAccessibleName(label)
@@ -124,7 +124,7 @@ test('a picture too detailed for its bytes is made smaller, and a file that is n
     await chat_open(ipad)
     await choose(ipad, 'noise.png', screen_noise(1400, 1000), true)
     const button = selection_button(ipad)
-    await expect(button.locator('img')).toBeVisible({ timeout: 20_000 })
+    await expect(ipad.locator('.chat__take--picture img')).toBeVisible({ timeout: 20_000 })
     const name = (await button.getAttribute('aria-label'))!
     const [, width, height] = /Picture · (\d+) × (\d+)$/.exec(name)!.map(Number)
     expect(width! < 1400 && height! < 1000).toBe(true)

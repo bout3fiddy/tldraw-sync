@@ -85,7 +85,7 @@ test('ink is painted and repainted, commented on, and a crop of it reaches the a
     await drag(ipad, { x: from.x - 20, y: from.y - 20 }, { x: to.x + 20, y: to.y + 20 })
     await expect(ipad.locator('.crop output')).toHaveText('130 × 120')
     await ipad.getByRole('button', { name: 'Attach', exact: true }).click()
-    await expect(selection_button(ipad).locator('img')).toBeVisible()
+    await expect(ipad.locator('.chat__take--picture img').first()).toBeVisible()
     await field(ipad).fill('This stroke.')
     await send_button(ipad).click()
     await expect(field(ipad)).toHaveValue('')

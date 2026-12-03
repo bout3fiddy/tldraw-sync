@@ -50,7 +50,7 @@
   --lift-low: 0 1px 2px rgb(38 35 30 / 0.12);
   /* Every floating instrument is one module tall or wide: a 44px control in a 3px frame. */
   --control: 44px;
-  --frame: 3px;
+  --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
   /* Controls are fully round; cards and sheets turn at 26px; small panels at 12px. */
   --round: 999px;

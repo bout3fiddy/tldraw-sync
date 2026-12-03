@@ -155,7 +155,7 @@ async function retry_crop(page: Page) {
   )
   await send_button(page).tap()
   await expect(field(page)).toHaveValue('Just this opening.')
-  await expect(selection_button(page).locator('img')).toBeVisible()
+  await expect(page.locator('.chat__take--picture img')).toBeVisible()
   await expect(page.locator('.chat__caption')).toHaveText('Not sent: Try again.')
   await page.route(post, (route) => route.abort(), { times: 1 })
   const first = page.waitForRequest(post)
@@ -233,7 +233,7 @@ test('a touch crop delivers only the visible partial wall to the bound CLI', asy
     await page.screenshot({ path: test.info().outputPath('adjusted.png') })
     const start = performance.now()
     await page.getByRole('button', { name: 'Attach', exact: true }).tap()
-    const thumb = selection_button(page).locator('img')
+    const thumb = page.locator('.chat__take--picture img')
     await expect(thumb).toBeVisible()
     console.log(
       `Desktop Chromium production build: 51 shapes, 16 touch moves ${drag_ms}ms; ` +

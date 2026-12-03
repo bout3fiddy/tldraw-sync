@@ -157,6 +157,7 @@ function use_picture(
   return { file, pick, chosen, add, preparing, blocked }
 }
 
+// A picture held for the message is seen in its own row: on the button the clip stays a clip.
 export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
   const { composer, composer_props, role, attachment } = props
   const { editor, session } = composer_props
@@ -177,12 +178,14 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
         aria-haspopup={attached ? 'dialog' : 'menu'}
         onClick={toggle}
       >
-        {picture ? (
+        {picture && pictures_count === 0 ? (
           <img alt="" src={picture} />
+        ) : pictures_count > 0 ? (
+          <Paperclip weight="regular" />
         ) : attached ? (
-          <Selection weight="light" />
+          <Selection weight="regular" />
         ) : (
-          <Paperclip weight="light" />
+          <Paperclip weight="regular" />
         )}
       </button>
       {panel === 'menu' && (
@@ -267,12 +270,12 @@ function Inspect(props: InspectProps) {
       <span>{props.label}</span>
       {more && !more.full && more.crop && (
         <button onClick={more.crop}>
-          <Crop weight="light" /> Crop another area
+          <Crop weight="regular" /> Crop another area
         </button>
       )}
       {more && !more.full && (
         <button onClick={more.pick}>
-          <Image weight="light" /> Add another picture
+          <Image weight="regular" /> Add another picture
         </button>
       )}
       {error && <span role="alert">{error}</span>}
@@ -329,7 +332,7 @@ function Choices({ canvas, count, label, error, select, crop, picture }: Choices
     <div className="attachment__menu" role="menu" aria-label="Attach">
       {canvas && (
         <button role="menuitem" disabled={!count} onClick={select}>
-          <Selection weight="light" />
+          <Selection weight="regular" />
           <span>
             {count ? label : 'Select shapes'}
             <small>Editable, as drawn</small>
@@ -338,14 +341,14 @@ function Choices({ canvas, count, label, error, select, crop, picture }: Choices
       )}
       {canvas && (
         <button role="menuitem" onClick={crop}>
-          <Crop weight="light" />
+          <Crop weight="regular" />
           <span>
             Crop an area<small>A picture of what you see</small>
           </span>
         </button>
       )}
       <button role="menuitem" onClick={picture}>
-        <Image weight="light" />
+        <Image weight="regular" />
         <span>
           Add a picture<small>A screenshot or photo</small>
         </span>

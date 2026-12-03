@@ -157,7 +157,7 @@ export function ShapeComments({ store }: { store: CommentStore }) {
           onClick={() => open({ key: store.key_new(), ids: editor.getSelectedShapeIds() }, '')}
           {...own_presses}
         >
-          <ChatCenteredText size={20} weight="light" aria-hidden="true" />
+          <ChatCenteredText size={20} weight="regular" aria-hidden="true" />
         </button>
       )}
       {layer.box && (
