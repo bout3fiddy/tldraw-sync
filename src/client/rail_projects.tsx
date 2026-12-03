@@ -245,8 +245,8 @@ export function NameField({ initial, label, placeholder, onDone }: NameProps) {
   )
 }
 
-// What a board's own menu offers about projects: move it to another, take it out of its own,
-// and keep it on top there. The first board stays in no project.
+// What a board's own menu offers about projects: keep it on top of its own, and one Move row
+// that opens the places it can go. The first board stays in no project.
 export function filing_items(
   session: BoardSession,
   sessions: SessionsState,
@@ -273,31 +273,33 @@ export function filing_items(
     if (project !== null) sessions.file((all) => projects_with(all, project))
   }
 
-  const items: BoardMenuItem[] = sessions.projects
+  const place = (label: string, to: string | null): BoardMenuItem => ({
+    label,
+    run: () => void move(to),
+    disabled: false,
+    stay: true,
+  })
+  const places = sessions.projects
     .filter((project) => project.id !== from)
-    .map((project) => ({
-      label: `Move to ${project.name}`,
-      run: () => void move(project.id),
-      disabled: false,
-      stay: true,
-    }))
+    .map((project) => place(project.name, project.id))
 
-  if (current === null) return items
+  if (current !== null) places.push(place('No project', null))
 
-  const kept = current.kept === session.id
-  return [
-    {
+  const items: BoardMenuItem[] = []
+
+  if (current !== null) {
+    const kept = current.kept === session.id
+    items.push({
       label: kept ? 'Stop keeping on top' : 'Keep on top',
       run: () => void keep(kept ? null : session.id),
       disabled: false,
       stay: true,
-    },
-    ...items,
-    {
-      label: `Move out of ${current.name}`,
-      run: () => void move(null),
-      disabled: false,
-      stay: true,
-    },
-  ]
+    })
+  }
+
+  if (places.length > 0) {
+    items.push({ label: 'Move', run: () => {}, disabled: false, stay: true, choices: places })
+  }
+
+  return items
 }

@@ -329,8 +329,12 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
 
   // Filing a board changes where it is listed and nothing else; the list stays open.
   const actions = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
+  // One Move row opens the places a board can go, in place of the menu's other rows.
   await actions('Loose sketch').click()
-  await list.getByRole('menuitem', { name: 'Move to Tempo' }).click()
+  await list.getByRole('menuitem', { name: 'Move', exact: true }).click()
+  await expect(list.getByRole('menuitem')).toHaveCount(1)
+  await expect(list.getByRole('menuitem', { name: 'Tempo', exact: true })).toBeFocused()
+  await list.getByRole('menuitem', { name: 'Tempo', exact: true }).click()
   await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
   await actions('Loose sketch').click()
   await list.getByRole('menuitem', { name: 'Keep on top' }).click()
@@ -350,7 +354,10 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await rail_open(page)
   await expect(tempo.getByRole('link')).toHaveCount(2)
   await actions('Loose sketch').click()
-  await list.getByRole('menuitem', { name: 'Move out of Tempo' }).click()
+  await page.screenshot({ path: test.info().outputPath('rail-menu.png') })
+  await list.getByRole('menuitem', { name: 'Move', exact: true }).click()
+  await page.screenshot({ path: test.info().outputPath('rail-move.png') })
+  await list.getByRole('menuitem', { name: 'No project' }).click()
   await expect(tempo.getByRole('link')).toHaveCount(1)
 
   // Deleting the project leaves every board in the list, at its own address.

@@ -2341,6 +2341,11 @@ button {
   cursor: pointer;
 }
 
+/* A row that opens choices carries its arrow at the far end. */
+.rail__menu-label {
+  flex: 1;
+}
+
 .rail__menu button:enabled:is(:hover, :focus-visible) {
   background: var(--wash);
   outline-color: var(--green);
@@ -2353,6 +2358,11 @@ button {
 
 .rail__menu small {
   padding: 0 10px 6px;
+}
+
+/* What the choices under it are for, once a row has opened them. */
+.rail__menu .rail__menu-head {
+  padding: 8px 10px 2px;
 }
 
 .rail__confirm {
