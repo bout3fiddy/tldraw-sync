@@ -1670,11 +1670,35 @@ button {
 }
 
 /* What was said, held above the field. */
+/* What is held for the message lies in the well as rows of its own. The recording being
+   made is the one raised strip, and the only rosehip on the screen; paused, it sinks back. */
 .chat__take {
   display: flex;
   align-items: center;
-  padding: 6px 6px 6px 16px;
-  border-bottom: 1px solid var(--rule);
+  margin: 6px 6px 0;
+  padding: 0 0 0 12px;
+  border-radius: 22px;
+}
+
+.chat__take[data-paused]::before {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-right: 12px;
+  border: 1.5px solid var(--lead);
+  border-radius: 50%;
+  content: '';
+}
+
+.chat__take[data-paused='false'] {
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+}
+
+.chat__take[data-paused='false']::before {
+  border-color: var(--rose);
+  background: var(--rose);
 }
 
 /* The picture held for the message, above what is said about it. */
@@ -1682,10 +1706,15 @@ button {
   gap: 12px;
 }
 
+.chat__take--picture {
+  padding-left: 6px;
+}
+
 .chat__take--picture img {
   flex: none;
   width: 48px;
   height: 32px;
+  background: #fff;
   object-fit: cover;
   border-radius: 8px;
   box-shadow: var(--lift-low);
@@ -2114,5 +2143,14 @@ button {
   .chat__send-plate,
   .chat-toggle__unread {
     outline: 1px solid CanvasText;
+  }
+}
+
+/* A press sinks a control a little; nothing moves for a reader who asked for stillness. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button, .chat__agent):active,
+  :is(.chat__add, .chat__voice, .chat__send):active > :is(svg, img, span) {
+    transform: scale(0.96);
+    transition: transform 180ms ease-out;
   }
 }
