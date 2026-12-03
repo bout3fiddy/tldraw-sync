@@ -125,7 +125,7 @@ async function grid_contrast(page: Page, screenshot?: string) {
     }
   }
 
-  expect(lightest).toBe(255)
+  expect(lightest).toBe(251)
 
   if (screenshot) fs.writeFileSync(screenshot, pixels.png)
 

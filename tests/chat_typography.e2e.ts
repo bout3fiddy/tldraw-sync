@@ -172,8 +172,8 @@ async function read(page: Page, name: string) {
   expect(measured.code_frame_px, name).toBeLessThanOrEqual(measured.answer_px + 1)
   expect(measured.code_scroll_px, name).toBeGreaterThan(0)
   expect(measured.clearance_px, name).toBeGreaterThanOrEqual(40)
-  expect(measured.body_px, name).toBeCloseTo(measured.root_px * 1.0625, 1)
-  expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
+  expect(measured.body_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
+  expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.3125, 1)
   expect(measured.gutter_aligned, name).toBe(true)
 }
 
@@ -242,11 +242,12 @@ async function colours(page: Page) {
     }
     return {
       families: [
-        style('.chat-text__paragraph').fontFamily,
-        style('.chat-text__quote').fontFamily,
-        style('.chat-text__heading').fontFamily,
+        style('.chat__answer .chat-text__paragraph').fontFamily,
+        style('.chat__answer .chat-text__quote').fontFamily,
+        style('.chat__answer .chat-text__heading').fontFamily,
       ],
-      reference: pick('.chat-text__reference', vellum),
+      // In an answer: on the person's own green slip a reference is light, like its words.
+      reference: pick('.chat__answer .chat-text__reference', vellum),
       link: pick('.chat-text__link', vellum),
       quote: pick('.chat-text__quote', vellum),
       keyword: pick('.chat-code__keyword', sheet),
@@ -257,16 +258,16 @@ async function colours(page: Page) {
     }
   })
   expect(found.reference).toMatchObject({ color: 'rgb(142, 47, 31)', weight: '500', mono: true })
-  expect(found.link.color).toBe('rgb(106, 79, 208)')
+  expect(found.link.color).toBe('rgb(148, 106, 30)')
   expect(found.keyword.color).toBe('rgb(154, 42, 94)')
   expect(found.string.color).toBe('rgb(138, 75, 0)')
   expect(found.literal.color).toBe('rgb(11, 90, 156)')
-  expect(found.comment).toMatchObject({ color: 'rgb(91, 95, 99)', italic: true })
-  expect(found.plain).toMatchObject({ color: 'rgb(29, 29, 29)', mono: true })
+  expect(found.comment).toMatchObject({ color: 'rgb(106, 101, 91)', italic: true })
+  expect(found.plain).toMatchObject({ color: 'rgb(38, 35, 30)', mono: true })
 
-  // Words are set in one family, whatever block they are in.
+  // An answer's words are set in one family, whatever block they are in.
   const [words, ...others] = found.families
-  expect(words).toMatch(/^"?Atkinson Hyperlegible Next/)
+  expect(words).toMatch(/^"?Newsreader Variable/)
   expect(others).toEqual(others.map(() => words))
   const { families: _, ...painted } = found
 

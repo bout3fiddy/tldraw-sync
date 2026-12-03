@@ -1,45 +1,63 @@
 /*
-  A drafting board. The ink is the loudest thing on the page. The chrome is drawn in that same
-  ink, at a hairline, on the paper it floats over: no colour, no shadows, square-cut corners.
-  Filled ink always means chosen. Danger is said in words, never in red. The board's chat is
-  drawn the same way: slips of white sheet with an ink edge on the vellum, and the agent's
-  words set straight on the page.
+  A herbarium. The board is a quiet page of squared paper, and its instruments are smooth
+  stones resting on it: round, softly lifted, with no outlines. One evergreen says what is the
+  person's or chosen; rosehip is a live recording and nothing else. The person's words are
+  green slips, and an agent's answer is set in a book serif straight on the chat's card, so a
+  long reply reads like a letter.
 
-  Type is Atkinson Hyperlegible Next, bundled with the client, so it works with no internet
-  connection. It tells 1, l and I apart, and 0 and O, which matters in sketch hashes.
+  Type is Figtree for the interface and Newsreader for answers, both bundled with the
+  client, so they work with no internet connection. Hashes and code stay in monospace.
 */
 
-@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import "@fontsource-variable/figtree/wght.css";
+@import "@fontsource-variable/newsreader/wght.css";
+@import "@fontsource-variable/newsreader/wght-italic.css";
 
 :root {
-  --vellum: #f6f7f4;
-  --sheet: #fff;
-  /* tldraw's black pen: the chrome is drawn in the pen's own ink. */
-  --ink: #1d1d1d;
-  /* Secondary text: 5.9:1 on the vellum, 6.4:1 on the sheet. */
-  --lead: #5b5f63;
-  --rule: rgb(29 29 29 / 0.14);
-  --wash: rgb(29 29 29 / 0.06);
-  --ink-quiet: rgb(29 29 29 / 0.28);
-  --paper-quiet: rgb(246 247 244 / 0.72);
-  /* Paper a shade under the vellum, for a control under the pointer. */
-  --blotter: #ecede9;
-  /* Accent for board controls, not the drawing. */
-  --agent: #6a4fd0;
-  --agent-wash: rgb(106 79 208 / 0.08);
-  --dot: rgb(29 29 29 / 0.22);
-  --type: 'Atkinson Hyperlegible Next Variable', 'Avenir Next', system-ui, sans-serif;
+  /* The page, a shade warmer than white. */
+  --vellum: #fbfaf6;
+  /* The card: every floating stone, and the chat. */
+  --sheet: #fffefb;
+  /* Bark: text and icons. */
+  --ink: #26231e;
+  /* Stone, for times and labels: 5.6:1 on the page by the designer's estimate. */
+  --lead: #6a655b;
+  --rule: rgb(38 35 30 / 0.12);
+  --wash: rgb(38 35 30 / 0.05);
+  --ink-quiet: rgb(38 35 30 / 0.28);
+  --paper-quiet: rgb(251 250 246 / 0.72);
+  /* Bone: a well, or a control under the pointer. */
+  --blotter: #f3f0e8;
+  /* Evergreen: mine, chosen, Send. Moss is its wash. */
+  --green: #2f5d46;
+  --moss: #e2e9dd;
+  /* Rosehip: a recording being made, and nothing else. */
+  --rose: #a8324a;
+  /* An agent's own colour, where one is not given by name. */
+  --agent: #a87a2a;
+  --agent-wash: rgb(168 122 42 / 0.1);
+  /* The squared paper: a faint line every square, a firmer one every fifth. */
+  --grid: rgb(38 35 30 / 0.1);
+  --grid-major: rgb(38 35 30 / 0.17);
+  --type: "Figtree Variable", "Avenir Next", system-ui, sans-serif;
+  --serif: "Newsreader Variable", "Iowan Old Style", Georgia, serif;
+  /* The one shadow: a stone lifted off the page. */
+  --lift: 0 1px 2px rgb(38 35 30 / 0.08), 0 10px 28px rgb(38 35 30 / 0.1);
+  --lift-low: 0 1px 2px rgb(38 35 30 / 0.12);
   /* Every floating instrument is one module tall or wide: a 44px control in a 3px frame. */
   --control: 44px;
   --frame: 3px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
-  --radius: 3px;
-  --radius-inner: 1px;
+  /* Controls are fully round; cards and sheets turn at 26px; small panels at 12px. */
+  --round: 999px;
+  --card: 26px;
+  --radius: 12px;
+  --radius-inner: 999px;
   --edge: 16px;
   --rail-width: 288px;
   --drawer-width: 440px;
   /* The chat's column, and the width of an answer within it: about 66 characters of body
-     type, 520px at 17px, wider as the reader's text grows. */
+     type, wider as the reader's text grows. */
   --lane: 720px;
   --measure: 31em;
 }
@@ -86,9 +104,9 @@ button {
   color: inherit;
 }
 
-/* One focus ring for every control: ink, clear of the control's edge. */
+/* One focus ring for every control: evergreen, clear of the control's edge. */
 :is(button, a, input):focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--green);
   outline-offset: 2px;
 }
 
@@ -106,14 +124,14 @@ button {
   inset: 0;
 }
 
-.shell[data-rail='docked'] .shell__board {
+.shell[data-rail="docked"] .shell__board {
   left: var(--rail-width);
 }
 
 /* Ink never thins to a hairline. Zoomed far out, a stroke narrower than a pixel and a half
    on the screen is drawn at a pixel and a half: tldraw draws such a stroke as a plain line,
    and gives its canvas the zoom to divide by. Wider strokes are filled shapes, untouched. */
-.tl-shape[data-shape-type='draw'] path {
+.tl-shape[data-shape-type="draw"] path {
   stroke-width: calc(1.5px / var(--tl-zoom));
 }
 
@@ -129,7 +147,7 @@ button {
 /* With the chat open, the canvas gives up the width the chat lies over. tldraw keeps the
    camera's top left where it was, so nothing on the canvas moves; and the corner tldraw keeps
    its notice in stays in sight. */
-.board[data-chat='true'] .surface {
+.board[data-chat="true"] .surface {
   right: min(var(--drawer-width), 100%);
 }
 
@@ -142,10 +160,15 @@ button {
 
   .board .drawer {
     width: 100%;
-    border-left: 0;
   }
 
-  .board[data-chat='true'] .surface {
+  .board .chat {
+    inset: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .board[data-chat="true"] .surface {
     right: 0;
     visibility: hidden;
   }
@@ -153,33 +176,46 @@ button {
 
 /* A keyboard that leaves too little in sight beside the canvas: the chat lies over it from
    edge to edge until the keyboard goes. The canvas keeps its size and camera underneath. */
-.drawer:has(> .chat[data-cramped='true']) {
+.drawer:has(> .chat[data-cramped="true"]) {
   width: 100%;
-  border-left: 0;
 }
 
-.board:has(.chat[data-cramped='true']) .surface {
+/* Taking the whole screen, the chat is the page itself: no card, no corners. */
+.chat[data-cramped="true"] {
+  inset: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.board:has(.chat[data-cramped="true"]) .surface {
   right: 0;
   visibility: hidden;
 }
 
-.drawer:has(.chat[data-cramped='true']) .chat-edge {
+.drawer:has(.chat[data-cramped="true"]) .chat-edge {
   display: none;
 }
 
-/* A white sheet, dotted every 24 units. */
+/* Squared paper on the page's own ground. */
 .surface .tl-container.tl-theme__light,
 .surface .tl-theme__light {
-  --tl-color-background: var(--sheet);
+  --tl-color-background: var(--vellum);
 }
 
-/* Fade only the grid dots, never the scene or the stage PNG. */
+/* Fade only the grid, never the scene or the stage PNG. */
 .surface .tl-grid {
   opacity: clamp(0, var(--tl-zoom, 1), 1);
 }
 
-.surface__dot {
-  fill: var(--dot);
+.surface__line {
+  fill: none;
+  stroke: var(--grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.surface__line--major {
+  stroke: var(--grid-major);
 }
 
 /* Keep lettering in the stage PNG even when chat hides the canvas. */
@@ -187,16 +223,16 @@ button {
   visibility: visible;
 }
 
-/* Floating instruments: a paper frame with an ink edge, holding 44px controls. */
+/* Floating instruments: a round stone lifted off the page, holding 44px controls. */
 
 .title,
 .strip,
 .chat-toggle {
   box-sizing: border-box;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--vellum);
+  border-radius: var(--round);
+  background: var(--sheet);
   touch-action: manipulation;
+  box-shadow: var(--lift);
 }
 
 /* The board's name, with the list of boards a press away on its left. */
@@ -258,9 +294,9 @@ button {
   cursor: pointer;
 }
 
-.chat-toggle__button[aria-expanded='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+.chat-toggle__button[aria-expanded="true"] {
+  background: var(--green);
+  color: var(--sheet);
 }
 
 /* An answer not yet read on this device: a square of the agent's violet by Chat. */
@@ -268,8 +304,8 @@ button {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-inner);
-  background: var(--agent);
+  border-radius: 50%;
+  background: var(--green);
 }
 
 /* The chat, over the right of the canvas. */
@@ -281,7 +317,6 @@ button {
   z-index: 650;
   box-sizing: border-box;
   width: min(var(--drawer-width), 100%);
-  border-left: 1px solid var(--ink);
   background: var(--vellum);
   animation: drawer-arrive 160ms ease-out both;
 }
@@ -303,11 +338,11 @@ button {
   height: 36px;
   border-radius: 2px;
   background: var(--lead);
-  content: '';
+  content: "";
 }
 
 .chat-edge:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--green);
   outline-offset: -2px;
 }
 
@@ -331,12 +366,12 @@ button {
   box-sizing: border-box;
   width: max-content;
   padding: var(--frame);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--vellum);
+  border-radius: var(--card);
+  background: var(--sheet);
   color: var(--ink);
   font-family: var(--type);
   touch-action: manipulation;
+  box-shadow: var(--lift);
 }
 
 /* An unseen copy of the inline switch, measured to decide whether it fits. */
@@ -369,7 +404,7 @@ button {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-inner);
+  border-radius: 50%;
   background: var(--agent);
 }
 
@@ -399,9 +434,9 @@ button {
   padding: 0 16px 0 12px;
 }
 
-.switch__option[aria-checked='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+.switch__option[aria-checked="true"] {
+  background: var(--green);
+  color: var(--sheet);
   font-weight: 600;
 }
 
@@ -456,11 +491,11 @@ button {
   background: var(--ink);
 }
 
-.switch__track[data-on='true'] {
+.switch__track[data-on="true"] {
   background: var(--ink);
 }
 
-.switch__track[data-on='true'] .switch__thumb {
+.switch__track[data-on="true"] .switch__thumb {
   left: 18px;
   background: var(--vellum);
 }
@@ -506,7 +541,7 @@ button {
   padding: 0 12px;
 }
 
-.switch [role='radio']:focus-visible,
+.switch [role="radio"]:focus-visible,
 .switch button:focus-visible {
   outline: 2px solid var(--agent);
   outline-offset: 2px;
@@ -523,8 +558,8 @@ button {
 }
 
 @media (forced-colors: active) {
-  .switch__option[aria-checked='true'],
-  .switch__track[data-on='true'] {
+  .switch__option[aria-checked="true"],
+  .switch__track[data-on="true"] {
     outline: 2px solid CanvasText;
     outline-offset: -2px;
   }
@@ -595,7 +630,7 @@ button {
   box-sizing: border-box;
   max-width: min(34rem, calc(100% - 9rem));
   padding: 12px 16px;
-  border-radius: var(--radius);
+  border-radius: var(--card);
   background: var(--ink);
   color: var(--vellum);
   font-size: 0.9375rem;
@@ -619,11 +654,13 @@ button {
   box-sizing: border-box;
   width: 100%;
   padding: 8px;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--rule);
   border-radius: var(--radius);
-  background: var(--vellum);
+  background: var(--sheet);
   color: var(--ink);
-  font: 0.6875rem/1.4 ui-monospace, monospace;
+  font:
+    0.6875rem/1.4 ui-monospace,
+    monospace;
   resize: none;
   user-select: text;
   -webkit-user-select: text;
@@ -632,9 +669,9 @@ button {
 .undo-log__redraw {
   padding: 8px 14px;
   border: 0;
-  border-radius: var(--radius);
-  background: var(--ink);
-  color: var(--vellum);
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--sheet);
   font: inherit;
 }
 
@@ -655,7 +692,7 @@ button {
 
 .toolside::before,
 .toolside::after {
-  content: '';
+  content: "";
   flex: 1 1 0;
 }
 
@@ -695,9 +732,9 @@ button {
   cursor: pointer;
 }
 
-.strip__button[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+.strip__button[aria-pressed="true"] {
+  background: var(--green);
+  color: var(--sheet);
 }
 
 .strip__button:disabled {
@@ -716,9 +753,9 @@ button {
 .pair__frame {
   box-sizing: border-box;
   padding: var(--frame);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--vellum);
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift);
 }
 
 .pair__button {
@@ -728,16 +765,16 @@ button {
   height: var(--control);
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--ink);
   font-weight: 500;
   cursor: pointer;
 }
 
-.pair__button[aria-expanded='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+.pair__button[aria-expanded="true"] {
+  background: var(--green);
+  color: var(--sheet);
 }
 
 .pair__sheet {
@@ -746,9 +783,10 @@ button {
   right: 0;
   box-sizing: border-box;
   width: max-content;
-  padding: 16px;
-  border: 1px solid var(--ink);
+  padding: 20px;
   background: var(--sheet);
+  border-radius: var(--card);
+  box-shadow: var(--lift);
 }
 
 .pair__sheet .guide__code {
@@ -782,13 +820,16 @@ button {
 
 .chat {
   position: absolute;
-  inset: 0;
+  inset: 8px;
+  overflow: hidden;
+  border-radius: var(--card);
+  box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   /* A keyboard on screen lifts the composer into what can still be seen. */
   padding-bottom: var(--keyboard-inset, 0px);
-  background: var(--vellum);
+  background: var(--sheet);
   color: var(--ink);
   touch-action: manipulation;
 }
@@ -815,13 +856,14 @@ button {
 }
 
 .chat__standing::before {
-  content: '';
+  content: "";
   flex: none;
   box-sizing: border-box;
   width: 6px;
   height: 6px;
   border: 1.5px solid var(--ink);
   background: transparent;
+  border-radius: 50%;
 }
 
 .chat__scroll {
@@ -832,7 +874,11 @@ button {
   overscroll-behavior: contain;
   touch-action: pan-y;
   /* Scrolled back, words fade out over 28px before they reach the composer. */
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 28px),
+    transparent
+  );
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
@@ -879,7 +925,7 @@ button {
 }
 
 .chat__day::after {
-  content: '';
+  content: "";
   flex: 1 1 0;
   height: 1px;
   background: var(--rule);
@@ -905,8 +951,16 @@ button {
   flex-direction: column;
   box-sizing: border-box;
   max-width: min(420px, 100%);
-  border: 1px solid var(--ink);
-  background: var(--sheet);
+  background: var(--green);
+  color: #fffefb;
+  border-radius: 20px 20px 6px 20px;
+  overflow: hidden;
+  --ink: #fffefb;
+  --lead: rgb(255 254 251 / 0.8);
+  --rule: rgb(255 254 251 / 0.2);
+  --ink-quiet: rgb(255 254 251 / 0.42);
+  --sheet: rgb(255 254 251 / 0.12);
+  --reference: #fffefb;
 }
 
 .chat__words {
@@ -950,7 +1004,7 @@ button {
   line-height: 18px;
 }
 
-.chat__receipt[data-trouble='true'] {
+.chat__receipt[data-trouble="true"] {
   color: var(--ink);
   font-weight: 600;
 }
@@ -963,17 +1017,18 @@ button {
   width: 8px;
   height: 8px;
   border: 1.5px solid var(--ink);
+  border-radius: 50%;
 }
 
-.chat__mark[data-ended='true'] {
+.chat__mark[data-ended="true"] {
   background: var(--ink);
 }
 
-.chat__receipt:not([data-trouble='true']) .chat__mark {
+.chat__receipt:not([data-trouble="true"]) .chat__mark {
   display: none;
 }
 
-.chat__receipt[data-trouble='true'] .chat__mark {
+.chat__receipt[data-trouble="true"] .chat__mark {
   margin-right: -6px;
 }
 
@@ -984,8 +1039,8 @@ button {
   min-height: var(--control);
   padding: 0 14px 0 10px;
   border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--vellum);
+  border-radius: var(--round);
+  background: var(--sheet);
   color: var(--ink);
   font-size: 15px;
   font-weight: 500;
@@ -1015,6 +1070,19 @@ button {
   line-height: 1.6875rem;
 }
 
+/* An agent's words are set in the book serif, a step larger: a letter, not a log. */
+.chat__answer .chat-text {
+  font-family: var(--serif);
+  font-size: 1.1875rem;
+  line-height: 1.75rem;
+}
+
+.chat__answer .chat-text__paragraph[data-lead='true'] {
+  font-size: 1.3125rem;
+  font-weight: 400;
+  line-height: 1.875rem;
+}
+
 .chat__from {
   display: flex;
   align-items: baseline;
@@ -1034,9 +1102,9 @@ button {
 }
 
 .chat__agent-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-inner);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
   background: var(--agent);
 }
 
@@ -1053,10 +1121,11 @@ button {
 }
 
 .chat__new::before {
-  content: '';
+  content: "";
   width: 6px;
   height: 6px;
-  background: var(--ink);
+  background: var(--green);
+  border-radius: 50%;
 }
 
 .chat__canvas {
@@ -1105,7 +1174,7 @@ button {
 
 .chat__status {
   min-height: 1.6875rem;
-  color: var(--lead);
+  color: var(--ink);
   font-size: 15px;
   line-height: 1.6875rem;
 }
@@ -1114,9 +1183,13 @@ button {
    either opens the steps in its place. */
 .chat__work {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   cursor: pointer;
+  min-height: 36px;
+  padding: 0 8px 0 14px;
+  border-radius: var(--round);
+  background: var(--moss);
 }
 
 .chat__work .chat__status {
@@ -1127,7 +1200,7 @@ button {
   white-space: nowrap;
 }
 
-.chat__work[data-quiet='true'] .chat__status::after {
+.chat__work[data-quiet="true"] .chat__status::after {
   animation: none;
   background: var(--ink-quiet);
 }
@@ -1187,7 +1260,7 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.chat__steps[data-live='true'] li:last-child {
+.chat__steps[data-live="true"] li:last-child {
   color: var(--ink);
 }
 
@@ -1201,10 +1274,10 @@ button {
 }
 
 .chat__status::after,
-.chat__steps[data-live='true'] li:last-child span::after,
-.chat__heard[data-hearing='true']::after,
-.chat__answer[data-writing='true'] .chat-text > :last-child::after {
-  content: '';
+.chat__steps[data-live="true"] li:last-child span::after,
+.chat__heard[data-hearing="true"]::after,
+.chat__answer[data-writing="true"] .chat-text > :last-child::after {
+  content: "";
   display: inline-block;
   width: 2px;
   height: 18px;
@@ -1213,27 +1286,27 @@ button {
   vertical-align: text-bottom;
 }
 
-.chat__heard[data-hearing='true']::after {
+.chat__heard[data-hearing="true"]::after {
   margin-left: 0;
   background: var(--lead);
 }
 
-.chat__answer[data-work='taken'] .chat__agent-mark {
+.chat__answer[data-work="taken"] .chat__agent-mark {
   border: 1px solid var(--agent);
   background: none;
   box-sizing: border-box;
 }
 
-.chat__answer[data-work='ended'] .chat__agent-mark {
+.chat__answer[data-work="ended"] .chat__agent-mark {
   background: var(--ink);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__status::after,
-  .chat__steps[data-live='true'] li:last-child span::after,
-  .chat__heard[data-hearing='true']::after,
-  .chat__answer[data-writing='true'] .chat-text > :last-child::after,
-  .chat__answer[data-work='working'] .chat__agent-mark {
+  .chat__steps[data-live="true"] li:last-child span::after,
+  .chat__heard[data-hearing="true"]::after,
+  .chat__answer[data-writing="true"] .chat-text > :last-child::after,
+  .chat__answer[data-work="working"] .chat__agent-mark {
     animation: chat-line-breathes 1.6s ease-in-out infinite;
   }
 }
@@ -1246,7 +1319,8 @@ button {
 
 .chat__foot {
   flex: none;
-  padding: 0 calc(env(safe-area-inset-right) + 24px) calc(env(safe-area-inset-bottom) + 24px) 24px;
+  padding: 0 calc(env(safe-area-inset-right) + 24px)
+    calc(env(safe-area-inset-bottom) + 24px) 24px;
 }
 
 .chat__foot .chat__lane {
@@ -1261,6 +1335,7 @@ button {
   color: var(--vellum);
   font-size: 15px;
   line-height: 21px;
+  border-radius: 16px;
 }
 
 /* The board's agents, above the field, each in its colour: the filled one is the one this
@@ -1280,10 +1355,10 @@ button {
   gap: 7px;
   min-height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--agent);
-  border-radius: 3px;
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
   background: var(--sheet);
-  color: var(--agent);
+  color: var(--ink);
   font-weight: 700;
   font: inherit;
   font-size: 14px;
@@ -1293,47 +1368,45 @@ button {
 
 /* While a name is being typed the names are a list, one to a line, standing on the field.
    The one Enter takes is doubled from the inside. */
-.chat__agents[data-typing='true'] {
+.chat__agents[data-typing="true"] {
   flex-direction: column;
   gap: 0;
-  margin-bottom: -1px;
-  border: 1px solid var(--ink);
+  margin-bottom: 6px;
   background: var(--sheet);
+  border-radius: 16px;
+  box-shadow: var(--lift);
+  overflow: hidden;
 }
 
-.chat__agents[data-typing='true'] .chat__agent {
+.chat__agents[data-typing="true"] .chat__agent {
   min-height: 44px;
   border: 0;
   border-radius: 0;
   font-size: 16px;
 }
 
-.chat__agents[data-typing='true'] .chat__agent[data-next='true'] {
+.chat__agents[data-typing="true"] .chat__agent[data-next="true"] {
   background: var(--blotter);
   box-shadow: inset 3px 0 0 var(--agent);
 }
 
-.chat__agent[aria-pressed='true'] {
-  background: var(--agent);
-  color: var(--sheet);
+.chat__agent[aria-pressed="true"] {
+  background: var(--moss);
+  color: var(--ink);
+  border-color: var(--green);
 }
 
-.chat__agent[aria-pressed='true'] .chat__agent-mark {
-  background: var(--sheet);
-}
-
-/* Being typed in, the hairline is doubled from the inside: the plate is in hand. */
+/* The composer is a bone well. Being typed in, it takes an evergreen ring. */
 .chat__composer {
   display: flex;
   position: relative;
   flex-direction: column;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
-  background: var(--sheet);
+  border-radius: var(--card);
+  background: var(--blotter);
 }
 
 .chat__composer:focus-within {
-  box-shadow: inset 0 0 0 1px var(--ink);
+  box-shadow: 0 0 0 1.5px var(--green);
 }
 
 .chat__plate {
@@ -1353,7 +1426,7 @@ button {
   width: var(--control);
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--ink);
   font-size: 15px;
@@ -1363,7 +1436,7 @@ button {
 }
 
 /* The actual picture, rather than a pressed fill, marks an attached item. */
-.chat__add[aria-pressed='true'] {
+.chat__add[aria-pressed="true"] {
   background: transparent;
   color: var(--ink);
 }
@@ -1484,11 +1557,24 @@ button {
   cursor: default;
 }
 
-.chat__voice[data-open='true'] svg {
+/* In the composer it is a raised stone, and rosehip while sound is being taken. */
+.chat__plate .chat__voice svg {
   box-sizing: content-box;
-  padding: 7px;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+}
+
+.chat__composer:has(.chat__take[data-paused="false"])
+  .chat__voice[data-open="true"],
+.chat__take[data-paused="false"] .chat__voice-time {
+  color: var(--rose);
+}
+
+.chat__take[data-paused="false"] .chat__wave i:not([data-quiet="true"]),
+.chat__take[data-paused="false"] .chat__wave em {
+  background: var(--rose);
 }
 
 /* Discarding a recording, or letting a held one go: there, and not asking to be pressed. */
@@ -1496,8 +1582,7 @@ button {
   color: var(--lead);
 }
 
-
-/* A recording drawn as bars of ink, square-cut, each as tall as that moment was loud. */
+/* A recording drawn as round-ended bars, each as tall as that moment was loud. */
 .chat__wave {
   display: flex;
   flex: 1 1 0;
@@ -1513,15 +1598,16 @@ button {
   width: 2px;
   min-height: 2px;
   background: var(--ink);
+  border-radius: 1px;
 }
 
-.chat__wave i[data-quiet='true'] {
+.chat__wave i[data-quiet="true"] {
   background: var(--ink-quiet);
 }
 
 /* Newest at the right edge; older sound leaves at the left. A short rule stands where the
    person paused, and the line at the end stands where sound is about to be. */
-.chat__wave[data-live='true'] {
+.chat__wave[data-live="true"] {
   justify-content: flex-end;
   gap: 2px;
 }
@@ -1541,7 +1627,7 @@ button {
   background: var(--ink);
 }
 
-.chat__take[data-paused='true'] .chat__voice-time {
+.chat__take[data-paused="true"] .chat__voice-time {
   color: var(--lead);
 }
 
@@ -1563,7 +1649,7 @@ button {
 .chat__take {
   display: flex;
   align-items: center;
-  padding: 4px 4px 4px 12px;
+  padding: 6px 6px 6px 16px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -1576,8 +1662,9 @@ button {
   flex: none;
   width: 48px;
   height: 32px;
-  border: 1px solid var(--rule);
   object-fit: cover;
+  border-radius: 8px;
+  box-shadow: var(--lift-low);
 }
 
 .chat__take-label {
@@ -1602,15 +1689,15 @@ button {
   height: 20px;
 }
 
-/* Send is always a plate of ink: an action, not a state. Quiet while there is nothing to go. */
+/* Send is always an evergreen stone: an action, not a state. Quiet while nothing can go. */
 .chat__send-plate {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 3px;
-  background: var(--ink);
-  color: var(--vellum);
+  border-radius: 50%;
+  background: var(--green);
+  color: var(--sheet);
 }
 
 .chat__send:disabled .chat__send-plate {
@@ -1678,13 +1765,14 @@ button {
   box-sizing: border-box;
   width: min(var(--rail-width), 86vw);
   padding: calc(env(safe-area-inset-top) + var(--edge)) 12px
-    calc(env(safe-area-inset-bottom) + var(--edge)) calc(env(safe-area-inset-left) + 12px);
-  border-right: 1px solid var(--ink);
-  background: var(--vellum);
+    calc(env(safe-area-inset-bottom) + var(--edge))
+    calc(env(safe-area-inset-left) + 12px);
+  background: var(--sheet);
   touch-action: manipulation;
+  box-shadow: var(--lift);
 }
 
-.shell[data-rail='open'] .rail {
+.shell[data-rail="open"] .rail {
   animation: rail-arrive 160ms ease-out both;
 }
 
@@ -1720,9 +1808,9 @@ button {
   cursor: pointer;
 }
 
-.rail__icon[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+.rail__icon[aria-pressed="true"] {
+  background: var(--green);
+  color: var(--sheet);
 }
 
 .rail__new {
@@ -1731,8 +1819,8 @@ button {
   gap: 10px;
   min-height: var(--control);
   padding: 0 14px 0 10px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
   background: var(--sheet);
   font-weight: 500;
   cursor: pointer;
@@ -1775,13 +1863,13 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  border-radius: var(--radius-inner);
+  border-radius: 14px;
 }
 
 /* The board on screen is set in solid ink, like the chosen tool and the chosen view. */
-.rail__item[data-active='true'] {
-  background: var(--ink);
-  color: var(--vellum);
+.rail__item[data-active="true"] {
+  background: var(--green);
+  color: var(--sheet);
 }
 
 .rail__link {
@@ -1790,12 +1878,12 @@ button {
   flex: 1;
   min-width: 0;
   padding: 10px 10px 11px 12px;
-  border-radius: var(--radius-inner);
+  border-radius: 14px;
   color: inherit;
   text-decoration: none;
 }
 
-.rail__link[aria-current='page'] {
+.rail__link[aria-current="page"] {
   font-weight: 500;
 }
 
@@ -1819,7 +1907,7 @@ button {
   font-weight: 400;
 }
 
-.rail__item[data-active='true'] :is(.rail__name--untitled, .rail__meta) {
+.rail__item[data-active="true"] :is(.rail__name--untitled, .rail__meta) {
   color: var(--paper-quiet);
 }
 
@@ -1828,14 +1916,14 @@ button {
   font-weight: 600;
 }
 
-.rail__item[data-active='true'] .rail__options {
+.rail__item[data-active="true"] .rail__options {
   color: var(--vellum);
 }
 
 /* On solid ink the focus ring is drawn inside, in paper. */
-.rail__item[data-active='true'] > :focus-visible,
-.chat-toggle__button[aria-expanded='true']:focus-visible,
-.strip__button[aria-pressed='true']:focus-visible {
+.rail__item[data-active="true"] > :focus-visible,
+.chat-toggle__button[aria-expanded="true"]:focus-visible,
+.strip__button[aria-pressed="true"]:focus-visible {
   outline-color: var(--vellum);
   outline-offset: -4px;
 }
@@ -1846,17 +1934,17 @@ button {
 }
 
 .rail__item:focus-within .rail__options,
-.rail__item[data-active='true'] .rail__options {
+.rail__item[data-active="true"] .rail__options {
   opacity: 1;
 }
 
 .rail__menu,
 .rail__confirm {
   box-sizing: border-box;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius-inner);
+  border-radius: 16px;
   background: var(--sheet);
   color: var(--ink);
+  box-shadow: var(--lift);
 }
 
 .rail__menu {
@@ -1873,7 +1961,7 @@ button {
   min-height: var(--control);
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: 12px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1883,7 +1971,7 @@ button {
 
 .rail__menu button:enabled:is(:hover, :focus-visible) {
   background: var(--wash);
-  outline-color: var(--ink);
+  outline-color: var(--green);
 }
 
 .rail__menu button:disabled,
@@ -1912,7 +2000,7 @@ button {
 }
 
 .rail__confirm-buttons button:last-child:not(:disabled) {
-  background: var(--ink);
+  background: var(--green);
   color: var(--sheet);
 }
 
@@ -1926,8 +2014,8 @@ button {
   width: 100%;
   min-height: var(--control);
   padding: 0 12px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius-inner);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
@@ -1946,15 +2034,15 @@ button {
 /* Pointing, where there is a pointer. On the iPad a tap would leave a hover stuck behind.
    Chosen controls keep their solid ink under the pointer. */
 @media (hover: hover) {
-  .chat-toggle__button:not([aria-expanded='true']):hover,
+  .chat-toggle__button:not([aria-expanded="true"]):hover,
   .rail-toggle:hover,
-  .strip__button:not([aria-pressed='true'], :disabled):hover,
-  .pair__button:not([aria-expanded='true']):hover,
-  .chat__add:not([aria-pressed='true'], :disabled):hover,
+  .strip__button:not([aria-pressed="true"], :disabled):hover,
+  .pair__button:not([aria-expanded="true"]):hover,
+  .chat__add:not([aria-pressed="true"], :disabled):hover,
   .chat__open:hover,
-  .rail__icon:not([aria-pressed='true']):hover,
+  .rail__icon:not([aria-pressed="true"]):hover,
   .rail__options:hover,
-  .rail__item:not([data-active='true']):hover {
+  .rail__item:not([data-active="true"]):hover {
     background: var(--wash);
   }
 
@@ -1963,7 +2051,7 @@ button {
     background: var(--blotter);
   }
 
-  .rail__item[data-active='true'] .rail__options:hover {
+  .rail__item[data-active="true"] .rail__options:hover {
     background: rgb(246 247 244 / 0.14);
   }
 
@@ -1981,19 +2069,18 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .drawer,
-  .shell[data-rail='open'] .rail {
+  .shell[data-rail="open"] .rail {
     animation: none;
   }
-
 }
 
 /* Windows High Contrast and forced colours: keep every edge and the chosen state visible. */
 @media (forced-colors: active) {
-  .chat-toggle__button[aria-expanded='true'],
-  .strip__button[aria-pressed='true'],
-  .pair__button[aria-expanded='true'],
-  .rail__item[data-active='true'],
-  .chat__add[aria-pressed='true'] {
+  .chat-toggle__button[aria-expanded="true"],
+  .strip__button[aria-pressed="true"],
+  .pair__button[aria-expanded="true"],
+  .rail__item[data-active="true"],
+  .chat__add[aria-pressed="true"] {
     outline: 2px solid CanvasText;
     outline-offset: -2px;
   }

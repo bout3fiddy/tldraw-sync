@@ -8,8 +8,8 @@
   height: 40px;
   object-fit: contain;
   background: white;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
+  border-radius: 10px;
+  box-shadow: var(--lift-low);
 }
 
 .attachment svg {
@@ -25,10 +25,9 @@
   z-index: 2;
   box-sizing: border-box;
   padding: 4px;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
+  border-radius: 18px;
   background: var(--sheet);
-  box-shadow: 0 12px 32px #1d1d1d2e;
+  box-shadow: var(--lift);
   color: var(--ink);
   font: 400 16px/24px var(--type);
 }
@@ -54,7 +53,8 @@
   max-height: min(196px, 24dvh);
   object-fit: contain;
   background: white;
-  border: 1px solid var(--rule);
+  border-radius: 10px;
+  box-shadow: var(--lift-low);
 }
 
 .attachment__menu button,
@@ -66,6 +66,7 @@
   min-height: 44px;
   padding: 0 12px;
   border: 0;
+  border-radius: 14px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -108,11 +109,11 @@
   background: transparent;
 }
 
-.board[data-chat='true'] .surface:has(.crop) {
+.board[data-chat="true"] .surface:has(.crop) {
   visibility: visible;
 }
 
-.board:has(.crop) .drawer:has(.chat[data-cramped='true']) {
+.board:has(.crop) .drawer:has(.chat[data-cramped="true"]) {
   visibility: hidden;
 }
 
@@ -133,7 +134,7 @@
 .crop__rect {
   position: absolute;
   outline: 1px solid white;
-  box-shadow: 0 0 0 200vmax #1d1d1d66;
+  box-shadow: 0 0 0 200vmax rgb(38 35 30 / 0.4);
 }
 
 .crop [data-handle] {
@@ -146,11 +147,12 @@
 }
 
 .crop [data-handle]::after {
-  content: '';
+  content: "";
   width: 10px;
   height: 10px;
-  border: 1px solid white;
-  background: var(--ink);
+  border: 1.5px solid white;
+  border-radius: 50%;
+  background: var(--green);
 }
 
 .crop__actions {
@@ -168,9 +170,9 @@
   padding: 0 8px;
 }
 .crop__actions button:last-child {
-  background: var(--ink);
+  background: var(--green);
   color: white;
-  border-radius: 3px;
+  border-radius: var(--round);
 }
 
 /* The system's picker is opened from the menu. The input itself is never seen or focused. */
@@ -182,7 +184,8 @@
   pointer-events: none;
 }
 
-.chat__composer[data-dropping='true'] .chat__plate {
-  outline: 2px solid var(--ink);
+.chat__composer[data-dropping="true"] .chat__plate {
+  outline: 2px solid var(--green);
   outline-offset: 2px;
+  border-radius: var(--card);
 }

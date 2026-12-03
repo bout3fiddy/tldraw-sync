@@ -14,7 +14,7 @@ import {
   type TLShape,
   type TLStore,
 } from 'tldraw'
-import { dot_gap_px, dot_radius_px } from './dot_grid'
+import { dot_gap_px, grid_tile } from './dot_grid'
 import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
 
@@ -69,20 +69,21 @@ let dot_grids_count = 0
 
 function DotGrid({ x, y, z }: TLGridProps) {
   const id = useMemo(() => `surface-dots-${(dot_grids_count += 1)}`, [])
-  const gap = dot_gap_px(z)
-  const offset = (value: number) => ((((value * z) % gap) + gap) % gap) - gap / 2
+  const { size, minor, major } = grid_tile(dot_gap_px(z))
+  const offset = (value: number) => (((value * z) % size) + size) % size
   return (
     <svg className="tl-grid surface__dots" aria-hidden="true">
       <defs>
         <pattern
           id={id}
-          width={gap}
-          height={gap}
+          width={size}
+          height={size}
           x={offset(x)}
           y={offset(y)}
           patternUnits="userSpaceOnUse"
         >
-          <circle className="surface__dot" cx={gap / 2} cy={gap / 2} r={dot_radius_px} />
+          <path className="surface__line" d={minor} />
+          <path className="surface__line surface__line--major" d={major} />
         </pattern>
       </defs>
       <rect width="100%" height="100%" fill={`url(#${id})`} />

@@ -1,17 +1,17 @@
 /*
-  The words of a chat message. One family: Atkinson Hyperlegible Next for words, and for code
-  its Mono sibling where the reader has it, else the system's own monospace; nothing is
-  fetched. Sizes are in rem, so the reader's own text size scales them. Answers are set at
-  17/27 on a 31em measure; a lead that opens a longer answer at 19/29. Paths, files, keys and
-  names from code are brick monospace without a chip, on the vellum and on the white slip.
+  The words of a chat message. An agent's answer is set in the book serif at 19/28 on a 31em
+  measure, a person's words in the interface face, and code in the system's own monospace;
+  nothing is fetched. Sizes are in rem, so the reader's own text size scales them. Paths,
+  files, keys and names from code are brick monospace without a chip on the card, and light
+  on the person's green slip.
 */
 
 .chat,
 .chat-text,
 .chat-code {
   --type-mono:
-    'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas,
-    'Liberation Mono', monospace;
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    monospace;
   /* 7.6:1 on the vellum, 8.6:1 on the sheet. */
   --reference: #8e2f1f;
   /* On the white code sheet: keyword 7.3:1, string 6.8:1, literal 7.1:1, comment 6.4:1. */
@@ -40,7 +40,7 @@
 }
 
 /* The lead opens a longer answer with its conclusion. */
-.chat-text__paragraph[data-lead='true'] {
+.chat-text__paragraph[data-lead="true"] {
   font-size: 1.1875rem;
   font-weight: 450;
   line-height: 1.8125rem;
@@ -56,7 +56,7 @@
 
 .chat-text__quote {
   padding: 2px 0 2px 14px;
-  border-left: 2px solid rgb(29 29 29 / 0.28);
+  border-left: 2px solid var(--ink-quiet);
   color: var(--lead);
 }
 
@@ -81,15 +81,15 @@
   display: flex;
 }
 
-.chat-text__item[data-depth='1'] {
+.chat-text__item[data-depth="1"] {
   padding-left: var(--chat-gutter);
 }
 
-.chat-text__item[data-depth='2'] {
+.chat-text__item[data-depth="2"] {
   padding-left: calc(2 * var(--chat-gutter));
 }
 
-.chat-text__item[data-depth='3'] {
+.chat-text__item[data-depth="3"] {
   padding-left: calc(3 * var(--chat-gutter));
 }
 
@@ -164,8 +164,8 @@
 }
 
 /* More to the right: the code fades into the sheet at the edge. */
-.chat-code[data-more='true']::after {
-  content: '';
+.chat-code[data-more="true"]::after {
+  content: "";
   position: absolute;
   top: 0;
   right: 0;

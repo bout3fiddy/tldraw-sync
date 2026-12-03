@@ -4,8 +4,9 @@
 
 import type { CSSProperties } from 'react'
 
-// Dark enough to read as words on paper, and told apart by hue. The first is the board's own.
-export const agent_colors = ['#6a4fd0', '#0b7a75', '#b4491c', '#1f6fb5', '#a8327e', '#5f7313']
+// Pressed-plant colours: dark enough to read as words on the card, and told apart by hue.
+// Ochre, plum, woad, then three more. The first is the board's own.
+export const agent_colors = ['#946a1e', '#6e3f5c', '#3f5a80', '#2f6f6a', '#9a4a2a', '#5a5f2a']
 
 export function agent_color(name: string | undefined, agents: readonly string[]): string {
   const place = name === undefined ? -1 : agents.indexOf(name)
