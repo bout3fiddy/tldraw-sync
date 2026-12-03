@@ -8,7 +8,14 @@ import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/wh
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
 import { help_commands } from './help'
-import { ear_open, transcriber_usable, type Ear } from './listen_ear'
+import {
+  ear_open,
+  hearer_each,
+  hearer_staying,
+  transcriber_usable,
+  type Ear,
+  type Hearer,
+} from './listen_ear'
 import { owner_unavailable, watch_owner } from './listen_owner'
 import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
@@ -27,7 +34,7 @@ const fail = (code: string) => {
 const usage = () =>
   fail(
     'usage_error: use whiteboard-listen --binding <file> --jsonl [--session-stdin] ' +
-      '[--transcriber <program>]; ' +
+      '[--transcriber <program> [--transcriber-stays]]; ' +
       'read complete lines and cancel the process with SIGTERM.',
   )
 
@@ -41,6 +48,7 @@ export async function listen_main(args: string[]): Promise<number> {
         binding: { type: 'string' },
         'session-stdin': { type: 'boolean' },
         transcriber: { type: 'string' },
+        'transcriber-stays': { type: 'boolean' },
         jsonl: { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -72,10 +80,19 @@ export async function listen_main(args: string[]): Promise<number> {
     return fail('usage_error: --transcriber names a program this user can run.')
   }
 
-  return listen(binding, values['session-stdin'] === true, transcriber)
+  const stays = values['transcriber-stays'] === true
+
+  if (stays && transcriber === null) {
+    return fail('usage_error: --transcriber-stays goes with --transcriber <program>.')
+  }
+
+  const hears = transcriber === null ? null : { program: transcriber, stays }
+  return listen(binding, values['session-stdin'] === true, hears)
 }
 
-async function listen(binding: Binding, session_stdin: boolean, transcriber: string | null) {
+type Hears = { program: string; stays: boolean } | null
+
+async function listen(binding: Binding, session_stdin: boolean, hears: Hears) {
   const controller = new AbortController()
   const stop = () => controller.abort()
   let release
@@ -98,7 +115,9 @@ async function listen(binding: Binding, session_stdin: boolean, transcriber: str
 
   try {
     const { signal } = controller
-    const dial = () => attempt_stream(binding, signal, write, transcriber)
+    const open = hears?.stays ? hearer_staying : hearer_each
+    const hearer = hears === null ? null : open(hears.program, signal)
+    const dial = () => attempt_stream(binding, signal, write, hearer)
     const result = await listen_retry(signal, dial)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
@@ -117,9 +136,8 @@ async function attempt_stream(
   binding: Binding,
   signal: AbortSignal,
   write: WriteLine,
-  transcriber: string | null,
+  hearer: Hearer | null,
 ) {
-
   // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
   // on each dial; never send the binding to a different generation or via a redirect.
   const daemon = await board_find(data_directory(), signal)
@@ -152,7 +170,7 @@ async function attempt_stream(
 
   if (signal.aborted) return 'stopped'
 
-  const ear = transcriber === null ? null : ear_open(binding, port, transcriber, signal)
+  const ear = hearer === null ? null : ear_open(binding, port, hearer, signal)
   return stream_session(new HostSocket(url, { headers }), binding, signal, write, ear)
 }
 

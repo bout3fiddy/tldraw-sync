@@ -288,6 +288,40 @@ test('a listener with a transcriber delivers a recording as words', async () => 
   expect(absent.diagnostic()).toStartWith('usage_error')
 }, 20_000)
 
+// A transcriber that stays is started once and hears each recording in turn; one that dies
+// costs that recording its words and is started again for the next.
+test('a transcriber that stays hears each recording, and returns after it dies', async () => {
+  const starts = path.join(root, 'starts')
+  const body = [
+    `echo started >> ${starts}`,
+    'count=0',
+    'while read -r file; do',
+    '  count=$((count + 1))',
+    '  [ "$count" = 2 ] && exit 3',
+    '  [ -s "$file" ] && echo "heard $count"',
+    'done',
+  ]
+  const stays = ['--transcriber', program('stay', body.join('\n')), '--transcriber-stays']
+  const reader = listener(binding, ['--jsonl', ...stays])
+  const hear = async () => {
+    const spoken = await say()
+    const line = await read(reader)
+    expect(line.id).toBe(spoken.id)
+    await ack(spoken.id, 'updated', 'Done.')
+    return line.transcript
+  }
+  expect(await hear()).toBe('heard 1')
+  expect(fs.readFileSync(starts, 'utf8')).toBe('started\n')
+  expect(await hear()).toBeUndefined()
+  expect(await hear()).toBe('heard 1')
+  expect(fs.readFileSync(starts, 'utf8')).toBe('started\nstarted\n')
+  reader.process.kill('SIGTERM')
+  expect(await reader.exited).toBe(0)
+  const alone = listener(binding, ['--jsonl', '--transcriber-stays'])
+  expect(await alone.exited).toBe(1)
+  expect(alone.diagnostic()).toStartWith('usage_error')
+}, 20_000)
+
 test('CLI catches up then pushes, retries by stable id and stops on takeover', async () => {
   const first = await send('words\nonly')
   const room = registry.board_open(binding.session)!

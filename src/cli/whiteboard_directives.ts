@@ -67,7 +67,21 @@ const capabilities = [
     argv: 'voice',
     how: [
       'A request with a voice field is a recording of what the person said. Save it, transcribe',
-      'it with your own tools, and treat the words as the request. Answer in text.',
+      'it with your own tools, and treat the words as the request. Answer in text. Or name',
+      'your transcriber on the listener (--transcriber, --transcriber-stays): the request then',
+      'arrives with transcript, already heard.',
+    ].join(' '),
+  },
+  {
+    name: 'answer without a long wait',
+    argv: 'answer',
+    how: [
+      'The person is waiting at a screen: aim for first words within two seconds. Pipe your',
+      'answer to whiteboard-ack --stream so it is read as you write it. If your own turns take',
+      'longer than that, do not listen yourself: put your smallest fast model on the listener,',
+      'with no tools. Have it answer what it can at once, and for real work mark the request',
+      'working with a status saying it is passing it on, then hand the line to you to finish',
+      'under the same binding. If you are already fast, listen yourself.',
     ].join(' '),
   },
   {

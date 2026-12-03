@@ -270,7 +270,7 @@ Check for work. On a shared board, finish your outstanding requests before takin
 Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: tldraw-sync whiteboard-listen --binding <private-file> --jsonl
-    [--transcriber <program>]
+    [--transcriber <program> [--transcriber-stays]]
 Spawn this command directly as a child of the owning session process, with no runtime deadline:
   tldraw-sync whiteboard-listen --binding "$binding" --jsonl
 There is no application session or idle deadline. A foreground command or a line-watching tool
@@ -286,9 +286,28 @@ With --transcriber <program>, a request that carries a recording is heard before
 written: the listener marks it received, saves the recording to a private temporary file, runs
 <program> <file> and takes what it prints as the words. The line then has state received and
 transcript: answer the transcript, with any text beside it, as the request. The program is
-yours, on this machine: keep a speech model loaded behind it and it answers in a fraction of a
-second. If it fails or takes over a minute the line comes without transcript: use
-whiteboard-voice. The person sees “Heard: …” on their message.
+yours, on this machine. If it fails or takes over a minute the line comes without transcript:
+use whiteboard-voice. The person sees “Heard: …” on their message.
+
+Loading a speech model costs about a second for every recording. With --transcriber-stays the
+program is started once, with no arguments, as the listener starts: load the model then. Each
+recording's path is written to its stdin as one line; print that recording's words as one
+line and flush. It stops with the listener, and is started again if it dies. For example:
+  #!/usr/bin/env -S uvx --from mlx-whisper python -u
+  import sys, mlx.core, mlx_whisper
+  from mlx_whisper.transcribe import ModelHolder
+  model = "mlx-community/whisper-base-mlx"
+  ModelHolder.get_model(model, mlx.core.float16)
+  for path in sys.stdin:
+      heard = mlx_whisper.transcribe(path.strip(), path_or_hf_repo=model)
+      print(" ".join(heard["text"].split()), flush=True)
+
+Answering quickly. The person waits at a screen, so aim for first words within two seconds.
+If you are a large model whose turns take longer, do not read this stream yourself. Give it
+to your smallest fast model, with no tools: it answers what it can at once through
+whiteboard-ack --stream, and for real work it marks the request working with --message saying
+it is passing it on, and hands you the line. You finish it under the same binding. A model
+that is already fast needs none of this and listens itself.
 
 Transient disconnects reconnect automatically. Sends wait for the first ready member.
 For runtimes notified on child exit, a session-owned adapter can read and preserve one complete

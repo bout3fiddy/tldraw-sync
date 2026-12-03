@@ -4,10 +4,10 @@
 // takes those steps itself, before it writes the line, and the agent wakes once, to words.
 //
 // The board transcribes nothing and calls no model: the transcriber is a program the agent
-// names on its own command line, run on the agent's machine with the recording's path as its
-// one argument, and what it prints is the transcript. Nothing from the board chooses it.
+// names on its own command line, run on the agent's machine and told the recording's path,
+// and what it prints is the transcript. Nothing from the board chooses it.
 
-import { execFile } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -47,6 +47,79 @@ export function transcriber_usable(file: string): boolean {
   }
 }
 
+// Turns the recording in a file into words, or null when nothing usable was heard.
+export type Hearer = (file: string) => Promise<string | null>
+
+const words_of = (printed: string) => {
+  const words = printed.replace(/\s+/gu, ' ').trim()
+  return words !== '' && request_text_valid(words) ? words : null
+}
+
+// A transcriber run afresh for each recording, with the recording's path as its argument.
+export function hearer_each(program: string, signal: AbortSignal): Hearer {
+  assert(path.isAbsolute(program), 'the transcriber is named whole')
+  return (file) => transcribed(program, file, signal)
+}
+
+// A transcriber that stays: started once, before anything is said, so its speech model is
+// loaded when the first recording comes. Each recording's path goes to it as a line, and each
+// line it prints is that recording's words. One that dies or stalls costs that recording its
+// words, and is started again for the next.
+export function hearer_staying(program: string, signal: AbortSignal): Hearer {
+  assert(path.isAbsolute(program), 'the transcriber is named whole')
+  let child: ChildProcess | null = null
+  let printed = ''
+  let waiting: ((words: string | null) => void) | null = null
+  let turn: Promise<unknown> = Promise.resolve()
+  const settle = (words: string | null) => {
+    waiting?.(words)
+    waiting = null
+  }
+  const start = () => {
+    const born = spawn(program, [], { stdio: ['pipe', 'pipe', 'ignore'], signal })
+    printed = ''
+    born.stdout!.setEncoding('utf8')
+    born.stdout!.on('data', (text: string) => {
+      printed += text
+      const end = printed.indexOf('\n')
+
+      if (end < 0 && printed.length <= transcript_bytes_max) return
+
+      const line = end < 0 ? '' : printed.slice(0, end)
+      printed = end < 0 ? '' : printed.slice(end + 1)
+      settle(words_of(line))
+    })
+    born.stdin!.on('error', () => {})
+    born.on('error', () => {})
+    born.on('close', () => {
+      if (child === born) child = null
+
+      settle(null)
+    })
+    return born
+  }
+  const hear = (file: string) =>
+    new Promise<string | null>((resolve) => {
+      const running = (child ??= start())
+      const late = setTimeout(() => running.kill('SIGKILL'), transcriber_timeout_ms)
+      waiting = (words) => {
+        clearTimeout(late)
+        resolve(words)
+      }
+      printed = ''
+      running.stdin!.write(`${file}\n`)
+    })
+
+  if (!signal.aborted) child = start()
+
+  return (file) => {
+    assert(path.isAbsolute(file) && !file.includes('\n'), 'the recording is named on one line')
+    const heard = turn.then(() => (signal.aborted ? null : hear(file)))
+    turn = heard
+    return heard
+  }
+}
+
 function transcribed(program: string, file: string, signal: AbortSignal): Promise<string | null> {
   assert(path.isAbsolute(file), 'the recording is named whole')
   return new Promise((resolve) => {
@@ -58,8 +131,7 @@ function transcribed(program: string, file: string, signal: AbortSignal): Promis
       signal,
     }
     execFile(program, [file], options, (error, stdout) => {
-      const words = error ? '' : stdout.replace(/\s+/gu, ' ').trim()
-      resolve(words !== '' && request_text_valid(words) ? words : null)
+      resolve(error ? null : words_of(stdout))
     })
   })
 }
@@ -78,7 +150,7 @@ export function heard_status(words: string): string {
 export function ear_open(
   binding: Binding,
   port: number,
-  transcriber: string,
+  hearer: Hearer,
   signal: AbortSignal,
 ): Ear {
   assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
@@ -106,7 +178,7 @@ export function ear_open(
 
     try {
       fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
-      const transcript = await transcribed(transcriber, file, signal)
+      const transcript = await hearer(file)
 
       if (transcript === null) return `${JSON.stringify({ ...request, state: 'received' })}\n`
 
