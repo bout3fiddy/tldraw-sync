@@ -162,7 +162,7 @@ function crop_route({ registry, session, url, request }: ScopedRequest, member: 
   assert(url.searchParams.get('session') === board.session, 'read only the addressed board')
   const place = url.searchParams.get('picture') ?? '1'
 
-  if (!/^[1-9]$/.test(place) || Number(place) > pictures_count_max) {
+  if (!/^[1-9]\d?$/.test(place) || Number(place) > pictures_count_max) {
     return json_error(400, 'invalid_picture', `Ask for picture 1 to ${pictures_count_max}.`)
   }
 

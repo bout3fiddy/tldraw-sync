@@ -9,10 +9,11 @@ export const crop_pixels_max = 1024 * 1024
 export const crop_bytes_max = 768 * 1024
 export const crop_base64_max = Math.ceil(crop_bytes_max / 3) * 4
 
-// One message carries up to four pictures. Together they take no more room than two at
+// One message carries up to ten pictures. Together they take no more room than two at
 // their largest, so a message with a recording still fits the journal's room for pictures
-// (`crop_log_max`) whatever else is said.
-export const pictures_count_max = 4
+// (`crop_log_max`) whatever else is said. A device is the nearer limit: an unsent message
+// waits whole in the browser's storage for the board, which spares a few megabytes.
+export const pictures_count_max = 10
 export const pictures_base64_max = 2 * crop_base64_max
 export const base64_length = (bytes: number) => Math.ceil(bytes / 3) * 4
 export const crop_dimensions_valid = (width: number, height: number) =>
@@ -37,10 +38,13 @@ export const png_header = (base64: string) => {
   return png_size(Uint8Array.from(header, (c) => c.charCodeAt(0)))
 }
 
+export const preview_length_max = 32768
 export const preview_valid = (url: unknown) => {
   const prefix = 'data:image/png;base64,'
 
-  if (typeof url !== 'string' || url.length > 32768 || !url.startsWith(prefix)) return false
+  if (typeof url !== 'string' || url.length > preview_length_max || !url.startsWith(prefix)) {
+    return false
+  }
 
   const size = png_header(url.slice(prefix.length, prefix.length + 32))
   return size !== null && size.width_px <= 100 && size.height_px <= 100
@@ -82,7 +86,7 @@ export const crop_ref_valid = (value: unknown, session?: string): value is CropR
   )
 }
 
-// The pictures of one message after its first: one to three, of the first one's board, and
+// The pictures of one message after its first: one to nine, of the first one's board, and
 // with the first no larger together than a message may carry.
 export const crops_valid = (value: unknown, first: CropRef): value is CropRef[] =>
   Array.isArray(value) &&

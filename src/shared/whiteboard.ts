@@ -62,7 +62,7 @@ export type BoardEvent = {
   include_sketch?: boolean
   crop?: CropRef
 
-  // The second to fourth pictures of the message. Only beside `crop`, which is the first.
+  // The second to tenth pictures of the message. Only beside `crop`, which is the first.
   crops?: CropRef[]
   voice?: VoiceRef
   selection?: Selection

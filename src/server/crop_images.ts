@@ -108,7 +108,7 @@ export function voice_decode(value: unknown, session: string) {
 
 // Kept bytes are keyed by their request. A recording with a picture beside it keeps the
 // recording under the request's id and the picture under this second key. The second to
-// fourth pictures of a message each have a key of their own, named by their place.
+// tenth pictures of a message each have a key of their own, named by their place.
 export type CropImages = ReadonlyMap<string, string>
 export const picture_beside_key = (id: string) => `${id}:picture`
 export const crop_key = (event: Pick<BoardEvent, 'id' | 'voice'>) =>

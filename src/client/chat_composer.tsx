@@ -1,7 +1,15 @@
 // A single attachment slot stays beside the field, never over its text.
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
-import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react'
+import type { CropDraft } from '../shared/chat_crop'
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
@@ -121,30 +129,51 @@ function Last({ composer, voice, ready }: ChatProps & { voice: Voice; ready: boo
 
 // The pictures held for this message, each in its own row: seen whole, and let go from
 // there. One alone is named by its size; several are also numbered.
+// More rows than fit are scrolled, so the field stays on the screen above a keyboard, and
+// the row just added is brought into view.
 function PictureRows({ composer }: ChatProps) {
   const pictures = composer.crop ? pictures_of(composer) : pictures_of(composer.pending ?? {})
-  return pictures.map((crop, index) => {
-    const size = `${crop.width} × ${crop.height}`
-    const several = pictures.length > 1
-    const label = several
-      ? `Picture ${index + 1} of ${pictures.length} · ${size}`
-      : `Picture · ${size}`
-    return (
-      <div key={index} className="chat__take chat__take--picture" role="group" aria-label={label}>
-        <img src={`data:image/png;base64,${crop.png}`} alt="" />
-        <span className="chat__take-label">{label}</span>
-        <button
-          type="button"
-          className="chat__voice chat__voice--quiet"
-          aria-label="Remove picture"
-          disabled={composer.busy || !!composer.pending}
-          onClick={() => composer.picture_remove(index)}
-        >
-          {icon_close_small}
-        </button>
-      </div>
-    )
-  })
+  const rows = useRef<HTMLDivElement>(null)
+  const count = pictures.length
+  useEffect(() => {
+    if (rows.current) rows.current.scrollTop = rows.current.scrollHeight
+  }, [count])
+
+  if (count === 0) return null
+
+  return (
+    <div ref={rows} className="chat__takes">
+      {pictures.map((crop, index) => (
+        <PictureRow key={index} composer={composer} crop={crop} index={index} count={count} />
+      ))}
+    </div>
+  )
+}
+
+type PictureRowProps = Pick<ChatProps, 'composer'> & {
+  crop: CropDraft
+  index: number
+  count: number
+}
+
+function PictureRow({ composer, crop, index, count }: PictureRowProps) {
+  const size = `${crop.width} × ${crop.height}`
+  const label = count > 1 ? `Picture ${index + 1} of ${count} · ${size}` : `Picture · ${size}`
+  return (
+    <div className="chat__take chat__take--picture" role="group" aria-label={label}>
+      <img src={`data:image/png;base64,${crop.png}`} alt="" />
+      <span className="chat__take-label">{label}</span>
+      <button
+        type="button"
+        className="chat__voice chat__voice--quiet"
+        aria-label="Remove picture"
+        disabled={composer.busy || !!composer.pending}
+        onClick={() => composer.picture_remove(index)}
+      >
+        {icon_close_small}
+      </button>
+    </div>
+  )
 }
 
 // The board's agents, when there is more than one. A message goes to whichever is free

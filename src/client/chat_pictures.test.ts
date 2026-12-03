@@ -46,14 +46,14 @@ function stores_new(): DraftStores {
   }
 }
 
-test('pictures are appended up to four, and the fifth says why it is not', () => {
+test('pictures are appended up to ten, and the eleventh says why it is not', () => {
   let held: CropDraft[] = []
 
   for (let edge = 1; edge <= pictures_count_max; edge++) held = pictures_added(held, picture(edge))
 
-  expect(held.map((p) => p.width)).toEqual([1, 2, 3, 4])
-  expect(() => pictures_added(held, picture(5))).toThrow(SendError)
-  expect(() => pictures_added(held, picture(5))).toThrow('up to 4 pictures')
+  expect(held.map((p) => p.width)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  expect(() => pictures_added(held, picture(11))).toThrow(SendError)
+  expect(() => pictures_added(held, picture(11))).toThrow('up to 10 pictures')
   expect(pictures_fields(held)).toEqual({ crop: held[0], crops: held.slice(1) })
   expect(pictures_fields(held.slice(0, 1))).toEqual({ crop: held[0], crops: undefined })
   expect(pictures_fields([])).toEqual({ crop: undefined, crops: undefined })
@@ -90,9 +90,10 @@ test('a saved draft with more pictures than a message carries is refused, not tr
     stores.local.setItem(`tldraw-sync.chat.${session}`, JSON.stringify(draft))
     return () => draft_load(session, stores)
   }
-  const four = [picture(2), picture(3), picture(4), picture(5)]
-  expect(write({ crop: picture(1), crops: four.slice(0, 3) })).not.toThrow()
-  expect(write({ crop: picture(1), crops: four })).toThrow('cropped image')
+  const ten = Array.from({ length: 10 }, (_, index) => picture(index + 2))
+  expect(write({ crop: picture(1), crops: ten.slice(0, 3) })).not.toThrow()
+  expect(write({ crop: picture(1), crops: ten.slice(0, 9) })).not.toThrow()
+  expect(write({ crop: picture(1), crops: ten })).toThrow('cropped image')
   expect(write({ crops: [picture(2)] })).toThrow('cropped image')
   expect(write({ crop: picture(1), crops: [] })).toThrow('cropped image')
   expect(write({ crop: picture(1), crops: [{ ...picture(2), session: 'f'.repeat(16) }] })).toThrow(
@@ -117,7 +118,7 @@ test('only thumbnails this page could have written are read back', () => {
   for (const bad of [
     { 'not-a-request': [thumb()] },
     { [id(3)]: [] },
-    { [id(3)]: [thumb(), thumb(), thumb(), thumb(), thumb()] },
+    { [id(3)]: Array(11).fill(thumb()) },
     { [id(3)]: [thumb(101)] },
     { [id(3)]: ['data:image/svg+xml;base64,AAAA'] },
     { [id(3)]: ['https://example.invalid/a.png'] },
@@ -142,6 +143,14 @@ test('the oldest thumbnails are let go first, by count and by length', () => {
   const length = Object.values(bounded).flat().join('').length
   expect(length).toBeLessThanOrEqual(thumbs_length_max)
   expect(Object.keys(bounded)).toEqual([id(5), id(6), id(7), id(8)])
+
+  // Ten at the most a thumbnail may be are one message, kept whole whatever else is let go.
+  const widest = Array<string>(10).fill(thumb(96, 32768 - 'data:image/png;base64,'.length))
+  expect(thumbs_read(JSON.stringify({ [id(9)]: widest }))).toEqual({ [id(9)]: widest })
+  const newest = thumbs_added(bounded, id(9), widest)
+  expect(Object.keys(newest)).toEqual([id(8), id(9)])
+  expect(newest[id(9)]).toEqual(widest)
+  expect(Object.keys(thumbs_added(newest, id(10), widest))).toEqual([id(10)])
 })
 
 test('a sent message says how many pictures went with it, by the request they went with', () => {

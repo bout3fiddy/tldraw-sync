@@ -107,8 +107,10 @@ const request_timeout_ms = 5000
 const chat_held_timeout_ms = chat_wait_ms + request_timeout_ms
 
 // A picture is up to a megabyte, and the Mac may be reached over a relayed tailnet. Each
-// picture after the first is given half as long again.
+// picture after the first is given half as long again, up to the three more that fill the
+// room all of a message's pictures share: further ones are smaller, not more to carry.
 const picture_timeout_ms = 20_000
+const pictures_timed_max = 3
 
 // The pictures a draft or a request holds, in the order they were attached.
 export function pictures_of(held: { crop?: CropDraft; crops?: CropDraft[] }): CropDraft[] {
@@ -473,7 +475,7 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
 function carried_timeout_ms(send: Send): number {
   const more = send.crops?.length ?? 0
   assert(more < pictures_count_max, 'a message carries a few pictures')
-  return picture_timeout_ms * (1 + more / 2)
+  return picture_timeout_ms * (1 + Math.min(more, pictures_timed_max) / 2)
 }
 
 // The board names every picture it took, in order, at the size each was sent.

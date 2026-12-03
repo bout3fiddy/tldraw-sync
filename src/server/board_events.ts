@@ -93,7 +93,7 @@ export type EventContext = {
   png?: string
   picture?: string
 
-  // The second to fourth pictures, in order, as `crops` names them.
+  // The second to tenth pictures, in order, as `crops` names them.
   more?: readonly string[]
   revision_sent: number
   shapes_count?: number

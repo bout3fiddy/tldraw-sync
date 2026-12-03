@@ -4,7 +4,12 @@
 
 import { useCallback, useRef, useState } from 'react'
 import { assert } from '../shared/assert'
-import { pictures_count_max, preview_valid, type CropDraft } from '../shared/chat_crop'
+import {
+  pictures_count_max,
+  preview_length_max,
+  preview_valid,
+  type CropDraft,
+} from '../shared/chat_crop'
 import { request_id_pattern } from '../shared/whiteboard'
 
 // Drawn at half this on a dense screen. `preview_valid` allows a hundred pixels a side.
@@ -14,6 +19,10 @@ const thumb_edges = [thumb_edge_max, 64, 48] as const
 // The newest messages with pictures are remembered, within what a device's storage spares.
 export const thumbs_requests_max = 16
 export const thumbs_length_max = 512 * 1024
+assert(
+  pictures_count_max * preview_length_max <= thumbs_length_max,
+  'the newest message is always remembered whole',
+)
 
 // By request id, oldest first.
 export type Thumbs = Readonly<Record<string, readonly string[]>>

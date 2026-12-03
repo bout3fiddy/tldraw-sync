@@ -210,13 +210,13 @@ async function paste(page: Page, bytes: Buffer) {
 }
 
 // Several pictures on one message: each attach adds a row, a row lets only itself go, the
-// fifth is refused with the reason, and the agent saves every one that was sent, exactly.
-test('three pictures go with one message and the agent saves each of them', async ({
+// eleventh is refused with the reason, and the agent saves every one that was sent, exactly.
+test('ten pictures go with one message and the agent saves each of them', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ ipad, stage, bound, root }) => {
     await chat_open(ipad)
-    const words = 'Compare these three.'
+    const words = 'Compare these ten.'
     await field(ipad).fill(words)
     const rows = ipad.locator('.chat__take--picture')
     const row = (name: string) => ipad.getByRole('group', { name, exact: true })
@@ -247,53 +247,81 @@ test('three pictures go with one message and the agent saves each of them', asyn
     await expect(row('Picture 2 of 2 · 200 × 100')).toBeVisible()
     await paste(ipad, screen_quarters(640, 480))
     await expect(rows).toHaveCount(3)
-    await paste(ipad, screen_quarters(120, 90))
-    await expect(rows).toHaveCount(4)
+    const later = [
+      [120, 90],
+      [160, 120],
+      [180, 120],
+      [240, 160],
+      [260, 200],
+      [300, 200],
+      [360, 240],
+    ] as const
 
-    // A fifth is refused, and says why where the next choice is made. Nothing is displaced.
+    for (const [index, [width, height]] of later.entries()) {
+      await paste(ipad, screen_quarters(width, height))
+      await expect(rows).toHaveCount(4 + index)
+    }
+
+    // Ten rows scroll in the well: the newest is in view, and so is the field under them.
+    await expect(row('Picture 10 of 10 · 360 × 240')).toBeInViewport({ ratio: 1 })
+    await expect(field(ipad)).toBeInViewport({ ratio: 1 })
+    await expect(row('Picture 1 of 10 · 400 × 300')).not.toBeInViewport()
+
+    // An eleventh is refused, and says why where the next choice is made. Nothing is displaced.
     await paste(ipad, screen_quarters(64, 64))
     await expect(ipad.getByRole('alert')).toHaveText(
-      'A message carries up to 4 pictures. Remove one.',
+      'A message carries up to 10 pictures. Remove one.',
     )
-    await expect(rows).toHaveCount(4)
-    await ipad.screenshot({ path: test.info().outputPath('four.png') })
+    await expect(rows).toHaveCount(10)
+    await ipad.screenshot({ path: test.info().outputPath('ten.png') })
     await ipad.keyboard.press('Escape')
-    await remove('Picture 4 of 4 · 120 × 90').click()
-    await expect(rows).toHaveCount(3)
+    await remove('Picture 10 of 10 · 360 × 240').click()
+    await expect(rows).toHaveCount(9)
+    await paste(ipad, screen_quarters(360, 240))
+    await expect(rows).toHaveCount(10)
     await expect(field(ipad)).toHaveValue(words)
     expect(bound('poll').events).toEqual([])
 
     // A reload keeps every picture with the draft, in order.
     await ipad.reload()
-    await expect(rows).toHaveCount(3)
-    await expect(row('Picture 3 of 3 · 640 × 480')).toBeVisible()
-    await ipad.screenshot({ path: test.info().outputPath('three.png') })
+    await expect(rows).toHaveCount(10)
+    await expect(row('Picture 3 of 10 · 640 × 480')).toBeVisible()
+    await expect(row('Picture 10 of 10 · 360 × 240')).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('held.png') })
     await send_button(ipad).click()
     await expect(field(ipad)).toHaveValue('')
     await expect(rows).toHaveCount(0)
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
 
     // The device that sent them shows each one small. Another device has only the count.
-    const sent = mine(ipad, words).getByRole('group', { name: '3 pictures' }).getByRole('img')
-    await expect(sent).toHaveCount(3)
+    const sent = mine(ipad, words).getByRole('group', { name: '10 pictures' }).getByRole('img')
+    await expect(sent).toHaveCount(10)
     const edges = await sent.evaluateAll((images) =>
       images.map((image) => {
         const { naturalWidth, naturalHeight } = image as HTMLImageElement
         return Math.max(naturalWidth, naturalHeight)
       }),
     )
-    expect(edges).toEqual([96, 96, 96])
+    expect(edges).toEqual(Array(10).fill(96))
+
+    // Five to a line: the sixth begins the second line, under the first.
+    const boxes = await sent.evaluateAll((images) =>
+      images.map((image) => image.getBoundingClientRect()).map(({ x, y }) => ({ x, y })),
+    )
+    expect(boxes[4]!.y).toBe(boxes[0]!.y)
+    expect(boxes[5]).toEqual({ x: boxes[0]!.x, y: boxes[0]!.y + 54 })
+    expect(boxes[9]!.y).toBe(boxes[5]!.y)
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
     await ipad.reload()
     await chat_open(ipad)
-    await expect(sent).toHaveCount(3)
+    await expect(sent).toHaveCount(10)
     await chat_open(stage)
-    await expect(mine(stage, words)).toContainText('3 pictures')
+    await expect(mine(stage, words)).toContainText('10 pictures')
     await expect(mine(stage, words).getByRole('img')).toHaveCount(0)
 
     // The agent is told how many came, and saves each by its place with matching bytes.
     const [event] = bound('poll').events
-    expect(event).toMatchObject({ include_sketch: false, text: words, pictures_count: 3 })
+    expect(event).toMatchObject({ include_sketch: false, text: words, pictures_count: 10 })
     const pictures: { width: number; height: number; sha256: string }[] = [
       event.crop,
       ...event.crops,
@@ -303,6 +331,7 @@ test('three pictures go with one message and the agent saves each of them', asyn
       { width: 400, height: 300 },
       { width: 200, height: 100 },
       { width: 640, height: 480 },
+      ...later.map(([width, height]) => ({ width, height })),
     ])
 
     for (const [index, crop] of pictures.entries()) {
@@ -318,8 +347,8 @@ test('three pictures go with one message and the agent saves each of them', asyn
       })
     }
 
-    // There is no fourth, and no place a message could not have.
-    for (const place of ['4', '5', '0']) {
+    // There is no eleventh, and no place a message could not have.
+    for (const place of ['11', '12', '0']) {
       const out = path.join(root, `none-${place}.png`)
       const none = bound('crop', '--event', event.id, '--picture', place, '--out', out)
       expect(none).toMatchObject({ status: 'failure', code: 'crop_unavailable' })

@@ -360,7 +360,7 @@ test('a message with too many, torn or foreign pictures is refused whole', async
     { ...bare, crops: [picture(2)] },
     { ...body, crops: [] },
     { ...body, crops: picture(2) },
-    { ...body, crops: [picture(2), picture(3), picture(4), picture(5)] },
+    { ...body, crops: Array.from({ length: 10 }, (_, index) => picture(index + 2)) },
     { ...body, crops: [picture(2), { ...picture(3), png: picture(3).png.slice(0, -4) }] },
     { ...body, crops: [{ ...picture(2), session: other.session.id }] },
     { ...body, crops: [{ ...picture(2), extra: 1 }] },
@@ -417,8 +417,9 @@ test('several pictures go as one request and are fetched by their place', async 
 
   expect((await fetch('&picture=1')).headers.get('x-crop-sha256')).toBe(sha256(pngs[0]!))
   expect((await fetch('&picture=4')).status).toBe(404)
+  expect((await fetch('&picture=10')).status).toBe(404)
 
-  for (const place of ['0', '5', '02', '2x', '']) {
+  for (const place of ['0', '11', '02', '010', '100', '2x', '']) {
     expect((await fetch(`&picture=${place}`)).status).toBe(400)
   }
 
@@ -492,6 +493,42 @@ test('a journal missing one of several pictures, or with two swapped, is refused
   disk.write_atomic('events.state', journal.encoded(journal.crops))
   expect(BoardEvents.read(disk).crop_image(id, 'initial', 3)).toBeNull()
   registry.destroy()
+})
+
+// A message at its fullest. Places run to two digits: the tenth has its own key and is the
+// one served for it, never the first's, and an eleventh picture refuses the whole message.
+test('ten pictures go as one request, and an eleventh is refused with nothing kept', async () => {
+  const { session, body, visit, events, disk, registry } = setup()
+  const picture = (seed: number) => ({ session, width: 2, height: 2, png: fixture_png(2, seed) })
+  const crops = Array.from({ length: 10 }, (_, index) => picture(index + 2))
+  expect((await visit('event/crop', { ...body, crops })).status).toBe(400)
+  expect(disk.read('events.state')).toBeNull()
+  expect(events.stream_next(new Set())).toBeNull()
+
+  const ten = { ...body, crops: crops.slice(0, 9) }
+  const pngs = [body.crop.png, ...ten.crops.map((crop) => crop.png)]
+  expect(new Set(pngs).size).toBe(10)
+  const sent = await (await visit('event/crop', ten)).json()
+  expect([sent.crop, ...sent.crops].map((c) => c.sha256)).toEqual(pngs.map(sha256))
+  const later = Array.from({ length: 9 }, (_, index) => `${sent.id}:picture:${index + 2}`)
+  expect(Object.keys(journal_with(disk).crops)).toEqual([sent.id, ...later])
+  expect((await (await visit('chat')).json()).items[0]).toMatchObject({ pictures_count: 10 })
+  events.stream_next(new Set())
+
+  for (const [index, png] of pngs.entries()) {
+    const reply = await visit(`crop?event=${sent.id}&picture=${index + 1}`)
+    expect(reply.headers.get('x-crop-count')).toBe('10')
+    expect(Buffer.from(await reply.arrayBuffer()).toString('base64')).toBe(png)
+  }
+
+  expect((await visit(`crop?event=${sent.id}&picture=11`)).status).toBe(400)
+  const restored = BoardEvents.open(disk)
+  expect(restored.crop_image(sent.id, 'initial', 10)?.bytes.toString('base64')).toBe(pngs[9]!)
+  expect(restored.crop_image(sent.id, 'initial', 2)?.bytes.toString('base64')).toBe(pngs[1]!)
+  restored.ack(sent.id, 'received')
+  restored.ack(sent.id, 'updated', 'Seen.')
+  expect(journal_with(disk).crops).toBeUndefined()
+  registry.close()
 })
 
 // Noise, so each picture is close to the most its bytes may be. A message's pictures share

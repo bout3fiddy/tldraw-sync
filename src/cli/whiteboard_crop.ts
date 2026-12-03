@@ -24,7 +24,7 @@ export async function download_crop(binding: Binding, options: Options) {
   // A message's pictures are counted from one. Without --picture the first is saved.
   const picture = options.picture ?? '1'
 
-  if (!/^[1-9]$/.test(picture) || Number(picture) > pictures_count_max) {
+  if (!/^[1-9]\d?$/.test(picture) || Number(picture) > pictures_count_max) {
     return refuse(`Use --picture 1 to ${pictures_count_max}: which of the event's pictures.`)
   }
 

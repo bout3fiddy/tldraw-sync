@@ -1159,7 +1159,10 @@ button {
 
 /* The pictures a message went with, small, where this device still has them. */
 .chat__thumbs {
+  box-sizing: content-box;
   flex-wrap: wrap;
+  /* Five to a line, so ten lie as two even lines. */
+  max-width: calc(5 * 48px + 4 * 6px);
 }
 
 .chat__thumbs img {
@@ -1932,6 +1935,15 @@ button {
 .chat__take[data-paused='false']::before {
   border-color: var(--rose);
   background: var(--rose);
+}
+
+/* Many pictures scroll in the well, so the field keeps its place above a keyboard. */
+.chat__takes {
+  flex: none;
+  max-height: min(216px, 32dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--card) var(--card) 0 0;
 }
 
 /* The picture held for the message, above what is said about it. */
