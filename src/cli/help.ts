@@ -287,7 +287,8 @@ written: the listener marks it received, saves the recording to a private tempor
 <program> <file> and takes what it prints as the words. The line then has state received and
 transcript: answer the transcript, with any text beside it, as the request. The program is
 yours, on this machine. If it fails or takes over a minute the line comes without transcript:
-use whiteboard-voice. The person sees “Heard: …” on their message.
+use whiteboard-voice. The words are kept with the request: the person reads them under their
+recording.
 
 Loading a speech model costs about a second for every recording. With --transcriber-stays the
 program is started once, with no arguments, as the listener starts: load the model then. Each
@@ -350,6 +351,8 @@ With --stream the answer is read from stdin and shown on the board as it arrives
 reads the first words while the rest is written. The request is taken to working, and what
 has arrived when stdin closes is the answer, acknowledged as updated. Or tell it yourself:
 --state working --draft <the answer so far>, as often as it grows, then updated with the whole.
+If you transcribed a recording yourself, say what you heard while the request is open:
+--state received --heard <the words>. They stay under the person's recording.
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
 answer of 1 to ${text_code_points_max} characters. The board's chat shows that answer.
 While working, --at "shape:a shape:b" marks up to 16 shapes on the canvas as the ones in hand.

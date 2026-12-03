@@ -2,12 +2,16 @@
 // at a reading measure, with the composer at its foot. Each message keeps a receipt of what
 // became of it, and an answer that drew on the Agent canvas offers a way there. Words go
 // alone unless the person has explicitly attached shapes to the message.
+//
+// Nothing here says an agent is working. From when an agent takes a request, the place its
+// answer will take is under the request, and one line stands there: it breathes while the
+// agent thinks, writes out what the agent says it is doing, and then the answer's own words
+// grow from it. The same line stands under a recording while it is being heard.
 
 import { Wave } from './chat_voice'
 import { voice_length } from '../shared/chat_voice'
 import { agent_tint } from './agent_color'
-import { status_focus } from '../shared/agent_marks'
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import type { Chat } from './chat_state'
@@ -17,7 +21,6 @@ import {
   receipt_label,
   receipt_trouble,
   thread_entries,
-  thread_working,
   type Answer,
   type Entry,
   type Mine,
@@ -50,13 +53,10 @@ const day_of = (ms: number) => day_format.format(ms)
 export function ChatPane(props: ChatProps) {
   const { chat, composer } = props
   const entries = thread_entries(chat.items ?? [], composer.locals, props.read_seq, chat.messages)
-  const working = chat.items === null ? null : thread_working(chat.items)
-
-  // The shapes a status names are marked on the canvas. Here it is read as its words.
-  const status = working?.status ? status_focus(working.status).text : ''
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
-  const growth = last?.type === 'answer' && last.writing ? last.text.length : 0
+  const writing = last?.type === 'answer' && last.writing ? last : null
+  const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
   const log = use_follow(entries.length * 100_000 + growth)
   const root = use_keyboard_inset()
   const standing = standing_text(props)
@@ -78,13 +78,6 @@ export function ChatPane(props: ChatProps) {
               <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...props} />
             ))}
           </ol>
-          {working !== null && (
-            <p className="chat__working" role="status">
-              <span className="chat__mark" aria-hidden="true" />
-              {receipt_label(working.state)}
-              {status !== '' && <span className="chat__status">{status}</span>}
-            </p>
-          )}
         </div>
       </div>
       <ChatComposer {...props} />
@@ -201,14 +194,17 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
             Voice {voice_length(mine.voiced)}
           </span>
         )}
+        {(mine.heard !== undefined || mine.hearing) && (
+          <p className="chat__heard" data-hearing={mine.hearing === true} aria-busy={mine.hearing}>
+            {mine.heard ?? <span className="visually-hidden">Listening to the recording</span>}
+          </p>
+        )}
         {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
         {mine.text !== null && <SlipText text={mine.text} />}
       </div>
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
         <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
-        <span>
-          {receipt_label(mine.state)} · {time_of(mine.at_ms)}
-        </span>
+        <span>{receipt_words(mine)}</span>
         {mine.state === 'unconfirmed' && (
           <button
             type="button"
@@ -224,6 +220,45 @@ function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Min
       {mine.detail !== null && <p className="chat__detail">{mine.detail}</p>}
     </li>
   )
+}
+
+// A request in an agent's hands says so in the place of its answer, under it: its receipt is
+// then only the time. Before that, and when something is wrong, the receipt says where it is.
+function receipt_words(mine: Mine): string {
+  const time = time_of(mine.at_ms)
+  const held = mine.state === 'received' || mine.state === 'working' || mine.state === 'updated'
+  assert(time !== '', 'a receipt has its time')
+  return held ? time : `${receipt_label(mine.state)} · ${time}`
+}
+
+// Words written out as if by the line that follows them: a status arrives a few letters at a
+// time, quickly, and a new one starts over. All at once where motion is unwelcome.
+const typed_step_ms = 30
+const typed_whole_ms = 1200
+
+function Typed({ text }: { text: string }) {
+  const points = [...text]
+  const [count, count_set] = useState(0)
+  useEffect(() => {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const stride = Math.max(1, Math.ceil(points.length / (typed_whole_ms / typed_step_ms)))
+    count_set(still ? points.length : 0)
+
+    if (still || points.length === 0) return
+
+    const timer = window.setInterval(() => {
+      count_set((shown) => {
+        if (shown + stride >= points.length) window.clearInterval(timer)
+
+        return Math.min(points.length, shown + stride)
+      })
+    }, typed_step_ms)
+    return () => window.clearInterval(timer)
+  }, [text])
+  assert(count >= 0, 'a count of letters is not negative')
+
+  // Only the eye sees it arrive: the place is named by the whole status from the start.
+  return <span aria-hidden="true">{points.slice(0, count).join('')}</span>
 }
 
 function SketchSent({ mine }: { mine: Mine }) {
@@ -250,6 +285,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
       data-failed={answer.failed}
       data-unread={answer.unread}
       data-writing={answer.writing === true}
+      data-work={answer.writing ? (answer.at_work ? 'working' : 'taken') : 'ended'}
       aria-busy={answer.writing === true}
       style={agent_tint(answer.author, agents)}
     >
@@ -261,7 +297,13 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
         {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}
         {answer.unread && <span className="chat__new">New</span>}
       </p>
-      <AnswerText text={answer.text} />
+      {answer.text === '' ? (
+        <p className="chat__status" role="status" aria-label={answer.status ?? 'Thinking'}>
+          <Typed text={answer.status ?? ''} />
+        </p>
+      ) : (
+        <AnswerText text={answer.text} />
+      )}
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">
           <span className="chat__canvas-text">Revision {answer.canvas_revision}</span>

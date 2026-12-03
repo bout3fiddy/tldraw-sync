@@ -69,6 +69,9 @@ export type ChatItem = {
   // The answer as far as the agent has written it, while it is still writing.
   readonly draft?: string
 
+  // What the person said in their recording, as the agent heard it.
+  readonly heard?: string
+
   // The place of the answer in the board's count of answers, and the Agent canvas revision
   // the answer was given at, when the canvas moved while the request was open.
   readonly answer_seq: number | null
@@ -120,6 +123,7 @@ export function chat_item(event: BoardEvent): ChatItem {
         : (event.message ?? null),
     reply: terminal ? (event.message ?? null) : null,
     ...(!terminal && event.draft !== undefined && { draft: event.draft }),
+    ...(event.heard !== undefined && { heard: event.heard }),
     answer_seq: event.answer_seq ?? null,
     answered_at_ms: event.answered_at_ms ?? null,
     canvas_revision: moved ? answered : null,
@@ -174,6 +178,8 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     (reply === null ||
       (typeof reply === 'string' &&
         (reply.length <= message_length_max || reply_text_valid(reply)))) &&
+    (item.heard === undefined ||
+      (item.voiced !== undefined && request_text_valid(item.heard) && item.heard !== '')) &&
     (item.draft === undefined ||
       (item.state === 'working' && reply_text_valid(item.draft) && item.draft !== '')) &&
     nullable(item.answer_seq, count_valid(1)) &&

@@ -4,6 +4,7 @@
 // remembers of it. An answer is shown under the request it answers.
 
 import { assert } from '../shared/assert'
+import { status_focus } from '../shared/agent_marks'
 import type { AgentMessage, ChatItem } from '../shared/board_chat'
 import { event_kind_retired, event_state_terminal, type EventState } from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
@@ -30,6 +31,11 @@ export type Mine = {
   readonly cropped?: true
   readonly voiced?: number
   readonly voiced_peaks?: readonly number[]
+
+  // What was said in the recording, once the agent has heard it; and whether it is listening
+  // now: it has the recording and has not yet said what it heard or begun the work.
+  readonly heard?: string
+  readonly hearing?: true
   readonly selected_count?: number
   readonly sketch_hash: string | null
   readonly shapes_count: number | null
@@ -51,8 +57,12 @@ export type Answer = {
   readonly canvas_revision: number | null
   readonly unread: boolean
 
-  // Still being written: the words so far, in the place the answer will take.
+  // Still being written: the words so far, in the place the answer will take. Before any
+  // words there may be a line of what the agent is doing, and the agent is either at work or
+  // has only taken the request.
   readonly writing?: true
+  readonly status?: string
+  readonly at_work?: boolean
 }
 
 export type Entry = Mine | Answer
@@ -145,6 +155,10 @@ function mine_of(item: ChatItem): Mine {
     ...(item.cropped && { cropped: true }),
     ...(item.voiced !== undefined && { voiced: item.voiced }),
     ...(item.voiced_peaks && { voiced_peaks: item.voiced_peaks }),
+    ...(item.heard !== undefined && { heard: item.heard }),
+    ...(item.voiced !== undefined &&
+      item.heard === undefined &&
+      item.state === 'received' && { hearing: true }),
     selected_count: item.selected_count,
     sketch_hash: item.sketch_hash,
     shapes_count: item.shapes_count,
@@ -158,11 +172,11 @@ function mine_of(item: ChatItem): Mine {
 // The agent's words, once the request has ended with some. A request closed by the board
 // itself, because its kind was retired, has the board's line under it and no answer.
 function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
-  if (item.draft !== undefined && !event_state_terminal(item.state)) return answer_begun(item)
+  if (event_kind_retired(item.kind)) return null
+
+  if (item.state === 'received' || item.state === 'working') return answer_begun(item)
 
   if (!event_state_terminal(item.state) || item.reply === null) return null
-
-  if (event_kind_retired(item.kind)) return null
 
   const seq = item.answer_seq
   return {
@@ -177,16 +191,21 @@ function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
   }
 }
 
-// An answer on its way. It has the key the finished answer will have, so the words on screen
-// stay where they are as the rest arrives. It is not news until it is whole.
+// An answer on its way, from the moment an agent takes the request. It has the key the
+// finished answer will have, so what is on screen stays where it is as the rest arrives: the
+// agent's line of what it is doing, then the words it writes. The shapes a status names are
+// marked on the canvas; here it is read as its words. It is not news until it is whole.
 function answer_begun(item: ChatItem): Answer {
-  assert(item.draft !== undefined && item.draft !== '', 'something has been written')
-  assert(item.state === 'working', 'only an agent at work is writing')
+  assert(!event_state_terminal(item.state) && item.state !== 'queued', 'an agent has it')
+  assert(item.draft === undefined || item.state === 'working', 'only an agent at work writes')
+  const status = item.status === null ? '' : status_focus(item.status).text
   return {
     type: 'answer',
     key: `${item.id}:answer`,
     ...(item.claim && { author: item.claim.label }),
-    text: item.draft,
+    text: item.draft ?? '',
+    ...(status !== '' && { status }),
+    at_work: item.state === 'working',
     at_ms: item.created_at_ms,
     failed: false,
     canvas_revision: null,

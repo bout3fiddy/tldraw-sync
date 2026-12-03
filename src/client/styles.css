@@ -1094,26 +1094,71 @@ button {
   cursor: pointer;
 }
 
-.chat__working {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+/* The line. It stands where words are about to be: under a recording while it is heard, and
+   in the place of an answer while its agent thinks and writes. It breathes while nothing
+   arrives and is gone when the words are whole. */
+.chat__status,
+.chat__heard {
   margin: 0;
-  color: var(--lead);
-  font-size: 15px;
-  line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .chat__status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-height: 1.6875rem;
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 1.6875rem;
 }
 
-.chat__status::before {
-  content: '· ';
+.chat__heard {
+  min-height: 22px;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.chat__status::after,
+.chat__heard[data-hearing='true']::after,
+.chat__answer[data-writing='true'] .chat-text > :last-child::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 18px;
+  margin-left: 3px;
+  background: var(--agent);
+  vertical-align: text-bottom;
+}
+
+.chat__heard[data-hearing='true']::after {
+  margin-left: 0;
+  background: var(--lead);
+}
+
+.chat__answer[data-work='taken'] .chat__agent-mark {
+  border: 1px solid var(--agent);
+  background: none;
+  box-sizing: border-box;
+}
+
+.chat__answer[data-work='ended'] .chat__agent-mark {
+  background: var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__status::after,
+  .chat__heard[data-hearing='true']::after,
+  .chat__answer[data-writing='true'] .chat-text > :last-child::after,
+  .chat__answer[data-work='working'] .chat__agent-mark {
+    animation: chat-line-breathes 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes chat-line-breathes {
+  50% {
+    opacity: 0.25;
+  }
 }
 
 .chat__foot {

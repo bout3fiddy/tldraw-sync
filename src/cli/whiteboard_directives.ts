@@ -69,7 +69,9 @@ const capabilities = [
       'A request with a voice field is a recording of what the person said. Save it, transcribe',
       'it with your own tools, and treat the words as the request. Answer in text. Or name',
       'your transcriber on the listener (--transcriber, --transcriber-stays): the request then',
-      'arrives with transcript, already heard.',
+      'arrives with transcript, already heard. If you transcribe it yourself, tell the board',
+      'the words with whiteboard-ack --heard while the request is open: the person reads them',
+      'under their recording.',
     ].join(' '),
   },
   {

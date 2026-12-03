@@ -65,6 +65,7 @@ const options_by_command = {
     state: string_option,
     message: string_option,
     draft: string_option,
+    heard: string_option,
     stream: { type: 'boolean' },
     at: string_option,
   },

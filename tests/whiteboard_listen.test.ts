@@ -262,7 +262,7 @@ test('a listener with a transcriber delivers a recording as words', async () => 
   expect(fs.existsSync(path.dirname(file!))).toBe(false)
   const chat_url = `${origin}/api/whiteboard/chat?session=${binding.session}`
   const chat = await (await fetch(chat_url)).json()
-  expect(JSON.stringify(chat.items)).toContain('Heard: “move the door left”')
+  expect(chat.items.at(-1)).toMatchObject({ heard: 'move the door left', status: null })
 
   // A transcriber that fails leaves the request whole: received, with its recording to fetch.
   reader.process.kill('SIGTERM')

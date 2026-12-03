@@ -31,7 +31,9 @@ test('an agent’s receipt and answer reach both chats as they are given', async
         waits.push(Date.now() - given_ms)
       }
 
-      await expect(mine(stage, `Question ${round}`)).toContainText('Done')
+      // Ended: the request is in nobody's hands, and its answer's mark is ink.
+      await expect(mine(stage, `Question ${round}`)).toHaveAttribute('data-state', 'updated')
+      await expect(stage.locator('.chat__answer[data-writing="true"]')).toHaveCount(0)
     }
 
     console.log('answer shown after (ms, iPad then Mac, three rounds):', waits)

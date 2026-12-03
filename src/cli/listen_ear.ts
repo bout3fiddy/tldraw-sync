@@ -14,7 +14,6 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import {
-  message_length_max,
   request_text_valid,
   whiteboard_path,
   whiteboard_protocol,
@@ -136,17 +135,6 @@ function transcribed(program: string, file: string, signal: AbortSignal): Promis
   })
 }
 
-// What the person sees on their message while the agent reads: the words as they were heard.
-export function heard_status(words: string): string {
-  assert(words.length > 0, 'something was heard')
-  const room = message_length_max - 'Heard: “”'.length
-  const points = [...words]
-  const shown = points.length > room ? `${points.slice(0, room - 1).join('')}…` : words
-  const status = `Heard: “${shown}”`
-  assert(status.length <= message_length_max || points.length !== words.length, 'a status fits')
-  return status.length <= message_length_max ? status : status.slice(0, message_length_max)
-}
-
 export function ear_open(
   binding: Binding,
   port: number,
@@ -155,8 +143,8 @@ export function ear_open(
 ): Ear {
   assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
   const query = `?protocol=${whiteboard_protocol}&${board_query(binding.session)}`
-  const told = async (event: string, state: string, message?: string) => {
-    const body = JSON.stringify({ event, state, message })
+  const told = async (event: string, state: string, heard?: string) => {
+    const body = JSON.stringify({ event, state, heard })
     const route = `${whiteboard_path}ack${query}`
     const answer = await api_request(port, route, body, binding_headers(binding), signal)
     return answer.kind === 'answer' && answer.status === 200
@@ -182,7 +170,8 @@ export function ear_open(
 
       if (transcript === null) return `${JSON.stringify({ ...request, state: 'received' })}\n`
 
-      await told(request.id, 'received', heard_status(transcript))
+      // The words are kept with the request: the person reads them under their recording.
+      await told(request.id, 'received', transcript)
       return `${JSON.stringify({ ...request, state: 'received', transcript })}\n`
     } finally {
       fs.rmSync(directory, { recursive: true, force: true })

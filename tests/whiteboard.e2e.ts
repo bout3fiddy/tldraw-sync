@@ -468,17 +468,25 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
 
   const status = ['--state', 'working', '--message', 'Reading the sketch']
   expect(bound('ack', '--event', drawn.id, ...status).status).toBe('success')
-  await expect(ipad.locator('.chat__working')).toContainText('Agent is working')
-  await expect(ipad.locator('.chat__working')).toContainText('Reading the sketch')
-  await expect(answers(ipad, 'Reading the sketch')).toHaveCount(0)
+  // What the agent is doing is written in the place its answer will take, under the request,
+  // and nothing says it is working. The other request, only taken, has a place with no words.
+  const place = ipad.locator('.chat__answer[data-writing="true"]')
+  await expect(place).toHaveCount(2)
+  await expect(place.first()).toHaveAttribute('data-work', 'working')
+  await expect(place.first().getByRole('status')).toHaveText('Reading the sketch')
+  await expect(place.last()).toHaveAttribute('data-work', 'taken')
+  await expect(place.last().getByRole('status')).toHaveAccessibleName('Thinking')
+  await expect(ipad.getByText('Agent is working')).toHaveCount(0)
+  await expect(mine(ipad, question).locator('.chat__receipt')).not.toContainText('working')
   const reply = (id: string, message: string) =>
     bound('ack', '--event', id, '--state', 'updated', '--message', message).status
   expect(reply(drawn.id, 'It reads left to right.')).toBe('success')
   expect(reply(alone.id, 'Yes: R and D.')).toBe('success')
   await expect(answers(ipad, 'It reads left to right.')).toBeVisible()
   await expect(answers(ipad, 'Yes: R and D.')).toBeVisible()
-  await expect(mine(ipad, question).locator('.chat__receipt')).toContainText('Done')
-  await expect(ipad.locator('.chat__working')).toHaveCount(0)
+  await expect(place).toHaveCount(0)
+  await expect(answers(ipad, 'Reading the sketch')).toHaveCount(0)
+  await expect(ipad.locator('.chat__answer[data-work="ended"]')).toHaveCount(2)
 
   // Read as they came, on screen: nothing is left unread. None of these drew anything.
   await expect(ipad.getByTestId('chat-unread')).toHaveCount(0)

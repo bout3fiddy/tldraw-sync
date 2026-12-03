@@ -357,10 +357,17 @@ export class Board {
     return this.events.say(key, text, this.environment.time.now_ms(), author)
   }
 
-  event_ack(id: string, state: EventState, message?: string, member?: string, draft?: string) {
+  event_ack(
+    id: string,
+    state: EventState,
+    message?: string,
+    member?: string,
+    draft?: string,
+    heard?: string,
+  ) {
     assert(!this.closed, 'board is open')
     const answered = { revision: this.native.revision, now_ms: this.environment.time.now_ms() }
-    const result = this.events.ack(id, state, message, answered, member, draft)
+    const result = this.events.ack(id, state, message, answered, member, draft, heard)
     assert(typeof result === 'string' || result.id === id, 'an acknowledgement names its event')
     return result
   }

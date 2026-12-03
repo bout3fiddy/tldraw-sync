@@ -47,6 +47,7 @@ const event_keys = new Set([
   'state',
   'message',
   'draft',
+  'heard',
   'request_id',
   'text',
   'include_sketch',
@@ -615,6 +616,7 @@ export class BoardEvents {
     answered?: { revision: number; now_ms: number },
     member?: string,
     draft?: string,
+    heard?: string,
   ): BoardEvent | 'missing' | 'transition' {
     const prior = this.events.find((event) => event.id === id)
 
@@ -629,7 +631,13 @@ export class BoardEvents {
     // An answer may be shown as it is written: each telling replaces what was shown before.
     const drafted = state === 'working' && draft !== undefined && draft !== prior.draft
 
-    if (prior.state === state && !restated && !drafted) {
+    // A recording's words are told once the agent has heard it, and stay with the request.
+    // Only a recording is heard, and only while its request is open.
+    if (heard !== undefined && (!prior.voice || terminal(state))) return 'transition'
+
+    const listened = heard !== undefined && heard !== prior.heard
+
+    if (prior.state === state && !restated && !drafted && !listened) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
       if (prior.claim && terminal(state) && message !== prior.message) return 'transition'
@@ -656,6 +664,7 @@ export class BoardEvents {
       state,
       ...(said === undefined ? {} : { message: said }),
       ...(written === undefined ? {} : { draft: written }),
+      ...(heard === undefined ? {} : { heard }),
       ...(ending ? { answer_seq: answers_count } : {}),
       ...(ending && answered !== undefined
         ? { revision_answered: answered.revision, answered_at_ms: answered.now_ms }
@@ -925,6 +934,7 @@ function event_valid(value: unknown): value is BoardEvent {
         e.answer_seq === undefined &&
         e.answered_at_ms === undefined &&
         e.revision_answered === undefined)) &&
+    (e.heard === undefined || (!!e.voice && request_text_valid(e.heard) && e.heard.length > 0)) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&
     typeof e.sketch_hash === 'string' &&

@@ -111,7 +111,15 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     // The answer is read as it is written: its first words stand where the whole will be.
     const quickly = ['--binding', file, '--event', quick.id]
     const told = (...rest: string[]) => cli('whiteboard-ack', ...quickly, ...rest).code
+    // Taken, the recording is being heard: a line stands under it. Told what was heard, the
+    // words stay there, under the recording, through the answer and after it.
     expect(told('--state', 'received')).toBe('acknowledged')
+    const recording = ipad.locator('.chat__mine').last()
+    await expect(recording.locator('.chat__heard')).toHaveAttribute('data-hearing', 'true')
+    expect(told('--state', 'received', '--heard', 'move the door left')).toBe('acknowledged')
+    await expect(recording.locator('.chat__heard')).toHaveText('move the door left')
+    await expect(recording.locator('.chat__heard')).toHaveAttribute('data-hearing', 'false')
+    await ipad.screenshot({ path: test.info().outputPath('heard.png') })
     expect(told('--state', 'working', '--draft', 'Moving the')).toBe('acknowledged')
     const writing = ipad.locator('.chat__answer[data-writing="true"]')
     await expect(writing).toContainText('Moving the')
@@ -123,6 +131,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await expect(writing).toHaveCount(0)
     await expect(answers(ipad, 'Moved the door left.')).toBeVisible()
     await expect(answers(ipad, 'Moving the door left')).toHaveCount(0)
+    await expect(recording.locator('.chat__heard')).toHaveText('move the door left')
   })
 })
 

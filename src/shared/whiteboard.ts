@@ -50,6 +50,9 @@ export type BoardEvent = {
 
   // The answer as far as it is written, while the agent is still writing it.
   draft?: string
+
+  // What the person said in the recording, as the agent heard it. Kept with the request.
+  heard?: string
   text?: string
   request_id?: string
   include_sketch?: boolean

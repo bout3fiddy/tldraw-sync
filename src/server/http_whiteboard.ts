@@ -730,11 +730,18 @@ async function ack_route(
 
   if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
-  type Told = { event?: unknown; state?: unknown; message?: unknown; draft?: unknown }
+  type Told = {
+    event?: unknown
+    state?: unknown
+    message?: unknown
+    draft?: unknown
+    heard?: unknown
+  }
   const value = body.value as Told | null
   const state = event_states.find((s) => s === value?.state)
   const message = value?.message
   const draft = value?.draft
+  const heard = value?.heard
 
   if (typeof value?.event !== 'string' || !state || state === 'queued') return invalid()
 
@@ -749,13 +756,19 @@ async function ack_route(
     return json_error(400, 'invalid_message', 'A draft is 1 to 4000 characters, while working.')
   }
 
+  // What a recording said, as its agent heard it: a request's kind of text.
+  if (heard !== undefined && (!request_text_valid(heard) || heard === '')) {
+    return json_error(400, 'invalid_message', 'What was heard is the words of a request.')
+  }
+
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(current(), 'ACK commits in the same owner term as its body check')
   const lane = registry.managed(session) ? member : undefined
-  const told = [message as string | undefined, lane, draft as string | undefined] as const
+  const words = [draft as string | undefined, heard as string | undefined] as const
+  const told = [message as string | undefined, lane, ...words] as const
   const event = lookup.board.event_ack(value.event, state, ...told)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')

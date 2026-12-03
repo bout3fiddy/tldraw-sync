@@ -52,8 +52,11 @@ test('an unsent request shows once, and gives way to the board once the board ha
 
   // The board turns out to hold it: it is shown as the board's, once, and never as local.
   const held = thread_entries([item(1), item(2, { state: 'received' })], [local(2, 'sending')], 0)
-  expect(held.map((entry) => entry.key)).toEqual([item(1).id, item(2).id])
+  // An agent has taken it, so the place its answer will take is already under it.
+  const place = `${item(2).id}:answer`
+  expect(held.map((entry) => entry.key)).toEqual([item(1).id, item(2).id, place])
   expect(held[1]).toMatchObject({ state: 'received', local: false })
+  expect(held[2]).toMatchObject({ writing: true, at_work: false, text: '', unread: false })
 
   // Confirmed but not yet served: shown with its receipt, and not as this device's alone.
   const confirmed = thread_entries([item(1)], [local(2, 'queued')], 0)
@@ -75,10 +78,15 @@ test('an answer is shown under its own request, and only new answers are unread'
     }),
   ]
   const entries = thread_entries(items, [], 1)
-  expect(entries.map((entry) => entry.type)).toEqual(['mine', 'answer', 'mine', 'mine', 'answer'])
+  const types = ['mine', 'answer', 'mine', 'answer', 'mine', 'answer']
+  expect(entries.map((entry) => entry.type as string)).toEqual(types)
   expect(entries[1]).toMatchObject({ text: 'First.', at_ms: 9000, unread: false, failed: false })
-  expect(entries[4]).toMatchObject({ failed: true, canvas_revision: 4, unread: true })
-  expect(entries[3]).toMatchObject({ include_sketch: true, shapes_count: 41 })
+
+  // Work in hand has its place under its request: what the agent is doing, and no words yet.
+  expect(entries[3]).toMatchObject({ writing: true, at_work: true, text: '' })
+  expect(entries[3]).toMatchObject({ status: 'Reading the sketch', unread: false })
+  expect(entries[5]).toMatchObject({ failed: true, canvas_revision: 4, unread: true })
+  expect(entries[4]).toMatchObject({ include_sketch: true, shapes_count: 41 })
   expect(unread_count(items, 1)).toBe(1)
   expect(unread_count(items, 2)).toBe(0)
   expect(unread_count(items, null)).toBe(0)
@@ -152,4 +160,20 @@ test('an answer being written by a member stays under its request', () => {
   const entries = thread_entries(items, [], 0)
   expect(entries.map((entry) => entry.type)).toEqual(['mine', 'answer', 'mine', 'answer'])
   expect(entries.at(-1)).toMatchObject({ text: 'Moving the', writing: true, unread: false })
+})
+
+// A recording is being heard from when an agent takes it until it says what it heard or
+// begins the work. The words then stay with the message, whatever becomes of the request.
+test('a recording is heard once, and its words stay under it', () => {
+  const said = { voiced: 3.4, text: null }
+  const [taken] = thread_entries([item(1, { ...said, state: 'received' })], [], 0)
+  expect(taken).toMatchObject({ hearing: true })
+  const heard = { ...said, heard: 'move the door' }
+  const [listened] = thread_entries([item(1, { ...heard, state: 'received' })], [], 0)
+  expect(listened).toMatchObject({ heard: 'move the door' })
+  expect((listened as { hearing?: true }).hearing).toBeUndefined()
+  const [unheard] = thread_entries([item(1, { ...said, state: 'working' })], [], 0)
+  expect((unheard as { hearing?: true }).hearing).toBeUndefined()
+  const done = item(1, { ...heard, state: 'updated', reply: 'Moved.', answer_seq: 1 })
+  expect(thread_entries([done], [], 0)[0]).toMatchObject({ heard: 'move the door' })
 })

@@ -51,6 +51,7 @@ export type BoardFlags = Partial<
     | 'event'
     | 'message'
     | 'draft'
+    | 'heard'
     | 'at'
     | 'idempotency-key'
     | 'state'
@@ -410,6 +411,19 @@ async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
 const draft_tellable = (state: string | undefined, draft: string) =>
   state === 'working' && draft !== '' && reply_text_valid(draft)
 
+// What is wrong with the words told beside a state, if anything.
+function words_untellable(state: string | undefined, draft?: string, heard?: string) {
+  if (heard !== undefined && (heard === '' || !request_text_valid(heard))) {
+    return 'Give --heard the words of the recording, as a request is.'
+  }
+
+  if (draft !== undefined && !draft_tellable(state, draft)) {
+    return 'Give --draft with working: the answer so far, as an answer is.'
+  }
+
+  return null
+}
+
 function streamed(port: number, binding: Binding, options: Options): Promise<Outcome> | Outcome {
   const lone = options.event && !options.state && !options.message && !options.draft
   return lone
@@ -452,14 +466,13 @@ async function delivery(command: string, binding: Binding, options: Options): Pr
 
   const query = `?protocol=${protocol_text}&${board_query(binding.session)}`
   const route = `${whiteboard_path}${ack ? 'ack' : 'poll'}${query}`
-  const { draft } = options
+  const { draft, heard } = options
+  const untellable = words_untellable(state, draft, heard)
 
-  if (draft !== undefined && !draft_tellable(state, draft)) {
-    return usage(command, 'Give --draft with working: the answer so far, as an answer is.')
-  }
+  if (untellable !== null) return usage(command, untellable)
 
   const body = ack
-    ? JSON.stringify({ event: options.event, state: options.state, message, draft })
+    ? JSON.stringify({ event: options.event, state: options.state, message, draft, heard })
     : null
   const answer = await api_request(port, route, body, binding_headers(binding))
 
