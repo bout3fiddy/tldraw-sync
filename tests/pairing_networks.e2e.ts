@@ -10,8 +10,10 @@ test.use({ trace: 'off' })
 async function expect_code(stage: Page, expected: string) {
   const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
   await expect(sheet.getByRole('img', { name: 'QR code for the draw page' })).toBeVisible()
-  await expect(sheet.locator(':scope > *')).toHaveCount(1)
-  expect(await sheet.innerText()).toBe('')
+  await expect(sheet.locator('.guide__code')).toHaveCount(1)
+  // The sheet names itself and says what to do; it never spells an address out.
+  await expect(sheet.getByRole('heading', { name: 'Open on iPad' })).toBeVisible()
+  expect(await sheet.innerText()).not.toMatch(/\d|\.local|:\/\//)
 
   const { data, width, height } = await pixels_read(stage, action_ms)
   const rgba = new Uint8ClampedArray(data.buffer, data.byteOffset, data.length)
@@ -43,7 +45,9 @@ test('the sheet shows only the recommended QR, including after a retry or local 
     })
 
     await pair.press('Enter')
-    await expect(sheet).toHaveText('Could not load the code. Close and reopen to retry.')
+    await expect(sheet.locator('.pair__status')).toHaveText(
+      'Could not load the code. Close and reopen to retry.',
+    )
     await pair.press('Escape')
     await expect(sheet).toHaveCount(0)
     await expect(pair).toBeFocused()
@@ -51,13 +55,18 @@ test('the sheet shows only the recommended QR, including after a retry or local 
     await pair.press('Enter')
     await expect_code(stage, recommended.url)
     await pair.press('Tab')
+    await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused()
+    await stage.keyboard.press('Tab')
     await expect(chat_button(stage)).toBeFocused()
     await expect(sheet).toHaveCount(0)
 
     await pair.click()
     await expect_code(stage, local.url)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+    await pair.click()
     await chat_button(stage).click()
     await expect(pair).toHaveAttribute('aria-expanded', 'false')
-    expect(requests).toBe(3)
+    expect(requests).toBe(4)
   })
 })

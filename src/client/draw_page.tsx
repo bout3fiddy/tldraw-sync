@@ -20,8 +20,9 @@ import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
-import { canvas_pictures_install, picture_choose } from './canvas_pictures'
+import { canvas_pictures_install, picture_add, picture_choose } from './canvas_pictures'
 import { removal_repaint_install } from './removal_repaint'
+import { PasteBox } from './paste_box'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
@@ -202,6 +203,7 @@ function fit(editor: Editor | null) {
 type MenuProps = { editor: Editor | null; session: string; notice_show: (text: string) => void }
 
 function DrawingMenu({ editor, session, notice_show }: MenuProps) {
+  const [pasting, pasting_set] = useState(false)
   const empty = useValue('empty', () => !editor?.getCurrentPageShapeIds().size, [editor])
   const items = useMemo(
     () => [
@@ -211,11 +213,21 @@ function DrawingMenu({ editor, session, notice_show }: MenuProps) {
         run: () => editor && picture_choose(editor, session, notice_show),
         disabled: editor === null,
       },
+      { label: 'Paste picture', run: () => pasting_set(true), disabled: editor === null },
     ],
     [editor, empty, session, notice_show],
   )
   use_board_menu(items)
-  return null
+
+  if (!pasting || editor === null) return null
+
+  return (
+    <PasteBox
+      onPicture={(file) => void picture_add(editor, session, file, notice_show)}
+      onNothing={() => notice_show('There is no picture to paste. Copy one first.')}
+      onClose={() => pasting_set(false)}
+    />
+  )
 }
 
 function use_draw_mount(

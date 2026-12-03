@@ -759,6 +759,61 @@ button {
   cursor: default;
 }
 
+/* A field to paste a picture into, let down under the top edge from the board's menu. */
+
+.paste {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + var(--edge) + var(--control) + 20px);
+  left: 50%;
+  z-index: 400;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  box-sizing: border-box;
+  width: min(22rem, calc(100% - 2rem));
+  padding: var(--frame);
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  font-family: var(--type);
+  transform: translateX(-50%);
+}
+
+.paste__field {
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 16px;
+  overflow: hidden;
+  border-radius: var(--round);
+  background: var(--blotter);
+  color: transparent;
+  line-height: var(--control);
+  white-space: nowrap;
+  caret-color: var(--green);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.paste__field::before {
+  color: var(--lead);
+  content: 'Press and hold here, then Paste';
+}
+
+.paste__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
 /* Pairing an iPad, on the Mac stage: one instrument at the top right, beside Chat. Pressed,
    it lets out the stage's QR on a sheet under it, over the canvas. */
 
@@ -798,24 +853,84 @@ button {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
   box-sizing: border-box;
-  width: max-content;
-  padding: 20px;
+  width: 20.5rem;
+  max-width: calc(100vw - 16px);
+  padding: 10px 10px 24px;
   background: var(--sheet);
-  border-radius: var(--card);
+  border-radius: 30px;
   box-shadow: var(--lift);
 }
 
-.pair__sheet .guide__code {
+.pair__head {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  justify-content: space-between;
+  padding-left: 14px;
+}
+
+.pair__title {
+  margin: 0;
+  font: 400 1.5rem/1.875rem var(--serif);
+}
+
+.pair__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--blotter);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* The code stays pure black on pure white in a tile of its own, so it still scans. Its quiet
+   zone is part of the drawing, so the tile adds only a little room. */
+.pair__tile {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 12.5rem;
+  min-height: 12.5rem;
+  padding: 8px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(38 35 30 / 0.1);
+}
+
+.pair__tile .guide__code {
   display: block;
-  width: 12rem;
-  height: 12rem;
+  width: 100%;
+  height: auto;
+  color: #000;
+}
+
+.pair__status,
+.pair__how {
+  margin: 0;
+  text-align: center;
 }
 
 .pair__status {
-  max-width: 12rem;
-  margin: 0;
+  padding: 0 12px;
+  color: var(--lead);
   line-height: 1.4;
+}
+
+.pair__how {
+  max-width: 17.5rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  text-wrap: balance;
 }
 
 /* The sketch is tldraw's own canvas, as it comes, and it fills the screen: the pen draws to
@@ -916,6 +1031,36 @@ button {
   width: 100%;
   max-width: var(--lane);
   margin: 0 auto;
+}
+
+/* An empty chat says so in the middle of the card. */
+.chat__scroll:has(> .chat__empty) {
+  display: grid;
+}
+
+.chat__scroll:has(> .chat__empty) > * {
+  grid-area: 1 / 1;
+}
+
+.chat__empty {
+  display: grid;
+  gap: 8px;
+  place-self: center;
+  max-width: 20rem;
+  padding: 0 12px;
+  color: var(--lead);
+  line-height: 1.5rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.chat__empty > p {
+  margin: 0;
+}
+
+.chat__empty-title {
+  color: var(--ink);
+  font: 400 1.75rem/2.125rem var(--serif);
 }
 
 /* The last line clears the composer by 40px. */

@@ -16,7 +16,7 @@ import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
-import { icon_pair, icon_recenter } from './icons'
+import { icon_close_small, icon_pair, icon_recenter } from './icons'
 import { Notice } from './notice'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { stage_mount } from './stage_mount'
@@ -149,8 +149,9 @@ function use_stage_editor(
 const pair_sheet_id = 'stage-pair'
 
 // Opening this board on an iPad: one instrument at the top right, beside Chat. Pressed, it
-// shows the board's draw link as a QR on a sheet under it; pressed again, or Escape, puts the
-// sheet away. The QR is the plain link: scanning it grants nothing a typed link does not.
+// shows the board's draw link as a QR on a sheet under it; pressed again, Close, or Escape puts
+// the sheet away. The QR is the plain link: scanning it grants nothing a typed link does not.
+// The sheet says what to do with the code and never spells the address out.
 function StagePair({ session }: { session: string }) {
   const [open, open_set] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -199,25 +200,34 @@ function StagePair({ session }: { session: string }) {
           {icon_pair}
         </button>
       </div>
-      {open && <PairSheet session={session} />}
+      {open && <PairSheet session={session} onClose={() => open_set(false)} />}
     </div>
   )
 }
 
-function PairSheet({ session }: { session: string }) {
+function PairSheet({ session, onClose }: { session: string; onClose: () => void }) {
   const pairing = use_pairing(session)
 
   return (
     <aside id={pair_sheet_id} className="pair__sheet" aria-label="Open on iPad" tabIndex={-1}>
-      {pairing ? (
-        <QrCode modules={pairing.modules} />
-      ) : (
-        <p className="pair__status">
-          {pairing === undefined
-            ? 'Loading QR code…'
-            : 'Could not load the code. Close and reopen to retry.'}
-        </p>
-      )}
+      <header className="pair__head">
+        <h2 className="pair__title">Open on iPad</h2>
+        <button type="button" className="pair__close" aria-label="Close" onClick={onClose}>
+          {icon_close_small}
+        </button>
+      </header>
+      <div className="pair__tile">
+        {pairing ? (
+          <QrCode modules={pairing.modules} />
+        ) : (
+          <p className="pair__status">
+            {pairing === undefined
+              ? 'Loading QR code…'
+              : 'Could not load the code. Close and reopen to retry.'}
+          </p>
+        )}
+      </div>
+      <p className="pair__how">Point the iPad’s camera at the code. It opens this board only.</p>
     </aside>
   )
 }

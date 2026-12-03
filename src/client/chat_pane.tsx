@@ -75,6 +75,7 @@ export function ChatPane(props: ChatProps) {
         )}
       </header>
       <div className="chat__scroll" ref={log}>
+        {chat.items !== null && entries.length === 0 && <ChatEmpty role={props.role} />}
         <div className="chat__lane">
           <ol className="chat__log" role="log" aria-label="Messages">
             {entries.map((entry, index) => (
@@ -84,6 +85,20 @@ export function ChatPane(props: ChatProps) {
         </div>
       </div>
       <ChatComposer {...props} />
+    </div>
+  )
+}
+
+// A chat with nothing in it yet says so, and what a first message can carry from this screen.
+function ChatEmpty({ role }: { role: Role }) {
+  return (
+    <div className="chat__empty">
+      <p className="chat__empty-title">Nothing said yet.</p>
+      <p>
+        {role === 'draw'
+          ? 'Draw something, then ask about it. Pictures and voice go along with the words.'
+          : 'Ask about what is on the board. A picture goes along with the words.'}
+      </p>
     </div>
   )
 }

@@ -96,7 +96,43 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
 
     for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(3)
 
-    expect(await held(origin, session)).toEqual(['image', 'image', 'image'])
+    // A real paste on the page reaches the canvas, though tldraw's own interface is hidden.
+    const pasted = (selector: string) =>
+      ipad.evaluate(
+        ([selector, base64]) => {
+          const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+          const transfer = new DataTransfer()
+          transfer.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+          const init = { clipboardData: transfer, bubbles: true, cancelable: true }
+          const target = document.querySelector(selector)
+          return target !== null && !target.dispatchEvent(new ClipboardEvent('paste', init))
+        },
+        [selector, screen_quarters(320, 200).toString('base64')] as const,
+      )
+    expect(await pasted('body')).toBe(true)
+
+    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(4)
+
+    // By touch there is no paste on a canvas: the menu lets down a field that takes one. What
+    // is not a picture is said so, and the field stays for another try.
+    await board_menu(ipad, 'Paste picture')
+    const box = ipad.getByRole('textbox', { name: 'Press and hold here, then Paste' })
+    await expect(box).toBeFocused()
+    await box.evaluate((field) => {
+      const transfer = new DataTransfer()
+      transfer.setData('text/plain', 'words')
+      const init = { clipboardData: transfer, bubbles: true, cancelable: true }
+      field.dispatchEvent(new ClipboardEvent('paste', init))
+    })
+    await expect(ipad.getByText('There is no picture to paste. Copy one first.')).toBeVisible()
+    await expect(box).toHaveText('')
+    expect(await pasted('.paste__field')).toBe(true)
+    await expect(box).toHaveCount(0)
+
+    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(5)
+
+    const five = ['image', 'image', 'image', 'image', 'image']
+    expect(await held(origin, session)).toEqual(five)
     await expect.poll(() => colours(stage, origin, session)).toBe('red and blue')
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
@@ -109,7 +145,7 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
       editor.setCurrentTool('draw')
       return editor.getCurrentPageShapes().length
     })
-    expect(left).toBe(3)
+    expect(left).toBe(5)
 
     // A page that offers an image from elsewhere, or an embedded page, has them left out:
     // the board never holds them, and the page comes to agree.
@@ -123,10 +159,10 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     })
     await expect
       .poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().length))
-      .toBe(3)
+      .toBe(5)
     await expect
       .poll(() => editor.evaluate((editor) => editor.getAssets().map((asset) => asset.id)))
       .not.toContain('asset:outside')
-    expect(await held(origin, session)).toEqual(['image', 'image', 'image'])
+    expect(await held(origin, session)).toEqual(five)
   })
 })
