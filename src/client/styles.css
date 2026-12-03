@@ -184,13 +184,6 @@ button {
   width: 100%;
 }
 
-/* Taking the whole screen, the chat is the page itself: no card, no corners. */
-.chat[data-cramped='true'] {
-  inset: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
 .board:has(.chat[data-cramped='true']) .surface {
   right: 0;
   visibility: hidden;
@@ -282,7 +275,7 @@ button {
   padding: var(--frame);
 }
 
-/* Open, the button is a plain evergreen pill lying in the card: no frame, no shadow. */
+/* Open, the button is a plain evergreen pill lying in the panel: no frame, no shadow. */
 .chat-toggle:has(.chat-toggle__button[aria-expanded='true']) {
   background: transparent;
   box-shadow: none;
@@ -337,7 +330,11 @@ button {
   z-index: 650;
   box-sizing: border-box;
   width: min(var(--drawer-width), 100%);
-  background: var(--vellum);
+  background: var(--sheet);
+  /* One hairline where the panel meets the paper, and a breath of shade past it. */
+  box-shadow:
+    -1px 0 0 rgb(38 35 30 / 0.12),
+    -12px 0 28px rgb(38 35 30 / 0.06);
   animation: drawer-arrive 160ms ease-out both;
 }
 
@@ -976,6 +973,9 @@ button {
   }
 }
 
+/* The chat is a plain panel the height of the screen, not a card: the squared paper runs
+   straight up to its edge, with no band of bare page and no corners between them. */
+
 /* The board's chat, in its drawer. A column on the vellum: the person's messages on slips of
    white sheet with an ink edge, at the right, each with its receipt under it; the agent's
    answers set straight on the page at the left. The composer is one plate at the foot of the
@@ -983,10 +983,8 @@ button {
 
 .chat {
   position: absolute;
-  inset: 12px;
+  inset: 0;
   overflow: hidden;
-  border-radius: var(--card);
-  box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -997,7 +995,7 @@ button {
   touch-action: manipulation;
 }
 
-/* With nothing standing in it the head takes no room: the thread begins at the card's top,
+/* With nothing standing in it the head takes no room: the thread begins at the panel's top,
    its date beside the Chat button. */
 .chat__head:not(:has(*)) {
   padding: 0;
@@ -1592,7 +1590,7 @@ button {
 
 .chat__foot {
   flex: none;
-  /* The well sits 12px inside the card, so its round ends follow the card's corners. */
+  /* The well sits 12px inside the panel. */
   padding: 0 calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 12px)
     12px;
 }
