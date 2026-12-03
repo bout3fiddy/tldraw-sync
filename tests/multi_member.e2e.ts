@@ -122,20 +122,20 @@ test('a message that names an agent reaches that agent alone, at once, even whil
     try {
       await ipad.reload()
       await chat_open(ipad)
-      await expect(names).toHaveText(['@Agent', '@Second'])
+      await expect(names).toHaveText(['Agent', 'Second'])
 
       // Typed: the names narrow, Enter finishes the name, and the next Enter sends.
       await field.fill('@')
-      await expect(names).toHaveText(['@Agent', '@Second'])
+      await expect(names).toHaveText(['Agent', 'Second'])
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       const rows = [await names.nth(0).boundingBox(), await names.nth(1).boundingBox()]
       expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 2)
       await ipad.screenshot({ path: test.info().outputPath('list.png') })
       await field.fill('@se')
-      await expect(names).toHaveText(['@Second'])
+      await expect(names).toHaveText(['Second'])
       await field.press('Enter')
       await expect(field).toHaveValue('@Second ')
-      await expect(names.filter({ hasText: '@Second' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(names.filter({ hasText: 'Second' })).toHaveAttribute('aria-pressed', 'true')
       await ipad.screenshot({ path: test.info().outputPath('addressed.png') })
 
       // Each agent has its own colour, the same beside the field and over its answers.
@@ -159,7 +159,7 @@ test('a message that names an agent reaches that agent alone, at once, even whil
 
       // Chosen by its name: a press addresses the words already written.
       await field.fill('for the first agent')
-      await names.filter({ hasText: '@Agent' }).click()
+      await names.filter({ hasText: 'Agent' }).click()
       await expect(field).toHaveValue('@Agent for the first agent')
       await field.press('Enter')
       const first = ['for whoever is free', '@Agent for the first agent']

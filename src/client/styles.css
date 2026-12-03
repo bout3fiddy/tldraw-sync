@@ -344,9 +344,16 @@ button {
   content: '';
 }
 
+/* Focused, only the grip itself says so: a ring round the whole strip reads as a stray box. */
 .chat-edge:focus-visible {
-  outline: 2px solid var(--green);
-  outline-offset: -2px;
+  outline: 0;
+}
+
+.chat-edge:focus-visible::after {
+  left: 1px;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--green);
 }
 
 @keyframes drawer-arrive {
@@ -1102,16 +1109,26 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--agent);
-  font-size: 14px;
-  font-weight: 700;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.chat__agent-mark {
-  width: 10px;
-  height: 10px;
+/* An agent's creature, light on a disc of the agent's own colour. */
+.chat__disc {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   background: var(--agent);
+  color: #fffefb;
+}
+
+.chat__disc svg {
+  width: 16px;
+  height: 16px;
 }
 
 .chat__when {
@@ -1297,14 +1314,9 @@ button {
   background: var(--lead);
 }
 
-.chat__answer[data-work='taken'] .chat__agent-mark {
-  border: 1px solid var(--agent);
-  background: none;
-  box-sizing: border-box;
-}
-
-.chat__answer[data-work='ended'] .chat__agent-mark {
-  background: var(--ink);
+/* Taken but not yet begun, the disc waits pale; at work it breathes; answered, it is still. */
+.chat__answer[data-work='taken'] .chat__disc {
+  opacity: 0.5;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1312,7 +1324,7 @@ button {
   .chat__steps[data-live='true'] li:last-child span::after,
   .chat__heard[data-hearing='true']::after,
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
-  .chat__answer[data-work='working'] .chat__agent-mark {
+  .chat__answer[data-work='working'] .chat__disc {
     animation: chat-line-breathes 1.6s ease-in-out infinite;
   }
 }
@@ -1325,8 +1337,9 @@ button {
 
 .chat__foot {
   flex: none;
-  padding: 0 calc(env(safe-area-inset-right) + 24px)
-    calc(env(safe-area-inset-bottom) + 24px) 24px;
+  /* The well sits 12px inside the card, so its round ends follow the card's corners. */
+  padding: 0 calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 12px)
+    12px;
 }
 
 .chat__foot .chat__lane {
@@ -1359,15 +1372,15 @@ button {
   flex: none;
   align-items: center;
   gap: 7px;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 36px;
+  padding: 0 12px 0 5px;
   border: 1px solid var(--rule);
   border-radius: var(--round);
   background: var(--sheet);
   color: var(--ink);
-  font-weight: 700;
   font: inherit;
   font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
 }

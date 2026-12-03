@@ -4,6 +4,7 @@
 import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
+import { AgentDisc } from './agent_disc'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
 import { picture_among } from './picture_attach'
@@ -169,7 +170,8 @@ function Agents({ chat, composer, matches }: ChatProps & { matches: readonly str
           style={agent_tint(name, chat.agents)}
           onClick={() => choose(name)}
         >
-          <span className="chat__agent-mark" aria-hidden="true" />@{name}
+          <AgentDisc name={name} agents={chat.agents} />
+          {name}
         </button>
       ))}
     </div>

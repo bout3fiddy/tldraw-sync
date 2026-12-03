@@ -11,6 +11,7 @@
 import { Wave } from './chat_voice'
 import { voice_length } from '../shared/chat_voice'
 import { agent_tint } from './agent_color'
+import { AgentDisc } from './agent_disc'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
@@ -294,7 +295,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
     >
       <p className="chat__from">
         <span className="chat__who">
-          <span className="chat__agent-mark" aria-hidden="true" />
+          <AgentDisc name={answer.author} agents={agents} />
           {answer.author ?? 'Agent'}
         </span>
         {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}

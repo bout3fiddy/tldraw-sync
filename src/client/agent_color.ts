@@ -8,9 +8,13 @@ import type { CSSProperties } from 'react'
 // Ochre, plum, woad, then three more. The first is the board's own.
 export const agent_colors = ['#946a1e', '#6e3f5c', '#3f5a80', '#2f6f6a', '#9a4a2a', '#5a5f2a']
 
+// An agent's place among the board's agents; the first place for one not on the board.
+export function agent_place(name: string | undefined, agents: readonly string[]): number {
+  return Math.max(name === undefined ? -1 : agents.indexOf(name), 0)
+}
+
 export function agent_color(name: string | undefined, agents: readonly string[]): string {
-  const place = name === undefined ? -1 : agents.indexOf(name)
-  return agent_colors[Math.max(place, 0) % agent_colors.length]!
+  return agent_colors[agent_place(name, agents) % agent_colors.length]!
 }
 
 // Sets the agent colour for everything drawn inside one element.
