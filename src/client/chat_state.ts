@@ -305,19 +305,36 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
-  const attach = (fields: Pick<Draft, 'selection' | 'preview' | 'crop' | 'voice'>) => {
+  const attach = (fields: Pick<Draft, 'selection' | 'preview' | 'crop'>) => {
     if (locked.current || !initial.readable || draft.current.pending) return
 
-    const { selection, preview, crop, voice } = fields
-    keep({ ...draft.current, selection, preview, crop, voice })
+    keep(draft_attached(draft.current, fields))
+    refusal_set(null)
+  }
+  const voice_set = (voice: Draft['voice']) => {
+    if (locked.current || !initial.readable || draft.current.pending) return
+
+    keep(draft_voiced(draft.current, voice))
     refusal_set(null)
   }
   const aside = (text: string, selection: Selection, begun: (request_id: string) => void) =>
     initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
-  const acts = { send, retry, change, attach, aside, returned_set }
+  const acts = { send, retry, change, attach, voice_set, aside, returned_set }
   return { ...shown, readable, stored, busy, refusal, locals, returned, ...acts }
+}
+
+// A recording stays beside a picture. Shapes go without one, as a request must.
+function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview' | 'crop'>) {
+  const { selection, preview, crop } = fields
+  return { ...draft, selection, preview, crop, voice: selection ? undefined : draft.voice }
+}
+
+function draft_voiced(draft: Draft, voice: Draft['voice']): Draft {
+  const selection = voice ? undefined : draft.selection
+  const preview = voice && !draft.crop ? undefined : draft.preview
+  return { ...draft, selection, preview, voice }
 }
 
 // What this device holds that the board's chat may not show yet. A confirmed request is shown

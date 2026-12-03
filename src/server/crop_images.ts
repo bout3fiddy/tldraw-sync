@@ -104,7 +104,12 @@ export function voice_decode(value: unknown, session: string) {
   return { ref, png: value.audio }
 }
 
+// Kept bytes are keyed by their request. A recording with a picture beside it keeps the
+// recording under the request's id and the picture under this second key.
 export type CropImages = ReadonlyMap<string, string>
+export const picture_beside_key = (id: string) => `${id}:picture`
+export const crop_key = (event: Pick<BoardEvent, 'id' | 'voice'>) =>
+  event.voice ? picture_beside_key(event.id) : event.id
 
 // Three pictures at their largest may wait for an agent at once. The journal's ceiling
 // (`event_journal_bytes_max`) keeps 6 MiB for all notes, records and ACKs beside them.
@@ -125,6 +130,7 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
     if (event_state_terminal(state)) continue
 
     const kept = (saved as Record<string, unknown>)[id]
+    const key = crop_key({ id, voice })
 
     if (voice) {
       const { session, type, seconds } = voice
@@ -138,7 +144,7 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
 
     if (!crop) continue
 
-    const png = kept
+    const png = (saved as Record<string, unknown>)[key]
 
     if (typeof png !== 'string' || (total += png.length) > crop_log_max) {
       throw new StorageError('Missing or damaged crop image.')
@@ -153,13 +159,13 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
       throw new StorageError('Missing or damaged crop image.')
     }
 
-    images.set(id, read.png)
+    images.set(key, read.png)
   }
 
   if (images.size !== Object.keys(saved).length || crop_log_size(images) > crop_log_max) {
     throw new StorageError('Unexpected crop data in journal.')
   }
 
-  assert(images.size <= events.length, 'only an event owns pixels')
+  assert(images.size <= events.length * 2, 'only an event owns pixels')
   return images
 }

@@ -288,3 +288,37 @@ test('a crop as WebKit encodes it is accepted once only its pixels are sent', ()
   expect(png_pixels_only(webkit.subarray(0, webkit.length - 5))).toBeNull()
   expect(png_pixels_only(Buffer.concat([webkit, chunk('IDAT', Buffer.alloc(1))]))).toBeNull()
 })
+
+// A recording with the picture it is about: one request, both served to its agent, both kept
+// across a restart, both gone when it is answered. A bad picture refuses the whole request.
+test('a recording carries one picture beside it, as one request', async () => {
+  const { session, body, visit, events, disk } = setup()
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 1)])
+  const voice = { session, type: 'audio/webm', seconds: 2.5, audio: audio.toString('base64') }
+  const both = { ...body, voice, text: 'this corner' }
+  const torn = { ...both, crop: { ...body.crop, png: body.crop.png.slice(0, -8) } }
+  expect((await visit('event/voice', torn)).status).toBe(400)
+  expect((await visit('event/crop', both)).status).toBe(400)
+  expect(disk.read('events.state')).toBeNull()
+
+  const sent = await (await visit('event/voice', both)).json()
+  expect(sent.voice).toMatchObject({ session, seconds: 2.5, bytes: 68 })
+  expect(sent.crop).toMatchObject({ session, width: 2, height: 2 })
+  expect(sent.text).toBe('this corner')
+  expect(sent.sketch_hash).toBe(sent.voice.sha256.slice(0, 16))
+  expect(await (await visit('event/voice', both)).json()).toEqual(sent)
+  events.stream_next(new Set())
+  const picture = await visit(`crop?event=${sent.id}`)
+  expect(Buffer.from(await picture.arrayBuffer()).toString('base64')).toBe(body.crop.png)
+  const said = await visit(`voice?event=${sent.id}`)
+  expect(Buffer.from(await said.arrayBuffer())).toEqual(audio)
+
+  const restored = BoardEvents.open(disk)
+  expect(restored.crop_image(sent.id)?.bytes.toString('base64')).toBe(body.crop.png)
+  expect(restored.voice_audio(sent.id)?.bytes).toEqual(audio)
+  restored.ack(sent.id, 'received')
+  restored.ack(sent.id, 'updated', 'Seen and heard.')
+  const kept = Buffer.from(disk.read('events.state')!)
+  expect(kept.includes(body.crop.png) || kept.includes(voice.audio)).toBe(false)
+  expect(BoardEvents.open(disk).crop_image(sent.id)).toBeNull()
+})

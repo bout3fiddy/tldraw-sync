@@ -170,9 +170,9 @@ export class Board {
     const snapshot = { ...saved, documents }
 
     for (const event of events.chat().events) {
-      const attachment = event.selection ?? event.crop ?? event.voice
+      const carried = [event.selection, event.crop, event.voice]
 
-      if (attachment && attachment.session !== session) {
+      if (carried.some((attachment) => attachment && attachment.session !== session)) {
         throw new StorageError('Selected chat attachments belong to a different board.')
       }
     }
@@ -394,13 +394,20 @@ export class Board {
     return { kind: 'stale', reason: 'stage_slow' }
   }
 
-  queue_event(hash: string | null, request: EventRequest = {}, png?: string, shared = false) {
+  queue_event(
+    hash: string | null,
+    request: EventRequest = {},
+    png?: string,
+    shared = false,
+    picture?: string,
+  ) {
     assert(!this.closed, 'an evicted board cannot queue chat')
     const sketch = request.include_sketch !== false
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
     const selection = request.selection
     assert(!selection || !sketch, 'a scoped attachment never authorizes a whole sketch')
-    const carried = request.crop ?? request.voice
+    // A recording names its request, with or without a picture beside it.
+    const carried = request.voice ?? request.crop
     const named = carried?.sha256.slice(0, 16) ?? selection?.hash ??
       hash ?? this.document_state().hash
     const replay = this.events.replay('sketch_notify', named, request)
@@ -427,6 +434,7 @@ export class Board {
     const context = {
       shared,
       png,
+      picture,
       revision_sent: this.native.revision,
       shapes_count: current?.shapes_count,
       selected_shapes,

@@ -5,11 +5,11 @@ import { useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } fro
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
-import { use_voice, VoiceButton, VoiceStrip, VoiceTake, type Voice } from './chat_voice'
+import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
 import { picture_among } from './picture_attach'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
-import { icon_send } from './icons'
+import { icon_close_small, icon_send } from './icons'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -47,6 +47,9 @@ export function ChatComposer(props: ChatProps) {
 
     event.preventDefault()
 
+    // A recording still open is ended and goes with the words.
+    if (voice.open && !voice.blocked) return voice.send()
+
     if (ready) composer.send()
   }
 
@@ -67,18 +70,13 @@ export function ChatComposer(props: ChatProps) {
           onKeyDown={(event) => event.stopPropagation()}
           {...drop.events}
         >
+          <PictureRow {...props} />
           <VoiceTake voice={voice} />
-          {voice.phase === 'recording' ? (
-            <div className="chat__plate" data-recording="true">
-              <VoiceStrip voice={voice} />
-            </div>
-          ) : (
-            <div className="chat__plate">
-              <ChatAttachment {...props} attachment={attachment} />
-              <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
-              <Last {...props} voice={voice} ready={ready} />
-            </div>
-          )}
+          <div className="chat__plate">
+            <ChatAttachment {...props} attachment={attachment} />
+            <Field {...props} captioned={!!caption} onPaste={drop.paste} onKeyDown={send_key} />
+            <Last {...props} voice={voice} ready={ready} />
+          </div>
         </div>
         {caption && (
           <p id={caption_id} className="chat__caption" role="status">
@@ -90,25 +88,54 @@ export function ChatComposer(props: ChatProps) {
   )
 }
 
-// The control after the field: Send, or the microphone while there is nothing to send.
+// The controls after the field. The microphone is there while a recording is open, and
+// while one could be started: beside a picture, never beside typed words, shapes or a
+// recording already held, where the narrow field keeps its room. Send is there once there is
+// something to go, and takes an open recording with everything else.
 function Last({ composer, voice, ready }: ChatProps & { voice: Voice; ready: boolean }) {
-  const held = !!composer.crop || !!composer.selection || !!voice.held || !!composer.pending
-  const content = composer.text.trim() !== '' || held || composer.busy
-
-  if (voice.ability !== 'none' && (voice.phase !== 'idle' || !content)) {
-    return <VoiceButton voice={voice} />
-  }
-
+  const words = composer.text.trim() !== ''
+  const held = !!composer.selection || !!voice.held || !!composer.pending || composer.busy
+  const speakable = voice.ability !== 'none' && (voice.open || (!words && !held))
+  const content = words || held || !!composer.crop || voice.open
   return (
-    <button
-      type="button"
-      className="chat__send"
-      aria-label="Send"
-      disabled={!ready}
-      onClick={composer.send}
-    >
-      <span className="chat__send-plate">{icon_send}</span>
-    </button>
+    <>
+      {speakable && <VoiceButton voice={voice} />}
+      {(content || !speakable) && (
+        <button
+          type="button"
+          className="chat__send"
+          aria-label={voice.open ? 'Send recording' : 'Send'}
+          disabled={voice.open ? voice.blocked : !ready}
+          onClick={voice.open ? voice.send : composer.send}
+        >
+          <span className="chat__send-plate">{icon_send}</span>
+        </button>
+      )}
+    </>
+  )
+}
+
+// The picture held for this message, in its own row: seen whole, and let go from there.
+function PictureRow({ composer }: ChatProps) {
+  const crop = composer.crop ?? composer.pending?.crop
+
+  if (!crop) return null
+
+  const label = `Picture · ${crop.width} × ${crop.height}`
+  return (
+    <div className="chat__take chat__take--picture" role="group" aria-label={label}>
+      <img src={`data:image/png;base64,${crop.png}`} alt="" />
+      <span className="chat__take-label">{label}</span>
+      <button
+        type="button"
+        className="chat__voice chat__voice--quiet"
+        aria-label="Remove picture"
+        disabled={composer.busy || !!composer.pending}
+        onClick={() => composer.attach({})}
+      >
+        {icon_close_small}
+      </button>
+    </div>
   )
 }
 

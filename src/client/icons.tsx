@@ -11,6 +11,7 @@ import { DotsThreeVertical } from '@phosphor-icons/react/dist/csr/DotsThreeVerti
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
 import { Microphone } from '@phosphor-icons/react/dist/csr/Microphone'
+import { Pause } from '@phosphor-icons/react/dist/csr/Pause'
 import { Play } from '@phosphor-icons/react/dist/csr/Play'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { Stop } from '@phosphor-icons/react/dist/csr/Stop'
@@ -84,6 +85,7 @@ export const icon_plus = glyph(Plus, 20)
 export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)
 export const icon_stop = glyph(Stop, 18)
+export const icon_pause = glyph(Pause, 18)
 export const icon_close = glyph(X)
 export const icon_close_small = glyph(X, 20)
 export const icon_pin = glyph(PushPin)

@@ -1,6 +1,7 @@
 // A voice message: recorded where the page may use the microphone, sent as it was recorded,
 // and saved by the agent the request reaches, who answers in text. The browser is given a
-// make-believe microphone; nothing here transcribes.
+// make-believe microphone; nothing here transcribes. A recording may be paused and gone on
+// with, and a picture attached while speaking goes with it as one message.
 
 import { expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
@@ -15,6 +16,7 @@ import {
   read_event,
   send_button,
 } from './whiteboard_board'
+import { screen_quarters } from './picture_file'
 
 test.use({ trace: 'off', permissions: ['microphone'] })
 
@@ -22,61 +24,94 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
   await board_linked(browser, async ({ root, cli, file, ipad }) => {
     await chat_open(ipad)
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
+    const pause = ipad.getByRole('button', { name: 'Pause recording' })
+    const go_on = ipad.getByRole('button', { name: 'Continue recording' })
     const status = ipad.locator('.chat__caption')
     await expect(record).toBeVisible()
+    await expect(send_button(ipad)).toHaveCount(0)
     await record.click()
-    const stop = ipad.getByRole('button', { name: 'Stop recording' })
-    await expect(stop).toBeVisible()
+    await expect(pause).toBeVisible()
 
-    // The field gives way to a strip that moves with the voice, and a count of the time.
+    // A row opens above the field and moves with the voice; the field and Send stay.
     await expect(ipad.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
-    await expect(field(ipad)).toHaveCount(0)
+    await expect(field(ipad)).toBeVisible()
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
-    await ipad.screenshot({ path: test.info().outputPath('recording.png') })
 
     // Discarded, nothing is kept and the composer is as it was.
     await ipad.getByRole('button', { name: 'Discard recording' }).click()
-    await expect(field(ipad)).toBeVisible()
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
+    await expect(status).toHaveCount(0)
     await record.click()
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
+
+    // A screenshot is pasted while speaking: it takes its own row and the recording goes on.
+    await field(ipad).evaluate((element, base64) => {
+      const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([data], 'Screenshot.png', { type: 'image/png' }))
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+    }, screen_quarters(400, 300).toString('base64'))
+    const picture = ipad.getByRole('group', { name: 'Picture · 400 × 300' })
+    await expect(picture).toBeVisible()
+    await expect(pause).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('recording.png') })
+
+    // Paused, the time and the wave stand still; gone on with, it is the same recording.
     await ipad.waitForTimeout(1200)
-    await stop.click()
-
-    // Held in its own row, drawn whole, until it is sent or let go; nothing joins it.
-    const held = ipad.getByRole('group', { name: /^Voice message 0:0[1-9]$/ })
-    await expect(held.locator('.chat__wave i')).not.toHaveCount(0)
-    await expect(held.locator('.chat__wave i[data-quiet="false"]')).not.toHaveCount(0)
-    await expect(send_button(ipad)).toBeEnabled()
-    await expect(ipad.getByRole('button', { name: 'Add attachment' })).toBeDisabled()
-    await ipad.screenshot({ path: test.info().outputPath('held.png') })
-    await ipad.getByRole('button', { name: /^Remove voice message 0:0[1-9]$/ }).click()
-    await expect(held).toHaveCount(0)
-    await expect(status).toHaveCount(0)
-    await expect(send_button(ipad)).toHaveCount(0)
-
-    // With words written the place is Send's; the microphone is back when they are gone.
-    await field(ipad).fill('words')
-    await expect(record).toHaveCount(0)
-    await expect(send_button(ipad)).toBeEnabled()
-    await field(ipad).fill('')
-    await record.click()
-    await ipad.waitForTimeout(1500)
-    await stop.click()
-    await expect(held).toBeVisible()
+    await pause.click()
+    const paused = ipad.getByRole('timer', { name: /^Recording paused at 0:0[1-9]$/ })
+    await expect(paused).toHaveText(/^Paused · 0:0[1-9]$/)
+    const bars = ipad.locator('.chat__wave[data-live="true"] i')
+    const stood = await paused.textContent()
+    const drawn = await loud.count()
     await field(ipad).fill('and one typed line')
-    await send_button(ipad).click()
-    await expect(mine(ipad, /Voice 0:0[1-9]/)).toContainText('and one typed line')
-    await expect(mine(ipad, /Voice/).locator('.chat__wave i')).not.toHaveCount(0)
+    await ipad.waitForTimeout(1500)
+    expect(await paused.textContent()).toBe(stood)
+    expect(await loud.count()).toBe(drawn)
+    await expect(bars).not.toHaveCount(0)
+    await ipad.screenshot({ path: test.info().outputPath('paused.png') })
+    await go_on.click()
+    await expect(pause).toBeVisible()
+    await expect(ipad.locator('.chat__wave[data-live="true"] b')).toHaveCount(1)
+    await ipad.waitForTimeout(1200)
+    await ipad.screenshot({ path: test.info().outputPath('continued.png') })
+
+    // Each row lets only itself go: the picture leaves, the recording stays, and it is put back.
+    await ipad.getByRole('button', { name: 'Remove picture' }).click()
+    await expect(picture).toHaveCount(0)
+    await expect(pause).toBeVisible()
+    await field(ipad).evaluate((element, base64) => {
+      const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([data], 'Screenshot.png', { type: 'image/png' }))
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+    }, screen_quarters(400, 300).toString('base64'))
+    await expect(picture).toBeVisible()
+
+    // Send takes the picture, the recording and the words as one message.
+    await ipad.getByRole('button', { name: 'Send recording' }).click()
+    const sent = mine(ipad, /Voice 0:0[2-9]/)
+    await expect(sent).toContainText('and one typed line')
+    await expect(sent).toContainText('Picture')
+    await expect(sent.locator('.chat__wave i')).not.toHaveCount(0)
+    await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
 
     // The agent is told a recording came, saves exactly those bytes, and answers in text.
     const event = await read_event(root, file)
     expect(event.text).toBe('and one typed line')
+    expect(event.crop).toMatchObject({ width: 400, height: 300 })
+    const shown = path.join(root, 'shown.png')
+    const fetched = cli('whiteboard-crop', '--binding', file, '--event', event.id, '--out', shown)
+    expect(fetched.code).toBe('crop_saved')
+    expect(createHash('sha256').update(fs.readFileSync(shown)).digest('hex')).toBe(
+      event.crop.sha256,
+    )
     expect(event.voice.type).toBe('audio/webm')
-    expect(event.voice.seconds).toBeGreaterThan(1)
+    expect(event.voice.seconds).toBeGreaterThan(2)
+    expect(event.voice.seconds).toBeLessThan(6)
     expect(event.voice.peaks.length).toBeGreaterThan(8)
     const saved = path.join(root, 'said.webm')
     const bound = ['--binding', file, '--event', event.id]
@@ -101,7 +136,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await ipad.screenshot({ path: test.info().outputPath('recording-send.png') })
     await ipad.getByRole('button', { name: 'Send recording' }).click()
     await expect(mine(ipad, /Voice 0:0[1-9]/)).toHaveCount(2)
-    await expect(held).toHaveCount(0)
+    await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
     const quick = await read_event(root, file)
     expect(quick.id).not.toBe(event.id)
@@ -146,6 +181,6 @@ test('where the page may not use the microphone, the button says what would let 
     await chat_open(ipad)
     await ipad.getByRole('button', { name: 'Record a voice message' }).click()
     await expect(ipad.locator('.chat__caption')).toHaveText(/^Voice needs a secure link/)
-    await expect(ipad.getByRole('button', { name: 'Stop recording' })).toHaveCount(0)
+    await expect(ipad.getByRole('button', { name: 'Pause recording' })).toHaveCount(0)
   })
 })

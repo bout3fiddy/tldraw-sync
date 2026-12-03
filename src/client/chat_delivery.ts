@@ -278,10 +278,7 @@ function send_valid(value: Partial<Send>): value is Send {
     (value.crop === undefined ||
       (!sketch && !value.selection && crop_draft_valid(value.crop, value.crop?.session))) &&
     (value.voice === undefined ||
-      (!sketch &&
-        !value.selection &&
-        !value.crop &&
-        voice_draft_valid(value.voice, value.voice?.session))) &&
+      (!sketch && !value.selection && voice_draft_valid(value.voice, value.voice?.session))) &&
     (sketch
       ? typeof value.sketch_hash === 'string' && document_hash_pattern.test(value.sketch_hash)
       : value.sketch_hash === undefined &&

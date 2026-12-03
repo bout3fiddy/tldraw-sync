@@ -123,12 +123,14 @@ export const delivery_text = (event: BoardEvent) =>
     : event.text
 
 // Words alone need words. A request with a recording, a picture, a selection or a legacy
-// sketch may have none; a recording or a picture goes alone.
+// sketch may have none. A recording or a picture goes without a sketch or a selection, and
+// a recording may have one picture beside it: what the person is talking about.
 export function event_request_complete(request: EventRequest): boolean {
   const alone = !request.selection && request.include_sketch === false
 
   if (request.voice !== undefined) {
-    return voice_ref_valid(request.voice) && request.crop === undefined && alone
+    const pictured = request.crop === undefined || crop_ref_valid(request.crop)
+    return voice_ref_valid(request.voice) && pictured && alone
   }
 
   if (request.crop !== undefined) return crop_ref_valid(request.crop) && alone

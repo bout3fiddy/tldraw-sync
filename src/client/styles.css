@@ -1401,7 +1401,7 @@ button {
   cursor: default;
 }
 
-.chat__voice[aria-pressed='true'] svg {
+.chat__voice[data-open='true'] svg {
   box-sizing: content-box;
   padding: 7px;
   border: 1px solid var(--ink);
@@ -1413,11 +1413,6 @@ button {
   color: var(--lead);
 }
 
-/* While recording the plate keeps the height of its controls and the strip takes the field's
-   place. */
-.chat__plate[data-recording='true'] {
-  align-items: center;
-}
 
 /* A recording drawn as bars of ink, square-cut, each as tall as that moment was loud. */
 .chat__wave {
@@ -1441,10 +1436,36 @@ button {
   background: var(--ink-quiet);
 }
 
-/* Newest at the right edge; older sound leaves at the left. */
+/* Newest at the right edge; older sound leaves at the left. A short rule stands where the
+   person paused, and the line at the end stands where sound is about to be. */
 .chat__wave[data-live='true'] {
   justify-content: flex-end;
   gap: 2px;
+}
+
+.chat__wave b {
+  flex: none;
+  width: 8px;
+  height: 1px;
+  background: var(--lead);
+}
+
+.chat__wave em {
+  flex: none;
+  width: 2px;
+  height: 20px;
+  margin-left: 2px;
+  background: var(--ink);
+}
+
+.chat__take[data-paused='true'] .chat__voice-time {
+  color: var(--lead);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__wave em {
+    animation: chat-line-breathes 1.6s ease-in-out infinite;
+  }
 }
 
 .chat__voice-time {
@@ -1461,6 +1482,29 @@ button {
   align-items: center;
   padding: 4px 4px 4px 12px;
   border-bottom: 1px solid var(--rule);
+}
+
+/* The picture held for the message, above what is said about it. */
+.chat__take--picture {
+  gap: 12px;
+}
+
+.chat__take--picture img {
+  flex: none;
+  width: 48px;
+  height: 32px;
+  border: 1px solid var(--rule);
+  object-fit: cover;
+}
+
+.chat__take-label {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: 400 14px / 20px var(--type);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* In the thread the strip is the same one, smaller, beside its length. */

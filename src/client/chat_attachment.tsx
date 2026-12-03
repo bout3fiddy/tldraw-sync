@@ -104,13 +104,9 @@ function use_picture(
 ) {
   const file = useRef<HTMLInputElement>(null)
   const [preparing, prepare] = useState(false)
-  // A recording goes alone: while one is held, nothing else is attached beside it.
+  // A picture may be attached while a recording is made or held: they go as one message.
   const blocked =
-    !composer.readable ||
-    composer.busy ||
-    !!composer.pending ||
-    !!composer.voice ||
-    !composer_props.linked
+    !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
   const chosen = async (picked: File | null) => {
     if (picked === null || blocked || preparing) return
 

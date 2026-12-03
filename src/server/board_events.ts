@@ -25,7 +25,14 @@ import { agent_message_valid, agent_messages_max, type AgentMessage } from '../s
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
 
-import { crop_images_read, crop_log_size, crop_log_max, type CropImages } from './crop_images'
+import {
+  crop_images_read,
+  crop_key,
+  crop_log_size,
+  crop_log_max,
+  picture_beside_key,
+  type CropImages,
+} from './crop_images'
 
 import { initial_member, member_valid, type BoardMember } from '../shared/board_member'
 
@@ -77,6 +84,7 @@ const terminal = event_state_terminal
 export type EventContext = {
   shared?: boolean
   png?: string
+  picture?: string
   revision_sent: number
   shapes_count?: number
   selected_shapes?: BoardEvent['selected_shapes']
@@ -239,7 +247,7 @@ export class BoardEvents {
 
     assert(lane(event) === member, 'only the claim holder can read attachment bytes')
 
-    const png = this.images.get(id)
+    const png = this.images.get(crop_key(event))
     assert(png !== undefined, 'every outstanding crop has verified bytes')
     const bytes = Buffer.from(png, 'base64')
     assert(bytes.length === event.crop.bytes, 'serve exactly the committed crop')
@@ -366,7 +374,9 @@ export class BoardEvents {
     this.events = next
     const images = new Map(this.images)
 
-    for (const event of next) if (event.interrupted) images.delete(event.id)
+    for (const event of next) {
+      if (event.interrupted) for (const key of image_keys(event.id)) images.delete(key)
+    }
 
     this.images = images
     this.counts = { ...this.counts, changes_count: cut.change + 1 }
@@ -594,9 +604,16 @@ export class BoardEvents {
     if (event.crop || event.voice) {
       assert(typeof context?.png === 'string', 'a new image reference must be backed by pixels')
 
-      if (crop_log_size(images) + context.png.length > crop_log_max) return 'crop_full'
+      // Beside a recording, `png` is the recording and `picture` the picture.
+      const beside = event.voice && event.crop ? context.picture : undefined
+      assert(!(event.voice && event.crop) || typeof beside === 'string', 'both were sent')
+      const added = context.png.length + (beside?.length ?? 0)
+
+      if (crop_log_size(images) + added > crop_log_max) return 'crop_full'
 
       images.set(id, context.png)
+
+      if (beside !== undefined) images.set(picture_beside_key(id), beside)
     }
 
     this.commit([...events, event], watermark, this.counts.answers_count, this.log, images)
@@ -697,7 +714,9 @@ export class BoardEvents {
     assert(changes_count < count_max, 'the change counter stays exact')
     const crops = new Map(images)
 
-    for (const event of next) if (terminal(event.state)) crops.delete(event.id)
+    for (const event of next) {
+      if (terminal(event.state)) for (const key of image_keys(event.id)) crops.delete(key)
+    }
 
     const payload = new TextEncoder().encode(
       JSON.stringify({
@@ -949,7 +968,9 @@ function event_valid(value: unknown): value is BoardEvent {
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&
     (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&
     event_request_complete(e) &&
-    (!e.crop || (e.kind === 'sketch_notify' && e.sketch_hash === e.crop.sha256.slice(0, 16))) &&
+    (!e.crop ||
+      (e.kind === 'sketch_notify' &&
+        (e.voice !== undefined || e.sketch_hash === e.crop.sha256.slice(0, 16)))) &&
     (!e.voice || (e.kind === 'sketch_notify' && e.sketch_hash === e.voice.sha256.slice(0, 16))) &&
     selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch) &&
     (e.request_id === undefined ||
@@ -974,4 +995,12 @@ function event_valid(value: unknown): value is BoardEvent {
     (e.answered_at_ms === undefined || terminal(e.state)) &&
     (e.revision_answered === undefined || terminal(e.state))
   )
+}
+
+// Every key a request's kept bytes may be under.
+function image_keys(id: string): string[] {
+  assert(id.length > 0, 'a request is named')
+  const keys = [id, picture_beside_key(id)]
+  assert(new Set(keys).size === 2, 'the two keys never collide')
+  return keys
 }

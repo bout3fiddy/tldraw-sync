@@ -463,7 +463,9 @@ async function crop_submit_route(
   crop_uploading = true
 
   try {
-    const body = await body_read(request, crop_base64_max + request_size_bytes_max + 256)
+    // A recording may come with a picture beside it: room for both.
+    const carried_max = action === 'event/voice' ? 2 * crop_base64_max : crop_base64_max
+    const body = await body_read(request, carried_max + request_size_bytes_max + 512)
 
     if (!body.ok) return body.response
 
@@ -484,15 +486,19 @@ async function crop_submit_route(
     )
       return invalid()
 
-    if ((spoken ? crop : voice) !== undefined) return invalid()
+    if (!spoken && voice !== undefined) return invalid()
 
     const heard = spoken ? voice_decode(voice, session) : null
 
     if (spoken && !heard) return json_error(400, 'invalid_voice', 'Attach a bounded recording.')
 
-    const decoded = heard ? { voice: heard.ref, png: heard.png } : crop_decode(crop, session)
+    const shown = !spoken || crop !== undefined ? crop_decode(crop, session) : undefined
 
-    if (!decoded) return json_error(400, 'invalid_crop', 'Attach a valid bounded PNG crop.')
+    if (shown === null) return json_error(400, 'invalid_crop', 'Attach a valid bounded PNG crop.')
+
+    const decoded = heard
+      ? { voice: heard.ref, png: heard.png, ref: shown?.ref, picture: shown?.png }
+      : shown!
 
     const lookup = registry.board(session)
 
@@ -517,7 +523,7 @@ function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
   registry: BoardRegistry,
-  crop?: { ref?: CropRef; voice?: VoiceRef; png: string },
+  crop?: { ref?: CropRef; voice?: VoiceRef; png: string; picture?: string },
 ) {
   const session = board.session
   const hash = value?.sketch_hash
@@ -568,7 +574,8 @@ function event_submit(
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
-  const event = board.queue_event(sketch ? (hash as string) : null, fields_sent, crop?.png, shared)
+  const pinned = sketch ? (hash as string) : null
+  const event = board.queue_event(pinned, fields_sent, crop?.png, shared, crop?.picture)
 
   if (typeof event !== 'string' && event.unpolled) registry.requests_ready(session)
 

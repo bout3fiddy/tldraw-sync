@@ -1,7 +1,8 @@
 // Recording what the person says, with the browser's own recorder. A page may use the
 // microphone only where the browser calls it secure: on the Mac itself, or over https. The
 // recording is kept as the browser wrote it, bounded in length and in bytes, and leaves the
-// device only when the person sends it.
+// device only when the person sends it. It may be paused and gone on with: every part is the
+// one recording, and only the time spoken counts toward its length.
 
 import {
   voice_bits_per_second,
@@ -35,6 +36,16 @@ export type Recording = {
   // person speaks, for drawing; it is empty where the browser cannot measure.
   levels: readonly number[]
 
+  // Where in `levels` the person paused and went on.
+  pauses: readonly number[]
+
+  // How long has been said so far, not counting pauses.
+  seconds: () => number
+
+  // Holds the recording where it is, and goes on with it.
+  pause: () => void
+  resume: () => void
+
   // Ends the recording and gives what was said.
   finish: () => Promise<VoiceDraft>
 
@@ -45,7 +56,7 @@ export type Recording = {
 export const levels_per_second = 20
 
 // Listens beside the recorder to how loud the microphone is. Nothing here is kept but numbers.
-function meter(stream: MediaStream): { levels: number[]; stop: () => void } {
+function meter(stream: MediaStream, live: () => boolean) {
   const levels: number[] = []
   const Context =
     window.AudioContext ??
@@ -60,6 +71,8 @@ function meter(stream: MediaStream): { levels: number[]; stop: () => void } {
   void context.resume()
   const wave = new Uint8Array(analyser.fftSize)
   const timer = window.setInterval(() => {
+    if (!live()) return
+
     analyser.getByteTimeDomainData(wave)
     let peak = 0
 
@@ -87,6 +100,45 @@ async function microphone(): Promise<MediaStream> {
   }
 }
 
+// What was recorded, as the draft a message carries, or why it cannot be one.
+async function voice_draft(session: string, parts: Blob[], seconds: number, levels: number[]) {
+  const data = new Uint8Array(await new Blob(parts).arrayBuffer())
+  const type = voice_container(data)
+
+  if (type === null || data.length === 0) throw new VoiceError('Nothing was recorded. Try again.')
+
+  if (data.length > voice_bytes_max) {
+    throw new VoiceError('This recording is too long to send. Record a shorter one.')
+  }
+
+  const length = Math.min(Math.max(seconds, 0.1), voice_seconds_max)
+  const drawn = levels.length > 0 && { peaks: voice_peaks(levels) }
+  const draft = { session, type, seconds: length, audio: bytes_base64(data), ...drawn }
+
+  if (!voice_draft_valid(draft, session)) throw new VoiceError('Cannot send this recording.')
+
+  return draft as VoiceDraft
+}
+
+// Time spoken: it runs while the recording is live and stands still while it is paused.
+function spoken_clock() {
+  let spoken_ms = 0
+  let live_since_ms: number | null = performance.now()
+  const said_ms = () =>
+    spoken_ms + (live_since_ms === null ? 0 : performance.now() - live_since_ms)
+  return {
+    said_ms,
+    live: () => live_since_ms !== null,
+    hold() {
+      spoken_ms = said_ms()
+      live_since_ms = null
+    },
+    go() {
+      live_since_ms = performance.now()
+    },
+  }
+}
+
 // Starts recording. `full` is called when the recording has reached its length or size, for
 // its holder to finish it.
 export async function voice_record(session: string, full: () => void): Promise<Recording> {
@@ -98,16 +150,33 @@ export async function voice_record(session: string, full: () => void): Promise<R
   const options = { mimeType: format, audioBitsPerSecond: voice_bits_per_second }
   const recorder = new MediaRecorder(stream, options)
   const parts: Blob[] = []
-  const began_ms = performance.now()
-  const heard = meter(stream)
+  const pauses: number[] = []
   let bytes = 0
+  const clock = spoken_clock()
+  const heard = meter(stream, clock.live)
+  const said_ms = clock.said_ms
   const release = () => {
-    window.clearTimeout(limit)
+    window.clearInterval(limit)
     heard.stop()
 
     for (const track of stream.getTracks()) track.stop()
   }
-  const limit = window.setTimeout(full, voice_seconds_max * 1000)
+  const limit = window.setInterval(() => {
+    if (said_ms() >= voice_seconds_max * 1000) full()
+  }, 250)
+  const pause = () => {
+    if (!clock.live() || recorder.state !== 'recording') return
+
+    clock.hold()
+    recorder.pause()
+    pauses.push(heard.levels.length)
+  }
+  const resume = () => {
+    if (clock.live() || recorder.state !== 'paused') return
+
+    clock.go()
+    recorder.resume()
+  }
   recorder.ondataavailable = (event) => {
     parts.push(event.data)
     bytes += event.data.size
@@ -118,29 +187,14 @@ export async function voice_record(session: string, full: () => void): Promise<R
   recorder.start(1000)
 
   const finish = async (): Promise<VoiceDraft> => {
-    const seconds = Math.round((performance.now() - began_ms) / 100) / 10
+    const seconds = Math.round(said_ms() / 100) / 10
     const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
 
     if (recorder.state !== 'inactive') recorder.stop()
 
     await ended
     release()
-    const data = new Uint8Array(await new Blob(parts).arrayBuffer())
-    const type = voice_container(data)
-
-    if (type === null || data.length === 0) throw new VoiceError('Nothing was recorded. Try again.')
-
-    if (data.length > voice_bytes_max) {
-      throw new VoiceError('This recording is too long to send. Record a shorter one.')
-    }
-
-    const length = Math.min(Math.max(seconds, 0.1), voice_seconds_max)
-    const drawn = heard.levels.length > 0 && { peaks: voice_peaks(heard.levels) }
-    const draft = { session, type, seconds: length, audio: bytes_base64(data), ...drawn }
-
-    if (!voice_draft_valid(draft, session)) throw new VoiceError('Cannot send this recording.')
-
-    return draft
+    return voice_draft(session, parts, seconds, heard.levels)
   }
   const cancel = () => {
     recorder.ondataavailable = null
@@ -149,5 +203,6 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
     release()
   }
-  return { levels: heard.levels, finish, cancel }
+  const seconds = () => said_ms() / 1000
+  return { levels: heard.levels, pauses, seconds, pause, resume, finish, cancel }
 }
