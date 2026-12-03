@@ -22,6 +22,7 @@ import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
 import { canvas_pictures_install, picture_add, picture_choose } from './canvas_pictures'
 import { removal_repaint_install } from './removal_repaint'
+import { icon_offline } from './icons'
 import { PasteBox } from './paste_box'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
@@ -95,7 +96,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         }}
       />
       {!linked && !online && (
-        <Notice floating text="Lost the Mac. Keep drawing: strokes sync when it is back." />
+        <Notice floating icon={icon_offline} text={lost_text} />
       )}
     </main>
   )
@@ -193,6 +194,8 @@ function DrawChat({
     </>
   )
 }
+
+const lost_text = 'Lost the Mac. Keep drawing: strokes sync when it is back.'
 
 function fit(editor: Editor | null) {
   const box = editor?.getCurrentPageBounds()

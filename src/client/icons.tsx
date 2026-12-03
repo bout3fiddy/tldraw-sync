@@ -22,6 +22,7 @@ import { QrCode } from '@phosphor-icons/react/dist/csr/QrCode'
 import { Scribble } from '@phosphor-icons/react/dist/csr/Scribble'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
 import { X } from '@phosphor-icons/react/dist/csr/X'
+import { WifiSlash } from '@phosphor-icons/react/dist/csr/WifiSlash'
 import type { ReactNode } from 'react'
 
 const icon_size_px = 24
@@ -98,6 +99,7 @@ export const icon_actions = glyph(DotsThreeVertical)
 export const icon_delete = glyph(Trash, 20)
 export const icon_rename = glyph(PencilSimpleLine, 20)
 export const icon_pair = glyph(QrCode)
+export const icon_offline = glyph(WifiSlash, 20)
 export const icon_recenter = glyph(FrameCorners)
 
 // The chat's: adding the sketch, a sent sketch's place, sending again, opening the canvas.

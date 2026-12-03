@@ -332,7 +332,9 @@ function Choices({ canvas, count, label, error, select, crop, picture }: Choices
     <div className="attachment__menu" role="menu" aria-label="Attach">
       {canvas && (
         <button role="menuitem" disabled={!count} onClick={select}>
-          <Selection weight="regular" />
+          <span className="attachment__tile">
+            <Selection weight="regular" />
+          </span>
           <span>
             {count ? label : 'Select shapes'}
             <small>Editable, as drawn</small>
@@ -341,14 +343,18 @@ function Choices({ canvas, count, label, error, select, crop, picture }: Choices
       )}
       {canvas && (
         <button role="menuitem" onClick={crop}>
-          <Crop weight="regular" />
+          <span className="attachment__tile">
+            <Crop weight="regular" />
+          </span>
           <span>
             Crop an area<small>A picture of what you see</small>
           </span>
         </button>
       )}
       <button role="menuitem" onClick={picture}>
-        <Image weight="regular" />
+        <span className="attachment__tile">
+          <Image weight="regular" />
+        </span>
         <span>
           Add a picture<small>A screenshot or photo</small>
         </span>

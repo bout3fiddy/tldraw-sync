@@ -665,6 +665,27 @@ button {
   transform: translateX(-50%);
 }
 
+/* Led by an icon, the notice is a stone: the icon on a disc at its left, the words beside. */
+.notice--floating:has(.notice__icon) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 52px;
+  padding: 8px 20px 8px 8px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.notice__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.14);
+}
+
 /* The opt-in undo log (`#undo-log`): a field of lines to copy by hand, and one button. It sits
    in the bottom corner away from the tools, over the canvas. */
 .undo-log {

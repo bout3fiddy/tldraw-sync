@@ -74,15 +74,50 @@
   cursor: pointer;
 }
 
+/* The menu: rows of 60px, each led by its icon on a 40px tile. */
+.attachment__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--card);
+}
+
 .attachment__menu button {
   width: 100%;
-  min-height: 56px;
+  min-height: 60px;
+  padding: 0 10px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.attachment__tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--blotter);
+}
+
+.attachment__tile svg {
+  width: 22px;
+  height: 22px;
+}
+
+.attachment__menu button:enabled:is(:hover, :focus-visible, :active) .attachment__tile {
+  background: var(--sheet);
+  color: var(--green);
 }
 
 .attachment__menu small {
   display: block;
   color: var(--lead);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 400;
   line-height: 18px;
 }
 
