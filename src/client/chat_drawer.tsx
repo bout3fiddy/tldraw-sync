@@ -64,7 +64,9 @@ export function ChatButton({ open, unread, onToggle }: ButtonProps) {
         <span>Chat</span>
         {unread > 0 && (
           <>
-            <span className="chat-toggle__unread" data-testid="chat-unread" />
+            <span className="chat-toggle__unread" data-testid="chat-unread" aria-hidden="true">
+              {unread > 9 ? '9+' : unread}
+            </span>
             <span className="visually-hidden">
               , {unread} new {unread === 1 ? 'answer' : 'answers'}
             </span>

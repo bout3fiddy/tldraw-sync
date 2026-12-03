@@ -309,13 +309,23 @@ button {
   color: var(--sheet);
 }
 
-/* An answer not yet read on this device: a square of the agent's violet by Chat. */
+/* Answers not yet read on this device: their count on an evergreen stone by Chat. */
 .chat-toggle__unread {
+  display: grid;
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  margin: 0 -8px 0 -2px;
+  padding: 0 7px;
+  border-radius: 12px;
   background: var(--green);
+  color: #fffefb;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The chat, over the right of the canvas. */
@@ -343,7 +353,7 @@ button {
 .chat-edge::after {
   position: absolute;
   top: calc(50% - 18px);
-  left: 2px;
+  left: 4px;
   width: 3px;
   height: 36px;
   border-radius: 2px;
@@ -357,7 +367,7 @@ button {
 }
 
 .chat-edge:focus-visible::after {
-  left: 1px;
+  left: 3px;
   width: 5px;
   border-radius: 3px;
   background: var(--green);
@@ -952,7 +962,7 @@ button {
 
 .chat {
   position: absolute;
-  inset: 8px;
+  inset: 12px;
   overflow: hidden;
   border-radius: var(--card);
   box-shadow: var(--lift);
@@ -1760,6 +1770,12 @@ button {
   color: var(--lead);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Where a browser cuts the hint without the dots, its end fades out instead of stopping dead. */
+.chat__field:placeholder-shown {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
 .chat__field:disabled {

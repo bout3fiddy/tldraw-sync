@@ -59,7 +59,7 @@ test('a bound CLI send reaches the closed iPad chat exactly once without a reque
     expect(receipt.code).toBe('message_sent')
     expect(say(text)).toEqual(receipt)
     expect(say('Different')).toMatchObject({ status: 'failure', code: 'conflict' })
-    await expect(unread(ipad)).toBeVisible()
+    await expect(unread(ipad)).toHaveText('1')
     await chat_open(ipad)
     await expect(answers(ipad, text)).toBeVisible()
     await expect(ipad.locator('.chat__mine')).toHaveCount(0)
