@@ -28,9 +28,9 @@ import {
   room_view_create,
   type RoomView,
   type SceneRecord,
-} from './native_scene_ledger'
+} from './native_room_view'
 import { controls_project, controls_snapshot } from './native_view_edit'
-import { scene_request_parse, type SceneRequest } from './native_scene_plan'
+import { scene_request_parse, type SceneRequest } from './native_scene_request'
 import {
   revision_apply,
   revision_edit_plan,

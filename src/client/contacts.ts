@@ -236,8 +236,3 @@ export function contacts_listen(listener: ContactsListener): () => void {
     state = contacts_none
   }
 }
-
-// What is down right now.
-export function contacts_live(): readonly Contact[] {
-  return state.live
-}

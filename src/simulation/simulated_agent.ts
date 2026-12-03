@@ -7,7 +7,7 @@
 //   No way back    A request refused as too old to check is never written later.
 
 import type { NativeEdit, NativeOutcome, NativeSceneRead } from '../server/native_scene'
-import { scene_request_parse } from '../server/native_scene_plan'
+import { scene_request_parse } from '../server/native_scene_request'
 import { assert } from '../shared/assert'
 import type { Prng } from './prng'
 

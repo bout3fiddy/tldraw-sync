@@ -424,6 +424,7 @@ function key_read(file: string): Uint8Array | null {
       throw new StorageError('Incomplete whiteboard key.')
     }
 
+    assert(bytes.byteLength === 64, 'a whole key is 64 characters')
     return bytes
   } finally {
     fs.closeSync(fd)

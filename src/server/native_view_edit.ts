@@ -6,7 +6,7 @@ import { native_view_controls_bytes_max } from '../shared/constants'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key } from '../shared/native_views'
 import { scene_controls_write, type SceneControlJson } from '../shared/scene_controls'
-import { record_hash, record_hash_pattern, type SceneRecord } from './native_scene_ledger'
+import { record_hash, record_hash_pattern, type SceneRecord } from './native_room_view'
 import { native_controls_read } from './scene_control_reader'
 
 export type ControlsEdit = { controls: SceneControlJson[]; base_hash: string }

@@ -151,11 +151,6 @@ const aliases: ReadonlyMap<string, string> = new Map(
 
 for (const target of aliases.values()) assert(grammars.has(target), 'every alias has a grammar')
 
-// The grammar for a fence's language name, or none: then the code is all ink.
-export function code_grammar_known(language: string | null): boolean {
-  return language !== null && aliases.has(language.toLowerCase())
-}
-
 export function code_tokens(code: string, language: string | null): CodeToken[] {
   const name = language === null ? undefined : aliases.get(language.toLowerCase())
   const grammar = name === undefined ? undefined : grammars.get(name)

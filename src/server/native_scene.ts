@@ -42,9 +42,9 @@ import {
   revisions_retained_max,
 } from './native_edit_revision'
 import { record_valid } from './canvas_records'
-import { record_hash, room_view_create, type SceneRecord } from './native_scene_ledger'
+import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
 import { controls_project, controls_snapshot, type ControlsEdit } from './native_view_edit'
-import type { SceneRequest, SceneStore } from './native_scene_plan'
+import type { SceneRequest, SceneStore } from './native_scene_request'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export type NativeEdit = {
@@ -467,6 +467,7 @@ export function journal_read(disk: Disk): RevisionJournal | null {
 
   if (!journal.ok) throw new StorageError(`native.journal is damaged: ${journal.reason}`)
 
+  assert(journal.journal.entries.length <= revisions_retained_max, 'a read journal is bounded')
   return journal.journal
 }
 

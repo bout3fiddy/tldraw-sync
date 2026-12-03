@@ -20,7 +20,7 @@ import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
-import { scene_request_parse } from './native_scene_plan'
+import { scene_request_parse } from './native_scene_request'
 import type { NativeOutcome } from './native_scene'
 
 const edit_fields = [

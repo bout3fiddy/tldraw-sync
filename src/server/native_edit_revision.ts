@@ -13,7 +13,7 @@
 // is no longer exactly as the journal last left it (room clock and bytes), or when the result
 // would leave a child or binding added since pointing at nothing. Redo is a revert of a revert.
 //
-// Writes follow the ledger's write-ahead protocol: persist the intent with its full delta, apply
+// Writes follow a write-ahead protocol: persist the intent with its full delta, apply
 // it in one `updateStore` call guarded by every record the plan read, then persist the settled
 // journal. After a crash, `revision_settle(journal, view, 'observe')` resolves the pending
 // revision from the room alone, so no applied revision goes untracked while evidence remains.
@@ -42,13 +42,13 @@ import {
   room_view_create,
   type RoomView,
   type SceneRecord,
-} from './native_scene_ledger'
+} from './native_room_view'
 import {
   scene_operations_max,
   type SceneRequest,
   type SceneRoom,
   type SceneStore,
-} from './native_scene_plan'
+} from './native_scene_request'
 
 export type RevisionChange = {
   readonly id: string

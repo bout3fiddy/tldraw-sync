@@ -234,16 +234,3 @@ export function shape_points_count(record: Json): number {
   assert(Number.isSafeInteger(count) && count >= 0, 'a count is a whole number')
   return count
 }
-
-// How many of these records are shapes: what a revision reports as its size.
-export function canvas_shapes_count(records: readonly CanvasRecord[]): number {
-  assert(Array.isArray(records), 'a canvas is a list of records')
-  let count = 0
-
-  for (const record of records) {
-    if (record.typeName === 'shape') count += 1
-  }
-
-  assert(count <= records.length, 'shapes are some of the records')
-  return count
-}

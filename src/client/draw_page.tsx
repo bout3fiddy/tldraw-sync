@@ -24,7 +24,6 @@ import { canvas_pictures_install, picture_choose } from './canvas_pictures'
 import { removal_repaint_install } from './removal_repaint'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
-import { selection_navigation_install } from './selection_navigation'
 import { Surface } from './surface'
 import { view_render_expect, view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
@@ -235,7 +234,6 @@ function use_draw_mount(
       editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
       const revert = revert_request(session)
       const stop_contact = pencil_contact_install(editor)
-      const stop_navigation = selection_navigation_install(editor)
       const unbatch = view_render_install(editor, views)
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show, log)
@@ -250,7 +248,6 @@ function use_draw_mount(
         uninstall()
         unscope()
         unbatch()
-        stop_navigation()
         stop_contact()
         editor_set(null)
       }

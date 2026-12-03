@@ -47,7 +47,7 @@ import {
 import { BoardEvents, type HandoffCut } from './board_events'
 import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
 import { journal_read, journal_records, NativeScene } from './native_scene'
-import { room_view_create } from './native_scene_ledger'
+import { room_view_create } from './native_room_view'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 export { StorageError } from './storage'
