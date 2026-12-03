@@ -53,6 +53,10 @@ export type BoardEvent = {
 
   // What the person said in the recording, as the agent heard it. Kept with the request.
   heard?: string
+
+  // Each thing the agent said it was doing, in order, with when it said it. Kept with the
+  // request after it ends, so the work can be read back.
+  steps?: readonly WorkStep[]
   text?: string
   request_id?: string
   include_sketch?: boolean
@@ -104,6 +108,42 @@ export type Binding = { session: string; owner: string; token: string; generatio
 
 // The header a Mac stage sends, from this machine only, to be handed its board's chat key.
 export const header_board_stage = 'x-board-stage'
+
+// One status line an agent gave while working, and when the board was told.
+export type WorkStep = { readonly at_ms: number; readonly text: string }
+
+// A request keeps its newest steps: the oldest are let go first.
+export const work_steps_max = 50
+
+export function work_steps_valid(value: unknown): value is readonly WorkStep[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > work_steps_max) return false
+
+  return value.every(
+    (step: Partial<WorkStep> | null, index) =>
+      step !== null &&
+      typeof step === 'object' &&
+      Object.keys(step).length === 2 &&
+      Number.isSafeInteger(step.at_ms) &&
+      step.at_ms! >= (index === 0 ? 0 : (value[index - 1] as WorkStep).at_ms) &&
+      typeof step.text === 'string' &&
+      step.text.length > 0 &&
+      step.text.length <= message_length_max,
+  )
+}
+
+// The steps of a request once the agent has said one more thing it is doing.
+export function work_steps_added(
+  steps: readonly WorkStep[] | undefined,
+  text: string,
+  now_ms: number,
+): readonly WorkStep[] {
+  assert(text.length > 0 && text.length <= message_length_max, 'a step is a status line')
+  const last_ms = steps?.at(-1)?.at_ms ?? 0
+  const next = [...(steps ?? []), { at_ms: Math.max(now_ms, last_ms), text }]
+  const kept = next.slice(-work_steps_max)
+  assert(work_steps_valid(kept), 'kept steps are in order and bounded')
+  return kept
+}
 
 // Whether a message fits the state it is sent with: a status line, or an answer.
 export function event_message_valid(state: EventState, message: unknown): boolean {

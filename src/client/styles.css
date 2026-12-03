@@ -1110,6 +1110,87 @@ button {
   line-height: 1.6875rem;
 }
 
+/* The work line: the agent's line and, beside it, how many steps there have been. Touching
+   either opens the steps in its place. */
+.chat__work {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.chat__work .chat__status {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__work[data-quiet='true'] .chat__status::after {
+  animation: none;
+  background: var(--ink-quiet);
+}
+
+.chat__work-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 1.6875rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lead);
+  font: 400 14px / 20px var(--type);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__work-count--done {
+  margin-top: 4px;
+}
+
+.chat__quiet {
+  margin: 0;
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chat__steps {
+  cursor: pointer;
+}
+
+.chat__steps ol {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__steps li {
+  display: flex;
+  gap: 12px;
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.chat__steps time {
+  flex: none;
+  width: 44px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__steps[data-live='true'] li:last-child {
+  color: var(--ink);
+}
+
 .chat__heard {
   min-height: 22px;
   padding: 8px 14px 10px;
@@ -1120,6 +1201,7 @@ button {
 }
 
 .chat__status::after,
+.chat__steps[data-live='true'] li:last-child span::after,
 .chat__heard[data-hearing='true']::after,
 .chat__answer[data-writing='true'] .chat-text > :last-child::after {
   content: '';
@@ -1148,6 +1230,7 @@ button {
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__status::after,
+  .chat__steps[data-live='true'] li:last-child span::after,
   .chat__heard[data-hearing='true']::after,
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
   .chat__answer[data-work='working'] .chat__agent-mark {

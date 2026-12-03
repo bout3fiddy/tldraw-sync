@@ -1,0 +1,148 @@
+// The work line: what an agent says it is doing, under the request it is doing it for. One
+// line, replaced by the next. Touched, it opens in place into every step with its time, and
+// touched again it closes. When no step has come for a while the line stops and says for how
+// long, so quiet reads as quiet. Once the request is answered the steps fold to a count under
+// the answer, and still open. Every word here is the agent's own: the board adds only times.
+
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { assert } from '../shared/assert'
+import type { WorkStep } from '../shared/whiteboard'
+import { icon_fold } from './icons'
+
+// A step older than this, with none after it, is silence.
+export const work_quiet_ms = 2 * 60_000
+
+const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000))
+const counted = (steps: readonly WorkStep[]) =>
+  `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`
+
+// How long the agent has said nothing, in whole minutes, or null while it is still in step.
+export function work_silence(steps: readonly WorkStep[], now_ms: number): number | null {
+  const last = steps.at(-1)
+
+  if (last === undefined || now_ms - last.at_ms < work_quiet_ms) return null
+
+  assert(now_ms > last.at_ms, 'silence is time since the last step')
+  return minutes(now_ms - last.at_ms)
+}
+
+// The count a finished request's steps fold to: how many, and how long they took.
+export function work_summary(steps: readonly WorkStep[], ended_ms: number): string {
+  assert(steps.length > 0, 'a summary counts steps')
+  const took_ms = Math.max(0, ended_ms - steps[0]!.at_ms)
+  return `${counted(steps)} · ${took_ms < 60_000 ? 'under a minute' : `${minutes(took_ms)} min`}`
+}
+
+// The time now, told again every so often, while something on screen depends on it.
+function use_now(running: boolean): number {
+  const [now_ms, now_set] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+
+    now_set(Date.now())
+    const timer = window.setInterval(() => now_set(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [running])
+  return now_ms
+}
+
+type StepsProps = {
+  steps: readonly WorkStep[]
+  time_of: (ms: number) => string
+  live: boolean
+  close: () => void
+}
+
+// Every step with its time, newest last. The whole list is the control that closes it.
+function Steps({ steps, time_of, live, close }: StepsProps) {
+  const key = (event: KeyboardEvent<HTMLDivElement>) => {
+    event.stopPropagation()
+
+    if (event.key !== 'Enter' && event.key !== ' ') return
+
+    event.preventDefault()
+    close()
+  }
+  return (
+    <div
+      className="chat__steps"
+      role="button"
+      tabIndex={0}
+      aria-expanded="true"
+      aria-label={`Hide ${counted(steps)}`}
+      data-live={live}
+      onClick={close}
+      onKeyDown={key}
+    >
+      <ol>
+        {steps.map((step, index) => (
+          <li key={`${step.at_ms}:${index}`}>
+            <time>{time_of(step.at_ms)}</time>
+            <span>{step.text}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+type LineProps = {
+  steps: readonly WorkStep[]
+  time_of: (ms: number) => string
+  children: ReactNode
+}
+
+// While the agent works: its line with the count beside it, or the list when opened.
+export function WorkLine({ steps, time_of, children }: LineProps) {
+  const [open, open_set] = useState(false)
+  const now_ms = use_now(steps.length > 0)
+  const silent = work_silence(steps, now_ms)
+
+  if (steps.length === 0) return <>{children}</>
+
+  if (open) return <Steps steps={steps} time_of={time_of} live close={() => open_set(false)} />
+
+  return (
+    <>
+      <div className="chat__work" data-quiet={silent !== null} onClick={() => open_set(true)}>
+        {children}
+        <button
+          type="button"
+          className="chat__work-count"
+          aria-expanded="false"
+          aria-label={`Show ${counted(steps)}`}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {counted(steps)} {icon_fold}
+        </button>
+      </div>
+      {silent !== null && <p className="chat__quiet">No word for {silent} min</p>}
+    </>
+  )
+}
+
+type DoneProps = { steps: readonly WorkStep[]; ended_ms: number; time_of: (ms: number) => string }
+
+// Under an answer: how much work it took, opening into the steps.
+export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
+  const [open, open_set] = useState(false)
+
+  if (steps.length === 0) return null
+
+  if (open) {
+    return <Steps steps={steps} time_of={time_of} live={false} close={() => open_set(false)} />
+  }
+
+  return (
+    <button
+      type="button"
+      className="chat__work-count chat__work-count--done"
+      aria-expanded="false"
+      aria-label={`Show ${work_summary(steps, ended_ms)}`}
+      onClick={() => open_set(true)}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {work_summary(steps, ended_ms)} {icon_fold}
+    </button>
+  )
+}

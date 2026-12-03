@@ -6,7 +6,12 @@
 import { assert } from '../shared/assert'
 import { status_focus } from '../shared/agent_marks'
 import type { AgentMessage, ChatItem } from '../shared/board_chat'
-import { event_kind_retired, event_state_terminal, type EventState } from '../shared/whiteboard'
+import {
+  event_kind_retired,
+  event_state_terminal,
+  type EventState,
+  type WorkStep,
+} from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
 
 // What this device alone knows of a request: it is on its way, or nobody knows whether the
@@ -63,6 +68,9 @@ export type Answer = {
   readonly writing?: true
   readonly status?: string
   readonly at_work?: boolean
+
+  // What the agent said it was doing, in order: read while it works, and after.
+  readonly steps?: readonly WorkStep[]
 }
 
 export type Entry = Mine | Answer
@@ -184,6 +192,7 @@ function answer_of(item: ChatItem, read_seq: number | null): Answer | null {
     key: `${item.id}:answer`,
     ...(item.claim && { author: item.claim.label }),
     text: item.reply,
+    ...(item.steps && { steps: item.steps }),
     at_ms: item.answered_at_ms ?? item.created_at_ms,
     failed: item.state === 'failed',
     canvas_revision: item.canvas_revision,
@@ -205,6 +214,7 @@ function answer_begun(item: ChatItem): Answer {
     ...(item.claim && { author: item.claim.label }),
     text: item.draft ?? '',
     ...(status !== '' && { status }),
+    ...(item.steps && { steps: item.steps }),
     at_work: item.state === 'working',
     at_ms: item.created_at_ms,
     failed: false,

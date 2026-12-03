@@ -8,7 +8,13 @@ import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
 import { chat_waiters_max } from '../shared/constants'
-import { retired_message, whiteboard_protocol } from '../shared/whiteboard'
+import { chat_item } from '../shared/board_chat'
+import {
+  retired_message,
+  whiteboard_protocol,
+  work_steps_max,
+  work_steps_valid,
+} from '../shared/whiteboard'
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
@@ -265,6 +271,39 @@ test('a status line is short; the answer is the final acknowledgement and is kep
   expect((await ack('updated', 'Something else')).status).toBe(200)
   expect(board.events.latest()).toMatchObject({ message: answer, answer_seq: 1 })
   expect((await poll()).events).toEqual([])
+  registry.close()
+})
+
+// Each new status line is a step of the request: kept in order with its time, the newest
+// fifty, through the answer and a restart, and read by the page with the rest of the chat.
+test('what an agent says it is doing is kept as the steps of its request', async () => {
+  const { pad, host, poll, board, registry } = await linked()
+  const words = { kind: 'sketch_notify', request_id: request_id(7), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Fix the paste.' })).json()
+  const ack = (state: string, message?: string) => host('ack', { event: id, state, message })
+  await poll()
+  expect((await ack('received')).status).toBe(200)
+  expect(board.events.latest()?.steps).toBeUndefined()
+  expect((await ack('working', 'Reading the composer')).status).toBe(200)
+  expect((await ack('working', 'Reading the composer')).status).toBe(200)
+  expect((await ack('working')).status).toBe(200)
+  expect((await ack('working', 'Changing the recorder')).status).toBe(200)
+  const steps = board.events.latest()!.steps!
+  expect(steps.map((step) => step.text)).toEqual(['Reading the composer', 'Changing the recorder'])
+  expect(steps[1]!.at_ms).toBeGreaterThanOrEqual(steps[0]!.at_ms)
+  expect(chat_item(board.events.latest()!).steps).toEqual(steps)
+
+  for (let n = 0; n < work_steps_max; n++) await ack('working', `Step ${n}`)
+
+  const kept = board.events.latest()!.steps!
+  expect(kept).toHaveLength(work_steps_max)
+  expect([kept[0]!.text, kept.at(-1)!.text]).toEqual(['Step 0', `Step ${work_steps_max - 1}`])
+  expect((await ack('updated', 'Pasting no longer stops it.')).status).toBe(200)
+  expect(board.events.latest()).toMatchObject({ state: 'updated', steps: kept })
+  expect(chat_item(board.events.latest()!)).toMatchObject({ reply: 'Pasting no longer stops it.' })
+  expect(chat_item(board.events.latest()!).steps).toEqual(kept)
+  expect(work_steps_valid([{ at_ms: 2, text: 'b' }, { at_ms: 1, text: 'a' }])).toBe(false)
+  expect(work_steps_valid([{ at_ms: 1, text: '' }])).toBe(false)
   registry.close()
 })
 

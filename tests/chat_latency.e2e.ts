@@ -40,3 +40,48 @@ test('an agent’s receipt and answer reach both chats as they are given', async
     expect(Math.max(...waits)).toBeLessThan(shown_ms_max)
   })
 })
+
+// What the agent says it is doing is one line under the request, replaced by the next. It
+// opens into every step with its time, closes again, and folds to a count under the answer.
+test('an agent’s steps are one line that opens into the list', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    await chat_send(ipad, 'Fix the paste while recording.')
+    const [event] = bound('poll').events
+    const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
+    expect(told('--state', 'received')).toBe('success')
+    const place = ipad.locator('.chat__answer[data-writing="true"]')
+    await expect(place.locator('.chat__work-count')).toHaveCount(0)
+    expect(told('--state', 'working', '--message', 'Reading the composer')).toBe('success')
+    const line = place.getByRole('status', { name: 'Reading the composer' })
+    await expect(line).toBeVisible()
+    const count = place.getByRole('button', { name: 'Show 1 step' })
+    await expect(count).toHaveText(/^1 step/)
+    expect(told('--state', 'working', '--message', 'Running the browser tests')).toBe('success')
+    await expect(place.getByRole('status', { name: 'Running the browser tests' })).toBeVisible()
+    await expect(line).toHaveCount(0)
+    await ipad.screenshot({ path: test.info().outputPath('line.png') })
+
+    // Touching the line opens the steps in its place; touching them closes them again.
+    await place.getByRole('status').click()
+    const list = place.getByRole('button', { name: /^Hide \d steps$/ })
+    await expect(list.locator('li')).toHaveText([
+      /^\d\d:\d\dReading the composer$/,
+      /^\d\d:\d\dRunning the browser tests$/,
+    ])
+    await expect(place.getByRole('status')).toHaveCount(0)
+    expect(told('--state', 'working', '--message', 'Committing')).toBe('success')
+    await expect(list.locator('li')).toHaveCount(3)
+    await ipad.screenshot({ path: test.info().outputPath('open.png') })
+    await list.press('Enter')
+    await expect(place.getByRole('button', { name: 'Show 3 steps' })).toBeVisible()
+
+    // Answered, the steps fold to a count under the answer, and still open.
+    expect(told('--state', 'updated', '--message', 'Pasting no longer stops it.')).toBe('success')
+    const answer = answers(ipad, 'Pasting no longer stops it.')
+    const folded = answer.getByRole('button', { name: /^Show 3 steps · / })
+    await expect(folded).toHaveText(/^3 steps · under a minute/)
+    await ipad.screenshot({ path: test.info().outputPath('answered.png') })
+    await folded.click()
+    await expect(answer.getByRole('button', { name: 'Hide 3 steps' }).locator('li')).toHaveCount(3)
+  })
+})

@@ -16,6 +16,8 @@ import {
   request_id_pattern,
   request_size_bytes_max,
   request_text_valid,
+  work_steps_added,
+  work_steps_valid,
   retired_message,
   type EventRequest,
   type EventKind,
@@ -55,6 +57,7 @@ const event_keys = new Set([
   'message',
   'draft',
   'heard',
+  'steps',
   'request_id',
   'text',
   'include_sketch',
@@ -637,9 +640,7 @@ export class BoardEvents {
   ): BoardEvent | 'missing' | 'transition' {
     const prior = this.events.find((event) => event.id === id)
 
-    if (!prior || lane(prior) !== (member ?? 'initial')) {
-      return 'missing'
-    }
+    if (!prior || lane(prior) !== (member ?? 'initial')) return 'missing'
 
     // An open request may be told again in the state it is in, to change its status line: an
     // agent says what it has moved on to. Told the same, or told nothing, it stays as it is.
@@ -675,8 +676,10 @@ export class BoardEvents {
     const said = message ?? (prior.state === state ? prior.message : undefined)
     const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
+    const steps = steps_after(prior, restated ? message : undefined, answered?.now_ms)
     const updated: BoardEvent = {
       ...rest,
+      ...(steps === undefined ? {} : { steps }),
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
       ...(said === undefined ? {} : { message: said }),
@@ -954,6 +957,7 @@ function event_valid(value: unknown): value is BoardEvent {
         e.answered_at_ms === undefined &&
         e.revision_answered === undefined)) &&
     (e.heard === undefined || (!!e.voice && request_text_valid(e.heard) && e.heard.length > 0)) &&
+    (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&
     typeof e.sketch_hash === 'string' &&
@@ -1003,4 +1007,14 @@ function image_keys(id: string): string[] {
   const keys = [id, picture_beside_key(id)]
   assert(new Set(keys).size === 2, 'the two keys never collide')
   return keys
+}
+
+// Each new thing the agent says it is doing is one more step of the request, kept in order.
+function steps_after(prior: BoardEvent, said: string | undefined, now_ms: number | undefined) {
+  if (said === undefined || said === '' || now_ms === undefined) return prior.steps
+
+  const steps = work_steps_added(prior.steps, said, now_ms)
+  assert(steps.at(-1)?.text === said, 'the newest step is what was just said')
+  assert(steps.length <= (prior.steps?.length ?? 0) + 1, 'one telling adds one step')
+  return steps
 }

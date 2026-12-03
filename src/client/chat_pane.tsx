@@ -27,6 +27,7 @@ import {
 } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
+import { WorkDone, WorkLine } from './chat_work'
 import { icon_boards, icon_retry } from './icons'
 
 export type ChatProps = {
@@ -275,6 +276,8 @@ function SketchSent({ mine }: { mine: Mine }) {
   )
 }
 
+const no_steps: readonly never[] = []
+
 type AnswerProps = { answer: Answer; agents: readonly string[]; onOpenCanvas: () => void }
 
 function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
@@ -298,11 +301,16 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
         {answer.unread && <span className="chat__new">New</span>}
       </p>
       {answer.text === '' ? (
-        <p className="chat__status" role="status" aria-label={answer.status ?? 'Thinking'}>
-          <Typed text={answer.status ?? ''} />
-        </p>
+        <WorkLine steps={answer.steps ?? no_steps} time_of={time_of}>
+          <p className="chat__status" role="status" aria-label={answer.status ?? 'Thinking'}>
+            <Typed text={answer.status ?? ''} />
+          </p>
+        </WorkLine>
       ) : (
         <AnswerText text={answer.text} />
+      )}
+      {!answer.writing && (
+        <WorkDone steps={answer.steps ?? no_steps} ended_ms={answer.at_ms} time_of={time_of} />
       )}
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">

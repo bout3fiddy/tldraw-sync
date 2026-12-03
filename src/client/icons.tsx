@@ -7,6 +7,7 @@ import type { Icon } from '@phosphor-icons/react'
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
 import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
+import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { DotsThreeVertical } from '@phosphor-icons/react/dist/csr/DotsThreeVertical'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
@@ -86,6 +87,7 @@ export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)
 export const icon_stop = glyph(Stop, 18)
 export const icon_pause = glyph(Pause, 18)
+export const icon_fold = glyph(CaretDown, 14)
 export const icon_close = glyph(X)
 export const icon_close_small = glyph(X, 20)
 export const icon_pin = glyph(PushPin)

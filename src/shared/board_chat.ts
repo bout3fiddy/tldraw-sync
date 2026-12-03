@@ -15,6 +15,8 @@ import {
   reply_text_valid,
   request_id_pattern,
   request_text_valid,
+  work_steps_valid,
+  type WorkStep,
   type BoardEvent,
   type EventKindStored,
   type EventState,
@@ -68,6 +70,9 @@ export type ChatItem = {
 
   // The answer as far as the agent has written it, while it is still writing.
   readonly draft?: string
+
+  // What the agent said it was doing, step by step, with when.
+  readonly steps?: readonly WorkStep[]
 
   // What the person said in their recording, as the agent heard it.
   readonly heard?: string
@@ -124,6 +129,7 @@ export function chat_item(event: BoardEvent): ChatItem {
     reply: terminal ? (event.message ?? null) : null,
     ...(!terminal && event.draft !== undefined && { draft: event.draft }),
     ...(event.heard !== undefined && { heard: event.heard }),
+    ...(event.steps !== undefined && { steps: event.steps }),
     answer_seq: event.answer_seq ?? null,
     answered_at_ms: event.answered_at_ms ?? null,
     canvas_revision: moved ? answered : null,
@@ -182,6 +188,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       (item.voiced !== undefined && request_text_valid(item.heard) && item.heard !== '')) &&
     (item.draft === undefined ||
       (item.state === 'working' && reply_text_valid(item.draft) && item.draft !== '')) &&
+    (item.steps === undefined || (item.state !== 'queued' && work_steps_valid(item.steps))) &&
     nullable(item.answer_seq, count_valid(1)) &&
     nullable(item.answered_at_ms, count_valid(0)) &&
     nullable(item.canvas_revision, count_valid(1))
