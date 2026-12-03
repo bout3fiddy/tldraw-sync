@@ -13,6 +13,9 @@ import {
   draft_length_max,
   draft_load,
   draft_save,
+  pictures_added,
+  pictures_fields,
+  pictures_of,
   send_event,
   send_prepare,
   SendError,
@@ -24,6 +27,8 @@ import {
 } from './chat_delivery'
 import { request_time_ms, unread_count, type Local } from './chat_thread'
 import type { Selection } from '../shared/chat_selection'
+import type { CropDraft } from '../shared/chat_crop'
+import { use_thumbs } from './picture_thumbs'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -213,6 +218,8 @@ const stores: DraftStores = {
   },
 }
 
+const thumbs_store = () => window.localStorage
+
 type ComposerProps = {
   session: string
   online: boolean
@@ -295,8 +302,9 @@ function use_composer(props: ComposerProps) {
   )
 
   use_pending_settled(props.chat.items, busy, draft, keep)
+  const { thumbs, ...thumbs_kept } = use_thumbs(session, thumbs_store)
   const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
-  const flight = { props, draft, keep, locked, ...sets }
+  const flight = { props, draft, keep, locked, thumbs_kept, ...sets }
   const send = () => void composer_send(flight)
   const retry = () => void composer_retry(flight)
   const change = (text: string) => {
@@ -305,30 +313,56 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
-  const attach = (fields: Pick<Draft, 'selection' | 'preview' | 'crop'>) => {
-    if (locked.current || !initial.readable || draft.current.pending) return
-
-    keep(draft_attached(draft.current, fields))
+  const editable = () => !locked.current && initial.readable && !draft.current.pending
+  const carried = composer_carried(draft, editable, (next) => {
+    keep(next)
     refusal_set(null)
-  }
-  const voice_set = (voice: Draft['voice']) => {
-    if (locked.current || !initial.readable || draft.current.pending) return
-
-    keep(draft_voiced(draft.current, voice))
-    refusal_set(null)
-  }
+  })
   const aside = (text: string, selection: Selection, begun: (request_id: string) => void) =>
     initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
-  const acts = { send, retry, change, attach, voice_set, aside, returned_set }
+  const acts = { send, retry, change, aside, returned_set, thumbs, ...carried }
   return { ...shown, readable, stored, busy, refusal, locals, returned, ...acts }
 }
 
-// A recording stays beside a picture. Shapes go without one, as a request must.
-function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview' | 'crop'>) {
-  const { selection, preview, crop } = fields
-  return { ...draft, selection, preview, crop, voice: selection ? undefined : draft.voice }
+// What is attached to the draft and how it changes. Nothing changes while a message is on
+// its way, or when the draft could not be read.
+function composer_carried(
+  draft: { current: Draft },
+  editable: () => boolean,
+  keep: (next: Draft) => void,
+) {
+  const attach = (fields: Pick<Draft, 'selection' | 'preview'>) => {
+    if (editable()) keep(draft_attached(draft.current, fields))
+  }
+
+  // One more picture for the message, after those it holds. Throws a `SendError` that says
+  // why when the message can carry no more.
+  const picture_add = (picture: CropDraft) => {
+    if (!editable()) return
+
+    const pictures = pictures_added(pictures_of(draft.current), picture)
+    keep({ ...draft_attached(draft.current, {}), ...pictures_fields(pictures) })
+  }
+  const picture_remove = (index: number) => {
+    if (!editable()) return
+
+    const pictures = pictures_of(draft.current).filter((_, at) => at !== index)
+    keep({ ...draft.current, ...pictures_fields(pictures) })
+  }
+  const voice_set = (voice: Draft['voice']) => {
+    if (editable()) keep(draft_voiced(draft.current, voice))
+  }
+  return { attach, picture_add, picture_remove, voice_set }
+}
+
+// Shapes take the place of whatever was attached, and go without a recording, as a request
+// must. With no shapes, nothing is attached: a recording stays, for pictures to go beside.
+function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview'>): Draft {
+  const { selection, preview } = fields
+  const voice = selection ? undefined : draft.voice
+  return { ...draft, selection, preview, crop: undefined, crops: undefined, voice }
 }
 
 function draft_voiced(draft: Draft, voice: Draft['voice']): Draft {
@@ -397,6 +431,12 @@ type Flight = {
 
   // A request made beside the field that the board refused: its maker takes it back.
   returned_set: (returned: { send: Send; message: string } | null) => void
+
+  // Small copies of a request's pictures, kept on this device for the thread to show.
+  thumbs_kept: {
+    keep: (request_id: string, pictures: readonly CropDraft[]) => Promise<void>
+    forget: (request_id: string) => void
+  }
 }
 
 // A pinned selection is a complete message even without words or a live editor selection.
@@ -427,15 +467,17 @@ async function composer_send(flight: Flight) {
   let request: Send
 
   try {
-    request = send_prepare(current.text, current.selection, current.crop, current.voice)
+    const { text, selection, crop, voice, crops } = current
+    request = send_prepare(text, selection, crop, voice, crops)
   } catch (error) {
     if (error instanceof SendError) return flight.refusal_set(error.message)
 
     throw error
   }
 
-  // The request holds the picture from here on: a device keeps one copy of it, not two.
-  const sending = { ...current, crop: undefined, voice: undefined, pending: request }
+  // The request holds the pictures from here on: a device keeps one copy of each, not two.
+  const held = { crop: undefined, crops: undefined, voice: undefined }
+  const sending = { ...current, ...held, pending: request }
 
   // Strict: a request that cannot be saved cannot be retried, so it is not sent.
   try {
@@ -447,6 +489,7 @@ async function composer_send(flight: Flight) {
   }
 
   flight.keep(sending)
+  void flight.thumbs_kept.keep(request.request_id, pictures_of(request))
   await composer_fly(flight, request, true)
 }
 
@@ -601,9 +644,11 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
       text: back,
       selection: request.selection,
       crop: request.crop,
+      crops: request.crops,
       voice: request.voice,
       preview: request.selection ? current.preview : undefined,
     })
+    flight.thumbs_kept.forget(request.request_id)
     flight.refusal_set(outcome.message)
     return
   }
@@ -614,6 +659,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     text: sent_from_field ? '' : current.text,
     selection,
     crop: undefined,
+    crops: undefined,
     voice: undefined,
     preview: undefined,
   })

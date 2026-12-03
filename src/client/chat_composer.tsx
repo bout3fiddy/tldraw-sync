@@ -8,6 +8,7 @@ import { AgentDisc } from './agent_disc'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
 import { picture_among } from './picture_attach'
+import { pictures_of } from './chat_delivery'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
 import { icon_close_small, icon_send } from './icons'
@@ -71,7 +72,7 @@ export function ChatComposer(props: ChatProps) {
           onKeyDown={(event) => event.stopPropagation()}
           {...drop.events}
         >
-          <PictureRow {...props} />
+          <PictureRows {...props} />
           <VoiceTake voice={voice} />
           <div className="chat__plate">
             <ChatAttachment {...props} attachment={attachment} />
@@ -118,28 +119,32 @@ function Last({ composer, voice, ready }: ChatProps & { voice: Voice; ready: boo
   )
 }
 
-// The picture held for this message, in its own row: seen whole, and let go from there.
-function PictureRow({ composer }: ChatProps) {
-  const crop = composer.crop ?? composer.pending?.crop
-
-  if (!crop) return null
-
-  const label = `Picture · ${crop.width} × ${crop.height}`
-  return (
-    <div className="chat__take chat__take--picture" role="group" aria-label={label}>
-      <img src={`data:image/png;base64,${crop.png}`} alt="" />
-      <span className="chat__take-label">{label}</span>
-      <button
-        type="button"
-        className="chat__voice chat__voice--quiet"
-        aria-label="Remove picture"
-        disabled={composer.busy || !!composer.pending}
-        onClick={() => composer.attach({})}
-      >
-        {icon_close_small}
-      </button>
-    </div>
-  )
+// The pictures held for this message, each in its own row: seen whole, and let go from
+// there. One alone is named by its size; several are also numbered.
+function PictureRows({ composer }: ChatProps) {
+  const pictures = composer.crop ? pictures_of(composer) : pictures_of(composer.pending ?? {})
+  return pictures.map((crop, index) => {
+    const size = `${crop.width} × ${crop.height}`
+    const several = pictures.length > 1
+    const label = several
+      ? `Picture ${index + 1} of ${pictures.length} · ${size}`
+      : `Picture · ${size}`
+    return (
+      <div key={index} className="chat__take chat__take--picture" role="group" aria-label={label}>
+        <img src={`data:image/png;base64,${crop.png}`} alt="" />
+        <span className="chat__take-label">{label}</span>
+        <button
+          type="button"
+          className="chat__voice chat__voice--quiet"
+          aria-label="Remove picture"
+          disabled={composer.busy || !!composer.pending}
+          onClick={() => composer.picture_remove(index)}
+        >
+          {icon_close_small}
+        </button>
+      </div>
+    )
+  })
 }
 
 // The board's agents, when there is more than one. A message goes to whichever is free

@@ -93,7 +93,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await ipad.getByRole('button', { name: 'Send recording' }).click()
     const sent = mine(ipad, /Voice 0:0[2-9]/)
     await expect(sent).toContainText('and one typed line')
-    await expect(sent).toContainText('Picture')
+    await expect(sent.getByRole('img', { name: 'Picture' })).toBeVisible()
     await expect(sent.locator('.chat__wave i')).not.toHaveCount(0)
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()

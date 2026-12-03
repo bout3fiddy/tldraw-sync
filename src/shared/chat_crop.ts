@@ -8,6 +8,13 @@ export const crop_edge_max = 1536
 export const crop_pixels_max = 1024 * 1024
 export const crop_bytes_max = 768 * 1024
 export const crop_base64_max = Math.ceil(crop_bytes_max / 3) * 4
+
+// One message carries up to four pictures. Together they take no more room than two at
+// their largest, so a message with a recording still fits the journal's room for pictures
+// (`crop_log_max`) whatever else is said.
+export const pictures_count_max = 4
+export const pictures_base64_max = 2 * crop_base64_max
+export const base64_length = (bytes: number) => Math.ceil(bytes / 3) * 4
 export const crop_dimensions_valid = (width: number, height: number) =>
   [width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= crop_edge_max) &&
   width * height <= crop_pixels_max
@@ -74,3 +81,13 @@ export const crop_ref_valid = (value: unknown, session?: string): value is CropR
     /^[a-f0-9]{64}$/.test(c.sha256)
   )
 }
+
+// The pictures of one message after its first: one to three, of the first one's board, and
+// with the first no larger together than a message may carry.
+export const crops_valid = (value: unknown, first: CropRef): value is CropRef[] =>
+  Array.isArray(value) &&
+  value.length >= 1 &&
+  value.length < pictures_count_max &&
+  value.every((crop) => crop_ref_valid(crop, first.session)) &&
+  [first, ...(value as CropRef[])].reduce((total, crop) => total + base64_length(crop.bytes), 0) <=
+    pictures_base64_max

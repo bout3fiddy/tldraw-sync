@@ -93,7 +93,8 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await send_button(ipad).click()
     await expect(field(ipad)).toHaveValue('')
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
-    await expect(mine(ipad, 'What is wrong on this screen?')).toContainText('Picture')
+    const shown = mine(ipad, 'What is wrong on this screen?').getByRole('img', { name: 'Picture' })
+    await expect(shown).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
 
     const [event] = bound('poll').events
@@ -191,6 +192,138 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     await stage.screenshot({ path: test.info().outputPath('mac.png') })
     await send_button(stage).click()
     await expect(field(stage)).toHaveValue('')
-    await expect(mine(stage, 'From the Mac.')).toContainText('Picture')
+    await expect(mine(stage, 'From the Mac.').getByRole('img', { name: 'Picture' })).toBeVisible()
+
+    // The iPad's picture was never the Mac's to show: there it is the word.
+    await expect(mine(stage, 'Pasted.')).toContainText('Picture')
+    await expect(mine(stage, 'Pasted.').getByRole('img')).toHaveCount(0)
+  })
+})
+
+async function paste(page: Page, bytes: Buffer) {
+  await field(page).evaluate((element, base64) => {
+    const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([data], 'Screenshot.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+  }, bytes.toString('base64'))
+}
+
+// Several pictures on one message: each attach adds a row, a row lets only itself go, the
+// fifth is refused with the reason, and the agent saves every one that was sent, exactly.
+test('three pictures go with one message and the agent saves each of them', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, stage, bound, root }) => {
+    await chat_open(ipad)
+    const words = 'Compare these three.'
+    await field(ipad).fill(words)
+    const rows = ipad.locator('.chat__take--picture')
+    const row = (name: string) => ipad.getByRole('group', { name, exact: true })
+    const remove = (name: string) => row(name).getByRole('button', { name: 'Remove picture' })
+
+    // From the menu, then from the attachment itself, then by paste.
+    await choose(ipad, 'one.png', screen_quarters(400, 300), true)
+    await expect(row('Picture · 400 × 300')).toBeVisible()
+    await expect(selection_button(ipad)).toHaveAccessibleName(
+      'Inspect attachment: Picture · 400 × 300',
+    )
+    const chooser = ipad.waitForEvent('filechooser')
+    await selection_button(ipad).click()
+    await ipad.getByRole('button', { name: 'Add another picture' }).click()
+    await (
+      await chooser
+    ).setFiles({ name: 'two.png', mimeType: 'image/png', buffer: screen_quarters(320, 240) })
+    await expect(selection_button(ipad)).toHaveAccessibleName('Inspect attachment: 2 pictures')
+    await expect(ipad.getByRole('dialog', { name: 'Attachment' })).toHaveCount(0)
+    await paste(ipad, screen_quarters(200, 100))
+    await expect(rows).toHaveCount(3)
+    await expect(row('Picture 1 of 3 · 400 × 300')).toBeVisible()
+    await expect(row('Picture 3 of 3 · 200 × 100')).toBeVisible()
+
+    // The middle row lets only itself go. Another takes the last place.
+    await remove('Picture 2 of 3 · 320 × 240').click()
+    await expect(rows).toHaveCount(2)
+    await expect(row('Picture 2 of 2 · 200 × 100')).toBeVisible()
+    await paste(ipad, screen_quarters(640, 480))
+    await expect(rows).toHaveCount(3)
+    await paste(ipad, screen_quarters(120, 90))
+    await expect(rows).toHaveCount(4)
+
+    // A fifth is refused, and says why where the next choice is made. Nothing is displaced.
+    await paste(ipad, screen_quarters(64, 64))
+    await expect(ipad.getByRole('alert')).toHaveText(
+      'A message carries up to 4 pictures. Remove one.',
+    )
+    await expect(rows).toHaveCount(4)
+    await ipad.screenshot({ path: test.info().outputPath('four.png') })
+    await ipad.keyboard.press('Escape')
+    await remove('Picture 4 of 4 · 120 × 90').click()
+    await expect(rows).toHaveCount(3)
+    await expect(field(ipad)).toHaveValue(words)
+    expect(bound('poll').events).toEqual([])
+
+    // A reload keeps every picture with the draft, in order.
+    await ipad.reload()
+    await expect(rows).toHaveCount(3)
+    await expect(row('Picture 3 of 3 · 640 × 480')).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('three.png') })
+    await send_button(ipad).click()
+    await expect(field(ipad)).toHaveValue('')
+    await expect(rows).toHaveCount(0)
+    await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
+
+    // The device that sent them shows each one small. Another device has only the count.
+    const sent = mine(ipad, words).getByRole('group', { name: '3 pictures' }).getByRole('img')
+    await expect(sent).toHaveCount(3)
+    const edges = await sent.evaluateAll((images) =>
+      images.map((image) => {
+        const { naturalWidth, naturalHeight } = image as HTMLImageElement
+        return Math.max(naturalWidth, naturalHeight)
+      }),
+    )
+    expect(edges).toEqual([96, 96, 96])
+    await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+    await ipad.reload()
+    await chat_open(ipad)
+    await expect(sent).toHaveCount(3)
+    await chat_open(stage)
+    await expect(mine(stage, words)).toContainText('3 pictures')
+    await expect(mine(stage, words).getByRole('img')).toHaveCount(0)
+
+    // The agent is told how many came, and saves each by its place with matching bytes.
+    const [event] = bound('poll').events
+    expect(event).toMatchObject({ include_sketch: false, text: words, pictures_count: 3 })
+    const pictures: { width: number; height: number; sha256: string }[] = [
+      event.crop,
+      ...event.crops,
+    ]
+    const sizes = pictures.map(({ width, height }) => ({ width, height }))
+    expect(sizes).toEqual([
+      { width: 400, height: 300 },
+      { width: 200, height: 100 },
+      { width: 640, height: 480 },
+    ])
+
+    for (const [index, crop] of pictures.entries()) {
+      const out = path.join(root, `picture-${index + 1}.png`)
+      const place = index === 0 ? [] : ['--picture', String(index + 1)]
+      const saved = bound('crop', '--event', event.id, ...place, '--out', out)
+      expect(saved).toMatchObject({ status: 'success', picture: index + 1, sha256: crop.sha256 })
+      const png = fs.readFileSync(out)
+      expect(createHash('sha256').update(png).digest('hex')).toBe(crop.sha256)
+      expect(await quarters(ipad, png.toString('base64'))).toEqual({
+        ...sizes[index]!,
+        corners: ['red', 'paper', 'paper', 'blue'],
+      })
+    }
+
+    // There is no fourth, and no place a message could not have.
+    for (const place of ['4', '5', '0']) {
+      const out = path.join(root, `none-${place}.png`)
+      const none = bound('crop', '--event', event.id, '--picture', place, '--out', out)
+      expect(none).toMatchObject({ status: 'failure', code: 'crop_unavailable' })
+      expect(fs.existsSync(out)).toBe(false)
+    }
   })
 })

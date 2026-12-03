@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto'
 import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import { chat_waiters_max, document_hash_pattern } from '../shared/constants'
+import { pictures_count_max } from '../shared/chat_crop'
 import {
   event_kind_retired,
   event_kinds_stored,
+  event_pictures,
   event_request_complete,
   event_state_terminal,
   event_states,
@@ -29,10 +31,11 @@ import type { Disk } from './storage'
 
 import {
   crop_images_read,
-  crop_key,
   crop_log_size,
   crop_log_max,
+  image_keys,
   picture_beside_key,
+  picture_key,
   type CropImages,
 } from './crop_images'
 
@@ -64,6 +67,7 @@ const event_keys = new Set([
   'selection',
   'selected_shapes',
   'crop',
+  'crops',
   'voice',
   'shapes_count',
   'revision_sent',
@@ -88,6 +92,9 @@ export type EventContext = {
   shared?: boolean
   png?: string
   picture?: string
+
+  // The second to fourth pictures, in order, as `crops` names them.
+  more?: readonly string[]
   revision_sent: number
   shapes_count?: number
   selected_shapes?: BoardEvent['selected_shapes']
@@ -243,18 +250,24 @@ export class BoardEvents {
     assert(!this.events.some(orphan), 'only current members can have outstanding work')
   }
 
-  crop_image(id: string, member = 'initial') {
+  // One picture of a request, for the member it was delivered to, until it is answered.
+  // `place` counts the request's pictures from one.
+  crop_image(id: string, member = 'initial', place = 1) {
     const event = this.events.find((e) => e.id === id && lane(e) === member)
 
     if (!event?.crop || event.unpolled || terminal(event.state)) return null
 
     assert(lane(event) === member, 'only the claim holder can read attachment bytes')
+    const pictures = event_pictures(event)
+    const ref = pictures[place - 1]
 
-    const png = this.images.get(crop_key(event))
+    if (!Number.isInteger(place) || ref === undefined) return null
+
+    const png = this.images.get(picture_key(event, place))
     assert(png !== undefined, 'every outstanding crop has verified bytes')
     const bytes = Buffer.from(png, 'base64')
-    assert(bytes.length === event.crop.bytes, 'serve exactly the committed crop')
-    return { bytes, ref: event.crop }
+    assert(bytes.length === ref.bytes, 'serve exactly the committed crop')
+    return { bytes, ref, count: pictures.length }
   }
 
   // The recording of a request, for the member it was delivered to, until it is answered.
@@ -555,6 +568,8 @@ export class BoardEvents {
 
     if (request.crop?.sha256 !== prior.crop?.sha256) return 'conflict'
 
+    if (pictures_named(request) !== pictures_named(prior)) return 'conflict'
+
     if (request.voice?.sha256 !== prior.voice?.sha256) return 'conflict'
 
     if (!selection_equal(request.selection, prior.selection)) return 'conflict'
@@ -610,13 +625,17 @@ export class BoardEvents {
       // Beside a recording, `png` is the recording and `picture` the picture.
       const beside = event.voice && event.crop ? context.picture : undefined
       assert(!(event.voice && event.crop) || typeof beside === 'string', 'both were sent')
-      const added = context.png.length + (beside?.length ?? 0)
+      const more = context.more ?? []
+      assert(more.length === (event.crops?.length ?? 0), 'every picture named was sent')
+      const added = [context.png, beside ?? '', ...more].reduce((sum, s) => sum + s.length, 0)
 
       if (crop_log_size(images) + added > crop_log_max) return 'crop_full'
 
       images.set(id, context.png)
 
       if (beside !== undefined) images.set(picture_beside_key(id), beside)
+
+      more.forEach((png, index) => images.set(picture_key(event, index + 2), png))
     }
 
     this.commit([...events, event], watermark, this.counts.answers_count, this.log, images)
@@ -785,6 +804,7 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
     state: 'queued',
     unpolled: true,
     ...(request.crop && { crop: request.crop }),
+    ...(request.crops && { crops: request.crops }),
     ...(request.voice && { voice: request.voice }),
     ...(request.selection && {
       selection: request.selection,
@@ -1001,12 +1021,12 @@ function event_valid(value: unknown): value is BoardEvent {
   )
 }
 
-// Every key a request's kept bytes may be under.
-function image_keys(id: string): string[] {
-  assert(id.length > 0, 'a request is named')
-  const keys = [id, picture_beside_key(id)]
-  assert(new Set(keys).size === 2, 'the two keys never collide')
-  return keys
+// Which pictures a request names, in order: a retry names the same ones.
+function pictures_named(request: Pick<BoardEvent, 'crop' | 'crops'>): string {
+  const names = event_pictures(request).map((crop) => crop.sha256)
+  assert(names.length <= pictures_count_max, 'a message carries a few pictures')
+  assert(names.every((name) => name.length === 64), 'a picture is named by its sha256')
+  return names.join(' ')
 }
 
 // Each new thing the agent says it is doing is one more step of the request, kept in order.

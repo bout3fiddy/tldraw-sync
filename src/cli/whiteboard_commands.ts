@@ -50,6 +50,7 @@ export type BoardFlags = Partial<
     | 'protocol'
     | 'owner'
     | 'event'
+    | 'picture'
     | 'message'
     | 'message-file'
     | 'draft'
@@ -580,6 +581,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
       !selection_delivery_valid(event.selection, event.selected_shapes, include_sketch, session) ||
       (event.crop && event.crop.session !== session) ||
+      (event.crops && !event.crop) ||
       (event.voice && event.voice.session !== session) ||
       !event_request_complete(event)
     )
@@ -598,6 +600,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       text,
       ...sketch,
       ...(event.crop && { crop: event.crop }),
+      ...(event.crops && { crops: event.crops, pictures_count: 1 + event.crops.length }),
       ...(event.voice && { voice: event.voice }),
       ...(selection && { selection, selected_shapes }),
     })

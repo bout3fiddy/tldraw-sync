@@ -1012,6 +1012,20 @@ button {
   padding-top: 0;
 }
 
+/* The pictures a message went with, small, where this device still has them. */
+.chat__thumbs {
+  flex-wrap: wrap;
+}
+
+.chat__thumbs img {
+  width: 48px;
+  height: 48px;
+  background: var(--sheet);
+  object-fit: cover;
+  border-radius: 8px;
+  box-shadow: var(--lift-low);
+}
+
 .chat__receipt {
   display: flex;
   flex-wrap: wrap;

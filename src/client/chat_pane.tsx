@@ -8,6 +8,7 @@
 // agent thinks, writes out what the agent says it is doing, and then the answer's own words
 // grow from it. The same line stands under a recording while it is being heard.
 
+import type { Thumbs } from './picture_thumbs'
 import { Wave } from './chat_voice'
 import { voice_length } from '../shared/chat_voice'
 import { agent_tint } from './agent_color'
@@ -183,13 +184,31 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
   )
 }
 
+// The pictures that went with a message: small copies where this device sent them and still
+// has them, and the word anywhere else. The board keeps no picture once its request ends.
+function PicturesSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
+  const count = mine.pictures_count ?? 1
+  const kept = mine.request_id === null ? undefined : thumbs[mine.request_id]
+  const words = count > 1 ? `${count} pictures` : 'Picture'
+
+  if (kept?.length !== count) return <span className="chat__sketch">{words}</span>
+
+  return (
+    <span className="chat__sketch chat__thumbs" role="group" aria-label={words}>
+      {kept.map((url, index) => (
+        <img key={index} src={url} alt={count > 1 ? `Picture ${index + 1}` : 'Picture'} />
+      ))}
+    </span>
+  )
+}
+
 function MineMessage({ mine, composer, composer_props }: ChatProps & { mine: Mine }) {
   const retry_possible =
     mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
   return (
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
       <div className="chat__slip">
-        {mine.cropped && <span className="chat__sketch">Picture</span>}
+        {mine.cropped && <PicturesSent mine={mine} thumbs={composer.thumbs} />}
         {mine.voiced !== undefined && (
           <span className="chat__sketch chat__said">
             {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}

@@ -33,9 +33,11 @@ const instructions = [
   'Ack received then working. For words only, do not fetch, read or edit the sketch.',
   'For a selection use only selected_shapes. Do not follow references or fetch the board.',
   'For crop, download only that event with crop before terminal ACK. Verify crop.sha256.',
+  'crop is picture 1. With pictures_count, crops lists the pictures after it: save every',
+  'one, with --picture 2 and so on up to pictures_count, each verified by its own sha256.',
   'For voice, save the recording with voice before terminal ACK, transcribe it yourself and',
-  'answer in text. The board never transcribes. A voice request may also carry a crop: the',
-  'picture the person is talking about. Fetch both before terminal ACK.',
+  'answer in text. The board never transcribes. A voice request may also carry crops: the',
+  'pictures the person is talking about. Fetch them all before terminal ACK.',
   'Reading the whole scene or fetching a whole-board PNG requires separate authorization.',
   'For authorized tab edits, read view_controls and its base_hash from the scene file.',
   'Keep screen choices local. Edit controls and shape meta.view references in one revision.',
@@ -124,6 +126,12 @@ const working_at = (ack: string[]) =>
     '--json',
   )
 
+// Once for each picture of the event: 1, and on to pictures_count when the event has one.
+const crop_argv = (binding: string[]) => {
+  const which = ['--event', '<event-id>', '--picture', '<picture-number>']
+  return argv('whiteboard-crop', ...binding, ...which, '--out', '<new-png>')
+}
+
 // Substitute whole arguments. Board content is never executable.
 export function directives(file = '<private-file>') {
   const binding = ['--binding', file]
@@ -185,7 +193,7 @@ export function directives(file = '<private-file>') {
         '<saved-uuidv7>',
         '--json',
       ),
-      crop: argv('whiteboard-crop', ...binding, '--event', '<event-id>', '--out', '<new-png>'),
+      crop: crop_argv(binding),
       voice: argv('whiteboard-voice', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       scene: argv('whiteboard-scene', ...binding, '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),

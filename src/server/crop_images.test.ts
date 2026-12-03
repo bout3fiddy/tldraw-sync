@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
-import { crop_bytes_max } from '../shared/chat_crop'
+import { crop_bytes_max, pictures_base64_max } from '../shared/chat_crop'
 import { png_pixels_only } from '../shared/png'
 import { request_frame, request_line } from '../shared/request_stream'
 import { BoardRegistry } from './board_registry'
@@ -65,7 +65,12 @@ function setup() {
       method: body ? 'POST' : 'GET',
       headers: data
         ? { 'content-type': 'application/json', 'content-length': `${data.length}` }
-        : { authorization: `Bearer ${token}`, 'x-board-owner': owner, 'x-board-crops': '1' },
+        : {
+            authorization: `Bearer ${token}`,
+            'x-board-owner': owner,
+            'x-board-crops': '1',
+            'x-board-pictures': '1',
+          },
       body: data,
     })
     return whiteboard_route(req, registry, target, key, local)
@@ -321,4 +326,252 @@ test('a recording carries one picture beside it, as one request', async () => {
   const kept = Buffer.from(disk.read('events.state')!)
   expect(kept.includes(body.crop.png) || kept.includes(voice.audio)).toBe(false)
   expect(BoardEvents.open(disk).crop_image(sent.id)).toBeNull()
+})
+
+const sha256 = (png: string) =>
+  new Bun.CryptoHasher('sha256').update(Buffer.from(png, 'base64')).digest('hex')
+
+// The journal as it is on disk, and the same journal with its kept pictures changed.
+function journal_with(disk: { read(name: 'events.state'): Uint8Array | null }) {
+  const envelope = envelope_decode(disk.read('events.state')!, 'events')
+
+  if (!envelope.ok) throw Error('Invalid fixture')
+
+  const state = JSON.parse(Buffer.from(envelope.envelope.payload).toString())
+  const encoded = (crops: Record<string, string>) =>
+    envelope_encode({
+      kind: 'events',
+      label: '-',
+      payload: Buffer.from(JSON.stringify({ ...state, crops })),
+    })
+  return { crops: state.crops as Record<string, string>, encoded }
+}
+
+test('a message with too many, torn or foreign pictures is refused whole', async () => {
+  const { body, visit, disk, session, registry } = setup()
+  const other = registry.link('other')
+
+  if (other.kind !== 'created') throw Error('No second board')
+
+  const picture = (seed: number) => ({ session, width: 2, height: 2, png: fixture_png(2, seed) })
+  const { crop: _, ...bare } = body
+
+  for (const refused of [
+    { ...bare, crops: [picture(2)] },
+    { ...body, crops: [] },
+    { ...body, crops: picture(2) },
+    { ...body, crops: [picture(2), picture(3), picture(4), picture(5)] },
+    { ...body, crops: [picture(2), { ...picture(3), png: picture(3).png.slice(0, -4) }] },
+    { ...body, crops: [{ ...picture(2), session: other.session.id }] },
+    { ...body, crops: [{ ...picture(2), extra: 1 }] },
+    { ...body, crops: [null] },
+  ]) {
+    expect((await visit('event/crop', refused)).status).toBe(400)
+  }
+
+  expect((await visit('event/v2', { ...body, crops: [picture(2)] })).status).toBe(400)
+  expect(disk.read('events.state')).toBeNull()
+  const full = { ...body, crops: [picture(2), picture(3), picture(4)] }
+  const sent = await (await visit('event/crop', full)).json()
+  expect(sent.crops.map((c: { sha256: string }) => c.sha256)).toEqual(
+    full.crops.map((c) => sha256(c.png)),
+  )
+  registry.close()
+})
+
+// Three pictures on one message: one request, each picture served whole to the agent that
+// has it, by its place, all kept across a restart and all gone when the request ends.
+test('several pictures go as one request and are fetched by their place', async () => {
+  const { session, body, visit, events, disk, binding, registry } = setup()
+  const pngs = [body.crop.png, fixture_png(3, 2), fixture_png(4, 3)]
+  const crops = [
+    { session, width: 3, height: 3, png: pngs[1]! },
+    { session, width: 4, height: 4, png: pngs[2]! },
+  ]
+  const several = { ...body, crops, text: 'compare these' }
+  const sent = await (await visit('event/crop', several)).json()
+  expect([sent.crop, ...sent.crops].map((c) => c.sha256)).toEqual(pngs.map(sha256))
+  expect(await (await visit('event/crop', several)).json()).toEqual(sent)
+  expect((await visit('event/crop', { ...several, crops: [...crops].reverse() })).status).toBe(409)
+  expect((await visit('event/crop', { ...several, crops: undefined })).status).toBe(409)
+  const fetch = (place: string) => visit(`crop?event=${sent.id}${place}`)
+  expect((await fetch('&picture=2')).status).toBe(404)
+  const chat = await (await visit('chat')).json()
+  expect(chat.items[0]).toMatchObject({ cropped: true, pictures_count: 3 })
+
+  const event = events.stream_next(new Set())!
+  const frame = request_frame(session, binding.owner, event)
+  const line = JSON.parse(request_line(frame, binding)!)
+  expect(line).toMatchObject({ crop: sent.crop, crops: sent.crops, pictures_count: 3 })
+  expect(pngs.some((png) => frame.includes(png))).toBe(false)
+  expect(JSON.parse(wake_frame(session, event))).toMatchObject({ version: 2, crops: sent.crops })
+  const poll = await (await visit('poll?protocol=4')).json()
+  expect(poll.events[0].crops).toEqual(sent.crops)
+
+  for (const [index, place] of ['', '&picture=2', '&picture=3'].entries()) {
+    const reply = await fetch(place)
+    expect(reply.headers.get('x-crop-sha256')).toBe(sha256(pngs[index]!))
+    expect(reply.headers.get('x-crop-count')).toBe('3')
+    expect(Buffer.from(await reply.arrayBuffer()).toString('base64')).toBe(pngs[index]!)
+  }
+
+  expect((await fetch('&picture=1')).headers.get('x-crop-sha256')).toBe(sha256(pngs[0]!))
+  expect((await fetch('&picture=4')).status).toBe(404)
+
+  for (const place of ['0', '5', '02', '2x', '']) {
+    expect((await fetch(`&picture=${place}`)).status).toBe(400)
+  }
+
+  const restored = BoardEvents.open(disk)
+  const places = [1, 2, 3]
+  expect(
+    places.map((place) => restored.crop_image(sent.id, 'initial', place)?.bytes.toString('base64')),
+  ).toEqual(pngs)
+  expect(restored.crop_image(sent.id, 'initial', 4)).toBeNull()
+  restored.ack(sent.id, 'received')
+  restored.ack(sent.id, 'updated', 'Seen.')
+  const kept = Buffer.from(disk.read('events.state')!)
+  expect(pngs.some((png) => kept.includes(png))).toBe(false)
+  const ended = BoardEvents.open(disk)
+  expect(places.map((place) => ended.crop_image(sent.id, 'initial', place))).toEqual([
+    null,
+    null,
+    null,
+  ])
+  registry.close()
+})
+
+test('a host that knows of one picture is never handed the first of several', async () => {
+  const { body, visit, session, registry, key, binding } = setup()
+  const crops = [{ session, width: 3, height: 3, png: fixture_png(3, 2) }]
+  const old_host = () =>
+    whiteboard_route(
+      new Request(`http://localhost/api/whiteboard/poll?protocol=4&session=${session}`, {
+        headers: {
+          authorization: `Bearer ${binding.token}`,
+          'x-board-owner': binding.owner,
+          'x-board-crops': '1',
+        },
+      }),
+      registry,
+      session,
+      key,
+      true,
+    )
+  await visit('event/crop', body)
+  expect((await old_host()).status).toBe(200)
+  const request_id = '00000000-0000-7100-8000-000000000002'
+  expect((await visit('event/crop', { ...body, crops, request_id })).status).toBe(200)
+  const refused = await old_host()
+  expect(refused.status).toBe(409)
+  expect((await refused.json()).code).toBe('upgrade_required')
+  expect((await (await visit('poll?protocol=4')).json()).events).toHaveLength(2)
+  registry.close()
+})
+
+test('a journal missing one of several pictures, or with two swapped, is refused', async () => {
+  const { body, visit, disk, session, registry } = setup()
+  const crops = [
+    { session, width: 3, height: 3, png: fixture_png(3, 2) },
+    { session, width: 4, height: 4, png: fixture_png(4, 3) },
+  ]
+  const { id } = await (await visit('event/crop', { ...body, crops })).json()
+  const journal = journal_with(disk)
+  expect(Object.keys(journal.crops).sort()).toEqual([id, `${id}:picture:2`, `${id}:picture:3`])
+  const { [`${id}:picture:3`]: third, ...two } = journal.crops
+  const swapped = { ...two, [`${id}:picture:2`]: third!, [`${id}:picture:3`]: crops[0]!.png }
+
+  for (const damaged of [two, swapped, { ...two, [`${id}:picture:3`]: fixture_png(4, 9) }]) {
+    disk.write_atomic('events.state', journal.encoded(damaged))
+    expect(() => BoardEvents.read(disk)).toThrow('Missing or damaged crop image.')
+  }
+
+  const extra = { ...journal.crops, [`${id}:picture:4`]: fixture_png(2, 9) }
+  disk.write_atomic('events.state', journal.encoded(extra))
+  expect(() => BoardEvents.read(disk)).toThrow('Unexpected crop data in journal.')
+  disk.write_atomic('events.state', journal.encoded(journal.crops))
+  expect(BoardEvents.read(disk).crop_image(id, 'initial', 3)).toBeNull()
+  registry.destroy()
+})
+
+// Noise, so each picture is close to the most its bytes may be. A message's pictures share
+// room for two of them; with a recording that is the whole of what may wait at once.
+test('the pictures of one message are bounded together, both sides of the limit', async () => {
+  const { body, visit, disk, session, registry, events } = setup()
+  const large = (seed: number) => ({
+    session,
+    width: 500,
+    height: 500,
+    png: fixture_png(500, seed),
+  })
+  const small = { session, width: 2, height: 2, png: fixture_png(2, 5) }
+  const [first, second] = [large(17), large(18)]
+  expect(first.png.length + second.png.length).toBeLessThanOrEqual(pictures_base64_max)
+  const audio = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 1)])
+  const voice = { session, type: 'audio/webm', seconds: 2.5, audio: audio.toString('base64') }
+  const three = { ...body, crop: first, crops: [second, large(19)] }
+
+  // Without a recording the body itself is too long to be read; with one, it is read and
+  // the pictures are counted.
+  for (const [action, sent, code] of [
+    ['event/crop', three, 'too_large'],
+    ['event/voice', { ...three, voice }, 'pictures_too_large'],
+  ] as const) {
+    const over = await visit(action, sent)
+    expect(over.status).toBe(413)
+    expect((await over.json()).code).toBe(code)
+  }
+
+  expect(disk.read('events.state')).toBeNull()
+  const whole = { ...body, voice, crop: first, crops: [second, small] }
+  const sent = await (await visit('event/voice', whole)).json()
+  expect(sent.crops).toHaveLength(2)
+  const waiting = (n: number) =>
+    visit('event/crop', {
+      ...body,
+      crop: large(18 + n),
+      request_id: `00000000-0000-7100-8000-00000000000${n}`,
+    })
+  expect((await waiting(2)).status).toBe(200)
+  const before = disk.read('events.state')!
+  const full = await waiting(3)
+  expect(full.status).toBe(409)
+  expect((await full.json()).code).toBe('crop_full')
+  expect(Buffer.compare(before, disk.read('events.state')!)).toBe(0)
+  events.stream_next(new Set())
+  const beside = await visit(`crop?event=${sent.id}&picture=2`)
+  expect(Buffer.from(await beside.arrayBuffer()).toString('base64')).toBe(second.png)
+  const restored = BoardEvents.open(disk)
+  expect(restored.voice_audio(sent.id)?.bytes).toEqual(audio)
+  expect(restored.crop_image(sent.id, 'initial', 1)?.bytes.toString('base64')).toBe(first.png)
+  expect(restored.crop_image(sent.id, 'initial', 3)?.bytes.toString('base64')).toBe(small.png)
+  registry.close()
+})
+
+test('a handoff lets go of every picture of the request it interrupts', async () => {
+  const { body, visit, disk, session, registry, key, events } = setup()
+  const pngs = [body.crop.png, fixture_png(3, 2), fixture_png(4, 3)]
+  const crops = [
+    { session, width: 3, height: 3, png: pngs[1]! },
+    { session, width: 4, height: 4, png: pngs[2]! },
+  ]
+  const sent = await (await visit('event/crop', { ...body, crops })).json()
+  await visit('poll?protocol=4')
+  expect((await visit(`crop?event=${sent.id}&picture=3`)).status).toBe(200)
+  const plan = registry.inspect_deliveries(key, session, 'new')!.public
+  expect(registry.attach(key, session, 'new', { ...plan, interrupt: plan.recovery })).toBe(
+    'attached',
+  )
+  expect([1, 2, 3].map((place) => events.crop_image(sent.id, 'initial', place))).toEqual([
+    null,
+    null,
+    null,
+  ])
+  const words = { kind: 'sketch_notify', include_sketch: false, text: 'next' }
+  const request_id = '00000000-0000-7100-8000-000000000002'
+  expect((await visit('event/v2', { ...words, request_id })).status).toBe(200)
+  const kept = Buffer.from(disk.read('events.state')!)
+  expect(pngs.some((png) => kept.includes(png))).toBe(false)
+  expect(() => BoardEvents.read(disk)).not.toThrow()
+  registry.close()
 })

@@ -34,6 +34,11 @@ export type Mine = {
   readonly text: string | null
   readonly include_sketch: boolean
   readonly cropped?: true
+
+  // How many pictures went with it, when more than one; and the request they went with, by
+  // which this device finds the small copies it kept of them.
+  readonly pictures_count?: number
+  readonly request_id: string | null
   readonly voiced?: number
   readonly voiced_peaks?: readonly number[]
 
@@ -161,6 +166,8 @@ function mine_of(item: ChatItem): Mine {
     text: retired ? (item.text ?? 'Interpret my sketch') : item.text,
     include_sketch: item.include_sketch,
     ...(item.cropped && { cropped: true }),
+    ...(item.pictures_count !== undefined && { pictures_count: item.pictures_count }),
+    request_id: item.request_id,
     ...(item.voiced !== undefined && { voiced: item.voiced }),
     ...(item.voiced_peaks && { voiced_peaks: item.voiced_peaks }),
     ...(item.heard !== undefined && { heard: item.heard }),
@@ -233,6 +240,8 @@ function mine_local(local: Local): Mine {
     text: send.text ?? null,
     include_sketch: send.include_sketch,
     ...(send.crop && { cropped: true }),
+    ...(send.crops && { pictures_count: 1 + send.crops.length }),
+    request_id: send.request_id,
     ...(send.voice && { voiced: send.voice.seconds }),
     ...(send.voice?.peaks && { voiced_peaks: send.voice.peaks }),
     selected_count: send.selection?.ids.length,

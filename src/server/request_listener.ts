@@ -1,3 +1,4 @@
+import { pictures_deliverable, pictures_level, type PicturesLevel } from './crop_images'
 import type { ServerWebSocket } from 'bun'
 import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
@@ -22,7 +23,7 @@ export class RequestListener {
     private owner: string,
     private member: BoardMember,
     private current: () => boolean,
-    private crops: boolean,
+    private pictures: PicturesLevel,
   ) {}
 
   static admit(request: Request, registry: BoardRegistry, key: string | undefined, local: boolean) {
@@ -53,7 +54,7 @@ export class RequestListener {
       owner,
       member,
       current,
-      request.headers.get('x-board-crops') === '1',
+      pictures_level(request.headers),
     )
   }
 
@@ -99,7 +100,7 @@ export class RequestListener {
 
       const claim = this.registry.managed(this.session) ? this.member : undefined
 
-      if (!this.crops && room.board.events.eligible(claim?.id, true).some((e) => e.crop)) {
+      if (!pictures_deliverable(this.pictures, room.board.events.eligible(claim?.id, true))) {
         return this.stop(peer, 1002)
       }
 

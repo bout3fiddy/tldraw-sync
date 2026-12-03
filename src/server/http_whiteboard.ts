@@ -7,8 +7,13 @@ import { origin_own } from './http_origin'
 import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember } from '../shared/board_member'
 import { membership_route } from './http_members'
-import { crop_base64_max, type CropRef } from '../shared/chat_crop'
-import { crop_decode, voice_decode } from './crop_images'
+import {
+  crop_base64_max,
+  pictures_base64_max,
+  pictures_count_max,
+  type CropRef,
+} from '../shared/chat_crop'
+import { crop_decode, pictures_deliverable, pictures_level, voice_decode } from './crop_images'
 import type { VoiceRef } from '../shared/chat_voice'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
@@ -62,6 +67,7 @@ export function event_public(event: BoardEvent) {
     ...(include_sketch === undefined ? {} : { include_sketch }),
     ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
+    ...(event.crops && { crops: event.crops }),
     ...(event.voice && { voice: event.voice }),
     ...(event.selection && { selection: event.selection }),
   }
@@ -143,6 +149,8 @@ export async function whiteboard_route(
   return host_route(scoped, wake)
 }
 
+// One picture of a request, for the member it was delivered to. `picture` counts the
+// request's pictures from one; without it the first is meant, as an older host asks.
 function crop_route({ registry, session, url, request }: ScopedRequest, member: string) {
   if (url.searchParams.get('session') !== session) return denied(request)
 
@@ -152,7 +160,14 @@ function crop_route({ registry, session, url, request }: ScopedRequest, member: 
 
   const board = lookup.board
   assert(url.searchParams.get('session') === board.session, 'read only the addressed board')
-  const image = board.events.crop_image(url.searchParams.get('event') ?? '', member)
+  const place = url.searchParams.get('picture') ?? '1'
+
+  if (!/^[1-9]$/.test(place) || Number(place) > pictures_count_max) {
+    return json_error(400, 'invalid_picture', `Ask for picture 1 to ${pictures_count_max}.`)
+  }
+
+  const id = url.searchParams.get('event') ?? ''
+  const image = board.events.crop_image(id, member, Number(place))
 
   if (!image) return json_error(404, 'no_crop', 'No active delivered crop for this event.')
 
@@ -162,6 +177,7 @@ function crop_route({ registry, session, url, request }: ScopedRequest, member: 
       'content-type': 'image/png',
       'cache-control': 'no-store',
       'x-crop-sha256': image.ref.sha256,
+      'x-crop-count': String(image.count),
       'content-length': String(image.bytes.length),
       'x-content-type-options': 'nosniff',
     },
@@ -273,10 +289,9 @@ function host_read(scoped: ScopedRequest, member: BoardMember, owner: string) {
     return json_error(409, 'listener_busy', 'Close this member’s listener before polling.')
   }
 
-  if (
-    request.headers.get('x-board-crops') !== '1' &&
-    board.events.eligible(registry.managed(session) ? member.id : undefined).some((e) => e.crop)
-  ) {
+  const waiting = board.events.eligible(registry.managed(session) ? member.id : undefined)
+
+  if (!pictures_deliverable(pictures_level(request.headers), waiting)) {
     return json_error(409, 'upgrade_required', 'Update the host to receive cropped images.')
   }
 
@@ -463,9 +478,10 @@ async function crop_submit_route(
   crop_uploading = true
 
   try {
-    // A recording may come with a picture beside it: room for both.
-    const carried_max = action === 'event/voice' ? 2 * crop_base64_max : crop_base64_max
-    const body = await body_read(request, carried_max + request_size_bytes_max + 512)
+    // A recording may come with pictures beside it: room for all of them.
+    const voice_max = action === 'event/voice' ? crop_base64_max : 0
+    const carried_max = voice_max + pictures_base64_max
+    const body = await body_read(request, carried_max + request_size_bytes_max + 1024)
 
     if (!body.ok) return body.response
 
@@ -473,7 +489,7 @@ async function crop_submit_route(
 
     if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) return invalid()
 
-    const { crop, voice, ...fields } = body.value as Record<string, unknown>
+    const { crop, crops, voice, ...fields } = body.value as Record<string, unknown>
     const spoken = action === 'event/voice'
     const strings = ['kind', 'request_id', 'text']
 
@@ -492,12 +508,15 @@ async function crop_submit_route(
 
     if (spoken && !heard) return json_error(400, 'invalid_voice', 'Attach a bounded recording.')
 
-    const shown = !spoken || crop !== undefined ? crop_decode(crop, session) : undefined
+    const pictured = !spoken || crop !== undefined || crops !== undefined
+    const shown = pictured ? pictures_decode(crop, crops, session) : undefined
 
     if (shown === null) return json_error(400, 'invalid_crop', 'Attach a valid bounded PNG crop.')
 
+    if (shown === 'too_large') return json_error(413, 'pictures_too_large', pictures_too_large)
+
     const decoded = heard
-      ? { voice: heard.ref, png: heard.png, ref: shown?.ref, picture: shown?.png }
+      ? { ...shown, voice: heard.ref, png: heard.png, ref: shown?.ref, picture: shown?.png }
       : shown!
 
     const lookup = registry.board(session)
@@ -510,6 +529,40 @@ async function crop_submit_route(
   }
 }
 
+const pictures_too_large =
+  'These pictures are too large to send together. Remove one, or send it in its own message.'
+
+// Every picture of one message, each proven a bounded PNG. All of them or none: one that
+// cannot be read, or too many, refuses the message, and so does more than a message may carry.
+function pictures_decode(crop: unknown, crops: unknown, session: string) {
+  const rest = crops === undefined ? [] : crops
+
+  if (!Array.isArray(rest) || rest.length >= pictures_count_max) return null
+
+  if (crops !== undefined && rest.length === 0) return null
+
+  // Sizes first: nothing is inflated for a message that is refused for its size.
+  const sizes = [crop, ...rest].map((c) => (c as { png?: unknown } | null)?.png)
+
+  if (!sizes.every((png) => typeof png === 'string')) return null
+
+  if (sizes.reduce((sum, png) => sum + (png as string).length, 0) > pictures_base64_max) {
+    return 'too_large'
+  }
+
+  const first = crop_decode(crop, session)
+  const more = rest.map((c) => crop_decode(c, session))
+
+  if (first === null || more.some((picture) => picture === null)) return null
+
+  assert(more.length < pictures_count_max, 'a message carries a few pictures')
+  assert(more.length === rest.length, 'every picture sent was read')
+  return {
+    ...first,
+    ...(more.length > 0 && { crops: more.map((p) => p!.ref), more: more.map((p) => p!.png) }),
+  }
+}
+
 const send_fields = new Set([
   'text',
   'kind',
@@ -519,11 +572,22 @@ const send_fields = new Set([
   'selection',
 ])
 
+// What a request carries beside its words: `png` is the recording when there is one, with
+// the first picture in `picture`; otherwise `png` is the first picture. `more` are the rest.
+type Carried = {
+  ref?: CropRef
+  voice?: VoiceRef
+  png: string
+  picture?: string
+  crops?: CropRef[]
+  more?: string[]
+}
+
 function event_submit(
   value: Record<string, unknown> | null,
   board: Board,
   registry: BoardRegistry,
-  crop?: { ref?: CropRef; voice?: VoiceRef; png: string; picture?: string },
+  crop?: Carried,
 ) {
   const session = board.session
   const hash = value?.sketch_hash
@@ -569,13 +633,15 @@ function event_submit(
   const fields_sent = {
     request_id,
     crop: crop?.ref,
+    ...(crop?.crops && { crops: crop.crops }),
     voice: crop?.voice,
     selection,
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
   const pinned = sketch ? (hash as string) : null
-  const event = board.queue_event(pinned, fields_sent, crop?.png, shared, crop?.picture)
+  const { png, picture, more } = crop ?? {}
+  const event = board.queue_event(pinned, fields_sent, png, shared, picture, more)
 
   if (typeof event !== 'string' && event.unpolled) registry.requests_ready(session)
 

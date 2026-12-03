@@ -170,7 +170,7 @@ export class Board {
     const snapshot = { ...saved, documents }
 
     for (const event of events.chat().events) {
-      const carried = [event.selection, event.crop, event.voice]
+      const carried = [event.selection, event.crop, event.voice, ...(event.crops ?? [])]
 
       if (carried.some((attachment) => attachment && attachment.session !== session)) {
         throw new StorageError('Selected chat attachments belong to a different board.')
@@ -400,6 +400,7 @@ export class Board {
     png?: string,
     shared = false,
     picture?: string,
+    more?: readonly string[],
   ) {
     assert(!this.closed, 'an evicted board cannot queue chat')
     const sketch = request.include_sketch !== false
@@ -435,6 +436,7 @@ export class Board {
       shared,
       png,
       picture,
+      more,
       revision_sent: this.native.revision,
       shapes_count: current?.shapes_count,
       selected_shapes,

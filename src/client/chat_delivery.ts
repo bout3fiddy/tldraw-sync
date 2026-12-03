@@ -10,6 +10,8 @@ import {
   crop_base64_max,
   crop_draft_valid,
   crop_ref_valid,
+  pictures_base64_max,
+  pictures_count_max,
   preview_valid,
   type CropDraft,
 } from '../shared/chat_crop'
@@ -54,6 +56,7 @@ export type Send = {
   include_sketch: boolean
   sketch_hash?: string
   crop?: CropDraft
+  crops?: CropDraft[]
   voice?: VoiceDraft
   selection?: Selection
   text?: string
@@ -65,7 +68,10 @@ export type Draft = {
   include_sketch: boolean
   selection?: Selection
   preview?: string
+
+  // The pictures held for the message: `crop` is the first and `crops` the rest, as sent.
   crop?: CropDraft
+  crops?: CropDraft[]
   voice?: VoiceDraft
   pending: Send | null
 
@@ -91,17 +97,55 @@ export const draft_key = (session: string) =>
   `tldraw-sync.chat.${session}${page_generation ? `.${page_generation}` : ''}`
 const draft_key_legacy = (session: string) => `tldraw-sync.notify.${session}`
 
-// The words, a selection with its preview, and one picture or recording: in the draft or,
-// once it is being sent, in the request, never both.
-const draft_stored_length_max = crop_base64_max + 256 * 1024
+// The words, a selection with its preview, or a recording and the pictures of one message:
+// in the draft or, once it is being sent, in the request, never both.
+const draft_stored_length_max = crop_base64_max + pictures_base64_max + 256 * 1024
 
 const request_timeout_ms = 5000
 
 // A held question is answered within `chat_wait_ms`; the rest is for the answer to travel.
 const chat_held_timeout_ms = chat_wait_ms + request_timeout_ms
 
-// A picture is up to a megabyte, and the Mac may be reached over a relayed tailnet.
+// A picture is up to a megabyte, and the Mac may be reached over a relayed tailnet. Each
+// picture after the first is given half as long again.
 const picture_timeout_ms = 20_000
+
+// The pictures a draft or a request holds, in the order they were attached.
+export function pictures_of(held: { crop?: CropDraft; crops?: CropDraft[] }): CropDraft[] {
+  return held.crop ? [held.crop, ...(held.crops ?? [])] : []
+}
+
+// The same pictures as a draft and a request carry them: the first, then the rest.
+export function pictures_fields(pictures: readonly CropDraft[]) {
+  assert(pictures.length <= pictures_count_max, 'a message carries a few pictures')
+  return { crop: pictures[0], crops: pictures.length > 1 ? pictures.slice(1) : undefined }
+}
+
+const pictures_length = (pictures: readonly CropDraft[]) =>
+  pictures.reduce((total, picture) => total + picture.png.length, 0)
+
+export const pictures_full = `A message carries up to ${pictures_count_max} pictures. Remove one.`
+
+// One more picture on the message, or why it cannot go with the others.
+export function pictures_added(held: readonly CropDraft[], next: CropDraft): CropDraft[] {
+  if (held.length >= pictures_count_max) throw new SendError(pictures_full)
+
+  if (pictures_length([...held, next]) > pictures_base64_max) {
+    throw new SendError(
+      'These pictures are too large to send together. Remove one, or send this one next.',
+    )
+  }
+
+  return [...held, next]
+}
+
+function pictures_valid(pictures: readonly unknown[], session: unknown): boolean {
+  return (
+    pictures.length <= pictures_count_max &&
+    pictures.every((picture) => crop_draft_valid(picture, session as string)) &&
+    pictures_length(pictures as CropDraft[]) <= pictures_base64_max
+  )
+}
 
 // A chat is at most sixty-four requests, each with a note and an answer of 16 KiB.
 const chat_size_bytes_max = 4 * 1024 * 1024
@@ -174,7 +218,8 @@ export function drafts_lighten(
 
       if (!heavy) continue
 
-      storage.setItem(key, JSON.stringify({ ...draft, crop: undefined, voice: undefined }))
+      const light = { ...draft, crop: undefined, crops: undefined, voice: undefined }
+      storage.setItem(key, JSON.stringify(light))
       freed = true
     } catch {
       // A draft that cannot be read or rewritten is left for its own board to refuse.
@@ -184,11 +229,12 @@ export function drafts_lighten(
   return freed
 }
 
-// A picture or a recording goes alone: with no selection, no sketch and not the other.
+// Pictures or a recording go alone: with no selection, no sketch and not the other.
 function draft_carried(draft: Partial<Draft>, session: string, accompanied: boolean): void {
-  const { crop, voice } = draft
+  const { crop, crops, voice } = draft
+  const more = crops === undefined || (crop !== undefined && Array.isArray(crops) && crops.length)
 
-  if (crop !== undefined && (!crop_draft_valid(crop, session) || accompanied)) {
+  if (!more || !pictures_valid(pictures_of(draft), session) || (crop && accompanied)) {
     throw Error('Cannot read this board’s cropped image.')
   }
 
@@ -224,7 +270,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
 
   // Unsent old whole-board toggles do not authorize a new send. Exact pending retries survive.
 
-  const { crop, voice } = draft
+  const { crop, crops, voice } = draft
   draft_carried(draft, session, selection !== undefined || include_sketch)
 
   const preview = draft.preview
@@ -237,6 +283,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     text,
     include_sketch: false,
     ...(crop && { crop }),
+    ...(crops && { crops }),
     ...(voice && { voice }),
     ...(preview && { preview }),
     ...(selection && { selection }),
@@ -277,6 +324,9 @@ function send_valid(value: Partial<Send>): value is Send {
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
     (value.crop === undefined ||
       (!sketch && !value.selection && crop_draft_valid(value.crop, value.crop?.session))) &&
+    (value.crops === undefined ||
+      (value.crop !== undefined && Array.isArray(value.crops) && value.crops.length > 0)) &&
+    pictures_valid(pictures_of(value), value.crop?.session) &&
     (value.voice === undefined ||
       (!sketch && !value.selection && voice_draft_valid(value.voice, value.voice?.session))) &&
     (sketch
@@ -344,6 +394,7 @@ export function send_prepare(
   selection?: Selection,
   crop?: CropDraft,
   voice?: VoiceDraft,
+  crops?: CropDraft[],
 ): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
@@ -359,11 +410,13 @@ export function send_prepare(
     include_sketch: false,
     ...(selection && { selection }),
     ...(crop && { crop }),
+    ...(crop && crops?.length && { crops }),
     ...(voice && { voice }),
     ...(text ? { text } : {}),
   }
 
-  const metadata = JSON.stringify({ ...body, crop: undefined, voice: undefined })
+  const light = { ...body, crop: undefined, crops: undefined, voice: undefined }
+  const metadata = JSON.stringify(light)
 
   if (new TextEncoder().encode(metadata).length > request_size_bytes_max) {
     throw new SendError('The message is over 16 KiB. Shorten it.')
@@ -401,7 +454,7 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
   const response = await page_write(`${whiteboard_path}${action}${query}`, {
-    ...fetch_options(heavy ? picture_timeout_ms : request_timeout_ms),
+    ...fetch_options(heavy ? carried_timeout_ms(send) : request_timeout_ms),
     method: 'POST',
     body: JSON.stringify(send),
     headers: { 'content-type': 'application/json' },
@@ -417,6 +470,28 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   return { ok: true, receipt: receipt_checked(body, send) }
 }
 
+function carried_timeout_ms(send: Send): number {
+  const more = send.crops?.length ?? 0
+  assert(more < pictures_count_max, 'a message carries a few pictures')
+  return picture_timeout_ms * (1 + more / 2)
+}
+
+// The board names every picture it took, in order, at the size each was sent.
+function pictures_confirmed(e: Partial<BoardEvent>, send: Send): boolean {
+  const sent = pictures_of(send)
+  const taken = e.crop ? [e.crop, ...(e.crops ?? [])] : []
+  return (
+    (e.crops === undefined) === (send.crops === undefined) &&
+    taken.length === sent.length &&
+    taken.every(
+      (crop, index) =>
+        crop_ref_valid(crop, sent[index]!.session) &&
+        crop.width === sent[index]!.width &&
+        crop.height === sent[index]!.height,
+    )
+  )
+}
+
 function receipt_checked(value: unknown, send: Send): Receipt {
   const e = value as Partial<BoardEvent>
   const sketch = (e.include_sketch ?? true) === send.include_sketch
@@ -426,11 +501,7 @@ function receipt_checked(value: unknown, send: Send): Receipt {
     e.kind !== send.kind ||
     e.text !== send.text ||
     !sketch ||
-    (send.crop
-      ? !crop_ref_valid(e.crop, send.crop.session) ||
-        e.crop.width !== send.crop.width ||
-        e.crop.height !== send.crop.height
-      : e.crop !== undefined) ||
+    !pictures_confirmed(e, send) ||
     (send.voice
       ? !voice_ref_valid(e.voice, send.voice.session) || e.voice.seconds !== send.voice.seconds
       : e.voice !== undefined) ||

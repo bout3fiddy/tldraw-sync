@@ -7,6 +7,7 @@ import { private_text } from './whiteboard_file'
 export function binding_headers(binding: Binding) {
   return {
     'x-board-crops': '1',
+    'x-board-pictures': '1',
     authorization: `Bearer ${binding.token}`, 'x-board-owner': binding.owner,
     ...generation_headers(binding.generation),
   }

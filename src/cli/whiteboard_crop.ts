@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { board_query } from '../shared/board_session'
-import { crop_bytes_max } from '../shared/chat_crop'
+import { crop_bytes_max, pictures_count_max } from '../shared/chat_crop'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { Options } from './commands'
 import { failure, success } from './output'
@@ -21,11 +21,19 @@ export async function download_crop(binding: Binding, options: Options) {
     return refuse('Supply the delivered event id and a new output file.')
   }
 
+  // A message's pictures are counted from one. Without --picture the first is saved.
+  const picture = options.picture ?? '1'
+
+  if (!/^[1-9]$/.test(picture) || Number(picture) > pictures_count_max) {
+    return refuse(`Use --picture 1 to ${pictures_count_max}: which of the event's pictures.`)
+  }
+
   const port = await board_port()
 
   if (typeof port !== 'number') return port
 
-  const route = `${whiteboard_path}crop?${board_query(binding.session)}&event=${id}`
+  const query = `${board_query(binding.session)}&event=${id}&picture=${picture}`
+  const route = `${whiteboard_path}crop?${query}`
   let reply: Response
 
   try {
@@ -64,6 +72,7 @@ export async function download_crop(binding: Binding, options: Options) {
   return success('crop_saved', `Saved the cropped image to ${file}.`, file, {
     session: binding.session,
     event: id,
+    picture: Number(picture),
     path: file,
     bytes: length,
     sha256,

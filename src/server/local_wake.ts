@@ -29,6 +29,7 @@ export function wake_frame(session: string, event: BoardEvent) {
     JSON.stringify({
       version: event.crop || event.voice ? 2 : 1,
       crop: event.crop,
+      crops: event.crops,
       voice: event.voice,
       session,
       id,

@@ -10,6 +10,7 @@ import {
 } from '../shared/constants'
 import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
 import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
+import { pictures_count_max } from '../shared/chat_crop'
 import { spool_taken_max } from './listen_spool'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
@@ -89,7 +90,9 @@ Record (session, id) and progress durably. On replay reconcile first; never act 
 With selection, use only selected_shapes, the attached native shape records. Do not expand their
 references or fetch the board. Text that begins "Comments on shapes:" holds comments pinned to
 those shapes, one per numbered line: "1. [shape:id shape:id] words". For a crop, use
-whiteboard-crop before the terminal ACK. A request with voice is something the person said:
+whiteboard-crop before the terminal ACK. When the request has pictures_count, it carries that
+many pictures: crop is the first and crops the rest, in order. Save each with --picture <n>
+before answering. A request with voice is something the person said:
 save it with whiteboard-voice before the terminal ACK, transcribe it yourself, and answer in
 text. Without a crop, voice or selection, include_sketch false means words only. None
 authorizes a scene read, fetch or edit. Only a separate explicit request grants
@@ -171,11 +174,19 @@ List boards oldest first. The first one opens at / and /draw. Only the original 
 Create an empty native board. Without --name it is untitled until a person names it.`,
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
-  'whiteboard-crop': `Usage: tldraw-sync whiteboard-crop --binding <file> --event <id> --out <png>
+  'whiteboard-crop': `Usage:
+       tldraw-sync whiteboard-crop --binding <file> --event <id> [--picture <n>] --out <png>
 After poll or listen delivers crop metadata, download before the terminal ACK. Use a new private
 file; compare its sha256 with crop.sha256. The PNG is a crop of the canvas or a picture the person
 attached, such as a screenshot. Either grants no scene read or edit. Never use fetch
-as a fallback. Pixels expire on completion or interruption; on replay reuse your saved result.`,
+as a fallback. Pixels expire on completion or interruption; on replay reuse your saved result.
+
+A message may carry up to ${pictures_count_max} pictures. Then the event has pictures_count, crop
+is picture 1 and crops lists pictures 2 onward, in order. Save every one, each to its own file,
+and compare each with its own sha256:
+  tldraw-sync whiteboard-crop --binding <file> --event <id> --out first.png
+  tldraw-sync whiteboard-crop --binding <file> --event <id> --picture 2 --out second.png
+Without --picture the first is saved.`,
   'whiteboard-voice': `Usage:
        tldraw-sync whiteboard-voice --binding <file> --event <id> --out <file>
 A request whose voice field is set carries something the person said, recorded by their browser:
@@ -331,7 +342,8 @@ When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed u
 write. Reads and cancellation do not acknowledge events.
 Keep one listener per binding. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
-request_id, text, include_sketch, crop, voice or selection and selected_shapes; sketch_hash only
+request_id, text, include_sketch, crop, voice or selection and selected_shapes; crops and
+pictures_count when a message carries more than one picture; sketch_hash only
 for legacy shared sketches.
 arrived_at_ms is when the line reached this listener, by this machine's clock like
 created_at_ms. With a transcriber, a recording's line has heard_ms: how long fetching and

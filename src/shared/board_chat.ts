@@ -3,6 +3,7 @@
 // through its binding. Public status contains no conversation text.
 
 import { voice_peaks_valid } from './chat_voice'
+import { pictures_count_max } from './chat_crop'
 import { member_valid, type BoardMember } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
@@ -51,6 +52,9 @@ export type ChatItem = {
   readonly kind: EventKindStored
   readonly include_sketch: boolean
   readonly cropped?: true
+
+  // How many pictures went with the request, when more than one.
+  readonly pictures_count?: number
 
   // A recording went with the request: its length in seconds.
   readonly voiced?: number
@@ -113,6 +117,7 @@ export function chat_item(event: BoardEvent): ChatItem {
     kind: event.kind,
     include_sketch: sketch,
     ...(event.crop && { cropped: true }),
+    ...(event.crops && { pictures_count: 1 + event.crops.length }),
     ...(event.voice && { voiced: event.voice.seconds }),
     ...(event.voice?.peaks && { voiced_peaks: event.voice.peaks }),
     ...(event.selection && { selected_count: event.selection.ids.length }),
@@ -170,6 +175,10 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       (item.voiced !== undefined && voice_peaks_valid(item.voiced_peaks))) &&
     (item.cropped === undefined ||
       (item.cropped === true && !item.include_sketch && item.selected_count === undefined)) &&
+    (item.pictures_count === undefined ||
+      (item.cropped === true &&
+        count_valid(2)(item.pictures_count) &&
+        item.pictures_count <= pictures_count_max)) &&
     (item.selected_count === undefined ||
       (!item.include_sketch &&
         count_valid(1)(item.selected_count) &&

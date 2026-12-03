@@ -5,6 +5,8 @@ import {
   crop_base64_max,
   crop_bytes_max,
   crop_draft_valid,
+  pictures_base64_max,
+  pictures_count_max,
   type CropRef,
 } from '../shared/chat_crop'
 import {
@@ -14,7 +16,7 @@ import {
   voice_ref_valid,
   type VoiceRef,
 } from '../shared/chat_voice'
-import { event_state_terminal, type BoardEvent } from '../shared/whiteboard'
+import { event_pictures, event_state_terminal, type BoardEvent } from '../shared/whiteboard'
 import { StorageError } from './storage'
 
 // Accept the browser canvas encoder's noninterlaced 8-bit RGB(A) PNG, not arbitrary images.
@@ -105,17 +107,59 @@ export function voice_decode(value: unknown, session: string) {
 }
 
 // Kept bytes are keyed by their request. A recording with a picture beside it keeps the
-// recording under the request's id and the picture under this second key.
+// recording under the request's id and the picture under this second key. The second to
+// fourth pictures of a message each have a key of their own, named by their place.
 export type CropImages = ReadonlyMap<string, string>
 export const picture_beside_key = (id: string) => `${id}:picture`
 export const crop_key = (event: Pick<BoardEvent, 'id' | 'voice'>) =>
   event.voice ? picture_beside_key(event.id) : event.id
 
-// Three pictures at their largest may wait for an agent at once. The journal's ceiling
-// (`event_journal_bytes_max`) keeps 6 MiB for all notes, records and ACKs beside them.
+// `place` counts the pictures of a message from one, as a host asks for them.
+export function picture_key(event: Pick<BoardEvent, 'id' | 'voice'>, place: number): string {
+  assert(Number.isInteger(place) && place >= 1, 'pictures are counted from one')
+  assert(place <= pictures_count_max, 'a message carries a few pictures')
+  return place === 1 ? crop_key(event) : `${picture_beside_key(event.id)}:${place}`
+}
+
+// Every key a request's kept bytes may be under.
+export function image_keys(id: string): string[] {
+  assert(id.length > 0, 'a request is named')
+  const later = Array.from({ length: pictures_count_max - 1 }, (_, index) => index + 2)
+  const keys = [id, picture_beside_key(id), ...later.map((place) => picture_key({ id }, place))]
+  assert(new Set(keys).size === 1 + pictures_count_max, 'the keys never collide')
+  return keys
+}
+
+// Three megabytes of pictures and recordings may wait for an agent at once: three pictures at
+// their largest, or one message with its recording and all the pictures it may carry. The
+// journal's ceiling (`event_journal_bytes_max`) keeps 6 MiB for all notes, records and ACKs
+// beside them.
 export const crop_log_max = 3 * crop_base64_max
 export const crop_log_size = (images: CropImages) =>
   Array.from(images.values()).reduce((total, png) => total + png.length, 0)
+assert(crop_base64_max + pictures_base64_max <= crop_log_max, 'one whole message always fits')
+
+// What a host says it can be handed: no pictures, one a request, or several.
+export const header_board_crops = 'x-board-crops'
+export const header_board_pictures = 'x-board-pictures'
+export type PicturesLevel = 0 | 1 | 2
+
+export function pictures_level(headers: Headers): PicturesLevel {
+  const one = headers.get(header_board_crops) === '1'
+  const level = !one ? 0 : headers.get(header_board_pictures) === '1' ? 2 : 1
+  assert(level === 0 || one, 'several pictures are understood only by a host that takes one')
+  assert(level >= 0 && level <= 2, 'a host is one of three kinds')
+  return level
+}
+
+// Whether every one of these requests can be handed whole to a host of this kind. A host
+// that knows of one picture would show its agent the first and never the rest.
+export function pictures_deliverable(level: PicturesLevel, events: readonly BoardEvent[]) {
+  assert(level >= 0 && level <= 2, 'a host is one of three kinds')
+  const needed = (event: BoardEvent) => (event.crops ? 2 : event.crop ? 1 : 0)
+  assert(events.every((event) => !event.crops || event.crop), 'more pictures follow a first')
+  return events.every((event) => needed(event) <= level)
+}
 
 export function crop_images_read(value: unknown, events: BoardEvent[]): CropImages {
   const saved = value === undefined ? {} : value
@@ -126,46 +170,52 @@ export function crop_images_read(value: unknown, events: BoardEvent[]): CropImag
     throw new StorageError('Invalid crop archive.')
   }
 
-  for (const { id, crop, voice, state } of events) {
-    if (event_state_terminal(state)) continue
+  const kept = saved as Record<string, unknown>
 
-    const kept = (saved as Record<string, unknown>)[id]
-    const key = crop_key({ id, voice })
+  for (const event of events) {
+    const { id, voice } = event
+
+    if (event_state_terminal(event.state)) continue
 
     if (voice) {
+      const audio = kept[id]
       const { session, type, seconds } = voice
-      const heard = typeof kept === 'string' && (total += kept.length) <= crop_log_max
-      const read = heard ? voice_decode({ session, type, seconds, audio: kept }, session) : null
+      const heard = typeof audio === 'string' && (total += audio.length) <= crop_log_max
+      const read = heard ? voice_decode({ session, type, seconds, audio }, session) : null
 
       if (read?.ref.sha256 !== voice.sha256) throw new StorageError('Missing or damaged recording.')
 
       images.set(id, read.png)
     }
 
-    if (!crop) continue
-
-    const png = (saved as Record<string, unknown>)[key]
-
-    if (typeof png !== 'string' || (total += png.length) > crop_log_max) {
-      throw new StorageError('Missing or damaged crop image.')
-    }
-
-    const read = crop_decode(
-      { session: crop.session, width: crop.width, height: crop.height, png },
-      crop.session,
-    )
-
-    if (read?.ref.sha256 !== crop.sha256 || read.ref.bytes !== crop.bytes) {
-      throw new StorageError('Missing or damaged crop image.')
-    }
-
-    images.set(key, read.png)
+    event_pictures(event).forEach((crop, index) => {
+      const key = picture_key(event, index + 1)
+      const png = kept[key]
+      total += typeof png === 'string' ? png.length : 0
+      images.set(key, picture_read(crop, total <= crop_log_max ? png : undefined))
+    })
   }
 
   if (images.size !== Object.keys(saved).length || crop_log_size(images) > crop_log_max) {
     throw new StorageError('Unexpected crop data in journal.')
   }
 
-  assert(images.size <= events.length * 2, 'only an event owns pixels')
+  assert(images.size <= events.length * (1 + pictures_count_max), 'only an event owns pixels')
   return images
+}
+
+// One kept picture, proven to be the one its request names.
+function picture_read(crop: CropRef, png: unknown): string {
+  if (typeof png !== 'string') throw new StorageError('Missing or damaged crop image.')
+
+  const { session, width, height } = crop
+  const read = crop_decode({ session, width, height, png }, session)
+
+  if (read?.ref.sha256 !== crop.sha256 || read.ref.bytes !== crop.bytes) {
+    throw new StorageError('Missing or damaged crop image.')
+  }
+
+  assert(read.png === png, 'the picture kept is the picture read')
+  assert(read.ref.session === crop.session, 'a picture stays on its board')
+  return read.png
 }
