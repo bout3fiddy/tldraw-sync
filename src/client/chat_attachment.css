@@ -39,22 +39,46 @@
   width: min(304px, 100%);
 }
 
+/* What is attached, and what can be done with it. The picture, its line and each action's
+   icon share one left lane, 16px in, as the menu's tiles do. */
 .attachment__inspect {
   width: min(274px, 100%);
-  padding: 12px;
+  padding: 6px;
+  border-radius: var(--card);
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 2px;
 }
 
 .attachment__inspect img {
-  width: 100%;
+  box-sizing: border-box;
+  width: calc(100% - 20px);
   max-height: min(196px, 24dvh);
+  margin: 10px 10px 4px;
   object-fit: contain;
   background: white;
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow: var(--lift-low);
+}
+
+.attachment__inspect > span {
+  padding: 4px 10px 6px;
+  color: var(--lead);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.attachment__inspect > button:not(:disabled) {
+  padding: 0 10px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.attachment__inspect button:enabled:is(:hover, :focus-visible) {
+  background: var(--moss);
 }
 
 .attachment__menu button,

@@ -1640,6 +1640,41 @@ button {
   touch-action: manipulation;
 }
 
+/* An agent at work: its creature in its own colour inside a ring, and the word after its
+   name. The ring turns, for a reader who has not asked for stillness. */
+.chat__agent[data-working='true'] .chat__disc {
+  position: relative;
+  background: transparent;
+  color: var(--agent);
+}
+
+.chat__agent[data-working='true'] .chat__disc::before {
+  position: absolute;
+  inset: 0;
+  border: 2.5px solid var(--agent);
+  border-radius: 50%;
+  content: '';
+}
+
+.chat__agent-state {
+  color: var(--lead);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__agent[data-working='true'] .chat__disc::before {
+    border-top-color: transparent;
+    animation: chat-ring-turns 1.2s linear infinite;
+  }
+}
+
+@keyframes chat-ring-turns {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* While a name is being typed the names are a list, one to a line, standing on the field.
    The one Enter takes is doubled from the inside. */
 .chat__agents[data-typing='true'] {

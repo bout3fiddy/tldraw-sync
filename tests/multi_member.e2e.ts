@@ -131,6 +131,20 @@ test('a message that names an agent reaches that agent alone, at once, even whil
       const rows = [await names.nth(0).boundingBox(), await names.nth(1).boundingBox()]
       expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 2)
       await ipad.screenshot({ path: test.info().outputPath('list.png') })
+      // The arrow keys move the mark, round the ends, and Enter takes the marked name. In an
+      // empty field an arrow opens the list, so no @ need be typed.
+      await field.press('ArrowDown')
+      await expect(names.nth(1)).toHaveAttribute('data-next', 'true')
+      await expect(names.first()).toHaveAttribute('data-next', 'false')
+      await field.press('ArrowDown')
+      await expect(names.first()).toHaveAttribute('data-next', 'true')
+      await field.press('ArrowUp')
+      await field.press('Enter')
+      await expect(field).toHaveValue('@Second ')
+      await field.fill('')
+      await field.press('ArrowDown')
+      await expect(field).toHaveValue('@')
+      await expect(names.first()).toHaveAttribute('data-next', 'true')
       await field.fill('@se')
       await expect(names).toHaveText(['Second'])
       await field.press('Enter')
@@ -169,8 +183,17 @@ test('a message that names an agent reaches that agent alone, at once, even whil
       await chat_send(ipad, 'nobody is free')
       const got = () => [0, 1].filter((i) => texts(i).includes('nobody is free'))
       await expect.poll(() => got().length).toBe(1)
+      // An agent that says it is working is shown so on its name, and no longer once it answers.
+      const second = names.filter({ hasText: 'Second' })
+      await expect(second).toHaveAttribute('data-working', 'false')
+      expect(ack(1, readers[1]!.lines[0]!.id, 'working')).toBe('acknowledged')
+      await expect(second).toHaveAttribute('data-working', 'true')
+      await expect(second).toHaveText('Secondworking')
+      await expect(names.filter({ hasText: 'Agent' })).toHaveAttribute('data-working', 'false')
+      await ipad.screenshot({ path: test.info().outputPath('working.png') })
       const done = ['--message', 'Done']
       expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
+      await expect(second).toHaveAttribute('data-working', 'false')
       expect(texts(1).slice(0, 2)).toEqual(['@Second first', '@second while busy'])
       expect(await answers(ipad, 'Done').evaluate(tint)).toBe(tints[1])
       await ipad.screenshot({ path: test.info().outputPath('colours.png') })

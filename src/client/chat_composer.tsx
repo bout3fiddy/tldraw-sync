@@ -40,17 +40,20 @@ export function ChatComposer(props: ChatProps) {
   const caption = caption_text(props) ?? voice.caption
   const agents = props.chat.agents
   const matches = address_matches(composer.text, agents)
+  const names = use_name_keys(props, matches)
   const send_key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     event.stopPropagation()
 
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+
+    if (names.arrow(event)) return
 
     if (event.shiftKey || event.altKey || (event.key !== 'Enter' && event.key !== 'Tab')) return
 
     // A name being typed is finished first: the message is sent by the next Enter.
     if (matches.length > 0 && !composer.busy) {
       event.preventDefault()
-      return composer.change(address_set(composer.text, agents, matches[0]!))
+      return composer.change(address_set(composer.text, agents, matches[names.marked]!))
     }
 
     if (event.key === 'Tab') return
@@ -71,7 +74,7 @@ export function ChatComposer(props: ChatProps) {
             {lost_text[role]}
           </p>
         )}
-        {agents.length > 1 && <Agents {...props} matches={matches} />}
+        {agents.length > 1 && <Agents {...props} matches={matches} marked={names.marked} />}
         <div
           className="chat__composer"
           data-sketch={!!composer.selection}
@@ -176,12 +179,46 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
   )
 }
 
+// The arrow keys choose among the names. With the list open, Down and Up move the mark that
+// Enter takes; in an empty field they open the list, so an agent is chosen without typing @.
+function use_name_keys({ composer, chat }: ChatProps, matches: readonly string[]) {
+  const [mark, mark_set] = useState(0)
+  const count = matches.length
+  const marked = count === 0 ? 0 : Math.min(mark, count - 1)
+  useEffect(() => {
+    if (count === 0) mark_set(0)
+  }, [count])
+  const arrow = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+    const plain = !(event.shiftKey || event.altKey || event.metaKey || event.ctrlKey)
+    const opens = count === 0 && composer.text === '' && chat.agents.length > 1
+
+    if (by === 0 || !plain || composer.busy || (count === 0 && !opens)) return false
+
+    event.preventDefault()
+
+    if (opens) {
+      mark_set(0)
+      composer.change('@')
+    } else {
+      mark_set((marked + by + count) % count)
+    }
+    return true
+  }
+  return { marked, arrow }
+}
+
 // The board's agents, when there is more than one. A message goes to whichever is free
 // unless one is chosen here, or named by typing @: then the names open as a list over the
 // field, narrowed to what is typed, and Enter takes the one marked.
-function Agents({ chat, composer, matches }: ChatProps & { matches: readonly string[] }) {
+type AgentsProps = ChatProps & { matches: readonly string[]; marked: number }
+
+function Agents({ chat, composer, matches, marked }: AgentsProps) {
   const named = addressed_to(composer.text, chat.agents)
   const offered = matches.length > 0 ? matches : chat.agents
+  const at_work = new Set(
+    (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
+  )
   const choose = (name: string) => {
     composer.change(address_set(composer.text, chat.agents, name === named ? null : name))
     document.getElementById(composer_field_id)?.focus()
@@ -199,13 +236,15 @@ function Agents({ chat, composer, matches }: ChatProps & { matches: readonly str
           type="button"
           className="chat__agent"
           aria-pressed={name === named}
-          data-next={matches.length > 0 && index === 0}
+          data-working={at_work.has(name)}
+          data-next={matches.length > 0 && index === marked}
           disabled={composer.busy}
           style={agent_tint(name, chat.agents)}
           onClick={() => choose(name)}
         >
           <AgentDisc name={name} agents={chat.agents} />
           {name}
+          {at_work.has(name) && <small className="chat__agent-state">working</small>}
         </button>
       ))}
     </div>
