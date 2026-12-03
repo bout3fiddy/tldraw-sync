@@ -14,6 +14,7 @@ export function use_linked(session: string): boolean {
       try {
         if (!document.hidden) {
           const response = await fetch(`${path_status}?${board_query(session)}`, {
+            redirect: 'error',
             cache: 'no-store',
             signal: AbortSignal.timeout(request_timeout_ms),
           })

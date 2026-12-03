@@ -26,11 +26,18 @@ export async function download_crop(binding: Binding, options: Options) {
   if (typeof port !== 'number') return port
 
   const route = `${whiteboard_path}crop?${board_query(binding.session)}&event=${id}`
-  const reply = await fetch(`http://127.0.0.1:${port}${route}`, {
-    headers: binding_headers(binding),
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  })
+  let reply: Response
+
+  try {
+    reply = await fetch(`http://127.0.0.1:${port}${route}`, {
+      headers: binding_headers(binding),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    })
+  } catch {
+    return refuse('The board did not answer. Fetch the same event again.')
+  }
+
   const length = Number(reply.headers.get('content-length'))
 
   if (

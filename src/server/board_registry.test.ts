@@ -8,7 +8,7 @@ import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
-import { envelope_encode, StorageError } from './storage'
+import { envelope_decode, envelope_encode, StorageError } from './storage'
 
 function fixture() {
   const env = registry_environment_simulated(new VirtualTime())
@@ -372,6 +372,22 @@ test('damaged registry or missing listed directory is never reconstructed', () =
   expect(env.disk_exists(id)).toBe(false)
   expect(env.disk.read('sessions.registry')).toEqual(saved)
   env.disk.write_atomic('sessions.registry', saved.subarray(0, saved.length - 1))
+  expect(() => BoardRegistry.open(env)).toThrow(StorageError)
+})
+
+test('a registry whose bytes are not UTF-8 is damaged, not read with a changed name', () => {
+  const { env, registry } = fixture()
+  create(registry, 'Mine')
+  registry.close()
+  const decoded = envelope_decode(env.disk.read('sessions.registry')!, 'registry')
+
+  if (!decoded.ok) throw Error(decoded.reason)
+
+  const payload = Buffer.from(decoded.envelope.payload)
+  const at = payload.indexOf('Mine')
+  expect(at).toBeGreaterThan(0)
+  payload[at] = 0xff
+  env.disk.write_atomic('sessions.registry', envelope_encode({ ...decoded.envelope, payload }))
   expect(() => BoardRegistry.open(env)).toThrow(StorageError)
 })
 

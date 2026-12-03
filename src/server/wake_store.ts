@@ -79,10 +79,12 @@ export function wake_read(disk: Disk): WakeRecord[] {
 
   if (!decoded.ok || bytes.length > 8192) throw damaged()
 
+  assert(bytes.length <= 8192, 'the registry is read within its startup bound')
+
   let records
 
   try {
-    records = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+    records = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload))
   } catch {
     throw damaged()
   }
@@ -102,6 +104,7 @@ export function wake_read(disk: Disk): WakeRecord[] {
 
   if (new Set(records.map((r) => r.receiver)).size !== records.length) throw damaged()
 
+  assert(records.length <= wake_slots, 'read registrations fit the dispatch budget')
   return records
 }
 

@@ -24,6 +24,8 @@ const status_args = ['status', '--json', '--peers=false']
 const serve_args = ['serve', 'status', '--json']
 
 function mac_asked(args: readonly string[]): Promise<string | null> {
+  assert(args.length >= 1 && args.length <= 4, 'the question is one fixed, short command')
+
   if (process.platform === 'darwin') {
     for (const file of mac_clients) {
       try {
@@ -86,6 +88,8 @@ function tailnet_ipv4(status: string | null, interfaces: typeof networkInterface
 
   if (!Array.isArray(ips) || ips.length > self_ips_max) return null
 
+  assert(ips.length <= self_ips_max, 'only this machine’s few addresses are compared')
+
   // A userspace-only VPN address won't accept a connection to our ordinary IPv4 listener.
   let local: ReturnType<typeof networkInterfaces>
 
@@ -100,6 +104,7 @@ function tailnet_ipv4(status: string | null, interfaces: typeof networkInterface
   for (const entries of Object.values(local)) {
     for (const entry of entries ?? []) {
       if (!entry.internal && isIPv4(entry.address) && ips.includes(entry.address)) {
+        assert(isIPv4(entry.address), 'only a local IPv4 address is advertised')
         return entry.address
       }
     }
@@ -147,60 +152,35 @@ export function serve_origin(status: string | null, port: number): string | null
   return null
 }
 
-// Asked when a pairing sheet opens, and remembered for a moment.
-export function secure_discovery(
-  read = () => mac_asked(serve_args),
-  now_ms = () => performance.now(),
-): (port: number) => Promise<string | null> {
+// One local question, asked when a pairing sheet opens and remembered for a moment. Sheets
+// that open together share the one probe, and only so many may wait on it.
+function probe_shared<Args extends unknown[]>(
+  read: () => Promise<string | null>,
+  answer_of: (status: string | null, ...args: Args) => string | null,
+  now_ms: () => number,
+): (...args: Args) => Promise<string | null> {
   let expires_ms = -Infinity
-  let origin: string | null = null
+  let answer: string | null = null
   let probing: Promise<string | null> | null = null
+  let waiters = 0
 
-  return async (port) => {
-    assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
+  return async (...args) => {
     assert(cache_ttl_ms > 0, 'an answer is remembered for a moment')
+    assert(waiters >= 0 && waiters <= waiters_max, 'waiting sheets are counted in their bound')
 
-    if (now_ms() < expires_ms) return origin
+    if (now_ms() < expires_ms) return answer
+
+    if (waiters === waiters_max) return null // Extra sheets can still use the local QR.
 
     probing ??= read()
       .then((status) => {
-        origin = serve_origin(status, port)
+        answer = answer_of(status, ...args)
         expires_ms = now_ms() + cache_ttl_ms
-        return origin
+        return answer
       })
       .finally(() => {
         probing = null
       })
-    return probing
-  }
-}
-
-export function tailnet_discovery(
-  read = mac_status,
-  interfaces = networkInterfaces,
-  now_ms = () => performance.now(),
-): () => Promise<string | null> {
-  let expires_ms = -Infinity
-  let address: string | null = null
-  let probing: Promise<string | null> | null = null
-  let waiters = 0
-
-  return async () => {
-    if (now_ms() < expires_ms) return address
-
-    if (waiters === waiters_max) return null // Extra sheets can still use the local QR.
-
-    if (!probing) {
-      probing = read()
-        .then((status) => {
-          address = tailnet_ipv4(status, interfaces)
-          expires_ms = now_ms() + cache_ttl_ms
-          return address
-        })
-        .finally(() => {
-          probing = null
-        })
-    }
 
     waiters += 1
     assert(waiters <= waiters_max, 'a status probe has bounded subscribers')
@@ -212,4 +192,24 @@ export function tailnet_discovery(
       waiters -= 1
     }
   }
+}
+
+export function secure_discovery(
+  read = () => mac_asked(serve_args),
+  now_ms = () => performance.now(),
+): (port: number) => Promise<string | null> {
+  const discover = probe_shared(read, serve_origin, now_ms)
+
+  return (port) => {
+    assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
+    return discover(port)
+  }
+}
+
+export function tailnet_discovery(
+  read = mac_status,
+  interfaces = networkInterfaces,
+  now_ms = () => performance.now(),
+): () => Promise<string | null> {
+  return probe_shared(read, (status) => tailnet_ipv4(status, interfaces), now_ms)
 }

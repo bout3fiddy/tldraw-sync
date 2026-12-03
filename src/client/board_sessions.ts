@@ -98,6 +98,7 @@ export function use_sessions(): SessionsState {
 async function list_get(): Promise<string | null> {
   try {
     const response = await fetch(path_sessions, {
+      redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(request_timeout_ms),
     })

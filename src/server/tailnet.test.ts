@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { origin_own } from './http_origin'
-import { serve_origin, tailnet_discovery, tailnet_status } from './tailnet'
+import { secure_discovery, serve_origin, tailnet_discovery, tailnet_status } from './tailnet'
 
 const ip = '100.65.2.3'
 const status = (state = 'Running', ips = [ip], online = true) =>
@@ -80,6 +80,29 @@ test('sheets share one probe; overflow falls back, and VPN changes need no resta
   }
 
   expect(calls).toBe(3)
+})
+
+test('sheets asking for the https front share one bounded probe too', async () => {
+  const host = 'mac-mini.tail1234.ts.net'
+  const served = JSON.stringify({
+    TCP: { '443': { HTTPS: true } },
+    Web: { [`${host}:443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:50041' } } } },
+  })
+  let calls = 0
+  let resolve_status!: (output: string | null) => void
+  const read = () =>
+    new Promise<string | null>((resolve) => {
+      calls += 1
+      resolve_status = resolve
+    })
+  const discover = secure_discovery(read, () => 0)
+  const first = Array.from({ length: 8 }, () => discover(50041))
+  expect(await discover(50041)).toBeNull()
+  expect(calls).toBe(1)
+  resolve_status(served)
+  expect(await Promise.all(first)).toEqual(Array(8).fill(`https://${host}`))
+  expect(await discover(50041)).toBe(`https://${host}`)
+  expect(calls).toBe(1)
 })
 
 test('the local command is self-only, output-bounded and killed on timeout', async () => {

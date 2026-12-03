@@ -921,7 +921,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   let parsed: unknown
 
   try {
-    parsed = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload))
   } catch {
     throw new StorageError(`${file_name} is damaged: it is not JSON`)
   }
@@ -960,6 +960,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   }
 
   assert(sessions.length <= board_sessions_count_max, 'a read registry is bounded')
+  assert(ids.size === sessions.length, 'every listed board is distinct')
   assert(
     sessions.every((session) => board_id_pattern.test(session.id)),
     'read ids are valid',
@@ -1104,6 +1105,8 @@ function lifecycle_read(json: Record<string, unknown>, ids: Set<string>) {
     if (issued < 1 || issued > serial) throw new StorageError('Unissued board id.')
   }
 
+  assert(legacy.length < board_sessions_count_max, 'allocation history is bounded')
+  assert(typeof pending !== 'string' || !ids.has(pending), 'a board being removed is not listed')
   return { allocation: { serial, legacy }, pending }
 }
 
