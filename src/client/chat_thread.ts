@@ -98,7 +98,10 @@ export function thread_entries(
     if (answer !== null) {
       const seq = item.answer_seq ?? 0
       const split = messages.some((m) => prior < m.answer_seq && m.answer_seq < seq)
-      ordered.push({ order: split || item.claim ? seq * 2 : order, entry: answer })
+      // An answer still being written has no place among the answers yet: it stays under
+      // its request.
+      const placed = item.answer_seq !== null && (split || item.claim)
+      ordered.push({ order: placed ? seq * 2 : order, entry: answer })
     }
   }
 

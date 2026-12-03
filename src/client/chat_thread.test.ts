@@ -140,3 +140,16 @@ test('a retired request shows the board’s line under it, and no answer', () =>
     detail: 'Interpret was retired. Send again and say what you want.',
   })
 })
+
+// A member's answer is placed by its number among the answers, and one still being written
+// has none: it must stay under its request, not rise to the top of the thread.
+test('an answer being written by a member stays under its request', () => {
+  const claim = { id: 'm-1', label: 'claude-main' }
+  const items = [
+    item(1, { claim, prior_answers: 0, state: 'updated', reply: 'Done.', answer_seq: 1 }),
+    item(2, { claim, prior_answers: 1, state: 'working', draft: 'Moving the' }),
+  ]
+  const entries = thread_entries(items, [], 0)
+  expect(entries.map((entry) => entry.type)).toEqual(['mine', 'answer', 'mine', 'answer'])
+  expect(entries.at(-1)).toMatchObject({ text: 'Moving the', writing: true, unread: false })
+})
