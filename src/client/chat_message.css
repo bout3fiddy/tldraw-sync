@@ -120,7 +120,7 @@
 
 .chat-text__link {
   color: var(--agent);
-  text-decoration: underline 1px rgb(106 79 208 / 0.45);
+  text-decoration: underline 1px color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
   unicode-bidi: isolate;
 }
@@ -130,13 +130,12 @@
   outline-offset: 2px;
 }
 
-/* Code: a white sheet with a hairline that scrolls sideways by itself, never the chat. */
+/* Code: a bone well that scrolls sideways by itself, never the chat. */
 .chat-code {
   position: relative;
   min-width: 0;
-  border: 1px solid var(--rule);
   border-radius: var(--radius);
-  background: var(--sheet);
+  background: var(--blotter);
 }
 
 .chat-code__scroll {

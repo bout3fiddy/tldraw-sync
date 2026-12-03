@@ -171,7 +171,7 @@
 }
 .crop__actions button:last-child {
   background: var(--green);
-  color: white;
+  color: var(--sheet);
   border-radius: var(--round);
 }
 

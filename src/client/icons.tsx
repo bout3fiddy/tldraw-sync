@@ -1,5 +1,5 @@
-// The interface's icons. The rail and chat use Phosphor at its light weight, so their strokes
-// sit close to the one-pixel ink edges of the chrome. Each is imported on its own to keep the
+// The interface's icons. The rail and chat use Phosphor at its regular weight, beside drawn
+// icons of a 1.75 stroke with round ends. Each is imported on its own to keep the
 // bundle small.
 // tldraw's icon font is not loaded, because its interface is hidden.
 
@@ -26,12 +26,12 @@ import type { ReactNode } from 'react'
 const icon_size_px = 24
 
 function glyph(Glyph: Icon, size_px = icon_size_px): ReactNode {
-  return <Glyph size={size_px} weight="light" aria-hidden="true" focusable="false" />
+  return <Glyph size={size_px} weight="regular" aria-hidden="true" focusable="false" />
 }
 
 // The board's own instruments are drawn as the One canvas design draws them: plain strokes at
 // one and a half units, in whatever ink the control is set in.
-function drawn(paths: readonly string[], size_px = icon_size_px, width = 1.5): ReactNode {
+function drawn(paths: readonly string[], size_px = icon_size_px, width = 1.75): ReactNode {
   return (
     <svg
       width={size_px}
@@ -40,6 +40,7 @@ function drawn(paths: readonly string[], size_px = icon_size_px, width = 1.5): R
       fill="none"
       stroke="currentColor"
       strokeWidth={width}
+      strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"

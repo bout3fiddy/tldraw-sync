@@ -109,7 +109,7 @@ button {
 }
 
 /* One focus ring for every control: evergreen, clear of the control's edge. */
-:is(button, a, input):focus-visible {
+:is(button, a, input, [role='button']):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
@@ -247,7 +247,7 @@ button {
   z-index: 500;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 2px;
   max-width: calc(50% - 2 * var(--edge));
   padding: var(--frame) 16px var(--frame) var(--frame);
 }
@@ -257,8 +257,8 @@ button {
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 17px;
+  font-weight: 600;
   line-height: 22px;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -282,6 +282,12 @@ button {
   padding: var(--frame);
 }
 
+/* Open, the button is a plain evergreen pill lying in the card: no frame, no shadow. */
+.chat-toggle:has(.chat-toggle__button[aria-expanded='true']) {
+  background: transparent;
+  box-shadow: none;
+}
+
 .chat-toggle__button {
   display: inline-flex;
   align-items: center;
@@ -293,7 +299,7 @@ button {
   background: transparent;
   color: var(--ink);
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 20px;
   cursor: pointer;
 }
@@ -341,7 +347,7 @@ button {
   width: 3px;
   height: 36px;
   border-radius: 2px;
-  background: var(--lead);
+  background: var(--ink-quiet);
   content: '';
 }
 
@@ -726,7 +732,7 @@ button {
 
 .strip__rule {
   height: 1px;
-  margin: 4px 6px;
+  margin: 4px 12px;
   background: var(--rule);
 }
 
@@ -845,6 +851,12 @@ button {
   touch-action: manipulation;
 }
 
+/* With nothing standing in it the head takes no room: the thread begins at the card's top,
+   its date beside the Chat button. */
+.chat__head:not(:has(*)) {
+  padding: 0;
+}
+
 /* The head clears the Chat button that opened the drawer and lies over its top. */
 .chat__head {
   display: flex;
@@ -909,7 +921,7 @@ button {
 /* The last line clears the composer by 40px. */
 .chat__scroll .chat__lane {
   container-type: inline-size;
-  padding: 12px 0 40px;
+  padding: 22px 0 40px;
 }
 
 /* 36px between turns; 28px in a lane under 480px. */
@@ -938,13 +950,6 @@ button {
   line-height: 18px;
 }
 
-.chat__day::after {
-  content: '';
-  flex: 1 1 0;
-  height: 1px;
-  background: var(--rule);
-}
-
 .chat__mine {
   display: flex;
   flex-direction: column;
@@ -964,7 +969,7 @@ button {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  max-width: min(420px, 100%);
+  max-width: min(420px, 88%);
   background: var(--green);
   color: #fffefb;
   border-radius: 20px 20px 6px 20px;
@@ -974,14 +979,15 @@ button {
   --rule: rgb(255 254 251 / 0.2);
   --ink-quiet: rgb(255 254 251 / 0.42);
   --sheet: rgb(255 254 251 / 0.12);
+  --blotter: rgb(255 254 251 / 0.12);
   --reference: #fffefb;
 }
 
 .chat__words {
   margin: 0;
-  padding: 12px 16px;
-  font-size: 1.0625rem;
-  line-height: 1.625rem;
+  padding: 10px 16px;
+  font-size: 1rem;
+  line-height: 1.5rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1091,15 +1097,30 @@ button {
   line-height: 1.75rem;
 }
 
+/* The lead is the answer's first paragraph, in the same size: a letter has no headline. */
 .chat__answer .chat-text__paragraph[data-lead='true'] {
-  font-size: 1.3125rem;
   font-weight: 400;
-  line-height: 1.875rem;
+  line-height: 1.75rem;
+}
+
+.chat__answer .chat-text__heading {
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+
+/* While it writes, a dot in the agent's colour trails the last word. */
+.chat__answer[data-writing='true'] .chat-text > :last-child::after {
+  width: 9px;
+  height: 9px;
+  margin-left: 6px;
+  border-radius: 50%;
+  vertical-align: baseline;
 }
 
 .chat__from {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   margin: 0;
   font-size: 13px;
@@ -1210,7 +1231,7 @@ button {
   align-items: center;
   gap: 10px;
   cursor: pointer;
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 8px 0 14px;
   border-radius: var(--round);
   background: var(--moss);
@@ -1370,7 +1391,7 @@ button {
 .chat__agents {
   display: flex;
   gap: 6px;
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1387,7 +1408,7 @@ button {
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
@@ -1400,7 +1421,7 @@ button {
   gap: 0;
   margin-bottom: 6px;
   background: var(--sheet);
-  border-radius: 16px;
+  border-radius: 22px;
   box-shadow: var(--lift);
   overflow: hidden;
 }
@@ -1410,17 +1431,18 @@ button {
   border: 0;
   border-radius: 0;
   font-size: 16px;
+  padding-left: 12px;
 }
 
 .chat__agents[data-typing='true'] .chat__agent[data-next='true'] {
   background: var(--blotter);
-  box-shadow: inset 3px 0 0 var(--agent);
 }
 
 .chat__agent[aria-pressed='true'] {
   background: var(--moss);
   color: var(--ink);
   border-color: var(--green);
+  box-shadow: inset 0 0 0 0.5px var(--green);
 }
 
 /* The composer is a bone well. Being typed in, it takes an evergreen ring. */
@@ -1468,7 +1490,7 @@ button {
   color: var(--ink);
 }
 
-.chat__plate :is(button, a):focus-visible {
+.chat__composer :is(button, a):focus-visible {
   /* Inside the well a ring is drawn within its control, so none leaves the well's corners. */
   outline-offset: -2px;
 }
@@ -1549,6 +1571,13 @@ button {
   background: transparent;
 }
 
+/* With no one to write to, the well empties to a dashed outline. */
+.chat__composer:has(.chat__field:disabled) {
+  background: transparent;
+  outline: 1px dashed var(--ink-quiet);
+  outline-offset: -1px;
+}
+
 .chat__send {
   display: grid;
   flex: none;
@@ -1592,7 +1621,7 @@ button {
 /* In the composer it is a raised stone, and rosehip while sound is being taken. */
 .chat__plate .chat__voice svg {
   box-sizing: content-box;
-  padding: 8px;
+  padding: 10px;
   border-radius: 50%;
   background: var(--sheet);
   box-shadow: var(--lift-low);
@@ -1631,6 +1660,10 @@ button {
   min-height: 2px;
   background: var(--ink);
   border-radius: 1px;
+}
+
+.chat__take[data-paused='true'] .chat__wave i:not([data-quiet='true']) {
+  background: var(--lead);
 }
 
 .chat__wave i[data-quiet='true'] {
@@ -1683,7 +1716,7 @@ button {
 .chat__take {
   display: flex;
   align-items: center;
-  margin: 6px 6px 0;
+  margin: 4px 4px 0;
   padding: 0 0 0 12px;
   border-radius: 22px;
 }
@@ -1715,7 +1748,7 @@ button {
 }
 
 .chat__take--picture {
-  padding-left: 6px;
+  padding-left: 8px;
 }
 
 .chat__take--picture img {
@@ -1724,7 +1757,7 @@ button {
   height: 32px;
   background: #fff;
   object-fit: cover;
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: var(--lift-low);
 }
 
@@ -1756,8 +1789,8 @@ button {
 .chat__send-plate {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: var(--green);
   color: var(--sheet);

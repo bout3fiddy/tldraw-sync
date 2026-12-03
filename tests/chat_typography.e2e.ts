@@ -173,7 +173,7 @@ async function read(page: Page, name: string) {
   expect(measured.code_scroll_px, name).toBeGreaterThan(0)
   expect(measured.clearance_px, name).toBeGreaterThanOrEqual(40)
   expect(measured.body_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
-  expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.3125, 1)
+  expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
   expect(measured.gutter_aligned, name).toBe(true)
 }
 
