@@ -9,9 +9,10 @@ import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import {
   board_name_length_max,
   board_projects_count_max,
+  board_sessions_count_max,
   path_projects,
   path_projects_delete,
-  path_projects_keep,
+  path_sessions_order,
   path_projects_rename,
   path_sessions_move,
   session_request_size_bytes_max,
@@ -22,7 +23,7 @@ import { body_discard, body_read, json_error } from './http_body'
 export const project_paths: readonly string[] = [
   path_projects,
   path_projects_rename,
-  path_projects_keep,
+  path_sessions_order,
   path_projects_delete,
   path_sessions_move,
 ]
@@ -66,6 +67,8 @@ export async function projects_route(request: Request, registry: BoardRegistry):
 
   if (pathname === path_sessions_move) return move(fields, registry)
 
+  if (pathname === path_sessions_order) return order(fields, registry)
+
   const id = fields.project
 
   if (typeof id !== 'string' || !project_id_pattern.test(id)) {
@@ -73,8 +76,6 @@ export async function projects_route(request: Request, registry: BoardRegistry):
   }
 
   if (pathname === path_projects_rename) return rename(id, fields, registry)
-
-  if (pathname === path_projects_keep) return keep(id, fields, registry)
 
   return remove(id, fields, registry)
 }
@@ -110,23 +111,32 @@ function rename(id: string, fields: Record<string, unknown>, registry: BoardRegi
   return json_no_store({ project: result.project })
 }
 
-// `{"project": id, "session": id}` keeps that board on top; `"session": null` keeps none.
-function keep(id: string, fields: Record<string, unknown>, registry: BoardRegistry): Response {
-  const session = fields.session
+// `{"project": id | null, "boards": [id, ...]}`: list that project's boards, or the boards in
+// none, in this order. The boards named are the ones the caller saw there.
+function order(fields: Record<string, unknown>, registry: BoardRegistry): Response {
+  const { project, boards } = fields
 
-  if (session !== null && (typeof session !== 'string' || !board_id_pattern.test(session))) {
-    return json_error(400, 'malformed_session', 'Name the board with a session id, or null.')
+  if (!place_valid(project)) {
+    return json_error(400, 'malformed_project', 'Name the project with its id, or null.')
   }
 
-  const result = registry.project_keep(id, session)
+  const named =
+    Array.isArray(boards) &&
+    boards.length <= board_sessions_count_max &&
+    boards.every((board): board is string => typeof board === 'string') &&
+    boards.every((board) => board_id_pattern.test(board))
 
-  if (result.kind === 'not_found') return unknown_project()
+  if (!named) return json_error(400, 'malformed_session', 'List the boards by session id.')
 
-  if (result.kind !== 'project') return moved_on()
+  const result = registry.board_order(project, boards)
 
-  assert(result.project.id === id, 'kept in the project named')
-  assert(result.project.kept === session, 'the kept board is the one named')
-  return json_no_store({ project: result.project })
+  if (result === 'not_found') return unknown_project()
+
+  if (result === 'stale') return moved_on()
+
+  assert(result === 'ordered', 'an order is recorded or refused')
+  assert(project === null || registry.project_find(project) !== null, 'the project stays')
+  return json_no_store({ project, boards })
 }
 
 // `{"project": id, "name": "..."}`. The boards stay, in no project.

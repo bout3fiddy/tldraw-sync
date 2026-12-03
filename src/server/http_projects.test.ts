@@ -59,7 +59,8 @@ test('a project is made, filled, renamed and listed with the boards', async () =
   expect((await listed()).projects).toEqual([])
   const made = await json(await post('/api/projects', { name: '  Tempo ' }))
   const tempo = made.project.id as string
-  expect(made.project).toMatchObject({ name: 'Tempo', boards: [], kept: null })
+  expect(Object.keys(made.project).sort()).toEqual(['boards', 'created_at_ms', 'id', 'name'])
+  expect(made.project).toMatchObject({ name: 'Tempo', boards: [] })
 
   const inside = await json(await post('/api/sessions', { name: 'FastBridge', project: tempo }))
   const loose = await json(await post('/api/sessions', { name: 'testing board' }))
@@ -70,10 +71,18 @@ test('a project is made, filled, renamed and listed with the boards', async () =
   expect((await json(await post('/api/sessions/move', move))).project.boards).toHaveLength(2)
   expect((await post('/api/sessions/move', move)).status).toBe(409)
 
-  const kept = await json(await post('/api/projects/keep', { project: tempo, session: bridge }))
-  expect(kept.project.kept).toBe(bridge)
+  // The newest filing is on top until a person arranges the boards, in a project or in none.
+  const order = { project: tempo, boards: [bridge, loose.session.id] }
+  expect((await listed()).projects[0].boards).toEqual([loose.session.id, bridge])
+  expect(await json(await post('/api/sessions/order', order))).toEqual(order)
+  expect((await listed()).projects[0].boards).toEqual(order.boards)
+  const status = async (body: object) => (await post('/api/sessions/order', body)).status
+  expect(await status({ project: tempo, boards: [bridge] })).toBe(409)
+  expect(await status({ project: null, boards: 'default' })).toBe(400)
+  expect(await status({ project: null, boards: ['default'] })).toBe(200)
+  expect((await listed()).arranged).toEqual(['default'])
   const renamed = await json(await post('/api/projects/rename', { project: tempo, name: 'Rhythm' }))
-  expect(renamed.project).toMatchObject({ id: tempo, name: 'Rhythm', kept: bridge })
+  expect(renamed.project).toMatchObject({ id: tempo, name: 'Rhythm', boards: order.boards })
 
   // The board's own address and name are untouched by any of it.
   expect((await listed()).sessions).toContainEqual(inside.session)
@@ -108,9 +117,10 @@ test('a malformed or unknown project request is refused and changes nothing', as
     ['/api/projects/rename', { project: tempo, name: '' }, 400],
     ['/api/projects/rename', { project: '../x', name: 'X' }, 400],
     ['/api/projects/rename', { project: unknown, name: 'X' }, 404],
-    ['/api/projects/keep', { project: tempo, session: board }, 409],
-    ['/api/projects/keep', { project: tempo, session: 7 }, 400],
-    ['/api/projects/keep', { project: unknown, session: null }, 404],
+    ['/api/sessions/order', { project: tempo, boards: [board] }, 409],
+    ['/api/sessions/order', { project: tempo, boards: [7] }, 400],
+    ['/api/sessions/order', { project: unknown, boards: [] }, 404],
+    ['/api/sessions/order', { boards: ['default'] }, 400],
     ['/api/projects/delete', { project: tempo, name: 7 }, 400],
     ['/api/sessions/move', { session: board, project: unknown, from: null }, 404],
     ['/api/sessions/move', { session: unknown, project: tempo, from: null }, 404],

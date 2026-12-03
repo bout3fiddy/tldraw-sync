@@ -33,6 +33,8 @@ import {
   project_id_pattern,
   project_of,
   projects_consistent,
+  arranged_consistent,
+  boards_rearranged,
   type BoardProject,
 } from '../shared/board_project'
 import {
@@ -88,10 +90,15 @@ const attached_format = 'tldraw-sync.sessions.v5'
 const members_format = 'tldraw-sync.sessions.v7'
 const interrupted_format = 'tldraw-sync.sessions.v6'
 
-// A registry that holds projects says so in its format, and names in `base` the format it
-// would otherwise have. A daemon from before projects refuses the file instead of writing it
-// back without them. With no projects the file is exactly what it was before.
-const projects_format = 'tldraw-sync.sessions.v8'
+// A registry that holds projects, or an order a person gave their boards, says so in its
+// format, and names in `base` the format it would otherwise have. A daemon from before
+// either refuses the file instead of writing it back without them. With neither the file is
+// exactly what it was before.
+const projects_format = 'tldraw-sync.sessions.v9'
+
+// The first projects format: a project kept one board on top and listed the rest newest
+// first. It is read into the order it showed, and never written.
+const kept_format = 'tldraw-sync.sessions.v8'
 
 // `pairing` names the owner a retired chat credential was signed for. Registries keep it so
 // that older and newer daemons read and write the same assignment history.
@@ -184,6 +191,7 @@ export class BoardRegistry {
     private terms: Terms,
     private rosters: Rosters,
     private filed: readonly BoardProject[],
+    private arranged: readonly string[],
     private readonly incarnation = environment.id_create(),
   ) {}
 
@@ -222,6 +230,7 @@ export class BoardRegistry {
       state.terms ?? new Map(),
       state.rosters ?? new Map(),
       state.projects ?? [],
+      state.arranged ?? [],
     )
 
     const key = environment.disk.read('whiteboard.key')
@@ -687,9 +696,8 @@ export class BoardRegistry {
       name,
       created_at_ms: this.environment.time.now_ms(),
       boards: [],
-      kept: null,
     }
-    assert(project.boards.length === 0 && project.kept === null, 'a new project is empty')
+    assert(project.boards.length === 0, 'a new project is empty')
     this.commit_projects([...this.filed, project])
     assert(this.project_find(id) === project, 'a created project is listed')
     assert(this.filed.length <= board_projects_count_max, 'projects are bounded')
@@ -709,19 +717,32 @@ export class BoardRegistry {
     return { kind: 'project', project }
   }
 
-  // Keeps one of the project's own boards on top, or none. A board elsewhere is stale news.
-  project_keep(id: string, session: string | null): ProjectResult {
-    assert(session === null || board_id_pattern.test(session), 'a kept board has a valid id')
-    const previous = this.project_find(id)
+  // The order a person gave the boards in no project. See `boards_loose`.
+  loose_order(): readonly string[] {
+    assert(arranged_consistent(this.arranged, this.filed, this.ids()), 'only loose boards')
+    return this.arranged
+  }
 
-    if (previous === null) return { kind: 'not_found' }
+  // Lists the boards of one project, or of none when `id` is null, in the order given.
+  // `boards` names what the caller saw: a list that has gained or lost a board since is not
+  // rearranged on old news.
+  board_order(id: string | null, boards: readonly string[]): 'ordered' | 'not_found' | 'stale' {
+    assert(boards.every((board) => board_id_pattern.test(board)), 'ordered boards have ids')
+    const previous = id === null ? null : this.project_find(id)
 
-    if (session !== null && !previous.boards.includes(session)) return { kind: 'stale' }
+    if (id !== null && previous === null) return 'not_found'
 
-    const project: BoardProject = { ...previous, kept: session }
-    this.project_replace(project)
-    assert(this.project_find(id)?.kept === session, 'the kept board is recorded')
-    return { kind: 'project', project }
+    const filed = new Set(this.filed.flatMap((project) => project.boards))
+    const loose = this.sessions.map((session) => session.id).filter((board) => !filed.has(board))
+
+    if (!boards_rearranged(previous?.boards ?? loose, boards)) return 'stale'
+
+    if (previous === null) this.commit_projects(this.filed, boards)
+    else this.project_replace({ ...previous, boards })
+
+    assert(id === null || this.project_find(id)?.boards === boards, 'the order is recorded')
+    assert(id !== null || this.arranged === boards, 'the loose order is recorded')
+    return 'ordered'
   }
 
   // Sets the project's boards loose. No project operation deletes a board. `name` is the name
@@ -787,7 +808,7 @@ export class BoardRegistry {
     return ids
   }
 
-  private commit_projects(projects: readonly BoardProject[]): void {
+  private commit_projects(projects: readonly BoardProject[], arranged = this.arranged): void {
     assert(projects.length <= board_projects_count_max, 'projects are bounded')
     assert(projects_consistent(projects, this.ids()), 'every filed board is listed once')
     this.commit(
@@ -798,6 +819,7 @@ export class BoardRegistry {
       this.terms,
       this.rosters,
       projects,
+      arranged,
     )
   }
 
@@ -966,15 +988,14 @@ export class BoardRegistry {
     terms = this.terms,
     rosters = this.rosters,
     projects = this.filed,
+    arranged = this.arranged,
   ): void {
     assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
     const ids = new Set(sessions.map((session) => session.id))
     projects = projects_listed(projects, ids)
+    arranged = arranged_loose(arranged, projects, ids)
     assert(ids.size === sessions.length, 'a room must not have two registry entries')
-    assert(
-      [...owners.keys()].every((id) => ids.has(id)),
-      'all credentials name listed rooms',
-    )
+    assert([...owners.keys()].every((id) => ids.has(id)), 'all credentials name listed rooms')
     assert(!owners.has(board_default_id), 'private links never claim the personal board')
     assert(sessions.findIndex((s) => s.id === board_default_id) <= 0, 'the home room stays first')
     assert(allocation.serial >= this.allocation.serial, 'issued board identities never roll back')
@@ -987,10 +1008,7 @@ export class BoardRegistry {
     terms = without_deleted(terms, pending)
     rosters = without_deleted(rosters, pending)
 
-    assert(
-      [...rosters.keys()].every((id) => ids.has(id)),
-      'membership cannot outlive a board',
-    )
+    assert([...rosters.keys()].every((id) => ids.has(id)), 'membership cannot outlive a board')
     assert(!rosters.has(board_default_id), 'the personal board has no member authority')
     const next = registry_encode({
       rosters,
@@ -1001,6 +1019,7 @@ export class BoardRegistry {
       pending,
       generation: this.generation,
       projects,
+      arranged,
     })
 
     try {
@@ -1022,6 +1041,7 @@ export class BoardRegistry {
     this.rosters = rosters
     this.terms = terms
     this.filed = projects
+    this.arranged = arranged
     this.saved = next
     this.sessions = sessions
     this.owners = owners
@@ -1054,9 +1074,12 @@ export type RegistryState = {
   readonly allocation: Allocation
   readonly pending: string | null
   readonly projects?: readonly BoardProject[]
+
+  // The boards in no project, in the order a person gave them.
+  readonly arranged?: readonly string[]
 }
 
-// The projects with `session` filed in `to`, or in none, and no longer kept where it was.
+// The projects with `session` filed at the top of `to`, or in none.
 function projects_moved(
   projects: readonly BoardProject[],
   session: string,
@@ -1067,12 +1090,23 @@ function projects_moved(
   assert(to === null || projects.some((project) => project.id === to), 'a listed destination')
   return projects.map((project) => {
     const boards = project.boards.filter((board) => board !== session)
-    const kept = project.kept === session ? null : project.kept
-
-    if (project.id !== to) return { ...project, boards, kept }
-
-    return { ...project, boards: [...boards, session], kept: project.kept }
+    return { ...project, boards: project.id === to ? [session, ...boards] : boards }
   })
+}
+
+// The loose order without the boards it can no longer name: one deleted, or filed since.
+function arranged_loose(
+  arranged: readonly string[],
+  projects: readonly BoardProject[],
+  ids: ReadonlySet<string>,
+): readonly string[] {
+  const filed = new Set(projects.flatMap((project) => project.boards))
+  const loose = arranged.every((id) => ids.has(id) && !filed.has(id))
+    ? arranged
+    : arranged.filter((id) => ids.has(id) && !filed.has(id))
+  assert(loose.length <= arranged.length, 'pruning an order adds no board')
+  assert(arranged_consistent(loose, projects, ids), 'the order names loose boards only')
+  return loose
 }
 
 // The projects without the boards that are no longer listed: a deleted board leaves its
@@ -1086,7 +1120,6 @@ function projects_listed(
     : projects.map((project) => ({
         ...project,
         boards: project.boards.filter((board) => ids.has(board)),
-        kept: project.kept !== null && ids.has(project.kept) ? project.kept : null,
       }))
   assert(listed.length === projects.length, 'unlisting a board removes no project')
   assert(projects_consistent(listed, ids), 'every filed board is listed once')
@@ -1106,10 +1139,21 @@ export function registry_encode(state: RegistryState): Uint8Array {
         ? attached_format
         : format
   const projects = state.projects ?? []
+  const arranged = state.arranged ?? []
   assert(projects.length <= board_projects_count_max, 'projects are bounded')
+  assert(arranged.length <= state.sessions.length, 'an order names listed boards')
+  const filing =
+    projects.length + arranged.length === 0
+      ? { format: base }
+      : {
+          format: projects_format,
+          base,
+          projects,
+          ...(arranged.length > 0 ? { arranged } : {}),
+        }
   const json = {
     ...(state.rosters?.size ? { rosters: Object.fromEntries(state.rosters) } : {}),
-    ...(projects.length > 0 ? { format: projects_format, base, projects } : { format: base }),
+    ...filing,
     ...(state.terms?.size ? { terms: Object.fromEntries(state.terms) } : {}),
     ...(state.generation ? { generation: state.generation } : {}),
     sessions: state.sessions,
@@ -1143,7 +1187,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
     throw new StorageError(`${file_name} is damaged: it is not JSON`)
   }
 
-  const { json, filed } = format_read(parsed as Record<string, unknown> | null)
+  const { json, filed, kept } = format_read(parsed as Record<string, unknown> | null)
   const known =
     json?.format === members_format ||
     json?.format === interrupted_format ||
@@ -1189,41 +1233,65 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   if (!managed && json!.rosters !== undefined) throw new StorageError('Unexpected membership data.')
 
   const rosters = managed ? rosters_read(json!.rosters, ids, owners) : undefined
-  const projects = filed ? projects_read(json!.projects, ids) : undefined
-  return { sessions, owners, pending, allocation, generation, terms, rosters, projects }
+  const filing = filed ? filing_read(json!, sessions, kept) : {}
+  return { sessions, owners, pending, allocation, generation, terms, rosters, ...filing }
 }
 
 // Under the projects format, the rest of the file is read as the format `base` names. The
 // older formats never carried projects: finding them there is damage, not data.
 function format_read(outer: Record<string, unknown> | null) {
-  const filed = outer?.format === projects_format
+  const kept = outer?.format === kept_format
+  const filed = kept || outer?.format === projects_format
+  const stray = outer?.projects !== undefined || outer?.base !== undefined
 
-  if (!filed && (outer?.projects !== undefined || outer?.base !== undefined)) {
+  if ((!filed && (stray || outer?.arranged !== undefined)) || (kept && 'arranged' in outer!)) {
     throw new StorageError(`${file_name} is damaged: unexpected project data`)
   }
 
   assert(!filed || outer !== null, 'a filed registry is an object')
-  return { json: filed ? { ...outer, format: outer.base } : outer, filed }
+  return { json: filed ? { ...outer, format: outer.base } : outer, filed, kept }
 }
 
-function projects_read(input: unknown, ids: ReadonlySet<string>): BoardProject[] {
-  if (!Array.isArray(input) || input.length === 0 || input.length > board_projects_count_max) {
+// The projects and the loose order of a filed registry. One with neither is not filed.
+function filing_read(
+  json: Record<string, unknown>,
+  sessions: readonly BoardSession[],
+  kept: boolean,
+): { projects: BoardProject[]; arranged: string[] } {
+  const { projects: input, arranged = [] } = json
+  const ids = new Set(sessions.map((session) => session.id))
+
+  if (!Array.isArray(input) || input.length > board_projects_count_max) {
     throw new StorageError(`${file_name} is damaged: unknown project count`)
   }
 
-  const projects = input.map(project_read)
+  const projects = input.map((value) => project_read(value, sessions, kept))
+  const ordered =
+    Array.isArray(arranged) && arranged.every((id): id is string => typeof id === 'string')
 
-  if (!projects_consistent(projects, ids)) {
+  if (!projects_consistent(projects, ids) || projects.length + [arranged].flat().length === 0) {
     throw new StorageError(`${file_name} is damaged: inconsistent projects`)
   }
 
+  if (!ordered || !arranged_consistent(arranged, projects, ids)) {
+    throw new StorageError(`${file_name} is damaged: inconsistent board order`)
+  }
+
   assert(projects.length <= board_projects_count_max, 'read projects are bounded')
-  return projects
+  assert(arranged.length <= sessions.length, 'a read order names listed boards')
+  return { projects, arranged }
 }
 
-function project_read(value: unknown): BoardProject {
+// A project from the first format lists its boards as that format showed them: the kept one,
+// then newest first.
+function project_read(
+  value: unknown,
+  sessions: readonly BoardSession[],
+  old: boolean,
+): BoardProject {
   const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
-  const { id, name, created_at_ms, boards, kept } = json
+  const { id, name, created_at_ms, boards } = json
+  const kept = old ? json.kept : null
   const valid =
     typeof id === 'string' &&
     project_id_pattern.test(id) &&
@@ -1234,21 +1302,31 @@ function project_read(value: unknown): BoardProject {
     Array.isArray(boards) &&
     boards.length <= board_sessions_count_max &&
     boards.every((board) => typeof board === 'string' && board_id_pattern.test(board)) &&
-    (kept === null || typeof kept === 'string') &&
-    Object.keys(json).length === 5
+    (kept === null || (typeof kept === 'string' && boards.includes(kept))) &&
+    Object.keys(json).length === (old ? 5 : 4)
 
   if (!valid) throw new StorageError(`${file_name} is damaged: a project is malformed`)
 
   assert(typeof id === 'string' && typeof name === 'string', 'a valid project is named')
   assert(Array.isArray(boards), 'a valid project lists its boards')
-  assert(kept === null || typeof kept === 'string', 'a valid project keeps a board or none')
-  return {
-    id,
-    name,
-    created_at_ms: created_at_ms as number,
-    boards: boards as string[],
-    kept: kept as string | null,
-  }
+  const listed: string[] = old ? boards_as_kept(boards, kept as string | null, sessions) : boards
+  assert(listed.length === boards.length, 'a read project keeps every board')
+  return { id, name, created_at_ms: created_at_ms as number, boards: listed }
+}
+
+// A project's boards as the first format showed them: the kept one, then newest first.
+function boards_as_kept(
+  boards: readonly string[],
+  kept: string | null,
+  sessions: readonly BoardSession[],
+): string[] {
+  assert(kept === null || boards.includes(kept), 'a project kept one of its own boards')
+  const shown = sessions.map((session) => session.id).reverse()
+  const rest = shown.filter((id) => id !== kept && boards.includes(id))
+  const listed = kept === null ? rest : [kept, ...rest]
+  assert(listed.length <= boards.length, 'only its own boards are listed')
+  assert(new Set(listed).size === listed.length, 'each board is listed once')
+  return listed
 }
 
 function terms_read(

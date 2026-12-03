@@ -25,6 +25,7 @@ export function sessions_list_response(registry: BoardRegistry): Response {
 
     // In the same answer as the boards, so a page never sees half of a move.
     projects: registry.projects(),
+    arranged: registry.loose_order(),
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })

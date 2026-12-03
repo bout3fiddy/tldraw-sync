@@ -11,11 +11,8 @@ export type BoardProject = {
   readonly name: string
   readonly created_at_ms: number
 
-  // Its boards, in no order of their own: a page lists them as it lists every board.
+  // Its boards in the order a page lists them, top first. A person arranges them.
   readonly boards: readonly string[]
-
-  // The one board the project keeps on top, or none. Always one of `boards`.
-  readonly kept: string | null
 }
 
 // Made by the board, never chosen by a caller, like a board's own id.
@@ -32,33 +29,45 @@ export function project_of(
   return found[0] ?? null
 }
 
-// The boards of one project as a page lists them: the kept board first, then newest first.
-// `sessions` is in registry order, oldest first.
+// The boards of one project as a page lists them: in the project's own order.
 export function project_boards(
   project: BoardProject,
   sessions: readonly BoardSession[],
 ): BoardSession[] {
-  assert(project.kept === null || project.boards.includes(project.kept), 'kept is its own')
-  const inside = sessions.filter((session) => project.boards.includes(session.id)).reverse()
+  const inside = project.boards.flatMap((id) => sessions.filter((session) => session.id === id))
   assert(inside.length <= project.boards.length, 'only its own boards are listed')
-  const kept = inside.filter((session) => session.id === project.kept)
-  assert(kept.length <= 1, 'a project keeps one board on top at most')
-  return [...kept, ...inside.filter((session) => session.id !== project.kept)]
+  return inside
 }
 
-// The boards in no project, newest first.
+// The boards in no project as a page lists them. `arranged` is the order a person last gave
+// them; a board that order does not name is newer than it, and goes above, newest first.
+// `sessions` is in registry order, oldest first.
 export function boards_loose(
   projects: readonly BoardProject[],
   sessions: readonly BoardSession[],
+  arranged: readonly string[],
 ): BoardSession[] {
   const filed = new Set(projects.flatMap((project) => project.boards))
   const loose = sessions.filter((session) => !filed.has(session.id)).reverse()
-  assert(loose.length <= sessions.length, 'loose boards are listed boards')
-  return loose
+  const placed = arranged.flatMap((id) => loose.filter((session) => session.id === id))
+  const listed = [...loose.filter((session) => !arranged.includes(session.id)), ...placed]
+  assert(listed.length === loose.length, 'every loose board is listed once')
+  return listed
 }
 
-// Whether `projects` is a consistent filing of `ids`: distinct projects, each board listed,
-// in one project at most, and each kept board inside its own project.
+// Whether `next` is `current` in another order: the same boards, each once.
+export function boards_rearranged(current: readonly string[], next: readonly string[]): boolean {
+  assert(new Set(current).size === current.length, 'a list names each board once')
+  const wanted = new Set(next)
+  return (
+    next.length === current.length &&
+    wanted.size === next.length &&
+    current.every((id) => wanted.has(id))
+  )
+}
+
+// Whether `projects` is a consistent filing of `ids`: distinct projects, each board listed
+// and in one project at most.
 export function projects_consistent(
   projects: readonly BoardProject[],
   ids: ReadonlySet<string>,
@@ -76,9 +85,20 @@ export function projects_consistent(
 
       filed.add(board)
     }
-
-    if (project.kept !== null && !project.boards.includes(project.kept)) return false
   }
 
   return true
+}
+
+// Whether `arranged` orders boards in no project: each listed, named once, and filed nowhere.
+export function arranged_consistent(
+  arranged: readonly string[],
+  projects: readonly BoardProject[],
+  ids: ReadonlySet<string>,
+): boolean {
+  const filed = new Set(projects.flatMap((project) => project.boards))
+  return (
+    new Set(arranged).size === arranged.length &&
+    arranged.every((id) => ids.has(id) && !filed.has(id))
+  )
 }

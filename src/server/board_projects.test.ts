@@ -60,23 +60,41 @@ test('a board is filed in one project at most, and a move on old news is refused
   registry.destroy()
 })
 
-test('a project keeps only one of its own boards, and lets it go when it leaves', () => {
-  const { registry } = fixture()
+test('boards are listed in the order a person gave, and old news rearranges nothing', () => {
+  const { env, registry } = fixture()
   const tempo = project(registry, 'Tempo')
-  const map = board(registry, 'Tempo map', tempo)
-  const loose = board(registry, 'testing board')
-  expect(registry.project_keep(tempo, loose)).toEqual({ kind: 'stale' })
-  expect(registry.project_keep(tempo, map).kind).toBe('project')
-  expect(registry.project_find(tempo)?.kept).toBe(map)
+  const names = ['A', 'B', 'C'] as const
+  const [a, b, c] = names.map((name) => board(registry, name, tempo)) as [string, string, string]
+  const [x, y] = [board(registry, 'X'), board(registry, 'Y')] as const
 
-  registry.board_move(map, null, tempo)
-  expect(registry.project_find(tempo)).toMatchObject({ kept: null, boards: [] })
+  // A new board goes on top of its project.
+  expect(registry.project_find(tempo)?.boards).toEqual([c, b, a])
+  expect(registry.board_order(tempo, [a, c, b])).toBe('ordered')
+  expect(registry.board_order(tempo, [a, c])).toBe('stale')
+  expect(registry.board_order(tempo, [a, c, c])).toBe('stale')
+  expect(registry.board_order(tempo, [a, c, x])).toBe('stale')
+  expect(registry.board_order('ffffffffffffffff', [a])).toBe('not_found')
+  expect(registry.project_find(tempo)?.boards).toEqual([a, c, b])
 
-  registry.board_move(map, tempo, null)
-  registry.project_keep(tempo, map)
-  expect(registry.remove(map)).toBe('removed')
-  expect(registry.project_find(tempo)).toMatchObject({ kept: null, boards: [] })
-  registry.destroy()
+  // The boards in no project are arranged the same way, the first board among them.
+  expect(registry.loose_order()).toEqual([])
+  expect(registry.board_order(null, [x, y])).toBe('stale')
+  expect(registry.board_order(null, [x, 'default', y])).toBe('ordered')
+  expect(registry.loose_order()).toEqual([x, 'default', y])
+
+  // A board that is filed or deleted leaves the loose order; one set loose is not in it.
+  registry.board_move(x, tempo, null)
+  expect(registry.project_find(tempo)?.boards).toEqual([x, a, c, b])
+  expect(registry.remove(y)).toBe('removed')
+  expect(registry.loose_order()).toEqual(['default'])
+  registry.board_move(x, null, tempo)
+  expect(registry.loose_order()).toEqual(['default'])
+  registry.close()
+
+  const reopened = BoardRegistry.open(env)
+  expect(reopened.project_find(tempo)?.boards).toEqual([a, c, b])
+  expect(reopened.loose_order()).toEqual(['default'])
+  reopened.destroy()
 })
 
 test('deleting a project sets its boards loose and deletes none', () => {
@@ -110,7 +128,7 @@ test('projects survive a restart, and a registry without them is the file it alw
   const plain = env.disk.read('sessions.registry')!
   const tempo = project(registry, 'Tempo')
   const bridge = board(registry, 'FastBridge', tempo)
-  registry.project_keep(tempo, bridge)
+  registry.board_order(null, ['default'])
   const saved = registry.projects()
   registry.close()
 
@@ -118,8 +136,11 @@ test('projects survive a restart, and a registry without them is the file it alw
   expect(reopened.projects()).toEqual(saved)
   expect(reopened.remove(bridge)).toBe('removed')
   expect(reopened.project_remove(tempo, 'Tempo')).toBe('removed')
+  expect(reopened.board_order(null, ['default'])).toBe('ordered')
+  expect(reopened.remove('default')).toBe('removed')
+  expect(reopened.loose_order()).toEqual([])
 
-  // With no projects left, a daemon from before projects can read the file again.
+  // With no projects and no order left, a daemon from before them can read the file again.
   const payload = (bytes: Uint8Array) => {
     const decoded = envelope_decode(bytes, 'registry')
 
@@ -148,7 +169,7 @@ test('a registry holding projects is one an older daemon refuses, and damage is 
   const project = { id: 'b'.repeat(16), name: 'Tempo', created_at_ms: 2, boards: [board_id] }
   type Json = Record<string, unknown>
   const encode = (projects: unknown[], change: (json: Json) => void = () => {}) => {
-    const good = registry_encode({ ...state, projects: [{ ...project, kept: null }] })
+    const good = registry_encode({ ...state, projects: [project] })
     const decoded = envelope_decode(good, 'registry')
 
     if (!decoded.ok) throw Error(decoded.reason)
@@ -160,35 +181,74 @@ test('a registry holding projects is one an older daemon refuses, and damage is 
     return envelope_encode({ kind: 'registry', label: '-', payload })
   }
 
-  const read = registry_read(encode([{ ...project, kept: board_id }]))
-  expect(read.projects).toEqual([{ ...project, kept: board_id }])
+  const read = registry_read(encode([project], (json) => (json.arranged = ['default'])))
+  expect(read).toMatchObject({ projects: [project], arranged: ['default'] })
 
   const damaged: unknown[][] = [
     [],
-    [{ ...project, kept: null }, { ...project, kept: null }],
-    [{ ...project, kept: null, boards: ['c'.repeat(16)] }],
-    [{ ...project, kept: 'c'.repeat(16) }],
-    [{ ...project, kept: null, boards: ['default'] }],
-    [{ ...project, kept: null, name: 'two\nlines' }],
-    [{ ...project, kept: null, extra: true }],
-    [
-      { ...project, kept: null },
-      { ...project, id: 'c'.repeat(16), kept: null },
-    ],
+    [project, project],
+    [{ ...project, boards: ['c'.repeat(16)] }],
+    [{ ...project, kept: null }],
+    [{ ...project, boards: ['default'] }],
+    [{ ...project, name: 'two\nlines' }],
+    [{ ...project, extra: true }],
+    [project, { ...project, id: 'c'.repeat(16) }],
   ]
 
   for (const projects of damaged) {
     expect(() => registry_read(encode(projects))).toThrow(StorageError)
   }
 
+  // An order names loose, listed boards, each once.
+  for (const arranged of [[board_id], ['default', 'default'], ['c'.repeat(16)], 'default', [1]]) {
+    const bad = encode([project], (json) => (json.arranged = arranged))
+    expect(() => registry_read(bad)).toThrow(StorageError)
+  }
+
   // The older formats never carried projects: finding them there is damage, not data.
-  const smuggled = encode([{ ...project, kept: null }], (json) => {
+  const smuggled = encode([project], (json) => {
     json.format = json.base
     delete json.base
   })
   expect(() => registry_read(smuggled)).toThrow(StorageError)
-  const unbased = encode([{ ...project, kept: null }], (json) => {
-    json.base = 'tldraw-sync.sessions.v8'
+  const unbased = encode([project], (json) => {
+    json.base = 'tldraw-sync.sessions.v9'
   })
   expect(() => registry_read(unbased)).toThrow(StorageError)
+})
+
+test('the first projects format reads into the order it showed: kept, then newest first', () => {
+  const ids = ['aaaaaaaaaa000001', 'aaaaaaaaaa000002', 'aaaaaaaaaa000003']
+  const sessions = ids.map((id, n) => ({
+    id,
+    name: `B${n}`,
+    named_by: 'person' as const,
+    created_at_ms: n + 1,
+  }))
+  const state = {
+    sessions: [{ id: 'default', name: null, named_by: null, created_at_ms: 0 }, ...sessions],
+    owners: new Map(),
+    allocation: { serial: 3, legacy: [] },
+    pending: null,
+  }
+  const project = { id: 'b'.repeat(16), name: 'Tempo', created_at_ms: 2, boards: ids }
+  const old = (kept: unknown, change: (json: Record<string, unknown>) => void = () => {}) => {
+    const decoded = envelope_decode(registry_encode({ ...state, projects: [project] }), 'registry')
+
+    if (!decoded.ok) throw Error(decoded.reason)
+
+    const json = JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
+    json.format = 'tldraw-sync.sessions.v8'
+    json.projects = [{ ...project, kept }]
+    change(json)
+    const payload = new TextEncoder().encode(JSON.stringify(json))
+    return envelope_encode({ kind: 'registry', label: '-', payload })
+  }
+
+  expect(registry_read(old(null)).projects?.[0]?.boards).toEqual([...ids].reverse())
+  expect(registry_read(old(ids[0])).projects?.[0]?.boards).toEqual([ids[0]!, ids[2]!, ids[1]!])
+  expect(registry_read(old(ids[0])).projects?.[0]).not.toHaveProperty('kept')
+  expect(() => registry_read(old('c'.repeat(16)))).toThrow(StorageError)
+  expect(() => registry_read(old(null, (json) => (json.arranged = [])))).toThrow(StorageError)
+  expect(() => registry_read(old(undefined))).toThrow(StorageError)
 })

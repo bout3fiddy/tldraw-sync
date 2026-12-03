@@ -23,11 +23,13 @@ import {
   projects_refiled,
   projects_with,
   session_create,
+  session_order,
   session_rename,
   type SessionsState,
 } from './board_sessions'
 import { icon_boards, icon_close, icon_pin, icon_plus, icon_project_new } from './icons'
 import { filing_items, NameField, ProjectSection } from './rail_projects'
+import { BoardList } from './rail_reorder'
 import { BoardActions } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 
@@ -315,7 +317,7 @@ type ListProps = {
 // Each project under its heading, then the boards in none. Newest first within each, as a
 // chat app lists its conversations, after the one board a project keeps on top.
 function RailList(props: ListProps) {
-  const { role, sessions, active, menu, creating, onMenu, onChoose, onCreate, onProblem } = props
+  const { sessions, active, creating, onCreate, onProblem } = props
 
   // A heading the person folded or unfolded stays as they left it for this visit. Otherwise
   // the project of the board on screen is open, and so is one with nothing in it yet.
@@ -337,26 +339,9 @@ function RailList(props: ListProps) {
   }
 
   const here = active === null ? null : (project_of(projects, active)?.id ?? null)
-  const loose = boards_loose(projects, list)
+  const loose = boards_loose(projects, list, sessions.arranged)
   const headed = projects.length > 0
-
-  const row = (session: BoardSession, kept: boolean) => (
-    <RailItem
-      key={session.id}
-      role={role}
-      session={session}
-      active={session.id === active}
-      kept={kept}
-      menu={[
-        ...filing_items(session, sessions, onProblem),
-        ...(session.id === active ? menu : none),
-      ]}
-      onMenu={onMenu}
-      onChoose={onChoose}
-      onRenamed={sessions.merge}
-      onRemoved={sessions.remove}
-    />
-  )
+  const { row, order } = rail_rows(props)
 
   return (
     <nav className="rail__nav" aria-label="All boards">
@@ -373,23 +358,59 @@ function RailList(props: ListProps) {
             onCreate={() => onCreate(project.id)}
             onProblem={onProblem}
           >
-            {project_boards(project, list).map((s) => row(s, s.id === project.kept))}
+            <BoardList
+              boards={project_boards(project, list)}
+              onOrder={(boards) => void order(project.id, boards)}
+              row={row}
+            />
           </ProjectSection>
         )
       })}
       {headed && loose.length > 0 && <h3 className="rail__loose">In no project</h3>}
-      <ul className="rail__list" data-headed={headed}>{loose.map((s) => row(s, false))}</ul>
+      <BoardList
+        boards={loose}
+        headed={headed}
+        onOrder={(boards) => void order(null, boards)}
+        row={row}
+      />
     </nav>
   )
+}
+
+// One board's row, and what rearranging a list of them does.
+function rail_rows(props: ListProps) {
+  const { role, sessions, active, menu, onMenu, onChoose, onProblem } = props
+
+  // The page shows the new order at once; the next list from the board has the last word.
+  const order = async (project: string | null, boards: string[]) => {
+    sessions.arrange(project, boards)
+    const kept = await session_order(project, boards)
+    onProblem(kept ? null : 'Order not kept. Check the list and try again.')
+  }
+
+  const row = (session: BoardSession) => (
+    <RailItem
+      key={session.id}
+      role={role}
+      session={session}
+      active={session.id === active}
+      menu={[
+        ...filing_items(session, sessions, onProblem),
+        ...(session.id === active ? menu : none),
+      ]}
+      onMenu={onMenu}
+      onChoose={onChoose}
+      onRenamed={sessions.merge}
+      onRemoved={sessions.remove}
+    />
+  )
+  return { row, order }
 }
 
 type ItemProps = {
   role: Role
   session: BoardSession
   active: boolean
-
-  // The one board its project keeps on top.
-  kept: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
@@ -400,7 +421,7 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { role, session, active, kept, menu, onMenu, onChoose, onRenamed, onRemoved } = props
+  const { role, session, active, menu, onMenu, onChoose, onRenamed, onRemoved } = props
   const row = useRef<HTMLLIElement>(null)
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
@@ -428,10 +449,11 @@ function RailItem(props: ItemProps) {
   }
 
   return (
-    <li ref={row} className="rail__item" data-active={active}>
+    <li ref={row} className="rail__item" data-active={active} data-board={session.id}>
       <a
         className="rail__link"
         href={href}
+        draggable={false}
         aria-current={active ? 'page' : undefined}
         onClick={(event) => {
 
@@ -447,7 +469,6 @@ function RailItem(props: ItemProps) {
         <span className={session.name === null ? 'rail__name rail__name--untitled' : 'rail__name'}>
           {label}
         </span>
-        {kept && <span className="rail__meta">Kept on top</span>}
         {session.name === null && session.id !== board_default_id && (
           <span className="rail__meta">{created_text(session.created_at_ms)}</span>
         )}

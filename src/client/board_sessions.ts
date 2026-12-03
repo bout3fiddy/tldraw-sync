@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { page_write } from './page_generation'
 import { assert } from '../shared/assert'
 import {
+  arranged_consistent,
   project_id_pattern,
   projects_consistent,
   type BoardProject,
@@ -20,9 +21,9 @@ import {
   path_sessions_rename,
   path_sessions_delete,
   path_sessions_move,
+  path_sessions_order,
   path_projects,
   path_projects_rename,
-  path_projects_keep,
   path_projects_delete,
 } from '../shared/constants'
 
@@ -34,6 +35,9 @@ export type SessionsState = {
   // The projects the boards are filed in, from the same answer as the list.
   readonly projects: readonly BoardProject[]
 
+  // The boards in no project, in the order a person gave them. See `boards_loose`.
+  readonly arranged: readonly string[]
+
   // The board did not answer the last request for the list.
   readonly failed: boolean
   merge(session: BoardSession, created?: boolean): void
@@ -41,9 +45,16 @@ export type SessionsState = {
 
   // Applies a change the board has confirmed to the projects, ahead of the next list.
   file(change: (projects: readonly BoardProject[]) => readonly BoardProject[]): void
+
+  // Lists one project's boards, or the boards in none, in this order, ahead of the next list.
+  arrange(project: string | null, boards: readonly string[]): void
 }
 
-type Listed = { sessions: readonly BoardSession[]; projects: readonly BoardProject[] }
+type Listed = {
+  sessions: readonly BoardSession[]
+  projects: readonly BoardProject[]
+  arranged: readonly string[]
+}
 
 export type CreateOutcome =
   { kind: 'created'; session: BoardSession } | { kind: 'full' } | { kind: 'failed' }
@@ -55,6 +66,7 @@ const request_timeout_ms = 5000
 export function use_sessions(): SessionsState {
   const [list, list_set] = useState<readonly BoardSession[] | null>(null)
   const [projects, projects_set] = useState<readonly BoardProject[]>([])
+  const [arranged, arranged_set] = useState<readonly string[]>([])
   const [failed, failed_set] = useState(false)
 
   // Counts merges, so a list requested before a merge is known to be older than it.
@@ -83,6 +95,7 @@ export function use_sessions(): SessionsState {
           text_shown = text as string
           list_set(sessions.sessions)
           projects_set(sessions.projects)
+          arranged_set(sessions.arranged)
         }
       }
 
@@ -98,14 +111,7 @@ export function use_sessions(): SessionsState {
   const merge = useCallback((session: BoardSession, created = false) => {
     assert(board_id_pattern.test(session.id), 'a merged board has a valid id')
     merges.current += 1
-    list_set((previous) => {
-      const others = (previous ?? []).filter((candidate) => candidate.id !== session.id)
-      const index = (previous ?? []).findIndex((candidate) => candidate.id === session.id)
-
-      if (index < 0) return created ? [...others, session] : previous
-
-      return [...others.slice(0, index), session, ...others.slice(index)]
-    })
+    list_set((previous) => list_merged(previous, session, created))
   }, [])
 
   const remove = useCallback((id: string) => {
@@ -119,7 +125,27 @@ export function use_sessions(): SessionsState {
     projects_set(change)
   }, [])
 
-  return { list, projects, failed, merge, remove, file }
+  const arrange = useCallback<SessionsState['arrange']>((project, boards) => {
+    merges.current += 1
+    arranged_set((previous) => (project === null ? boards : previous))
+    projects_set((all) => all.map((one) => (one.id === project ? { ...one, boards } : one)))
+  }, [])
+
+  return { list, projects, arranged, failed, merge, remove, file, arrange }
+}
+
+// The list with `session` as the board now has it: in its place, or last when just made.
+function list_merged(
+  previous: readonly BoardSession[] | null,
+  session: BoardSession,
+  created: boolean,
+): readonly BoardSession[] | null {
+  const others = (previous ?? []).filter((candidate) => candidate.id !== session.id)
+  const index = (previous ?? []).findIndex((candidate) => candidate.id === session.id)
+
+  if (index < 0) return created ? [...others, session] : previous
+
+  return [...others.slice(0, index), session, ...others.slice(index)]
 }
 
 async function list_get(): Promise<string | null> {
@@ -162,7 +188,14 @@ function sessions_parse(text: string): Listed | null {
 
   if (!projects.every(project_valid) || !projects_consistent(projects, ids)) return null
 
-  return { sessions, projects }
+  // The boards in no project, as a person arranged them. A board from before that sends none.
+  const arranged = (json as { arranged?: unknown }).arranged ?? []
+  const named =
+    Array.isArray(arranged) && arranged.every((id): id is string => typeof id === 'string')
+
+  if (!named || !arranged_consistent(arranged, projects, ids)) return null
+
+  return { sessions, projects, arranged }
 }
 
 function project_valid(value: unknown): value is BoardProject {
@@ -175,12 +208,11 @@ function project_valid(value: unknown): value is BoardProject {
     typeof project.name === 'string' &&
     typeof project.created_at_ms === 'number' &&
     Array.isArray(project.boards) &&
-    project.boards.every((board) => typeof board === 'string' && board_id_pattern.test(board)) &&
-    (project.kept === null || typeof project.kept === 'string')
+    project.boards.every((board) => typeof board === 'string' && board_id_pattern.test(board))
   )
 }
 
-// The projects with `session` filed in `to`, or in none.
+// The projects with `session` filed at the top of `to`, or in none.
 export function projects_refiled(
   projects: readonly BoardProject[],
   session: string,
@@ -188,7 +220,7 @@ export function projects_refiled(
 ): readonly BoardProject[] {
   assert(board_id_pattern.test(session), 'a filed board has a valid id')
   return projects_without(projects, session).map((project) =>
-    project.id === to ? { ...project, boards: [...project.boards, session] } : project,
+    project.id === to ? { ...project, boards: [session, ...project.boards] } : project,
   )
 }
 
@@ -206,7 +238,6 @@ function projects_without(projects: readonly BoardProject[], session: string) {
   return projects.map((project) => ({
     ...project,
     boards: project.boards.filter((board) => board !== session),
-    kept: project.kept === session ? null : project.kept,
   }))
 }
 
@@ -263,10 +294,6 @@ export async function project_rename(id: string, name: string): Promise<BoardPro
   return project_answer(await post(path_projects_rename, { project: id, name }))
 }
 
-export async function project_keep(id: string, session: string | null) {
-  return project_answer(await post(path_projects_keep, { project: id, session }))
-}
-
 export async function project_delete(project: BoardProject): Promise<boolean> {
   const response = await post(path_projects_delete, { project: project.id, name: project.name })
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === project.id
@@ -277,6 +304,13 @@ export async function session_move(session: string, to: string | null, from: str
   assert(board_id_pattern.test(session), 'a moved board has a valid id')
   const response = await post(path_sessions_move, { session, project: to, from })
   return response?.ok === true && (response.body as { session?: unknown }).session === session
+}
+
+// Lists the boards of `project`, or of none, in this order. They are the ones seen there.
+export async function session_order(project: string | null, boards: readonly string[]) {
+  assert(boards.every((board) => board_id_pattern.test(board)), 'ordered boards have ids')
+  const response = await post(path_sessions_order, { project, boards })
+  return response?.ok === true
 }
 
 function project_answer(response: Posted | null): BoardProject | null {

@@ -336,12 +336,10 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await expect(list.getByRole('menuitem', { name: 'Tempo', exact: true })).toBeFocused()
   await list.getByRole('menuitem', { name: 'Tempo', exact: true }).click()
   await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
-  await actions('Loose sketch').click()
-  await list.getByRole('menuitem', { name: 'Keep on top' }).click()
   await expect(tempo.getByRole('link').first()).toContainText('Loose sketch')
-  await expect(tempo.getByRole('link').first()).toContainText('Kept on top')
   await expect(list.getByRole('heading', { name: 'In no project' })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('rail-project.png') })
+  await rearrange(page, origin, [loose, inside])
 
   // The heading only folds its boards away: it is not a board and opens nothing.
   await fold.click()
@@ -374,6 +372,45 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   expect(listed.projects).toEqual([])
   expect(listed.sessions.map((s: { id: string }) => s.id)).toEqual(['default', loose, inside])
 })
+
+// A board held and dragged down its project's list changes places, on the page and on the
+// board; a press let go at once, or dragged without holding, is a click or a scroll as before.
+async function rearrange(page: Page, origin: string, [first, second]: [string, string]) {
+  const tempo = rail(page).getByRole('region', { name: 'Tempo' })
+  const links = tempo.getByRole('link')
+  const boards = async () =>
+    (await (await page.request.get(`${origin}/api/sessions`)).json()).projects[0].boards
+  const from = (await links.nth(0).boundingBox())!
+  const to = (await links.nth(1).boundingBox())!
+  const x = from.x + 40
+  expect(await boards()).toEqual([first, second])
+
+  // Dragged at once, without a hold: nothing is lifted and nothing moves.
+  await page.mouse.move(x, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x, to.y + to.height - 4, { steps: 4 })
+  await expect(tempo.locator('[data-held]')).toHaveCount(0)
+  await page.mouse.up()
+  expect(await boards()).toEqual([first, second])
+
+  await page.mouse.move(x, from.y + from.height / 2)
+  await page.mouse.down()
+  await expect(tempo.locator('[data-held]')).toHaveCount(1)
+  await page.mouse.move(x, to.y + to.height - 4, { steps: 6 })
+  await expect(links.nth(1)).toContainText('Loose sketch')
+  await page.screenshot({ path: test.info().outputPath('rail-held.png') })
+  await page.mouse.up()
+  await expect(tempo.locator('[data-held]')).toHaveCount(0)
+  await expect.poll(boards).toEqual([second, first])
+
+  // Letting go chose no board, and the keyboard moves one the same way.
+  await expect(page).toHaveURL(`${origin}/s/${second}/draw`)
+  await links.nth(1).focus()
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(links.nth(0)).toContainText('Loose sketch')
+  await expect(links.nth(0)).toBeFocused()
+  await expect.poll(boards).toEqual([first, second])
+}
 
 async function rename_inactive(page: Page, peer: Page) {
   const list = rail(page)

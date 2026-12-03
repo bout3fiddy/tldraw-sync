@@ -23,6 +23,7 @@ const command_list = 'tldraw-sync project-list --json'
 type Listed = {
   sessions: BoardSession[]
   projects: BoardProject[]
+  arranged?: string[]
   port: number
   generation: string | null
 }
@@ -36,11 +37,9 @@ export async function project_list(): Promise<Outcome> {
   const line = (session: BoardSession) => `    ${session.id.padEnd(16)}  ${board_label(session)}`
   const human = projects.flatMap((project) => [
     `  ${project.id}  ${project.name}`,
-    ...project_boards(project, sessions).map(
-      (session) => line(session) + (session.id === project.kept ? '  (kept on top)' : ''),
-    ),
+    ...project_boards(project, sessions).map(line),
   ])
-  const loose = boards_loose(projects, sessions)
+  const loose = boards_loose(projects, sessions, listed.arranged ?? [])
 
   if (loose.length > 0) human.push('  In no project', ...loose.map(line))
 

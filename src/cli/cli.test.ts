@@ -366,12 +366,12 @@ test('a project files boards without changing them, and survives a restart', asy
   const inside = (await run('session-create', '--name', 'FastBridge', '--project', tempo)).session
   const loose = (await run('session-create', '--name', 'testing board')).session
   expect(await run('project-list')).toMatchObject({
-    projects: [{ id: tempo, name: 'Tempo', boards: [inside.id], kept: null }],
+    projects: [{ id: tempo, name: 'Tempo', boards: [inside.id] }],
     loose: [loose.id, 'default'],
   })
   expect(await run('session-move', '--session', loose.id, '--project', tempo)).toMatchObject({
     code: 'session_moved',
-    project: { id: tempo, boards: [inside.id, loose.id] },
+    project: { id: tempo, boards: [loose.id, inside.id] },
   })
   expect(await run('session-move', '--session', inside.id, '--loose')).toMatchObject({
     code: 'session_moved',

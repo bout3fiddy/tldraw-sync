@@ -2238,6 +2238,26 @@ button {
   border-radius: 14px;
 }
 
+/* A board held to be rearranged is lifted off the list; the others keep still under it. */
+.rail__list[data-holding] {
+  cursor: grabbing;
+  touch-action: none;
+}
+
+.rail__list[data-holding] .rail__item {
+  pointer-events: none;
+}
+
+.rail__item[data-held='true'] {
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  scale: 1.02;
+}
+
+.rail__item[data-held='true'][data-active='true'] {
+  background: var(--green);
+}
+
 /* The board on screen is set in solid ink, like the chosen tool and the chosen view. */
 .rail__item[data-active='true'] {
   background: var(--green);
@@ -2245,8 +2265,11 @@ button {
 }
 
 .rail__link {
-  /* Keep Safari's native long-press link actions outside the drawing surface. */
-  -webkit-touch-callout: default;
+  /* A long press takes hold of the board to rearrange it, so it opens no link sheet and
+     selects no text. */
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
   flex: 1;
   min-width: 0;
   padding: 10px 10px 11px 12px;

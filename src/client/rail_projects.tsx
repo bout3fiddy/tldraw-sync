@@ -10,7 +10,6 @@ import { menu_keys, use_menu_outside } from './board_actions'
 import type { BoardMenuItem } from './board_menu'
 import {
   project_delete,
-  project_keep,
   project_rename,
   projects_refiled,
   projects_with,
@@ -81,7 +80,7 @@ export function ProjectSection(props: SectionProps) {
         />
       </div>
       {open && count === 0 && <p className="rail__problem">No boards in this project yet.</p>}
-      {open && count > 0 && <ul className="rail__list">{children}</ul>}
+      {open && count > 0 && children}
     </section>
   )
 }
@@ -245,8 +244,8 @@ export function NameField({ initial, label, placeholder, onDone }: NameProps) {
   )
 }
 
-// What a board's own menu offers about projects: keep it on top of its own, and one Move row
-// that opens the places it can go. The first board stays in no project.
+// What a board's own menu offers about projects: one Move row that opens the places it can
+// go. The first board stays in no project.
 export function filing_items(
   session: BoardSession,
   sessions: SessionsState,
@@ -264,15 +263,6 @@ export function filing_items(
     if (moved) sessions.file((all) => projects_refiled(all, session.id, to))
   }
 
-  const keep = async (kept: string | null) => {
-    if (current === null) return
-
-    const project = await project_keep(current.id, kept)
-    onProblem(project === null ? 'Not changed. Check the list and try again.' : null)
-
-    if (project !== null) sessions.file((all) => projects_with(all, project))
-  }
-
   const place = (label: string, to: string | null): BoardMenuItem => ({
     label,
     run: () => void move(to),
@@ -285,21 +275,7 @@ export function filing_items(
 
   if (current !== null) places.push(place('No project', null))
 
-  const items: BoardMenuItem[] = []
+  if (places.length === 0) return []
 
-  if (current !== null) {
-    const kept = current.kept === session.id
-    items.push({
-      label: kept ? 'Stop keeping on top' : 'Keep on top',
-      run: () => void keep(kept ? null : session.id),
-      disabled: false,
-      stay: true,
-    })
-  }
-
-  if (places.length > 0) {
-    items.push({ label: 'Move', run: () => {}, disabled: false, stay: true, choices: places })
-  }
-
-  return items
+  return [{ label: 'Move', run: () => {}, disabled: false, stay: true, choices: places }]
 }

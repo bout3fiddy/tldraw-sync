@@ -27,7 +27,7 @@ export const path_sessions_move = '/api/sessions/move'
 // Project routes. A project is a name over some boards; see `board_project.ts`.
 export const path_projects = '/api/projects'
 export const path_projects_rename = '/api/projects/rename'
-export const path_projects_keep = '/api/projects/keep'
+export const path_sessions_order = '/api/sessions/order'
 export const path_projects_delete = '/api/projects/delete'
 
 // The response header that names the document an image shows.
