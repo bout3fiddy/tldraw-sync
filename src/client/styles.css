@@ -1232,7 +1232,7 @@ button {
   gap: 10px;
   cursor: pointer;
   min-height: 40px;
-  padding: 0 8px 0 14px;
+  padding: 0 12px 0 7px;
   border-radius: var(--round);
   background: var(--moss);
 }
@@ -1266,8 +1266,41 @@ button {
   touch-action: manipulation;
 }
 
+/* The line names its agent itself, so the heading above it steps aside. */
+.chat__answer:has(> .chat__work) > .chat__from {
+  display: none;
+}
+
+.chat__work-who {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Finished, the steps fold to a quiet line over the answer, ticked. */
 .chat__work-count--done {
-  margin-top: 4px;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 26px;
+  border-radius: var(--round);
+}
+
+.chat__work-tick {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--moss);
+  color: var(--green);
+}
+
+.chat__work-count {
+  border-radius: var(--round);
 }
 
 .chat__quiet {

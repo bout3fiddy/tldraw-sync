@@ -293,6 +293,9 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
       aria-busy={answer.writing === true}
       style={agent_tint(answer.author, agents)}
     >
+      {!answer.writing && (
+        <WorkDone steps={answer.steps ?? no_steps} ended_ms={answer.at_ms} time_of={time_of} />
+      )}
       <p className="chat__from">
         <span className="chat__who">
           <AgentDisc name={answer.author} agents={agents} />
@@ -302,16 +305,22 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
         {answer.unread && <span className="chat__new">New</span>}
       </p>
       {answer.text === '' ? (
-        <WorkLine steps={answer.steps ?? no_steps} time_of={time_of}>
+        <WorkLine
+          steps={answer.steps ?? no_steps}
+          time_of={time_of}
+          who={
+            <>
+              <AgentDisc name={answer.author} agents={agents} />
+              {answer.author ?? 'Agent'}
+            </>
+          }
+        >
           <p className="chat__status" role="status" aria-label={answer.status ?? 'Thinking'}>
             <Typed text={answer.status ?? ''} />
           </p>
         </WorkLine>
       ) : (
         <AnswerText text={answer.text} />
-      )}
-      {!answer.writing && (
-        <WorkDone steps={answer.steps ?? no_steps} ended_ms={answer.at_ms} time_of={time_of} />
       )}
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">

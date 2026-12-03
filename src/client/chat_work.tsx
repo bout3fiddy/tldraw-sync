@@ -1,13 +1,13 @@
 // The work line: what an agent says it is doing, under the request it is doing it for. One
 // line, replaced by the next. Touched, it opens in place into every step with its time, and
 // touched again it closes. When no step has come for a while the line stops and says for how
-// long, so quiet reads as quiet. Once the request is answered the steps fold to a count under
+// long, so quiet reads as quiet. Once the request is answered the steps fold to a count over
 // the answer, and still open. Every word here is the agent's own: the board adds only times.
 
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
-import { icon_fold } from './icons'
+import { icon_done, icon_fold } from './icons'
 
 // A step older than this, with none after it, is silence.
 export const work_quiet_ms = 2 * 60_000
@@ -89,11 +89,13 @@ function Steps({ steps, time_of, live, close }: StepsProps) {
 type LineProps = {
   steps: readonly WorkStep[]
   time_of: (ms: number) => string
+  // Who is working: the agent's disc and name, which head the line in place of a heading.
+  who: ReactNode
   children: ReactNode
 }
 
 // While the agent works: its line with the count beside it, or the list when opened.
-export function WorkLine({ steps, time_of, children }: LineProps) {
+export function WorkLine({ steps, time_of, who, children }: LineProps) {
   const [open, open_set] = useState(false)
   const now_ms = use_now(steps.length > 0)
   const silent = work_silence(steps, now_ms)
@@ -105,6 +107,7 @@ export function WorkLine({ steps, time_of, children }: LineProps) {
   return (
     <>
       <div className="chat__work" data-quiet={silent !== null} onClick={() => open_set(true)}>
+        <span className="chat__work-who">{who}</span>
         {children}
         <button
           type="button"
@@ -142,6 +145,7 @@ export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
       onClick={() => open_set(true)}
       onKeyDown={(event) => event.stopPropagation()}
     >
+      <span className="chat__work-tick">{icon_done}</span>
       {work_summary(steps, ended_ms)} {icon_fold}
     </button>
   )
