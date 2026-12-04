@@ -47,23 +47,39 @@
   color: var(--vellum);
 }
 
-/* Standing where its script's hidden shape was, the stop is a pill about that point, with the
-   script's words in it. */
+/* A script whose shape is its button hides it as soon as it is up. The stop under the shape
+   waits that moment to be seen, so none flashes there first; it can be pressed at once. */
+.scripts__marker[aria-pressed='true'][data-stood='false'] {
+  animation: scripts-seen 120ms 400ms backwards;
+}
+
+@keyframes scripts-seen {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Standing where its script's hidden shape was, the stop is a pill of that shape's size, with
+   the script's words in it. Its size and its letters' are set where it is placed. */
 .scripts__marker[data-stood='true'] {
   display: flex;
-  gap: 8px;
+  gap: 0.4em;
   align-items: center;
   justify-content: center;
-  width: auto;
-  min-width: 44px;
-  max-width: 280px;
-  height: 44px;
-  padding: 0 16px;
   background: var(--sheet);
   color: var(--green);
-  font: 600 15px/20px var(--type);
+  font-family: var(--type);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
   white-space: nowrap;
   translate: -50% -50%;
+}
+
+.scripts__marker[data-stood='true'] svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
 }
 
 .scripts__said {

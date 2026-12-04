@@ -2,7 +2,7 @@
 // network, answering taps, labelling and hiding on that screen only, and changing the shared
 // drawing in steps Undo takes back. The Mac's screen runs a script and makes no edit.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { marker_write } from './native_marker'
@@ -249,17 +249,17 @@ test('a script that hides its own shape has its stop in that place, and can end 
     const scene = cli.read()
     await board_menu(ipad, 'Fit drawing')
     await expect(painted(ipad, scene, 'Script')).toBeVisible()
-    const middle = async (of: { boundingBox: () => Promise<{ x: number; width: number } | null> }) => {
-      const box = (await of.boundingBox())!
-      return box.x + box.width / 2
+    const box_of = async (of: Locator) => {
+      const { x, y, width, height } = (await of.boundingBox())!
+      return [x, y, width, height].map(Math.round)
     }
-    let was = Number.NaN
+    let was: number[] = []
 
     // Fitting the drawing moves the view for a moment: the place is read once it rests.
     const rests = async () => {
       const before = was
-      was = await middle(painted(ipad, scene, 'Script'))
-      return was === before
+      was = await box_of(painted(ipad, scene, 'Script'))
+      return was.join() === before.join()
     }
     await expect.poll(rests).toBe(true)
 
@@ -269,7 +269,12 @@ test('a script that hides its own shape has its stop in that place, and can end 
     await expect(stop(ipad)).toHaveText('Stop now')
     await expect(painted(ipad, scene, 'Script')).toHaveCount(0)
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
-    expect(Math.abs((await middle(stop(ipad))) - was)).toBeLessThan(2)
+
+    // Regression: the stop had a size of its own, so the button jumped as one took the
+    // other's place. It fills the very box its shape had.
+    const stands = await box_of(stop(ipad))
+    for (const [n, side] of stands.entries()) expect(Math.abs(side - was[n]!)).toBeLessThan(2)
+
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('stood.png') })
 

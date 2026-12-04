@@ -19,8 +19,16 @@ const marker_px = 32
 const gap_px = 6
 const hit_margin_px = 10
 
-// `said` is set on a stop that stands in its hidden shape's place: the words to show in it.
-type Marker = { id: string; state: ScriptState; at: Point; said?: string }
+// The largest button a stop stands in for, in the drawing's units. A script may hide a whole
+// picture that carries it: its stop is then a button of this size in the picture's middle.
+const stood_w_max = 384
+const stood_h_max = 96
+const letter_px_min = 10
+
+// `stood` is set on a stop that stands in its hidden shape's place: the words to show in it,
+// and on the screen the size of that shape and of letters that fit it.
+type Stood = { said: string; w: number; h: number; letter_px: number }
+type Marker = { id: string; state: ScriptState; at: Point; stood?: Stood }
 type Label = { id: string; text: string; at: Point }
 type Layer = { markers: Marker[]; labels: Label[] }
 
@@ -33,11 +41,26 @@ function foot_of(editor: Editor, id: string): Point | null {
   return box === undefined ? null : editor.pageToViewport({ x: box.minX, y: box.maxY })
 }
 
-// The middle of a shape a running script has hidden from this screen: where its stop stands.
-function place_of(editor: Editor, id: string): Point | null {
+// The stop of a running script that has hidden its own shape from this screen: in that shape's
+// middle and of its size, so that one takes the other's place and nothing moves. It grows and
+// shrinks with the drawing, as the shape does, but never too small to press.
+function stood_of(editor: Editor, id: string, said: string): { at: Point; stood: Stood } | null {
   const shape = editor.getShape(id as TLShapeId)
   const box = shape && editor.isShapeHidden(shape) ? editor.getShapePageBounds(shape) : undefined
-  return box === undefined ? null : editor.pageToViewport(box.center)
+
+  if (box === undefined) return null
+
+  const zoom = editor.getZoomLevel()
+  const w = Math.max(marker_px, Math.min(box.w, stood_w_max) * zoom)
+  const h = Math.max(marker_px, Math.min(box.h, stood_h_max) * zoom)
+
+  // A letter is a little over half as wide as it is tall; the mark and the ends take the rest.
+  // Words that would be too small to read are left out: the mark alone still says stop.
+  const tall_px = h * 0.375
+  const fits_px = Math.min(tall_px, w / (said.length * 0.56 + 2.6))
+  const read = fits_px >= letter_px_min
+  const letters = read ? { said, letter_px: fits_px } : { said: '', letter_px: tall_px }
+  return { at: editor.pageToViewport(box.center), stood: { w, h, ...letters } }
 }
 
 // Whether a tap on a shape reaches it here, as `taps_listen` hears one: with the Mac's hand,
@@ -65,9 +88,10 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     return at == null ? [] : [{ id, state: states.get(id)!, at }]
   })
   const stood = [...states].flatMap(([id, state]) => {
-    const at = state === 'running' ? place_of(editor, id) : null
-    const inside = at !== null && at.x > 0 && at.y > 0 && at.x < pane.w && at.y < pane.h
-    return inside ? [{ id, state, at, said: said.get(id) ?? '' }] : []
+    const place = state === 'running' ? stood_of(editor, id, said.get(id) ?? '') : null
+    const at = place?.at
+    const inside = at !== undefined && at.x > 0 && at.y > 0 && at.x < pane.w && at.y < pane.h
+    return place !== null && inside ? [{ id, state, ...place }] : []
   })
   const markers = [...under, ...stood]
   const labels = [...said].flatMap(([id, text]) => {
@@ -138,7 +162,7 @@ export function ScriptsLayer({ store }: { store: BoardScripts }) {
           {label.text}
         </p>
       ))}
-      {layer.markers.map(({ id, state, at, said }) => (
+      {layer.markers.map(({ id, state, at, stood }) => (
         <button
           key={id}
           type="button"
@@ -146,14 +170,17 @@ export function ScriptsLayer({ store }: { store: BoardScripts }) {
           aria-label={name_of(state)}
           aria-pressed={state === 'running'}
           data-failed={typeof state === 'object'}
-          data-stood={said !== undefined}
+          data-stood={stood !== undefined}
           title={typeof state === 'object' ? state.failed : undefined}
-          style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
+          style={{
+            transform: `translate(${at.x}px, ${at.y}px)`,
+            ...(stood && { width: stood.w, height: stood.h, fontSize: stood.letter_px }),
+          }}
           onClick={() => (state === 'running' ? store.stop(editor, id) : store.start(editor, id))}
           {...own_presses}
         >
           {state === 'running' ? icon_stop : icon_run}
-          {said ? <span className="scripts__said">{said}</span> : null}
+          {stood?.said ? <span className="scripts__said">{stood.said}</span> : null}
         </button>
       ))}
     </div>
