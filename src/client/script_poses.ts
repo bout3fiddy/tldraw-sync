@@ -84,6 +84,15 @@ export class ShapePoses {
     return Box.FromPoints(placed(editor, this.shown.get(), shape).applyToPoints(corners))
   }
 
+  // A point of the page in the terms of a shape's own x and y: those of the group it is in, where
+  // this screen shows that group.
+  within(editor: Editor, id: string, point: VecLike): { x: number; y: number } {
+    const parent = editor.getShapeParent(id as TLShapeId)
+    const at = parent === undefined ? Mat.Identity() : placed(editor, this.shown.get(), parent)
+    const { x, y } = Mat.applyToPoint(Mat.Inverse(at), point)
+    return { x, y }
+  }
+
   // The front one of `ids` that this screen shows at a point of the page. A shape in a group
   // that is one of them counts as the group.
   at(editor: Editor, point: VecLike, margin: number, ids: ReadonlySet<string>): string | null {

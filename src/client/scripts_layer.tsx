@@ -154,8 +154,7 @@ const margin_of = (editor: Editor) => hit_margin_px / editor.getZoomLevel()
 
 // What a person sees at a point: a shape a script has moved there, or one in its own place,
 // whichever is in front.
-function seen_at(editor: Editor, store: BoardScripts, x: number, y: number): string | null {
-  const point = editor.screenToPage({ x, y })
+function seen_at(editor: Editor, store: BoardScripts, point: VecLike): string | null {
   const margin = margin_of(editor)
   const moved = store.poses.moved(editor)
   const filter = (shape: TLShape) => !moved.has(shape.id)
@@ -184,7 +183,7 @@ function taps_listen(
       if (ending.contact.serial !== candidate || !ending.tap) return
 
       candidate = null
-      const id = seen_at(editor, store, ending.x, ending.y)
+      const id = seen_at(editor, store, editor.screenToPage(ending))
 
       if (id !== null) tapped(id)
     },
@@ -199,10 +198,20 @@ function scripts_attach(editor: Editor, store: BoardScripts): () => void {
     const near = grab_margin_px / editor.getZoomLevel()
     return store.poses.at(editor, point, 0, grabs) ?? store.poses.at(editor, point, near, grabs)
   }
+  // A drag starts the script of the drawing a part is in. A shape with a script of its own is a
+  // button, and is tapped.
+  const asleep = (point: VecLike) => {
+    const id = seen_at(editor, store, point)
+    const script = id === null ? null : store.asleep(editor, id)
+    return script === id ? null : script
+  }
+  const start = (script: string) => store.start(editor, script, false)
+  const stop = (script: string) => store.stop(editor, script)
+  const grips = { under, asleep, start, stop }
   return store.attach(
     editor,
     (tapped) => taps_listen(editor, store, tapped),
-    (dragged) => drags_listen(editor, under, dragged),
+    (dragged) => drags_listen(editor, grips, dragged),
   )
 }
 

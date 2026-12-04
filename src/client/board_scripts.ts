@@ -230,20 +230,35 @@ export class BoardScripts {
     return new Set([...this.running.values()].flatMap((run) => [...run.grabs]))
   }
 
-  // A shape that carries a script is its own start: the person's tap on it, while it is not
-  // running, starts it here as a press on its marker does. The script then hears that tap
-  // after its first scene, so one tap both starts it and is answered.
+  // The script of the drawing a shape is part of, while it is not running. A script belongs to
+  // all of the shape that carries it, and a group is all that is in it.
+  asleep(editor: Editor, id: string): string | null {
+    const shape = editor.getShape(id as TLShapeId)
+    const carries = ({ meta }: TLShape) => script_read(meta) !== null
+    const own = shape === undefined || carries(shape)
+    const carrier = own ? shape : editor.findShapeAncestor(shape, carries)
+    return carrier === undefined || this.running.has(carrier.id) ? null : carrier.id
+  }
+
+  // A drawing that carries a script is its own start: the person's touch on any part of it,
+  // while it is not running, starts it here as a press on its marker does. The script then
+  // hears that touch after its first scene, so one both starts it and is answered.
   private tapped(editor: Editor, id: string): void {
-    if (!this.running.has(id) && this.found(editor).has(id)) this.start(editor, id)
+    const asleep = this.asleep(editor, id)
+
+    if (asleep !== null) this.start(editor, asleep)
 
     for (const run of this.running.values()) {
       run.sandbox.tell({ kind: 'event', name: 'tap', detail: { id } })
     }
   }
 
-  private dragged(drag: Drag): void {
+  // Told in the terms the script places the shape in, so a drawing works wherever it is moved to.
+  private dragged(editor: Editor, drag: Drag): void {
+    const detail = { ...drag, ...this.poses.within(editor, drag.id, drag) }
+
     for (const run of this.running.values()) {
-      if (run.grabs.has(drag.id)) run.sandbox.tell({ kind: 'event', name: 'drag', detail: drag })
+      if (run.grabs.has(drag.id)) run.sandbox.tell({ kind: 'event', name: 'drag', detail })
     }
   }
 
@@ -287,7 +302,7 @@ export class BoardScripts {
     const unlisten = editor.store.listen(changed, { scope: 'document' })
     const unpose = this.poses.attach(editor)
     const untap = taps((id) => this.tapped(editor, id))
-    const undrag = drags((drag) => this.dragged(drag))
+    const undrag = drags((drag) => this.dragged(editor, drag))
 
     // A script running again after a reload is silent until the person touches the page:
     // a browser lets a page be heard only then. No script, no sound to prepare.
@@ -343,13 +358,15 @@ export class BoardScripts {
     this.publish()
   }
 
-  start(editor: Editor, id: string): void {
+  start(editor: Editor, id: string, pressed = true): void {
     const script = this.found(editor).get(id)
 
     if (script === undefined || this.running.has(id)) return
 
-    // The press that starts a script is the one that lets this page be heard.
-    this.tones.wake()
+    // The press that starts a script is the one that lets this page be heard. A finger still
+    // down is no press yet: asked for then, the sound would wait for one and never wake.
+    if (pressed) this.tones.wake()
+
     this.allow(script.hash, true)
     this.states.set(new Map([...this.states.get()].filter(([held]) => held !== id)))
     this.reconcile(editor)

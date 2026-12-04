@@ -1,12 +1,22 @@
 // A script moves shapes on one screen as a finger drags, and the drawing hears only of where
 // they are let go. The Pencil still writes on a shape a finger can drag, two fingers still move
 // the canvas, the Mac's hand drags without panning, and nothing a script moved stays moved when
-// it stops, fails, ends or is changed.
+// it stops, fails, ends or is changed. A touch on any part of a drawing starts its script.
 
 import { expect, test, type Page } from '@playwright/test'
 import { canvas_editor } from './canvas_editor'
-import { by_text, fit, label, painted, seed, stop, tap_shape, type Json } from './script_board'
-import { board_linked, stroke } from './whiteboard_board'
+import {
+  by_text,
+  fit,
+  label,
+  painted,
+  run,
+  seed,
+  stop,
+  tap_shape,
+  type Json,
+} from './script_board'
+import { board_linked, stroke, type Linked } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -476,5 +486,221 @@ test('a tap is on what is in front, moved there by a script or not', async ({
     await expect(label(ipad, 'Tapped Extra')).toBeVisible()
     await tap_shape(ipad, scene, 'Button')
     await expect(label(ipad, 'Tapped Script')).toBeVisible()
+  })
+})
+
+// Extra says so when the script runs. Target follows the finger, and is kept where it is let go.
+const sleeper = `
+let at = {}
+let from = null
+board.on('scene', (shapes) => {
+  at = Object.fromEntries(shapes.map((shape) => [shape.text, shape]))
+  board.grab(at.Target.id)
+  board.label(at.Extra.id, 'Awake')
+})
+board.on('drag', ({ phase, x, y }) => {
+  if (phase === 'start') from = { x, y }
+  const to = { id: at.Target.id, x: at.Target.x + x - from.x, y: at.Target.y + y - from.y }
+  board.pose(to)
+  board.label(at.Target.id, phase)
+  if (phase === 'end') board.edit({ update: [to] })
+})`
+
+// Target and Extra in one turned group that carries the script. Button and Script are beside it.
+function sleeper_seed(board: Linked) {
+  const cli = seed(board, "board.on('scene', ([shape]) => board.label(shape.id, 'Alone'))")
+  const scene = cli.read()
+  const target = by_text(scene, 'Target')
+  const group = {
+    id: 'shape:new-group',
+    typeName: 'shape',
+    type: 'group',
+    parentId: target.parentId,
+    index: 'a6',
+    x: 200,
+    y: 400,
+    rotation: 0.3,
+    isLocked: false,
+    opacity: 1,
+    props: {},
+    meta: { script: { source: sleeper } },
+  }
+  const updates = ['Target', 'Extra'].map((name, n) => {
+    const record = { ...by_text(scene, name), parentId: group.id, x: n * 200, y: 0 }
+    return { record, base_hash: scene.hashes[record.id] }
+  })
+  const written = cli.edit(scene, { adds: [group], updates })
+  expect(written.code, written.message).toBe('edit_written')
+  return cli
+}
+
+// How many times the page has asked for sound since.
+async function sounds_watch(page: Page) {
+  await page.evaluate(() => {
+    const held = window as unknown as { sounds: number }
+    const Own = window.AudioContext
+    held.sounds = 0
+    window.AudioContext = class extends Own {
+      constructor() {
+        super()
+        held.sounds += 1
+      }
+    }
+  })
+  return () => page.evaluate(() => (window as unknown as { sounds: number }).sounds)
+}
+
+test('the first touch on any part of a drawing starts it, and a drag is answered whole', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
+  await board_linked(browser, async (board) => {
+    const { ipad, stage } = board
+    const cli = sleeper_seed(board)
+    const scene = cli.read()
+    await expect(painted(ipad, scene, 'Extra')).toBeVisible()
+    await fit(ipad, scene)
+    const awake = label(ipad, 'Awake')
+    const hand = await fingers(ipad)
+    const drags = async (by: Point) => {
+      const from = await middle(ipad, scene, 'Target')
+      const to = { x: from.x + by.x, y: from.y + by.y }
+      await hand.down(from)
+      await hand.move([from], [to])
+      return to
+    }
+
+    // Nothing runs, and nothing is drawn to say that it could. Beside the group, nothing starts,
+    // and a shape that carries its own script is tapped: a drag from it starts nothing.
+    await expect(run(ipad)).toHaveCount(0)
+    await tap_shape(ipad, scene, 'Button')
+    const lone = await middle(ipad, scene, 'Script')
+    await hand.down(lone)
+    await hand.move([lone], [{ x: lone.x - 30, y: lone.y + 30 }])
+    await ipad.waitForTimeout(300)
+    await hand.up()
+    await ipad.waitForTimeout(200)
+    await expect(awake).toHaveCount(0)
+    await expect(stop(ipad)).toHaveCount(0)
+
+    // Nor do two fingers that move the canvas, down together or one after the other.
+    const view = await camera(ipad)
+    const one = await middle(ipad, scene, 'Target')
+    const two = [one, { x: one.x + 70, y: one.y }]
+    await hand.down(one)
+    await hand.down(...two)
+    await hand.move(two, two.map(({ x, y }) => ({ x, y: y + 60 })))
+    await hand.up()
+    await expect.poll(() => camera(ipad)).not.toBe(view)
+    const back = two.map(({ x, y }) => ({ x, y: y + 60 }))
+    await hand.down(...back)
+    await hand.move(back, two)
+    await hand.up()
+    await ipad.waitForTimeout(400)
+    await expect(awake).toHaveCount(0)
+
+    // The finger that starts it has hold of the shape in that same drag, in a turned group too.
+    // Sound is asked for once it lifts: a browser wakes none for a finger that is still down.
+    const sounds = await sounds_watch(ipad)
+    const to = await drags({ x: 50, y: 70 })
+    await expect(label(ipad, 'move')).toBeVisible()
+    await settles(ipad, scene, 'Target', to)
+    expect(await sounds()).toBe(0)
+    await hand.up()
+    await expect.poll(sounds).toBe(1)
+    await expect(label(ipad, 'end')).toBeVisible()
+    await expect.poll(() => by_text(cli.read(), 'Target').x).not.toBe(0)
+    await settles(ipad, scene, 'Target', to)
+
+    // Started on this screen alone: the Mac has what was kept, and runs nothing.
+    await expect(label(stage, 'Awake')).toHaveCount(0)
+
+    // One stop, for all of it. The next touch starts it again, and may be over before it runs.
+    await stop(ipad).tap()
+    await expect(awake).toHaveCount(0)
+    await expect(stop(ipad)).toHaveCount(0)
+    const again = await drags({ x: -40, y: 20 })
+    await hand.up()
+    await expect(label(ipad, 'end')).toBeVisible()
+    await settles(ipad, scene, 'Target', again)
+
+    // A tap does as well, on a part that is not dragged.
+    await stop(ipad).tap()
+    await expect(awake).toHaveCount(0)
+    await tap_shape(ipad, scene, 'Extra')
+    await expect(awake).toBeVisible()
+
+    // An agent's edit never starts one, of its script or of the shapes.
+    await stop(ipad).tap()
+    await expect(awake).toHaveCount(0)
+    const now = cli.read()
+    const group = now.records.find((record: Json) => record.type === 'group')
+    const script = { source: `${sleeper}\n` }
+    const updates = [
+      { ...group, meta: { script } },
+      { ...by_text(now, 'Extra'), y: 30 },
+    ].map((record) => ({ record, base_hash: now.hashes[record.id] }))
+    const before = await middle(ipad, scene, 'Extra')
+    expect(cli.edit(now, { updates }).code).toBe('edit_written')
+    const shifted = async () => far(await middle(ipad, scene, 'Extra'), before)
+    await expect.poll(shifted).toBeGreaterThan(5)
+    await ipad.waitForTimeout(300)
+    await expect(awake).toHaveCount(0)
+    await tap_shape(ipad, scene, 'Extra')
+    await expect(awake).toBeVisible()
+
+    // The Pencil never starts one: it writes.
+    await stop(ipad).tap()
+    await expect(awake).toHaveCount(0)
+    await stroke(ipad, await middle(ipad, scene, 'Extra'), { x: 12, y: 20 })
+    await expect.poll(() => ink(ipad)).toBe(1)
+    await expect(awake).toHaveCount(0)
+    await ipad.waitForTimeout(1600)
+
+    // A hand that moved a little before the Pencil came was resting: what it started is stopped.
+    await drags({ x: 10, y: 10 })
+    await expect(awake).toBeVisible()
+    await stroke(ipad, await middle(ipad, scene, 'Button'), { x: 12, y: 20 })
+    await expect.poll(() => ink(ipad)).toBe(2)
+    await expect(awake).toHaveCount(0)
+    await expect(stop(ipad)).toHaveCount(0)
+    await hand.up()
+  })
+})
+
+test("the Mac's hand pans from a drawing that is still, and a click starts it", async ({
+  browser,
+}) => {
+  await board_linked(browser, async (board) => {
+    const { stage } = board
+    const scene = sleeper_seed(board).read()
+    await expect(painted(stage, scene, 'Extra')).toBeVisible()
+    await stage.waitForTimeout(400)
+
+    // The whole drawing with room under it, where its words are.
+    const editor = await canvas_editor(stage)
+    await editor.evaluate((editor) => {
+      editor.setCamera({ x: 100, y: 0, z: 1 }, { immediate: true })
+    })
+    const view = await camera(stage)
+    const from = await middle(stage, scene, 'Target')
+    const drag = async (at: Point) => {
+      await stage.mouse.move(at.x, at.y)
+      await stage.mouse.down()
+      await stage.mouse.move(at.x + 20, at.y - 40, { steps: 6 })
+      await stage.waitForTimeout(250)
+      await stage.mouse.up()
+    }
+    await drag(from)
+    expect(await camera(stage)).not.toBe(view)
+    await expect(label(stage, 'Awake')).toHaveCount(0)
+    await tap_shape(stage, scene, 'Extra', false)
+    await expect(label(stage, 'Awake')).toBeVisible()
+    const panned = await camera(stage)
+    const held = await middle(stage, scene, 'Target')
+    await drag(held)
+    await settles(stage, scene, 'Target', { x: held.x + 20, y: held.y - 40 })
+    expect(await camera(stage)).toBe(panned)
   })
 })

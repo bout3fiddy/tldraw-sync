@@ -17,8 +17,8 @@
   left: 0;
 }
 
-/* Run is a pale stone with an evergreen mark; a running script's Stop is evergreen. Both are
-   larger to a finger than they look. */
+/* Run and Stop are the same pale stone with an evergreen mark: a drawing that runs stays what is
+   looked at. Both are larger to a finger than they look. */
 .scripts__marker {
   display: grid;
   place-items: center;
@@ -42,11 +42,6 @@
   inset: -6px;
 }
 
-.scripts__marker[aria-pressed='true'] {
-  background: var(--green);
-  color: var(--vellum);
-}
-
 /* A script whose shape is its button hides it as soon as it is up. The stop under the shape
    waits that moment to be seen, so none flashes there first; it can be pressed at once. */
 .scripts__marker[aria-pressed='true'][data-stood='false'] {
@@ -66,8 +61,6 @@
   width: max-content;
   align-items: center;
   justify-content: center;
-  background: var(--sheet);
-  color: var(--green);
   font-family: var(--type);
   font-weight: 600;
   font-variant-numeric: tabular-nums;

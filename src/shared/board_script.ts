@@ -8,6 +8,9 @@
 // network, storage or document, and reaches the board only by the messages below
 // (`src/client/script_sandbox.ts`). What it asks is checked here before anything is done.
 //
+// Any touch on the shape that carries a script starts it, or on any part of it: on a group, the
+// script is that of the whole drawing.
+//
 //   board.on('tap', ({ id }) => …)       a finger tap on a shape
 //   board.on('scene', (shapes) => …)     the shapes now, and again whenever they change
 //   board.on('drag', ({ id, phase, x, y }) => …)  a finger dragged from a shape it grabs
@@ -102,8 +105,9 @@ export type Pose = {
   readonly rotation?: number
 }
 
-// A finger on a shape the script grabs: the shape, and where the finger is on the page. It ends
-// with a lift, or is cancelled when the canvas takes it, for a second finger or the Pencil.
+// A finger on a shape the script grabs: the shape, and where the finger is, in the terms of that
+// shape's own x and y: on the page, or in the group the shape is in. It ends with a lift, or is
+// cancelled when the canvas takes it, for a second finger or the Pencil.
 export type Drag = {
   readonly id: string
   readonly phase: 'start' | 'move' | 'end' | 'cancel'
@@ -327,10 +331,10 @@ export const script_api: readonly Row[] = [
       'board.grab(ids)',
       'these shapes can be dragged there, in place of those before',
       "board.on('drag', ({id, phase, x, y}) => {})",
-      'a finger on one of them, or the hand on the Mac: x, y is where',
-      'it is on the page; phase start, move, end, or cancel when the',
-      'person pinches or writes instead. A still press starts and ends',
-      'at one place, and is a tap as well',
+      "a finger on one of them, or the hand on the Mac: x, y is where,",
+      "in the terms of that shape's x, y; phase start, move, end, or",
+      'cancel when the person pinches or writes instead. A still press',
+      'starts and ends at one place, and is a tap as well',
     ),
   },
   {

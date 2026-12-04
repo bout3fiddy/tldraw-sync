@@ -86,17 +86,20 @@ const api = script_api
   .map((row) => row.help.replace(/^/gm, '  '))
   .join('\n')
 const script_help = `Scripts. Any shape may carry a program: in adds or updates, set its
-meta.script to {"source": "<JavaScript>"}, up to ${source_max} bytes. Put it on a small
-labelled shape so it is seen. The person starts it on their own screen with a tap on
-that shape (a finger, or the Mac's hand), and the script hears that tap after its first scene;
-where no such tap can be made, a marker under the shape starts it. Running, the marker stops
-it. A changed script must be started again. It runs with no network, storage or document,
-and speaks only through board:
+meta.script to {"source": "<JavaScript>"}, up to ${source_max} bytes. The person starts it on
+their own screen with a tap on that shape (a finger, or the Mac's hand). So put the drawing's
+shapes in one group, and the script on the group: a tap on any part of it starts the drawing,
+or a finger's drag, with no button to draw. The script hears that touch after its first scene.
+Where no such touch can be made, a marker under the shape starts it. Running, the marker stops
+it, all it showed is put back, and the next touch starts it again. A changed script must be
+started again. It runs with no network, storage or document, and speaks only through board:
 ${api}
 An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
 {ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits
 a second. Locked shapes and script shapes cannot be edited, and the Mac's screen makes no
-edits: so a script goes on a shape of its own, never on one it is to move or rewrite. Find
+edits: so a script goes on a group or a shape of its own, never on one it is to move or
+rewrite. A group is a shape of type group with empty props, and its x, y is where 0, 0 is for
+the shapes whose parentId it is: x, y are always those an edit sets, in every call. Find
 shapes by their text in the scene, since new ids are minted on add, or set the script in a
 second edit that holds the ids the first one minted. Timers work.
 A script that hides its own shape has its stop shown in that shape's place. The stop begins
@@ -104,9 +107,10 @@ at that shape's size and opens to the right for the words put by the shape with 
 and closes back to it when the script is stopped or calls board.end(). It looks best from a
 small pill, half as wide again as it is tall, in #2f5d46 with a white play mark in its middle
 and nothing drawn to its right.
-A tone is heard only on a screen where the person started the script, and stops with it. It is
-a plain pitch: there are no recorded sounds. A script holds at most ${tones_max} tones waiting or
-sounding, and more are dropped. A note n semitones above A is 440 * 2 ** (n / 12) hz.
+A tone is heard only on a screen where the person started the script, and stops with it. One
+asked for before the finger that started it has lifted is dropped. It is a plain pitch: there
+are no recorded sounds. A script holds at most ${tones_max} tones waiting or sounding, and more
+are dropped. A note n semitones above A is 440 * 2 ** (n / 12) hz.
 Example, a tap counter:
   let n = 0, shapes = []
   board.on('scene', (s) => { shapes = s })
