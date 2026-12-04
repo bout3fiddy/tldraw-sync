@@ -52,7 +52,7 @@ test('a dense board opens without laying out the texts its view hides', async ({
     expect((await sample()).hidden_at_first_shape).toBe(0)
     await expect(page.locator('[data-shape-id^="shape:scene-crane"]')).toHaveCount(0)
 
-    // The hidden ones are laid out afterwards, for the switch that encloses them.
+    // The hidden ones are laid out afterwards, so that choosing their view does not wait for it.
     await expect.poll(async () => (await sample()).hidden).toBeGreaterThanOrEqual(cranes)
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')

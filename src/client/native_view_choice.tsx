@@ -40,6 +40,7 @@ import {
 import { board_loading } from './board_store'
 import { contacts_listen, type Contact } from './contacts'
 import { SwitchPlaced, type SwitchChoice } from './view_switch'
+import { views_measure } from './views_measure'
 
 // A press that moves further than this, or lasts longer, is a drag or a hold, not a tap.
 const hit_margin_px = 10
@@ -128,6 +129,7 @@ export function NativeViews({ choice }: { choice: NativeViewChoice }) {
   const editor = useEditor()
   const effect = useValue('native view', () => choice.effect(editor), [editor, choice])
   use_hidden_released(editor)
+  use_hidden_measured(editor, effect !== null)
   use_taps(editor, choice)
   const switched = useMemo((): SwitchChoice | null => {
     if (effect === null) return null
@@ -157,6 +159,15 @@ function use_hidden_released(editor: Editor): void {
       }),
     [editor],
   )
+}
+
+// The views not on show are measured ahead, so choosing one is quick. Started once the whole
+// drawing has arrived: the others' shapes follow the first view in.
+function use_hidden_measured(editor: Editor, viewed: boolean): void {
+  const whole = useValue('board whole', () => board_loading(editor.store)?.whole.get() ?? true, [
+    editor,
+  ])
+  useEffect(() => (viewed && whole ? views_measure(editor) : undefined), [editor, viewed, whole])
 }
 
 // Taps that no tool takes, answered as they lift. Which contacts are down, and whether one was
