@@ -12,6 +12,7 @@ import { voice_length, voice_peak_max, voice_peaks_max } from '../shared/chat_vo
 import type { ChatProps } from './chat_pane'
 import { icon_close_small, icon_microphone, icon_pause } from './icons'
 import {
+  dead_text,
   levels_per_second,
   microphone_permission_read,
   prime_events,
@@ -35,6 +36,7 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   const [phase, phase_set] = useState<Phase>('idle')
   const [seconds, seconds_set] = useState(0)
   const [trouble, trouble_set] = useState('')
+  const [dead, dead_set] = useState(false)
   const recording = useRef<Recording | null>(null)
   const finish = useRef<(send?: boolean) => void>(() => undefined)
 
@@ -46,6 +48,7 @@ function use_recorder({ composer, composer_props }: ChatProps) {
     recording.current = null
     turn.current += 1
     phase_set('idle')
+    dead_set(false)
     return held
   }
 
@@ -81,9 +84,13 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   }
   const discard = () => ended()?.cancel()
 
-  use_elapsed(phase !== 'idle', () => seconds_set(recording.current?.seconds() ?? 0))
+  use_elapsed(phase !== 'idle', () => {
+    seconds_set(recording.current?.seconds() ?? 0)
+    dead_set(recording.current?.dead() ?? false)
+  })
   useEffect(() => discard, [])
-  const state = { phase, phase_set, seconds, trouble, trouble_set, recording }
+  const said = trouble || (dead ? dead_text : null)
+  const state = { phase, phase_set, seconds, said, trouble_set, recording }
   return { ...state, start, discard, finish: (send: boolean) => finish.current(send) }
 }
 
@@ -122,7 +129,7 @@ export function use_voice(props: ChatProps) {
     said: phase === 'starting' ? '0:00' : voice_length(recorder.seconds),
     levels: () => recording.current?.levels ?? no_levels,
     pauses: () => recording.current?.pauses ?? no_levels,
-    caption: recorder.trouble || null,
+    caption: recorder.said,
   }
 }
 

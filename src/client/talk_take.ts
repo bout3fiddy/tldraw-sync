@@ -36,6 +36,7 @@ import { whiteboard_path } from '../shared/whiteboard'
 import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
 import {
+  dead_text,
   formats,
   levels_per_second,
   meter,
@@ -95,6 +96,10 @@ type Run = {
   readonly stream: MediaStream
   readonly format: string
   readonly levels: readonly number[]
+
+  // Whether the microphone gives nothing, and whether the person has been told.
+  readonly dead: () => boolean
+  dead_said: boolean
   readonly release: () => void
   readonly gather: Gather
   readonly shapes: Map<string, DrawnMs>
@@ -298,6 +303,8 @@ export class TalkTake {
       stream,
       format,
       levels: heard.levels,
+      dead: heard.dead,
+      dead_said: false,
       release,
       gather,
       shapes: gather.shapes,
@@ -376,6 +383,11 @@ export class TalkTake {
 
     if (full || run.failed || editor.getCurrentPageId() !== run.page) return this.stop()
 
+    const dead = run.dead()
+
+    if (dead && !run.dead_said) this.trouble.set(dead_text)
+
+    run.dead_said = dead
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
     const drawn = run.shapes.size === 0 ? null : rested

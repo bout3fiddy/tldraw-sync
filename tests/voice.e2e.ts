@@ -18,6 +18,7 @@ import {
 } from './whiteboard_board'
 import { finger_hold } from './finger'
 import {
+  microphone_dead,
   microphone_fake,
   microphone_slow,
   microphone_state,
@@ -251,20 +252,47 @@ test('the recording row opens with the press, before a slow microphone has', asy
     expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 2 })
     await expect(row).toHaveCount(0)
 
-    // Pressed again, it opens and records: one microphone, taken from the press.
+    // Pressed again, it opens and records: one microphone, taken from the press. The one before
+    // it is closed while this one opens, and does not take back what the page said of its sound.
+    await ipad.evaluate(() => {
+      Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } })
+    })
+    const session = () =>
+      ipad.evaluate(
+        () => (navigator as unknown as { audioSession: { type: string } }).audioSession.type,
+      )
+    await record.hover()
+    await ipad.mouse.down()
+    await ipad.mouse.move(40, 40)
+    await ipad.mouse.up()
+    await ipad.waitForTimeout(700)
     await record.click()
     await expect(row.getByRole('timer', { name: 'Starting to record' })).toBeVisible()
     await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 3 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
+    expect(await session()).toBe('play-and-record')
+
+    // One that gives nothing at all looks like one nobody speaks into: the person is told, and
+    // no longer once there is sound. Quiet is not nothing.
+    const told = ipad.locator('.chat__caption')
+    await say(ipad, false)
+    await ipad.waitForTimeout(2600)
+    await expect(told).toHaveCount(0)
+    await microphone_dead(ipad, true)
+    await expect(told).toHaveText(/^The microphone gives no sound/)
+    await ipad.screenshot({ path: test.info().outputPath('dead.png') })
+    await microphone_dead(ipad, false)
+    await expect(told).toHaveCount(0)
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+    expect(await session()).toBe('auto')
 
     // A finger lifts, and only then is it a click: the recording still takes the microphone
     // the finger asked for, and no other.
     await finger_hold(ipad, record, 60)
     await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
   })

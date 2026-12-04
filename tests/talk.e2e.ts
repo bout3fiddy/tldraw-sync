@@ -14,6 +14,7 @@ import { hold_ms } from '../src/client/press_hold'
 import { canvas_editor } from './canvas_editor'
 import { finger_hold } from './finger'
 import {
+  microphone_dead,
   microphone_fake,
   microphone_slow,
   microphone_state,
@@ -329,6 +330,11 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
     await expect(now).toHaveCount(1)
     await say(ipad, false)
     await expect(now).toHaveCount(0)
+
+    // A microphone that gives nothing is said where the canvas says its troubles.
+    await microphone_dead(ipad, true)
+    await expect(ipad.getByText(/^The microphone gives no sound/)).toBeVisible()
+    await microphone_dead(ipad, false)
 
     // One said without drawing is a phrase too, and its tile shows a voice in place of strokes.
     await say(ipad, true)

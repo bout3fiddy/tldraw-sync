@@ -44,6 +44,9 @@ export type Recording = {
   // How long has been said so far, not counting pauses.
   seconds: () => number
 
+  // Whether the microphone has given nothing at all for a while.
+  dead: () => boolean
+
   // Holds the recording where it is, and goes on with it.
   pause: () => void
   resume: () => void
@@ -57,6 +60,13 @@ export type Recording = {
 
 export const levels_per_second = 20
 
+// A device can hand over a microphone that gives nothing. Its sound is not quiet but nought,
+// which no open microphone gives for long. Seen on an iPad, on a page that had been open for
+// hours: each microphone it opened was silent until its tab was closed, and asking again in the
+// same page did not help.
+const dead_seconds = 2
+export const dead_text = 'The microphone gives no sound. Close this tab and open the board again.'
+
 // Listens beside the recorder to how loud the microphone is. Nothing here is kept but numbers.
 export function meter(stream: MediaStream, live: () => boolean) {
   const levels: number[] = []
@@ -64,47 +74,56 @@ export function meter(stream: MediaStream, live: () => boolean) {
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
 
-  if (Context === undefined) return { levels, stop: () => undefined }
+  if (Context === undefined) return { levels, stop: () => undefined, dead: () => false }
 
   const context = new Context()
   const analyser = context.createAnalyser()
   analyser.fftSize = 1024
   context.createMediaStreamSource(stream).connect(analyser)
   void context.resume()
-  const wave = new Uint8Array(analyser.fftSize)
+  const wave = new Float32Array(analyser.fftSize)
+  let nought = 0
   const timer = window.setInterval(() => {
     // A page may be refused sound until it is pressed again: until then nothing is measured.
     if (context.state !== 'running') return void context.resume()
 
     if (!live()) return
 
-    analyser.getByteTimeDomainData(wave)
+    analyser.getFloatTimeDomainData(wave)
     let peak = 0
 
-    for (const sample of wave) peak = Math.max(peak, Math.abs(sample - 128))
+    for (const sample of wave) peak = Math.max(peak, Math.abs(sample))
+
+    nought = peak === 0 ? nought + 1 : 0
 
     // The root lifts ordinary speech, which sits well below full scale, into view.
-    levels.push(Math.sqrt(Math.min(1, peak / 128)))
+    levels.push(Math.sqrt(Math.min(1, peak)))
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
     void context.close()
   }
-  return { levels, stop }
+  return { levels, stop, dead: () => nought >= dead_seconds * levels_per_second }
 }
 
 // An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
 // makes this page say (`script_tones.ts`). While recording the page says it does both, so a
 // tone cannot take the microphone away; afterwards it says nothing, and the next tone speaks
-// for itself. Returns the way back.
+// for itself. Returns the way back. One microphone may be let go while the next is already
+// recording, as when a press slides off its button and comes again: only the last says nothing.
+let sessions = 0
+
 function session_record(): () => void {
   const session = (navigator as { audioSession?: { type: string } }).audioSession
 
   if (session === undefined) return () => undefined
 
+  sessions += 1
   session.type = 'play-and-record'
   return () => {
-    session.type = 'auto'
+    sessions -= 1
+
+    if (sessions === 0) session.type = 'auto'
   }
 }
 
@@ -274,11 +293,11 @@ export async function voice_record(session: string, full: () => void): Promise<R
   const pauses: number[] = []
   let bytes = 0
   const clock = spoken_clock()
-  const heard = meter(stream, clock.live)
+  const { levels, dead, stop } = meter(stream, clock.live)
   const said_ms = clock.said_ms
   const release = () => {
     window.clearInterval(limit)
-    heard.stop()
+    stop()
 
     for (const track of stream.getTracks()) track.stop()
 
@@ -292,7 +311,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
     clock.hold()
     recorder.pause()
-    pauses.push(heard.levels.length)
+    pauses.push(levels.length)
   }
   const resume = () => {
     if (clock.live() || recorder.state !== 'paused') return
@@ -317,7 +336,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
     await ended
     release()
-    return voice_draft(session, parts, seconds, heard.levels)
+    return voice_draft(session, parts, seconds, levels)
   }
   const cancel = () => {
     recorder.ondataavailable = null
@@ -327,5 +346,5 @@ export async function voice_record(session: string, full: () => void): Promise<R
     release()
   }
   const seconds = () => said_ms() / 1000
-  return { levels: heard.levels, pauses, seconds, pause, resume, finish, cancel }
+  return { levels, pauses, seconds, dead, pause, resume, finish, cancel }
 }

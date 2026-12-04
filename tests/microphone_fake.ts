@@ -8,6 +8,7 @@ type Voice = {
   open_ms: number
   asked: number
   say: (on: boolean) => void
+  dead: (on: boolean) => void
   wake: () => Promise<void>
   live: () => number
 }
@@ -19,6 +20,11 @@ export async function microphone_fake(page: Page) {
     const gain = context.createGain()
     const tone = context.createOscillator()
     const given: MediaStreamTrack[] = []
+
+    // An open microphone is never without sound: the room is there, far below a voice.
+    const room = context.createGain()
+    room.gain.value = 0.001
+    tone.connect(room).connect(out)
     gain.gain.value = 0
     tone.frequency.value = 220
     tone.connect(gain).connect(out)
@@ -28,6 +34,9 @@ export async function microphone_fake(page: Page) {
       asked: 0,
       say: (on) => {
         gain.gain.value = on ? 0.5 : 0
+      },
+      dead: (on) => {
+        room.gain.value = on ? 0 : 0.001
       },
       wake: () => context.resume(),
       live: () => given.filter((track) => track.readyState === 'live').length,
@@ -45,6 +54,10 @@ export async function microphone_fake(page: Page) {
 
 export const say = (page: Page, on: boolean) =>
   page.evaluate((loud) => (window as unknown as { voice: Voice }).voice.say(loud), on)
+
+// A microphone that is handed over and gives nothing, as one muted at the headphones.
+export const microphone_dead = (page: Page, on: boolean) =>
+  page.evaluate((mute) => (window as unknown as { voice: Voice }).voice.dead(mute), on)
 
 // After a press: the tone may sound. Not waited for, since it can take longer than a press.
 export const microphone_wake = (page: Page) =>
