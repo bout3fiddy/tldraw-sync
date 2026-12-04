@@ -18,7 +18,8 @@ import { bytes_base64 } from './picture_attach'
 // Written for the person recording: each says what to do next.
 export class VoiceError extends Error {}
 
-const formats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm']
+const opus = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
+export const formats = [...opus, 'audio/webm']
 
 // Whether this page can record here: it can, it could over a secure link, or it cannot.
 export type VoiceAbility = 'ready' | 'insecure' | 'none'
@@ -56,7 +57,7 @@ export type Recording = {
 export const levels_per_second = 20
 
 // Listens beside the recorder to how loud the microphone is. Nothing here is kept but numbers.
-function meter(stream: MediaStream, live: () => boolean) {
+export function meter(stream: MediaStream, live: () => boolean) {
   const levels: number[] = []
   const Context =
     window.AudioContext ??
@@ -121,7 +122,7 @@ async function microphone(): Promise<MediaStream> {
 }
 
 // The microphone, with the way back to what the page said of its sound before.
-async function microphone_held() {
+export async function microphone_held() {
   const session_back = session_record()
 
   try {

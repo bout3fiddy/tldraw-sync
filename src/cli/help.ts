@@ -14,6 +14,7 @@ import { message_length_max, text_code_points_max, whiteboard_protocol } from '.
 import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
 import { pictures_count_max } from '../shared/chat_crop'
 import { spool_taken_max } from './listen_spool'
+import { phrase_seconds_max, take_seconds_max, takes_kept_max } from '../shared/take'
 import {
   block_languages,
   block_lines_max,
@@ -22,6 +23,7 @@ import {
 import { block_rows_default, block_rows_max, block_rows_min } from '../shared/block_window'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
+const take_minutes = take_seconds_max / 60
 
 export const commands = [
   'start',
@@ -46,6 +48,7 @@ export const commands = [
   'whiteboard-attach',
   'whiteboard-crop',
   'whiteboard-voice',
+  'whiteboard-take',
   'whiteboard-poll',
   'whiteboard-listen',
   'whiteboard-next',
@@ -128,6 +131,12 @@ save it with whiteboard-voice before the terminal ACK, transcribe it yourself, a
 text. Without a crop, voice or selection, include_sketch false means words only. None
 authorizes a scene read, fetch or edit. Only a separate explicit request grants
 broader access.
+Text whose first line is "Talked while sketching: take <id>" is a take: the person talked
+while they drew. Its request has take: {id, page, seconds, phrases}, the phrases in order as
+{n, start_ms, end_ms, ids, text}. ids are the shapes drawn or changed while that phrase was
+said, and text is absent where nobody heard it. Any lines under the first are words the
+person typed. Read the phrases as one request about those shapes, and save the shapes
+themselves with whiteboard-take: only those shapes were shared, not the board.
 A drawing can be made to behave when the person asks for that: a shape may carry a script that
 answers taps, keeps time, moves and labels shapes, and sounds tones. What a script hears and
 does is listed in whiteboard-edit --help.
@@ -161,6 +170,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-attach   Confirm a legacy takeover; to add a participant use whiteboard-join
   whiteboard-crop   Save just the PNG attached to a delivered, unfinished event
   whiteboard-voice  Save the voice recording of a delivered, unfinished event
+  whiteboard-take   Save what a person said while sketching, with the shapes they drew
   whiteboard-poll   Read outstanding durable requests once
   whiteboard-listen Stay attached to a board and read requests as JSON Lines
   whiteboard-next   Print one request from a listener's --spool, then exit
@@ -249,6 +259,24 @@ new private file before the terminal ACK and compare its sha256. The board does 
 turn it into words with whatever you have (for example whisper or ffmpeg plus a speech model),
 treat those words as the request, with any text sent beside it, and answer in text. If you
 cannot transcribe, say so in the answer. The recording expires on completion or interruption.`,
+  'whiteboard-take': `Usage:
+       tldraw-sync whiteboard-take --binding <file> --take <id> --out <file>
+A person can talk while they sketch. What they say is cut into phrases at their pauses, and
+each phrase is tied to the shapes they drew or changed while saying it. Sent, it is a request
+whose text begins "Talked while sketching: take <id>" and which carries take: {id, page,
+seconds, phrases}. For example:
+  {"id":"<event>","text":"Talked while sketching: take 0190f3a2-…","include_sketch":false,
+   "take":{"id":"0190f3a2-…","page":"page:page","seconds":9.4,"phrases":[
+     {"n":1,"start_ms":0,"end_ms":4100,"ids":["shape:a"],"text":"The request comes in here,"},
+     {"n":2,"start_ms":4100,"end_ms":9400,"ids":["shape:b","shape:c"],
+      "text":"and then it goes over to the worker."}]}}
+This command saves the same take to a new private file with shapes added: the records of
+every shape a phrase names, as they are on the board now. A shape erased since is absent. A
+phrase with no text was not heard, or nothing was said while its shapes were drawn; a phrase
+may name no shapes. The board keeps its ${takes_kept_max} newest takes: save one before you answer.
+The words come from your own listener: with whiteboard-listen --transcriber the phrases are
+heard as they are said and the person reads them on the canvas; without it a take arrives
+with its shapes and timings and no text. The board transcribes nothing.`,
   'whiteboard-wake': `Usage:
        tldraw-sync whiteboard-wake enable --binding <file> --receiver <name>
        tldraw-sync whiteboard-wake status|disable --binding <file> [--json]
@@ -375,6 +403,14 @@ line and flush. It stops with the listener, and is started again if it dies. For
       heard = mlx_whisper.transcribe(path.strip(), path_or_hf_repo=model)
       print(" ".join(heard["text"].split()), flush=True)
 
+With --transcriber the listener also hears talk while sketching: as a person talks and draws,
+the board hands this listener each phrase's sound as it grows, about once a second, in a file
+named phrase-<n> with the recorder's extension, and then the whole phrase (at most
+${phrase_seconds_max} seconds; a take runs up to ${take_minutes} minutes). <program> is run on each
+as on a recording, and its words go to the person's canvas while they speak. A transcriber
+that stays makes this quick. A request that is such a take has take in its line: see
+whiteboard-take --help.
+
 Answering quickly. The person waits at a screen, so aim for first words within two seconds.
 If you are a large model whose turns take longer, do not read this stream yourself. Give it
 to your smallest fast model, with no tools: it answers what it can at once through
@@ -395,7 +431,7 @@ When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed u
 write. Reads and cancellation do not acknowledge events.
 Keep one listener per binding. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
-request_id, text, include_sketch, crop, voice or selection and selected_shapes; crops and
+request_id, text, include_sketch, crop, voice, take or selection and selected_shapes; crops and
 pictures_count when a message carries more than one picture; sketch_hash only
 for legacy shared sketches.
 arrived_at_ms is when the line reached this listener, by this machine's clock like

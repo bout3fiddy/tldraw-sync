@@ -1,6 +1,7 @@
 // The floating tools and the chat's room, in real browsers on a disposable linked board. The
-// strip holds the pen, the eraser, Undo and Redo, and nothing else: no inks, no Delete. The pen
-// and eraser are one choice, and pressing the one held puts it down, leaving the pointer,
+// strip holds the pen, the eraser, talk while sketching, Undo and Redo, and nothing else: no
+// inks, no Delete. The pen and eraser are one choice, and pressing the one held puts it down,
+// leaving the pointer,
 // with a mouse and with the Pencil. New ink is black; a shape in another colour keeps it.
 // Undo and Redo are offered only when there is a step to take, and choosing the print leaves
 // no step and no dot. The chat lies beside the canvas, and takes the screen only when the
@@ -60,7 +61,7 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
     try {
       await mac.goto(`${board.origin}/s/${board.session}/draw`)
       await expect(surface(mac)).toBeVisible()
-      await step('the strip floats with only its four tools', () => strip_only(mac))
+      await step('the strip floats with only its five tools', () => strip_only(mac))
       await step('the agent adds a coloured native shape', async () => {
         marker_write(board.root, board.bound, 'Keep', 360)
         await mac.reload()
@@ -76,13 +77,13 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
   })
 })
 
-// Four tools in a frame at the left, over the canvas, which keeps the whole screen: no band
+// Five tools in a frame at the left, over the canvas, which keeps the whole screen: no band
 // across the top, no ink wells and no Delete beside them.
 async function strip_only(mac: Page) {
   const labels = await strip(mac)
     .getByRole('button')
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
-  expect(labels).toEqual(['Pen', 'Eraser', 'Undo', 'Redo'])
+  expect(labels).toEqual(['Pen', 'Eraser', 'Talk while sketching', 'Undo', 'Redo'])
   await expect(mac.getByRole('group', { name: 'Inks' })).toHaveCount(0)
   await expect(mac.getByRole('button', { name: / ink$/ })).toHaveCount(0)
   await expect(mac.getByRole('button', { name: /^Delete/ })).toHaveCount(0)

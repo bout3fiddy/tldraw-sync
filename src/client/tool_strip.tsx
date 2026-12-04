@@ -1,12 +1,14 @@
 // The drawing tools, down the left edge under the hand that is not holding the Pencil: pen,
-// eraser, undo and redo, and nothing else. The pen and the eraser are one choice: pressing one
+// eraser, talk while sketching (`talk_board.tsx`), undo and redo, and nothing else.
+// The pen and the eraser are one choice: pressing one
 // lets go of the other, and pressing the one already held puts both down, leaving the pointer,
 // which selects and moves shapes. Both tools edit the shared drawing.
 
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { icon_eraser, icon_pen, icon_redo, icon_undo } from './icons'
+import { TalkBoard, TalkCell } from './talk_board'
 
 // The one ink the pen writes in: tldraw's black, which the chrome is drawn in too.
 export const pen_ink = 'black'
@@ -49,6 +51,7 @@ export function ToolStrip() {
   const tool = useValue('tool', () => editor.getCurrentToolId(), [editor])
   const undo_possible = useValue('undo', () => editor.getCanUndo(), [editor])
   const redo_possible = useValue('redo', () => editor.getCanRedo(), [editor])
+  const take = useContext(TalkBoard)?.take ?? null
   return (
     <div className="toolside">
       <nav
@@ -75,6 +78,7 @@ export function ToolStrip() {
         >
           {icon_eraser}
         </StripButton>
+        {take !== null && <TalkCell take={take} />}
 
         <div className="strip__rule" />
         <StripButton label="Undo" disabled={!undo_possible} onPress={() => editor.undo()}>

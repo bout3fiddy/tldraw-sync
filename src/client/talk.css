@@ -1,0 +1,273 @@
+/* Talk while sketching. On the rail it is one more tool; running, its cell grows downward in
+   place and the rail is longer by it, never wider. Evergreen says the take is live, as it
+   says the pen is held: the mark is a green stone while the voice is heard and a moss one
+   while it is paused. */
+
+.strip__talk-start {
+  color: var(--green);
+}
+
+.strip__talk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.strip__talk-mark {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-inner);
+  background: var(--green);
+  color: var(--sheet);
+}
+
+.strip__talk[data-paused='true'] .strip__talk-mark {
+  background: var(--moss);
+  color: var(--green);
+}
+
+/* The time has room above and below, so it reads as the take's and not as a button's. */
+.strip__talk-time {
+  padding: 10px 0 11px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.strip__talk[data-paused='true'] .strip__talk-time {
+  color: var(--lead);
+}
+
+.strip__talk .strip__talk-go,
+.strip__talk .strip__talk-stop {
+  background: var(--blotter);
+}
+
+.strip__talk[data-paused='true'] .strip__talk-go {
+  background: var(--green);
+  color: var(--sheet);
+}
+
+/* A phrase's number: ink for one that has been said, evergreen for the one being said. */
+.talk-n {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--sheet);
+  font-family: var(--type);
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.talk-n[data-now='true'] {
+  background: var(--green);
+}
+
+/* The words, along the foot of the canvas. The whole strip lets every press through: the
+   Pencil writes on the paper under it. At most three lines: one of the phrase before, two of
+   the phrase being said, newest words kept in sight. */
+.talk-strip {
+  position: absolute;
+  /* The canvas maker's mark stands at the foot on the right, and stays in sight. */
+  right: calc(env(safe-area-inset-right) + var(--edge) + 112px);
+  bottom: calc(env(safe-area-inset-bottom) + var(--edge));
+  left: calc(env(safe-area-inset-left) + var(--edge));
+  z-index: 390;
+  display: grid;
+  box-sizing: border-box;
+  gap: 6px;
+  max-width: 760px;
+  padding: 14px 20px 14px 16px;
+  border-radius: var(--card);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  pointer-events: none;
+  font-family: var(--serif);
+  font-size: 1.1875rem;
+  line-height: 1.625rem;
+}
+
+.talk-strip__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin: 0;
+  color: rgb(38 35 30 / 0.42);
+}
+
+.talk-strip__row[data-now='true'] {
+  color: var(--ink);
+}
+
+.talk-strip__row .talk-n {
+  margin-top: 1px;
+}
+
+.talk-strip__words {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 1.625rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.talk-strip__row[data-now='true'] .talk-strip__words {
+  max-height: 3.25rem;
+}
+
+.talk-strip__words i,
+.talk-strip__words small {
+  color: rgb(38 35 30 / 0.42);
+  font-size: inherit;
+  font-style: italic;
+}
+
+/* Over the strokes, under every control: evergreen on the strokes of the phrase being said,
+   and a number at the corner of each phrase's strokes. */
+.talk-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 320;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.talk-marks__ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--green);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.talk-marks__n {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-shadow: var(--lift-low);
+}
+
+/* The take in the chat: a moss card above the field, and the same card in the thread, where
+   the slip is its ground. */
+.talk-draft {
+  padding: 4px 4px 0;
+}
+
+.talk-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-radius: 22px;
+  background: var(--moss);
+  color: var(--ink);
+  font-family: var(--type);
+}
+
+.talk-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  color: var(--green);
+  font-size: 0.875rem;
+}
+
+.talk-card__head b {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+.talk-card__head .chat__voice {
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px -4px -4px;
+}
+
+.talk-card__phrases {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk-card__phrases li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.talk-card__thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+
+.talk-card__thumb path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.talk-card__words {
+  font-family: var(--serif);
+  font-size: 1.0625rem;
+  line-height: 1.45rem;
+  overflow-wrap: anywhere;
+}
+
+.talk-card__words[data-quiet='true'] {
+  color: var(--lead);
+  font-style: italic;
+}
+
+.talk-card__all {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--green);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat__slip .talk-card {
+  background: transparent;
+}
+
+.chat__slip .talk-card__thumb .talk-n {
+  background: transparent;
+}
+
+.chat__slip :is(.talk-card__head, .talk-card__all) {
+  color: var(--ink);
+}
+
+.chat__slip .talk-card + .chat__words {
+  padding-top: 0;
+}

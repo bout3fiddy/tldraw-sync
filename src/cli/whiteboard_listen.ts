@@ -17,6 +17,7 @@ import {
   type Hearer,
 } from './listen_ear'
 import { owner_unavailable, watch_owner } from './listen_owner'
+import { take_inlined, takes_hear } from './listen_take'
 import { spool_open, spool_put } from './listen_spool'
 import { listen_retry, type StreamResult } from './listen_retry'
 import { binding_read } from './whiteboard_file'
@@ -218,8 +219,26 @@ async function attempt_stream(
   if (signal.aborted) return 'stopped'
 
   const ear = hearer === null ? null : ear_open(binding, port, hearer, signal)
-  return stream_session(new HostSocket(url, { headers }), binding, signal, write, ear)
+
+  // Talk while sketching is heard beside the requests, for as long as this socket is open.
+  const hearing = new AbortController()
+  const stop = () => hearing.abort()
+  signal.addEventListener('abort', stop, { once: true })
+  const takes = hearer === null ? null : takes_hear(binding, port, hearer, hearing.signal)
+  const inline: Inline = (line) => take_inlined(line, binding, port, signal)
+
+  try {
+    const socket = new HostSocket(url, { headers })
+    return await stream_session(socket, binding, signal, write, ear, inline)
+  } finally {
+    stop()
+    signal.removeEventListener('abort', stop)
+    await takes
+  }
 }
+
+// Writes into a request's line what the board keeps beside its words: a take's phrases.
+type Inline = (line: string) => Promise<string>
 
 function close_reason(code: number): StreamResult {
   if (code === stream_detached) return 'binding_rejected'
@@ -240,6 +259,13 @@ function timed(line: string, arrived_at_ms: number, hears: boolean): string {
   return `${JSON.stringify({ ...request, arrived_at_ms, ...heard })}\n`
 }
 
+// A recording is heard and a take written in before the line goes out. Whatever goes wrong
+// in either, the request itself goes out as it came.
+async function line_filled(line: string, ear: Ear | null, inline: Inline | null) {
+  const heard = ear === null ? line : await ear(line).catch(() => line)
+  return inline === null ? heard : inline(heard).catch(() => heard)
+}
+
 // One transport credit per completed stdout write. Never start a second write (even after a
 // disconnect) until the previous line has finished. Only the HTTP ack advances request state.
 export function stream_session(
@@ -248,6 +274,7 @@ export function stream_session(
   signal: AbortSignal,
   write: WriteLine,
   ear: Ear | null = null,
+  inline: Inline | null = null,
 ): Promise<StreamResult> {
   return new Promise((resolve) => {
     let closed: StreamResult | null = null
@@ -307,8 +334,7 @@ export function stream_session(
         })
       }
 
-      // A recording is heard first. Whatever goes wrong there, the request itself goes out.
-      void (ear === null ? emit(line) : ear(line).then(emit, () => emit(line)))
+      void line_filled(line, ear, inline).then(emit)
     }
   })
 }

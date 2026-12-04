@@ -43,6 +43,7 @@ import {
 import { SimulatedClient, type Connection } from './simulated_client'
 import { SimulatedCrash, SimulatedDisk } from './simulated_disk'
 import { SimulatedPad } from './simulated_pad'
+import { SimulatedTalker, talker_stats_zero } from './simulated_talker'
 import { globals_install, microtasks_drain, VirtualTime } from './virtual_time'
 
 export type SimulationOptions = { readonly seed: number; readonly steps_count: number }
@@ -63,6 +64,7 @@ const stats_zero = {
   reverts_written: 0,
   reverts_refused: 0,
   ...agent_stats_zero,
+  ...talker_stats_zero,
 }
 export type Stats = typeof stats_zero
 
@@ -116,11 +118,13 @@ class Simulator {
   private unsaved_since_ms: number | null = null
   private readonly pads: SimulatedPad[] = []
   private readonly agent: SimulatedAgent
+  private readonly talker: SimulatedTalker
   // The newest revision the board has acknowledged, to an agent or to a pen.
   private revision_acknowledged = 0
 
   constructor(private readonly prng: Prng, private readonly time: VirtualTime) {
     this.agent = new SimulatedAgent(prng, this.stats)
+    this.talker = new SimulatedTalker(prng, this.stats)
     Board.initialize_native(this.disk, '0000000000000001', '0000000000000002')
     this.disk.on_write = (name, bytes) => {
       if (name === 'board.snapshot') this.board_written(bytes)
@@ -399,6 +403,7 @@ class Simulator {
     const revision = this.board.native.revision
     assert(revision >= this.revision_acknowledged, 'an acknowledged revision survives a restart')
     this.native_check()
+    this.talker.check(this.board.takes)
     this.clock_observed = state.clock
     this.stats.restarts += 1
     this.trace(`restart ${state.hash}`)
@@ -438,7 +443,8 @@ class Simulator {
 
   private action_random(): void {
     const roll = this.prng.below(100)
-    if (roll < 38) return this.edit()
+    if (roll < 34) return this.edit()
+    if (roll < 38) return this.talk()
     if (roll < 44) return this.fetch()
     if (roll < 54) return this.agent_edit()
     if (roll < 58) return this.agent_retry()
@@ -456,6 +462,13 @@ class Simulator {
       this.disk.dies_on_fault = this.prng.chance(0.7)
       this.disk.write_fault_armed = true
     }
+  }
+
+  // A person talks while they sketch, or their listener hears them. A piece the board
+  // acknowledged is in its take after any restart (`simulated_talker.ts`).
+  private talk(): void {
+    const done = this.server_run((board) => this.talker.act(board.takes))
+    if (done !== undefined) this.trace(done)
   }
 
   // The agent reads the scene and asks for an edit; the request and its answer each travel.
@@ -641,6 +654,7 @@ class Simulator {
     assert(this.durable_hash === null || this.durable_hash === state.hash, 'disk converged')
     assert(this.pads.length === 2, 'both pens loaded the board')
     this.native_check()
+    this.talker.check(this.board.takes)
     this.pads_check()
 
     let result: ImageResult | null = null

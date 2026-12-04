@@ -48,6 +48,13 @@ import { native_edit_route, native_revert_route, native_scene_route } from './ht
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 import { picture_route } from '../shared/board_picture'
 import { picture_put_route } from './http_picture'
+import {
+  take_host_actions,
+  take_host_route,
+  take_of,
+  take_page_actions,
+  take_page_route,
+} from './http_takes'
 
 // An answer of 4000 code points, escaped as JSON by any host, with the fields around it.
 const ack_body_bytes_max = 64 * 1024
@@ -209,6 +216,19 @@ function voice_route({ registry, session, url, request }: ScopedRequest, member:
   })
 }
 
+// Talk while sketching, for the board's own agent and its listener.
+function take_hosted({ registry, session, url, request, action }: ScopedRequest) {
+  assert(take_host_actions.some((known) => known === action), 'only a take is routed here')
+
+  if (url.searchParams.get('session') !== session) return denied(request)
+
+  const lookup = registry.board(session)
+  assert(lookup.kind !== 'board' || lookup.board.session === session, 'a take stays on its board')
+  return lookup.kind === 'board'
+    ? take_host_route(action, lookup.board, url, request)
+    : lookup_error(lookup)
+}
+
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const member = registry.member_for_owner(session, owner)
@@ -224,6 +244,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   if (action === 'crop' && request.method === 'GET') return crop_route(scoped, member.id)
 
   if (action === 'voice' && request.method === 'GET') return voice_route(scoped, member.id)
+
+  if (take_host_actions.some((known) => known === action)) return take_hosted(scoped)
 
   if (action === 'say') {
     if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
@@ -320,9 +342,19 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const reading = action === 'chat' && request.method === 'GET'
   const reverting = action === native_route_revert && request.method === 'POST'
 
-  if (!notifying && !reading && !reverting) return null
+  const taking = take_page_actions.some((known) => known === action)
+
+  if (!notifying && !reading && !reverting && !taking) return null
 
   if (url.searchParams.get('session') !== session) return denied(request)
+
+  // A take is the page's own: it is kept whether or not an agent is linked to hear it.
+  if (taking) {
+    const lookup = registry.board(session)
+    return lookup.kind === 'board'
+      ? take_page_route(action, lookup.board, url, request)
+      : lookup_error(lookup)
+  }
 
   // A reader may ask to be held until the chat changes. It is answered as any reader is, by
   // the rules as they stand when the wait ends: a board unlinked meanwhile shows nothing.
@@ -357,6 +389,12 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   return native_revert_route(request, registry, session, current)
 }
 
+// A request that is a take carries its phrases: what was said, and the shapes drawn with it.
+const take_handed = (board: Board, text: string | undefined) => {
+  const take = take_of(board, text)
+  return take === null ? {} : { take }
+}
+
 // The requests still waiting, as a host is handed them.
 function poll_route(url: URL, board: Board, owner: string, member?: BoardMember) {
   if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return upgrade()
@@ -365,6 +403,7 @@ function poll_route(url: URL, board: Board, owner: string, member?: BoardMember)
   const events = board.events.poll(member).map((event) => ({
     ...event_public(event),
     ...(event.selection && { selected_shapes: event.selected_shapes }),
+    ...take_handed(board, event.text),
     text: delivery_text(event),
   }))
   const sketch_hash = board.document_state().hash

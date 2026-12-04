@@ -14,6 +14,7 @@ import { header_board_stage } from '../shared/whiteboard'
 import { path_pairing } from '../shared/constants'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
+import { TalkBoard } from './talk_board'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
@@ -61,7 +62,6 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],
   )
-
   const go = use_stage_go(editor, following, chat_open, chat_open_set)
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
@@ -95,14 +95,16 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
       </div>
       <ChatDrawer role="stage" open={chat_open} onClose={() => chat_open_set(false)}>
         <PlaceGo.Provider value={go}>
-          <ChatPane
-            role="stage"
-            title={title}
-            linked={linked}
-            online={online}
-            {...talk}
-            onOpenCanvas={() => chat_open_set(false)}
-          />
+          <TalkBoard.Provider value={{ session, editor, take: null }}>
+            <ChatPane
+              role="stage"
+              title={title}
+              linked={linked}
+              online={online}
+              {...talk}
+              onOpenCanvas={() => chat_open_set(false)}
+            />
+          </TalkBoard.Provider>
         </PlaceGo.Provider>
       </ChatDrawer>
       {board.connectionStatus === 'offline' && <Notice floating text={offline_notice} />}

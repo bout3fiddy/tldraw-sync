@@ -31,6 +31,7 @@ export const board_file_names = [
   'cleaned.state',
   'ideas.state',
   'events.state',
+  'takes.state',
   'interpretation.archive',
   'ideas.archive',
   'canvas.archive',
@@ -49,7 +50,16 @@ export const file_names = [
 export type FileName = (typeof file_names)[number]
 
 export type EnvelopeKind =
-  'board' | 'image' | 'frame' | 'cleaned' | 'registry' | 'events' | 'native' | 'devices' | 'wake'
+  | 'board'
+  | 'image'
+  | 'frame'
+  | 'cleaned'
+  | 'registry'
+  | 'events'
+  | 'takes'
+  | 'native'
+  | 'devices'
+  | 'wake'
 
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.

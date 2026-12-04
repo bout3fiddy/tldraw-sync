@@ -1,0 +1,59 @@
+// The outlines of shapes a phrase names, read from the canvas as it stands: for the evergreen
+// drawn over the strokes of the phrase being said, and for the small picture of a phrase's
+// strokes beside its words. Nothing is written to a shape: these are drawn over or beside it.
+
+import { Box, Mat, type Editor, type TLShape, type TLShapeId, type Vec } from 'tldraw'
+import { assert } from '../shared/assert'
+
+export type Outline = {
+  readonly id: string
+  readonly points: readonly Vec[]
+  readonly closed: boolean
+
+  // How wide the stroke is on the page.
+  readonly width: number
+}
+
+// The pen's widths, as the canvas draws them.
+const pen_widths: Record<string, number> = { s: 2, m: 3.5, l: 5, xl: 10 }
+
+function stroke_width(shape: TLShape): number {
+  const props = shape.props as { size?: unknown; scale?: unknown }
+  const size = typeof props.size === 'string' ? (pen_widths[props.size] ?? 2) : 2
+  const scale = typeof props.scale === 'number' && props.scale > 0 ? props.scale : 1
+  return size * scale
+}
+
+// These shapes' outlines in page space: those of them this screen shows.
+export function outlines_of(editor: Editor, ids: readonly string[]): Outline[] {
+  return ids.flatMap((id) => {
+    const shape = editor.getShape(id as TLShapeId)
+
+    if (shape === undefined || editor.isShapeHidden(shape)) return []
+
+    const geometry = editor.getShapeGeometry(shape)
+    const points = Mat.applyToPoints(editor.getShapePageTransform(shape), geometry.vertices)
+    assert(points.length === geometry.vertices.length, 'every point of an outline is placed')
+    return points.length === 0
+      ? []
+      : [{ id, points, closed: geometry.isClosed, width: stroke_width(shape) }]
+  })
+}
+
+export function outlines_box(outlines: readonly Outline[]): Box | null {
+  const points = outlines.flatMap((outline) => outline.points)
+  return points.length === 0 ? null : Box.FromPoints([...points])
+}
+
+// An outline as an SVG path through its points, each placed by `place`.
+export function outline_path(outline: Outline, place: (point: Vec) => { x: number; y: number }) {
+  const steps = outline.points.map((point, index) => {
+    const { x, y } = place(point)
+    return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
+  })
+
+  // One point is a dot: a stroke of no length, shown by its round ends.
+  if (steps.length === 1) steps.push(steps[0]!.replace('M', 'L'))
+
+  return steps.join('') + (outline.closed ? 'Z' : '')
+}

@@ -45,6 +45,7 @@ import {
   picture_shape_problem,
 } from '../shared/board_picture'
 import { BoardEvents, type HandoffCut } from './board_events'
+import { BoardTakes } from './board_takes'
 import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
@@ -78,6 +79,9 @@ export class Board {
   readonly session: string
   readonly native: NativeScene
 
+  // Talk while sketching: what was said beside what was drawn (`board_takes.ts`).
+  readonly takes: BoardTakes
+
   private constructor(
     private readonly environment: BoardEnvironment,
     snapshot: RoomSnapshot,
@@ -109,6 +113,7 @@ export class Board {
     opened = true
     this.clock_saved = this.room.getCurrentDocumentClock()
     this.session = environment.session ?? board_default_id
+    this.takes = new BoardTakes(environment.disk, environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
     const upgraded = this.clock_saved !== clock_read

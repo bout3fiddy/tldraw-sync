@@ -378,7 +378,8 @@ function use_composer(props: ComposerProps) {
     keep(next)
     refusal_set(null)
   })
-  const aside = (text: string, selection: Selection, begun: (request_id: string) => void) =>
+  type Begun = (request_id: string) => void
+  const aside = (text: string, selection: Selection | undefined, begun: Begun) =>
     initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
@@ -586,7 +587,7 @@ const aside_unreadable: Promise<AsideOutcome> = Promise.resolve({
 async function composer_aside(
   flight: Flight,
   text: string,
-  selection: Selection,
+  selection: Selection | undefined,
   begun: (request_id: string) => void,
 ): Promise<AsideOutcome> {
   const { props, draft, locked } = flight

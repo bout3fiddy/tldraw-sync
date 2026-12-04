@@ -2,6 +2,7 @@ import { status_focused } from '../shared/agent_marks'
 import { membership_command } from './whiteboard_members'
 import { download_crop } from './whiteboard_crop'
 import { download_voice } from './whiteboard_voice'
+import { download_take } from './whiteboard_take'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
@@ -56,6 +57,7 @@ export type BoardFlags = Partial<
     | 'message-file'
     | 'draft'
     | 'heard'
+    | 'take'
     | 'at'
     | 'idempotency-key'
     | 'state'
@@ -121,6 +123,8 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     if (command === 'whiteboard-crop') return await download_crop(binding, options)
 
     if (command === 'whiteboard-voice') return await download_voice(binding, options)
+
+    if (command === 'whiteboard-take') return await download_take(binding, options)
 
     if (command === 'whiteboard-say') return await say(binding, options)
 

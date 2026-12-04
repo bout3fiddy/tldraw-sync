@@ -33,6 +33,8 @@ import { view_render_expect, view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
 import { view_keep_install } from './view_keep'
 import { pen_ink_set, ToolStrip } from './tool_strip'
+import { TalkBoard, TalkMarks, TalkStrip } from './talk_board'
+import { TalkTake } from './talk_take'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 
@@ -53,13 +55,9 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
   const mount = use_draw_mount(session, views, notice_show, editor_set, log)
-  const [fit_pending, fit_pending_set] = useState(false)
-  useLayoutEffect(() => {
-    if (!fit_pending || chat_open) return
-
-    fit_pending_set(false)
-    fit(editor)
-  }, [fit_pending, chat_open, editor])
+  const take = use_talk_take(session, notice_show, chat_open_set)
+  const talk_board = useMemo(() => ({ session, editor, take }), [session, editor, take])
+  const fit_pending_set = use_fit_pending(chat_open, editor)
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
 
@@ -69,7 +67,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
 
   view_render_expect(board.store, views)
 
-  return (
+  const page = (
     <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
       <Surface
         store={board.store}
@@ -80,6 +78,8 @@ export function DrawPage({ session, title }: { session: string; title: string })
       >
         {editor !== null && <ToolStrip />}
         {editor !== null && <ShapeComments store={comments} />}
+        {editor !== null && <TalkMarks take={take} />}
+        <TalkStrip take={take} />
         <AgentMarksLayer store={marks} />
         <PlaceRing />
         <ScriptsLayer store={scripts} />
@@ -104,6 +104,41 @@ export function DrawPage({ session, title }: { session: string; title: string })
       )}
     </main>
   )
+  return <TalkBoard.Provider value={talk_board}>{page}</TalkBoard.Provider>
+}
+
+// The drawing is fitted once the chat has closed over it, not while it still covers the page.
+function use_fit_pending(chat_open: boolean, editor: Editor | null) {
+  const [fit_pending, fit_pending_set] = useState(false)
+  useLayoutEffect(() => {
+    if (!fit_pending || chat_open) return
+
+    fit_pending_set(false)
+    fit(editor)
+  }, [fit_pending, chat_open, editor])
+  return fit_pending_set
+}
+
+// This page's talk while sketching: one take at a time, ended when the page lets go of the
+// board, and its troubles said where the canvas says its own.
+function use_talk_take(
+  session: string,
+  notice_show: (text: string) => void,
+  chat_open_set: (open: boolean) => void,
+): TalkTake {
+  const take = useMemo(() => new TalkTake(session), [session])
+  const trouble = useValue('talk trouble', () => take.trouble.get(), [take])
+  const held = useValue('talk held', () => take.held.get()?.id ?? null, [take])
+  useEffect(() => () => take.dispose(), [take])
+
+  // A stopped take is a draft in the chat: the chat opens on it, to be sent or thrown away.
+  useEffect(() => {
+    if (held !== null) chat_open_set(true)
+  }, [held, chat_open_set])
+  useEffect(() => {
+    if (trouble !== '') notice_show(trouble)
+  }, [trouble, notice_show])
+  return take
 }
 
 type Talk = ReturnType<typeof use_board_chat>

@@ -17,6 +17,7 @@ import {
 } from 'react'
 import { assert, unreachable } from '../shared/assert'
 import { comments_parse, type ShapeComment } from '../shared/shape_comments'
+import { take_named } from '../shared/take'
 import { code_tokens } from './chat_code'
 import {
   markup_blocks,
@@ -29,6 +30,7 @@ import {
 } from './chat_markup'
 import { icon_recenter } from './icons'
 import { PlaceGo } from './place_go'
+import { TalkSlip } from './talk_card'
 import './chat_message.css'
 
 // Keys pressed in a message's links and code stay in the chat: arrows scroll code, not the
@@ -57,6 +59,9 @@ export function SlipText({ text }: { text: string }) {
   const leaves = useMemo(() => slip_leaves(text), [text])
 
   if (comments !== null) return <SlipComments comments={comments} />
+
+  // What was said while sketching reads as its phrases, each beside its strokes.
+  if (take_named(text) !== null) return <TalkSlip text={text} />
 
   return (
     <p className="chat__words">
