@@ -525,6 +525,45 @@ button {
 }
 
 /* On-demand controls stay within the canvas, independently of the drawing's extents. */
+/* A folded switch's handle: one stone naming the view on show. */
+.switch-handle {
+  position: absolute;
+  z-index: 410;
+  touch-action: manipulation;
+}
+
+.switch-handle button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 256px;
+  height: var(--control);
+  padding: 0 14px 0 18px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--sheet);
+  color: var(--lead);
+  font: 400 0.9375rem/1 var(--type);
+  white-space: nowrap;
+  box-shadow:
+    0 2px 6px rgb(38 35 30 / 0.08),
+    0 12px 30px rgb(38 35 30 / 0.16);
+  cursor: pointer;
+}
+
+.switch-handle__value {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.switch-handle svg {
+  flex: none;
+  color: var(--green);
+}
+
 .switch-fold {
   position: absolute;
   right: calc(env(safe-area-inset-right) + var(--edge));

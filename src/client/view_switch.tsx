@@ -2,7 +2,9 @@
 // under its bottom edge when the top has no room) and going away with it. It is there only
 // for a revision whose views differ, and only while the current revision is on show. It has
 // no header: each control says in words what it changes.
-// When it would cover the drawing it stays in the board menu until requested.
+// When the row would cover the drawing, or dwarf it, it folds to one handle that names the
+// view on show and opens the whole switch. The handle rests clear of the drawing: above it,
+// under it, or failing both under the board's title, among the board's own instruments.
 //
 // A choice changes the drawing on this screen only (`native_view_choice.tsx`). The switch never
 // moves the camera, and never takes the pen's ink: the Pencil writes straight through it, and
@@ -25,7 +27,7 @@ import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { use_board_menu } from './board_menu'
 import { board_loading } from './board_store'
 import { bounds_measure, native_view_envelope } from './native_view_envelope'
-import { icon_check_small, icon_step_back, icon_step_next } from './icons'
+import { icon_check_small, icon_fold, icon_step_back, icon_step_next } from './icons'
 import type { BoxModel as SceneEnvelope } from 'tldraw'
 
 // Room kept clear of the board's own instruments: the title and Chat along the top, and the
@@ -45,7 +47,14 @@ const width_ratio_max = 2
 const scope_words = 'Changes this drawing on this screen only.'
 
 type Size = { w: number; h: number }
-type Place = { kind: 'hidden' } | { kind: 'folded' } | { kind: 'inline'; left: number; top: number }
+type Spot = { left: number; top: number }
+type Place = { kind: 'hidden' } | ({ kind: 'folded' } & Spot) | ({ kind: 'inline' } & Spot)
+
+// The handle of a folded switch: its height, the most room it takes, and where it rests when
+// the drawing leaves no room above or under itself: under the board's title.
+const handle_h_px = 44
+const handle_w_px = 256
+const handle_rest: Spot = { left: 16, top: 76 }
 
 // What the switch shows and changes: a drawing's controls and the view chosen on this screen.
 export type SwitchChoice = {
@@ -76,7 +85,9 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
     )
   return (
     <>
-      {!paged && !open && <SwitchInline editor={editor} choice={choice} />}
+      {!open && (
+        <SwitchInline editor={editor} choice={choice} paged={paged} unfold={() => open_set(true)} />
+      )}
       {open && (
         <SwitchPanel
           editor={editor}
@@ -94,8 +105,10 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
   )
 }
 
+type InlineProps = { editor: Editor; choice: SwitchChoice; paged: boolean; unfold: () => void }
+
 // A paged switch belongs in the scrollable panel. Only measure a drawing's ordinary inline tabs.
-function SwitchInline({ editor, choice }: { editor: Editor; choice: SwitchChoice }) {
+function SwitchInline({ editor, choice, paged, unfold }: InlineProps) {
   const measure = useRef<HTMLDivElement>(null)
   const { controls } = choice
   const envelope = useMemo(() => native_view_envelope(editor, controls), [editor, controls])
@@ -118,17 +131,20 @@ function SwitchInline({ editor, choice }: { editor: Editor; choice: SwitchChoice
   )
   const room = switch_room(seen)
   const size = use_size(measure)
-  const place = switch_place(seen, size)
+  const place = switch_place(seen, paged ? { w: Infinity, h: 0 } : size)
   return (
     <>
-      <div
-        className="switch switch--measure"
-        ref={measure}
-        style={{ maxWidth: room }}
-        aria-hidden="true"
-      >
-        <SwitchRows choice={choice} idle />
-      </div>
+      {!paged && (
+        <div
+          className="switch switch--measure"
+          ref={measure}
+          style={{ maxWidth: room }}
+          aria-hidden="true"
+        >
+          <SwitchRows choice={choice} idle />
+        </div>
+      )}
+      {place.kind === 'folded' && <SwitchHandle choice={choice} place={place} unfold={unfold} />}
       {place.kind === 'inline' && (
         <SwitchFrame
           editor={editor}
@@ -178,13 +194,61 @@ function switch_place(seen: ReturnType<typeof envelope_seen>, size: Size | null)
   assert(size.w >= 0 && size.h >= 0, 'a measured switch has a size')
 
   // A cropped envelope can span distant parts of a board. Its edge is not a local anchor.
-  if (wide || far.x - near.x > screen.w || far.y - near.y > screen.h) return { kind: 'folded' }
+  if (wide || far.x - near.x > screen.w || far.y - near.y > screen.h) return handle_place(seen)
 
   if (above >= top_clear_px) return { kind: 'inline', left, top: above }
 
   if (below + size.h <= screen.h - bottom_clear_px) return { kind: 'inline', left, top: below }
 
-  return { kind: 'folded' }
+  return handle_place(seen)
+}
+
+// Where a folded switch's handle rests: over the drawing's top edge or under its bottom edge
+// when that is clear of the board's instruments and on screen, and else under the title. It
+// is never laid on the drawing it belongs to.
+function handle_place(seen: NonNullable<ReturnType<typeof envelope_seen>>): Place {
+  const { screen, near, far } = seen
+  const left = Math.min(seen.left, screen.w - edge_px - handle_w_px)
+  const above = near.y - gap_px - handle_h_px
+  const below = far.y + gap_px
+  assert(handle_h_px > 0 && handle_w_px > 0, 'a handle has a size')
+  assert(far.y >= near.y, 'a drawing has no negative height on screen')
+
+  if (left < left_clear_px) return { kind: 'folded', ...handle_rest }
+
+  if (above >= top_clear_px) return { kind: 'folded', left, top: above }
+
+  const fits = below + handle_h_px <= screen.h - bottom_clear_px
+  return fits ? { kind: 'folded', left, top: below } : { kind: 'folded', ...handle_rest }
+}
+
+type HandleProps = { choice: SwitchChoice; place: Spot; unfold: () => void }
+
+// The folded switch: one control that names the view on show and opens the whole switch. The
+// Pencil writes through it, as through the switch.
+function SwitchHandle({ choice, place, unfold }: HandleProps) {
+  const frame = useRef<HTMLDivElement>(null)
+  const [first] = choice.controls
+  assert(first !== undefined, 'a switch has a control')
+  const alone = choice.controls.length === 1 && first.kind === 'choice'
+  const shown = first.options.find((option) => option.value === choice.state[first.id])
+  assert(!alone || shown !== undefined, 'a chosen value is one of its control')
+  const words = alone ? `${first.label}, ${shown?.label}` : 'Views'
+  return (
+    <div
+      ref={frame}
+      className="switch-handle"
+      style={{ left: place.left, top: place.top }}
+      onPointerDownCapture={(event) => pen_through(event, frame.current)}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <button type="button" aria-label={`${words}. Show this drawing’s views`} onClick={unfold}>
+        {alone ? <span className="switch-handle__label">{first.label}</span> : 'Views'}
+        {alone && <span className="switch-handle__value">{shown?.label}</span>}
+        {icon_fold}
+      </button>
+    </div>
+  )
 }
 
 // The switch's own size, measured on an unseen copy of its inline form laid out in `room`. A

@@ -137,7 +137,19 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     await step('the folded keyboard controls change only this screen', async () => {
       const before = hash()
       await ipad.setViewportSize({ width: 375, height: 800 })
-      await open_views(ipad)
+
+      // Folded, the switch leaves one handle in sight, clear of the drawing, that opens it.
+      const handle = ipad.getByRole('button', { name: /Show this drawing’s views$/ })
+      await expect(handle).toBeVisible()
+      const covered = await ipad.locator('.surface .tl-shape').evaluateAll((drawn, box) => {
+        const over = (r: DOMRect) =>
+          r.left < box.x + box.width && r.right > box.x && r.top < box.y + box.height && r.bottom > box.y
+        return drawn.filter((one) => over(one.getBoundingClientRect())).length
+      }, (await handle.boundingBox())!)
+      expect(covered).toBe(0)
+      await ipad.screenshot({ path: test.info().outputPath('handle.png') })
+      await handle.click()
+      await expect(handle).toHaveCount(0)
       await radio(ipad, 'SUMMER').press('ArrowRight')
       await expect(radio(ipad, 'WINTER')).toHaveAttribute('aria-checked', 'true')
       const labels = ipad.getByRole('switch', { name: 'Labels' })
