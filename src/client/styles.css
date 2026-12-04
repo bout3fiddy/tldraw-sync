@@ -2119,15 +2119,21 @@ button {
   white-space: nowrap;
 }
 
-/* In the thread the strip is the same one, smaller, beside its length. */
+/* In the thread the strip is the same one, smaller, beside its length. Where the bubble is
+   narrow the strip gives way, cut at its end; the length is always whole. */
 .chat__said {
   align-self: stretch;
   justify-content: space-between;
   gap: 10px;
 }
 
-.chat__said .chat__wave {
+.chat__length {
   flex: none;
+  white-space: nowrap;
+}
+
+.chat__said .chat__wave {
+  flex: 0 1 auto;
   justify-content: flex-start;
   gap: 2px;
   height: 20px;

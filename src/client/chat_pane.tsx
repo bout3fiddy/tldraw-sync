@@ -311,7 +311,7 @@ function MineMessage({ mine, composer, composer_props, chat, lane }: ChatProps &
         {mine.voiced !== undefined && (
           <span className="chat__sketch chat__said">
             {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
-            Voice {voice_length(mine.voiced)}
+            <span className="chat__length">Voice {voice_length(mine.voiced)}</span>
           </span>
         )}
         {(mine.heard !== undefined || mine.hearing) && (

@@ -99,6 +99,19 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await expect(record).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
 
+    // On a narrow screen the wave gives way and the length stays whole, inside the bubble.
+    const wide = ipad.viewportSize()!
+    await ipad.setViewportSize({ width: 320, height: wide.height })
+    const edges = await sent.evaluate((bubble) => {
+      const slip = bubble.querySelector('.chat__slip')!.getBoundingClientRect()
+      const length = bubble.querySelector('.chat__length')!.getBoundingClientRect()
+      return { slip: slip.right, length: length.right, tall: length.height }
+    })
+    expect(edges.length).toBeLessThanOrEqual(edges.slip - 8)
+    expect(edges.tall).toBeLessThan(30)
+    await ipad.screenshot({ path: test.info().outputPath('sent-narrow.png') })
+    await ipad.setViewportSize(wide)
+
     // The agent is told a recording came, saves exactly those bytes, and answers in text.
     const event = await read_event(root, file)
     expect(event.text).toBe('and one typed line')
