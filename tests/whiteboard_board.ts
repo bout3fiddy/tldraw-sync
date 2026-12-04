@@ -6,13 +6,13 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:net'
 import { createInterface } from 'node:readline'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import jsQR from 'jsqr'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
+import { port_free } from './board_child'
 import { pixels_read, type Box } from './screen_pixels'
 
 // The protocol a host names when it links and polls, as the command line takes it.
@@ -64,20 +64,6 @@ export const ipad_narrow = { width: 375, height: 800 }
 
 export function command(root: string, ...args: string[]) {
   return command_at(process.cwd(), root, ...args)
-}
-
-async function port_free(): Promise<number> {
-  const probe = createServer()
-  probe.listen(0, '0.0.0.0')
-  await once(probe, 'listening')
-  const address = probe.address()
-  await new Promise<void>((resolve, reject) => {
-    probe.close((error) => (error ? reject(error) : resolve()))
-  })
-
-  if (!address || typeof address === 'string') throw Error('Expected an assigned TCP port.')
-
-  return address.port
 }
 
 // A temporary data root does not isolate the CLI's preferred port. Pick an ephemeral port

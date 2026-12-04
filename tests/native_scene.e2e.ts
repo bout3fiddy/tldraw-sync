@@ -10,16 +10,14 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
-import { child_stop, contexts_close } from './board_child'
+import { child_start, child_stop, contexts_close } from './board_child'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const fixture_server = path.join(repo_root, 'tests', 'fixtures', 'native-scene', 'server.ts')
 const bun = process.env.BUN ?? 'bun'
-const ready_wait_ms = 20_000
 const viewport = { width: 1180, height: 820 }
 const agent_id = 'shape:agent-box'
 
@@ -39,33 +37,13 @@ type Shape = {
 let port = 0
 let server: ChildProcess | null = null
 
-async function port_free_pick(): Promise<number> {
-  return await new Promise((resolve, reject) => {
-    const listener = net.createServer()
-    listener.once('error', reject)
-    listener.listen(0, '127.0.0.1', () => {
-      const address = listener.address()
-      listener.close(() => resolve(typeof address === 'object' && address ? address.port : 0))
-    })
-  })
-}
-
 test.beforeAll(async () => {
-  port = await port_free_pick()
-  server = spawn(bun, [fixture_server, String(port)], { cwd: repo_root, stdio: 'ignore' })
-  const deadline_ms = Date.now() + ready_wait_ms
-
-  while (Date.now() < deadline_ms) {
-    try {
-      if ((await fetch(`http://127.0.0.1:${port}/records`)).ok) return
-    } catch {
-      // Not listening yet.
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-
-  throw new Error('the native scene fixture did not start')
+  const serve = (at: number) =>
+    spawn(bun, [fixture_server, String(at)], {
+      cwd: repo_root,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    })
+  ;({ child: server, port } = await child_start(serve, '/records'))
 })
 
 test.afterAll(async () => {

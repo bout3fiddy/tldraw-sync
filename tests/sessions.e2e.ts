@@ -10,12 +10,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
-import { child_stop, contexts_close } from './board_child'
+import { child_ready, child_start, child_stop, contexts_close } from './board_child'
 import { scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 
@@ -29,7 +28,6 @@ let data_directory: string
 let out_directory: string
 let tools_directory: string
 let private_directory: string
-const ready_wait_ms = 20_000
 const headers = { 'content-type': 'application/json' }
 
 let port = 0
@@ -53,38 +51,18 @@ function cli(...args: string[]): CliResult {
   return { exit_code: result.status ?? -1, json }
 }
 
-async function port_free_pick(): Promise<number> {
-  return await new Promise((resolve, reject) => {
-    const listener = net.createServer()
-    listener.once('error', reject)
-    listener.listen(0, '127.0.0.1', () => {
-      const address = listener.address()
-      listener.close(() => resolve(typeof address === 'object' && address ? address.port : 0))
-    })
-  })
-}
-
-async function server_start(): Promise<void> {
-  server = spawn(bun, [cli_entry, 'serve', '--port', String(port)], {
+const serve = (at: number) =>
+  spawn(bun, [cli_entry, 'serve', '--port', String(at)], {
     cwd: repo_root,
     env: { ...process.env, BOARD_DATA_DIR: data_directory },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'inherit'],
   })
-  const deadline_ms = Date.now() + ready_wait_ms
 
-  while (Date.now() < deadline_ms) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/api/status`)
-
-      if (response.ok) return
-    } catch {
-      // Not listening yet.
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-
-  throw new Error('the board did not start')
+// Pages are open on the board's port, so it comes back on the one it had.
+async function server_restart(): Promise<void> {
+  await server_stop()
+  server = serve(port)
+  expect(await child_ready(server, `http://127.0.0.1:${port}/api/status`)).toBe(true)
 }
 
 async function server_stop(): Promise<void> {
@@ -168,8 +146,7 @@ test.beforeEach(async () => {
     fs.writeFileSync(path.join(tools_directory, opener), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
   }
 
-  port = await port_free_pick()
-  await server_start()
+  ;({ child: server, port } = await child_start(serve, '/api/status'))
 })
 
 test.afterEach(async () => {
@@ -663,8 +640,7 @@ async function restart_and_default(
 ): Promise<void> {
   const [one, two] = drawn
   const [first, second] = hosts
-  await server_stop()
-  await server_start()
+  await server_restart()
   await ipad.reload()
   await stages[0].reload()
   await expect(ipad).toHaveURL(new RegExp(`/s/${second.session}/draw$`))

@@ -8,11 +8,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { child_stop, contexts_close } from './board_child'
+import { child_start, child_stop, contexts_close } from './board_child'
 import { expect_framed } from './one_canvas'
 import { pixels_read } from './screen_pixels'
 
@@ -20,7 +19,6 @@ const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
 const bun = process.env.BUN ?? 'bun'
 const data_directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-ink-e2e-'))
-const ready_wait_ms = 20_000
 
 // The narrowest ink either page may show, in CSS pixels, with room for rounding.
 const ink_width_min_px = 1.4
@@ -29,40 +27,17 @@ const zoom_floor_tldraw = 0.05
 let port = 0
 let server: ChildProcess | null = null
 
-async function port_free_pick(): Promise<number> {
-  return await new Promise((resolve, reject) => {
-    const listener = net.createServer()
-    listener.once('error', reject)
-    listener.listen(0, '127.0.0.1', () => {
-      const address = listener.address()
-      listener.close(() => resolve(typeof address === 'object' && address ? address.port : 0))
-    })
-  })
-}
-
 test.beforeAll(async () => {
   fs.writeFileSync(path.join(data_directory, 'native.generation'), `n1-${'2'.repeat(32)}`, {
     flag: 'wx',
   })
-  port = await port_free_pick()
-  server = spawn(bun, [cli_entry, 'serve', '--port', String(port)], {
-    cwd: repo_root,
-    env: { ...process.env, BOARD_DATA_DIR: data_directory },
-    stdio: 'ignore',
-  })
-  const deadline_ms = Date.now() + ready_wait_ms
-
-  while (Date.now() < deadline_ms) {
-    try {
-      if ((await fetch(`http://127.0.0.1:${port}/api/status`)).ok) return
-    } catch {
-      // Not listening yet.
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-
-  throw new Error('the board did not start')
+  const serve = (at: number) =>
+    spawn(bun, [cli_entry, 'serve', '--port', String(at)], {
+      cwd: repo_root,
+      env: { ...process.env, BOARD_DATA_DIR: data_directory },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    })
+  ;({ child: server, port } = await child_start(serve, '/api/status'))
 })
 
 test.afterAll(async () => {
