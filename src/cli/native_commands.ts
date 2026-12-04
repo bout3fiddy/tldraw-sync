@@ -201,7 +201,7 @@ function json_write_atomic(file: string, value: object): void {
   assert(fs.statSync(file).size > 0, 'the scene file was written')
 }
 
-function digest(bytes: Uint8Array): string {
+export function digest(bytes: Uint8Array): string {
   const hex = createHash('sha256').update(bytes).digest('hex').slice(0, 40)
   assert(hex.length === 40, 'a digest names a request')
   return hex
@@ -212,7 +212,7 @@ function usage(message: string, help = edit_help): Outcome {
 }
 
 // The board's own code and sentence, with the next step for the ones a host can act on.
-function refusal(answer: ApiAnswer, help: string): Outcome {
+export function refusal(answer: ApiAnswer, help: string): Outcome {
   if (answer.kind === 'unreachable') {
     return failure(
       'not_running',

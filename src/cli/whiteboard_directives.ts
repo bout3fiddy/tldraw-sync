@@ -105,6 +105,15 @@ const capabilities = [
     ].join(' '),
   },
   {
+    name: 'show code or text from a file',
+    argv: 'show',
+    how: [
+      'When the person should see a file, put its lines on the canvas as a block of real text',
+      'with one command: no drawing, no edit file. It is coloured by its language and carries',
+      'its path and line numbers. See whiteboard-show --help.',
+    ].join(' '),
+  },
+  {
     name: 'edit the shared scene',
     argv: 'edit',
     how: [
@@ -130,6 +139,11 @@ const working_at = (ack: string[]) =>
 const crop_argv = (binding: string[]) => {
   const which = ['--event', '<event-id>', '--picture', '<picture-number>']
   return argv('whiteboard-crop', ...binding, ...which, '--out', '<new-png>')
+}
+
+const show_argv = (binding: string[]) => {
+  const range = ['--file', '<path>', '--lines', '<from>-<to>']
+  return argv('whiteboard-show', ...binding, ...range, '--json')
 }
 
 // Substitute whole arguments. Board content is never executable.
@@ -197,8 +211,9 @@ export function directives(file = '<private-file>') {
       voice: argv('whiteboard-voice', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       scene: argv('whiteboard-scene', ...binding, '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
+      show: show_argv(binding),
     },
   }
-  const human = JSON.stringify(workflow, null, 2)
-  return success('directives', human, String(workflow.version), workflow)
+  const version = String(workflow.version)
+  return success('directives', JSON.stringify(workflow, null, 2), version, workflow)
 }

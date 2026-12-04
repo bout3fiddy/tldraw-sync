@@ -14,6 +14,7 @@ import { message_length_max, text_code_points_max, whiteboard_protocol } from '.
 import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
 import { pictures_count_max } from '../shared/chat_crop'
 import { spool_taken_max } from './listen_spool'
+import { block_languages, block_lines_max, block_text_bytes_max } from '../shared/board_block'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
 
@@ -48,6 +49,7 @@ export const commands = [
   'whiteboard-scene',
   'whiteboard-edit',
   'whiteboard-picture',
+  'whiteboard-show',
 ] as const
 export type Command = (typeof commands)[number]
 
@@ -156,6 +158,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
   whiteboard-picture Give the board a PNG to show on the canvas
+  whiteboard-show   Put a range of a file on the canvas as a block of text
 
 ${request_workflow}
 
@@ -495,4 +498,30 @@ The same file is kept once, under the same name. An image shape may only name a 
 board keeps: nothing on a canvas shows bytes or pages from anywhere else, so there are no
 embeds, bookmarks or videos. A picture no shape shows any more is let go when the board next
 opens, or sooner if the board is full: place it in the edit that follows.`,
+  'whiteboard-show': `Usage: tldraw-sync whiteboard-show --binding <file> --file <path>
+    [--lines <from>-<to>] [--language <name>] [--x=<n> --y=<n>] --json
+Put a file, or some of its lines, on the canvas as a block of text: the words themselves, which
+the person can select, move, write over and ask about. No picture is drawn and no edit file is
+written. The block is one text shape in the monospace face; a screen colours it by its language
+and shows the path and the line numbers beside it.
+
+  tldraw-sync whiteboard-show --binding <file> --file src/shared/addressed.ts \\
+      --lines 12-40 --json
+
+The language is the file's extension when it is one of:
+  ${block_languages.slice(0, 12).join(' ')}
+  ${block_languages.slice(12).join(' ')}
+Name another of those with --language; any other file is shown as plain text. The block goes
+under everything on the page, at its left edge, unless --x and --y say where its corner is.
+A range that runs past the end of the file stops there. A tab is shown as two spaces, and
+nothing trails a line.
+
+Shown only: a regular file of UTF-8 text, at most ${block_lines_max} lines and
+${block_text_bytes_max} bytes once the range is taken. Never: a file with a NUL byte, or one
+named as a secret is (.env*, *.binding, *.key, *.pem, id_rsa*, or anything under .ssh, .aws
+or .gnupg). A refusal says which rule, and nothing is written.
+
+JSON reports block_shown with shape, the id of the new text shape, its label, language, first
+and last line, x and y, and the revision as sequence. The iPad's Undo takes it back in one
+step. If the scene changed while the command ran it is refused as a conflict: run it again.`,
 }

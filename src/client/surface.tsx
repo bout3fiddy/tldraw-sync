@@ -14,6 +14,7 @@ import {
   type TLShape,
   type TLStore,
 } from 'tldraw'
+import { SurfaceText } from './board_block'
 import { dot_gap_px, grid_tile } from './dot_grid'
 import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
@@ -124,8 +125,11 @@ function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: U
   return Shown as unknown as Util
 }
 
-const stock_shapes = defaultShapeUtils.filter((util) => util.type !== SurfaceDraw.type)
-const surface_shapes = [...stock_shapes, SurfaceDraw].map(unmeasured_while_hidden)
+const surface_own: TLAnyShapeUtilConstructor[] = [SurfaceDraw, SurfaceText]
+const stock_shapes = defaultShapeUtils.filter(
+  (util) => !surface_own.some((own) => own.type === util.type),
+)
+const surface_shapes = [...stock_shapes, ...surface_own].map(unmeasured_while_hidden)
 
 // tldraw wraps its canvas in a context menu even with its interface hidden, and a touch held
 // still opens it: a resting or lingering finger put a menu over the drawing. The board has no

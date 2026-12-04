@@ -8,6 +8,7 @@ import {
   image_scale_max,
   path_drawing_png,
 } from '../shared/constants'
+import { blocks_reach } from './block_reach'
 import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
@@ -283,7 +284,8 @@ function rounded(value: number): number {
 // Everything on the canvas as one PNG, or null when there is nothing on it.
 export async function canvas_image(editor: Editor): Promise<Uint8Array | null> {
   const ids = [...editor.getCurrentPageShapeIds()]
-  const bounds = editor.getCurrentPageBounds()
+  const reach = blocks_reach(editor)
+  const bounds = reach ?? editor.getCurrentPageBounds()
 
   if (ids.length === 0 || bounds === undefined) return null
 
@@ -295,6 +297,7 @@ export async function canvas_image(editor: Editor): Promise<Uint8Array | null> {
     background: true,
     padding: image_padding_px,
     pixelRatio: pixel_ratio,
+    ...(reach && { bounds: reach }),
   })
   return new Uint8Array(await image.blob.arrayBuffer())
 }

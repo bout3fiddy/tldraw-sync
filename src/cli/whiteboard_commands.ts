@@ -38,6 +38,7 @@ import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
+import { show_block } from './whiteboard_show'
 import { answer_stream } from './whiteboard_stream'
 
 export type BoardFlags = Partial<
@@ -63,7 +64,11 @@ export type BoardFlags = Partial<
     | 'revision'
     | 'leave'
     | 'displace'
-    | 'interrupt',
+    | 'interrupt'
+    | 'lines'
+    | 'language'
+    | 'x'
+    | 'y',
     string
   >
 > & { readonly stream?: boolean; readonly dry_run?: boolean }
@@ -123,6 +128,11 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     if (command === 'whiteboard-picture') {
       const port = await board_port()
       return typeof port === 'number' ? await native_picture(port, binding, options) : port
+    }
+
+    if (command === 'whiteboard-show') {
+      const port = await board_port()
+      return typeof port === 'number' ? await show_block(port, binding, options) : port
     }
 
     if (command === 'whiteboard-scene' || command === 'whiteboard-edit') {

@@ -1,0 +1,83 @@
+/*
+  A block of code or text on the canvas. The words are tldraw's own text shape; this draws what
+  is around and over them: a sheet lifted off the paper, the path and lines at its head, the
+  line numbers in a gutter, and the same words again in the chat's code colours. All of it is
+  laid out in the text's own face, size and line, so each painted line lies on the line the
+  canvas measured.
+*/
+
+.board-block {
+  /* The card's reach is set on the element, from the one table the command places it by. */
+  --block-gutter: calc(var(--block-digits) * 1ch + var(--block-gap));
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  pointer-events: none;
+  font-weight: normal;
+  font-variant: normal;
+  font-style: normal;
+  text-align: left;
+}
+
+.board-block__card {
+  position: absolute;
+  top: calc(-1 * var(--block-head));
+  right: calc(-1 * var(--block-pad));
+  bottom: calc(-1 * var(--block-foot));
+  left: calc(-1 * (var(--block-gutter) + var(--block-pad)));
+  min-width: var(--block-min);
+  border-radius: 18px;
+  background: var(--sheet);
+  box-shadow: var(--lift);
+}
+
+.board-block__title {
+  position: absolute;
+  top: 13px;
+  right: var(--block-pad);
+  left: var(--block-pad);
+  overflow: hidden;
+  color: var(--lead);
+  font-family: var(--type);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-block__numbers {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  margin-right: var(--block-gap);
+  color: var(--lead);
+  opacity: 0.62;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+
+.board-block__paint {
+  position: absolute;
+  inset: 0;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.board-block__paint > p {
+  margin: 0;
+  min-height: 1lh;
+}
+
+.board-block__stock {
+  position: relative;
+}
+
+/* The canvas's own words stay where they are, to be measured, pressed and edited, and are
+   seen through to the painted ones until they are being edited. */
+.board-block__stock[data-painted='true'] .tl-text-wrapper[data-isediting='false'] .tl-rich-text {
+  color: transparent;
+}

@@ -8,7 +8,8 @@
 
 .chat,
 .chat-text,
-.chat-code {
+.chat-code,
+.board-block {
   --type-mono:
     ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
     monospace;
