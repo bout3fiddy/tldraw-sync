@@ -64,7 +64,11 @@ const tone = (change: Partial<Tone> = {}): Tone => ({
 test('nothing sounds, and no audio exists, before a press', async () => {
   const fake = audio_fake()
   let made = 0
-  const tones = new Tones(() => (made++, fake.made()))
+  let claimed = 0
+  const tones = new Tones(
+    () => (made++, fake.made()),
+    () => claimed++,
+  )
   expect(tones.play('a', tone())).toBe(false)
   expect(made).toBe(0)
 
@@ -79,7 +83,12 @@ test('nothing sounds, and no audio exists, before a press', async () => {
   tones.wake()
   expect(made).toBe(1)
   expect(fake.calls.filter(([name]) => name === 'resume')).toHaveLength(1)
+
+  // Sounding over an iPad's silent mode is claimed by the first tone, once, and not by the
+  // press: a script that makes no sound leaves the person's music playing.
+  expect(claimed).toBe(0)
   expect(tones.play('a', tone())).toBe(true)
+  expect(claimed).toBe(1)
 
   // The browser did not wake: with no press pending, a silent page takes no tone.
   woken()
@@ -89,6 +98,7 @@ test('nothing sounds, and no audio exists, before a press', async () => {
 
   fake.audio.state = 'running'
   expect(tones.play('a', tone())).toBe(true)
+  expect(claimed).toBe(1)
   expect(new Tones(() => null).wake()).toBeUndefined()
 })
 
