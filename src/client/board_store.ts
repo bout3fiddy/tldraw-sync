@@ -19,8 +19,10 @@ import type { TLStore } from 'tldraw'
 import * as sync_core from '@tldraw/sync-core'
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
 import { browser_slices } from './native_view_envelope'
+import { reconnect_watch } from './reconnect_watch'
 import { StagedSocket } from './staged_socket'
 import { page_generation } from './page_generation'
+import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 import { path_picture } from '../shared/board_picture'
@@ -100,7 +102,7 @@ export function use_board_store(role: Role, session: string) {
       address.searchParams.set('storeId', query.storeId)
 
       // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
-      if (role !== 'draw') return new ClientWebSocketAdapter(async () => address.href)
+      if (role !== 'draw') return watched(new ClientWebSocketAdapter(async () => address.href))
 
       // Only an empty page asks for the drawing in parts: its first connection.
       const first = new URL(address)
@@ -112,7 +114,7 @@ export function use_board_store(role: Role, session: string) {
         return href
       })
 
-      const staged = new StagedSocket(plain, browser_slices.later, loading.whole)
+      const staged = watched(new StagedSocket(plain, browser_slices.later, loading.whole))
       socket.current = staged
       loading.finish = () => staged.finish()
       return staged
@@ -128,6 +130,18 @@ export function use_board_store(role: Role, session: string) {
     if (store !== null) socket.current?.watch((id) => store.has(id as TLRecord['id']))
   }, [store])
   return board
+}
+
+// A connection that is made again when an attempt hangs, for as long as it is kept.
+function watched<S extends TLPersistentClientSocket<object, object>>(socket: S): S {
+  const unwatch = reconnect_watch(socket)
+  const close = socket.close.bind(socket)
+  assert(typeof unwatch === 'function', 'the watch can be let go')
+  socket.close = () => {
+    unwatch()
+    close()
+  }
+  return socket
 }
 
 // Whether a board's store holds its whole drawing yet, and how to hurry what is still coming.

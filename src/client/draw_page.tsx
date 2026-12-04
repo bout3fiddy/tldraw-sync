@@ -30,6 +30,7 @@ import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
 import { view_render_expect, view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
+import { view_keep_install } from './view_keep'
 import { pen_ink_set, ToolStrip } from './tool_strip'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
@@ -260,10 +261,12 @@ function use_draw_mount(
       const uninstall = native_history_install(editor, revert, notice_show, log)
       const stop_repaint = removal_repaint_install(editor)
       const stop_pictures = canvas_pictures_install(editor, session, notice_show)
+      const stop_view = view_keep_install(editor, session)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
+        stop_view()
         stop_pictures()
         stop_repaint()
         uninstall()

@@ -243,3 +243,33 @@ test('each agent has its own conversation: the lane on screen is read and writte
     }
   })
 })
+
+test('more agents than fit are scrolled sideways, and the row fades where more wait', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, cli, session, ipad }) => {
+    const names = ['Second', 'Researcher', 'Designer', 'Reviewer', 'Claude main', 'Tester']
+
+    for (const label of names) {
+      const out = path.join(root, `${label}.json`)
+      const joined = cli('whiteboard-join', '--session', session, '--label', label, '--out', out)
+      expect(joined.code).toBe('joined')
+    }
+
+    await ipad.reload()
+    await chat_open(ipad)
+    const row = ipad.getByRole('group', { name: 'Conversation with' })
+    await expect(lanes(ipad)).toHaveCount(7)
+    await expect(row).toHaveAttribute('data-before', 'false')
+    await expect(row).toHaveAttribute('data-after', 'true')
+    expect(await row.evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-x')
+
+    // A drag along the row is a scroll; the chip chosen from its far end is kept in sight.
+    await row.evaluate((el) => el.scrollBy(el.scrollWidth, 0))
+    await expect(row).toHaveAttribute('data-before', 'true')
+    await expect(row).toHaveAttribute('data-after', 'false')
+    await lanes(ipad).last().click()
+    await expect(lanes(ipad).last()).toHaveAttribute('aria-pressed', 'true')
+    await expect(lanes(ipad).last()).toBeInViewport({ ratio: 1 })
+  })
+})

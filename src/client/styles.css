@@ -1637,7 +1637,37 @@ button {
   margin: -4px;
   padding: 4px;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
+  --before: #000;
+  --after: #000;
+  --aside-fade: linear-gradient(
+    to right,
+    var(--before),
+    #000 32px,
+    #000 calc(100% - 32px),
+    var(--after)
+  );
+  -webkit-mask-image: var(--aside-fade);
+  mask-image: var(--aside-fade);
+}
+
+.chat__lanes::-webkit-scrollbar {
+  display: none;
+}
+
+.chat__lanes[data-before='true'] {
+  --before: transparent;
+}
+
+.chat__lanes[data-after='true'] {
+  --after: transparent;
+}
+
+.chat__lanes .chat__agent {
+  touch-action: pan-x;
 }
 
 /* The answers waiting unseen in a lane, as the Chat button counts them for the board. */

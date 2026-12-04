@@ -107,8 +107,9 @@ function Lanes({ chat, lane, lane_set, unread }: LanesProps) {
   const at_work = new Set(
     (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
   )
+  const more = use_more_aside(lane)
   return (
-    <div className="chat__lanes" role="group" aria-label="Conversation with">
+    <div className="chat__lanes" role="group" aria-label="Conversation with" {...more}>
       {chat.agents.map((name) => {
         const count = name === lane ? 0 : (unread.get(name) ?? 0)
         const working = at_work.has(name) ? ', working' : ''
@@ -132,6 +133,37 @@ function Lanes({ chat, lane, lane_set, unread }: LanesProps) {
       })}
     </div>
   )
+}
+
+// More chips than fit are scrolled sideways, and the row fades at whichever side holds more,
+// so the ones out of sight are known to be there. The chosen chip is kept in sight.
+function use_more_aside(lane: string) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [more, more_set] = useState({ before: false, after: false })
+  assert(lane !== '', 'a row of lanes has one chosen')
+  const measure = () => {
+    const row = ref.current
+
+    if (row === null) return
+
+    assert(row.scrollWidth >= row.clientWidth, 'a row holds at least what it shows')
+    const before = row.scrollLeft > 1
+    const after = row.scrollLeft + row.clientWidth < row.scrollWidth - 1
+    more_set((was) => (was.before === before && was.after === after ? was : { before, after }))
+  }
+  useEffect(() => {
+    const row = ref.current
+
+    if (row === null) return
+
+    const chosen = row.querySelector('[aria-pressed="true"]')
+    chosen?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(row)
+    return () => watch.disconnect()
+  }, [lane])
+  return { ref, onScroll: measure, 'data-before': more.before, 'data-after': more.after }
 }
 
 // A chat with nothing in it yet says so, and what a first message can carry from this screen.
