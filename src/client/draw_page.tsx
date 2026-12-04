@@ -23,6 +23,7 @@ import { Notice, use_notice } from './notice'
 import { canvas_pictures_install, picture_add, picture_choose } from './canvas_pictures'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
+import { HoldPaste, paste_asked } from './hold_paste'
 import { PasteBox } from './paste_box'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
@@ -222,14 +223,19 @@ function DrawingMenu({ editor, session, notice_show }: MenuProps) {
   )
   use_board_menu(items)
 
-  if (!pasting || editor === null) return null
+  if (editor === null) return null
 
   return (
-    <PasteBox
-      onPicture={(file) => void picture_add(editor, session, file, notice_show)}
-      onNothing={() => notice_show('There is no picture to paste. Copy one first.')}
-      onClose={() => pasting_set(false)}
-    />
+    <>
+      {paste_asked() && <HoldPaste editor={editor} session={session} notice_show={notice_show} />}
+      {pasting && (
+        <PasteBox
+          onPicture={(file) => void picture_add(editor, session, file, notice_show)}
+          onNothing={() => notice_show('There is no picture to paste. Copy one first.')}
+          onClose={() => pasting_set(false)}
+        />
+      )}
+    </>
   )
 }
 

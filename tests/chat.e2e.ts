@@ -72,6 +72,44 @@ test('a bound CLI send reaches the closed iPad chat exactly once without a reque
   })
 })
 
+test('a board with unread answers is marked in the list of boards on another board', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound, session, origin }) => {
+    const say = (n: number) =>
+      bound('say', '--idempotency-key', `00000000-0000-7000-8000-00000000000${n}`, '--message', 'x')
+    const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    const marks = boards.getByTestId('rail-unread')
+    await sketch_open(ipad)
+    await expect(unread(ipad)).toHaveCount(0)
+    await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+    await boards.getByRole('button', { name: 'New board' }).click()
+    await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
+    const elsewhere = ipad.url()
+    await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+    await expect(boards.getByRole('link')).toHaveCount(3)
+    await expect(marks).toHaveCount(0)
+
+    // Two answers come while another board is on screen: its row counts them.
+    expect(say(2).code).toBe('message_sent')
+    expect(say(3).code).toBe('message_sent')
+    await expect(marks).toHaveText('2')
+    await expect(boards.getByRole('link', { name: /2 new answers/ })).toHaveCount(1)
+    await ipad.screenshot({ path: test.info().outputPath('rail-unread.png') })
+
+    // On the board itself the count is on Chat, and read there it is gone from the list too.
+    await boards.getByRole('link', { name: /2 new answers/ }).click()
+    await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+    await expect(unread(ipad)).toHaveText('2')
+    await chat_open(ipad)
+    await expect(unread(ipad)).toHaveCount(0)
+    await ipad.goto(elsewhere)
+    await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+    await expect(boards.getByRole('link')).toHaveCount(3)
+    await expect(marks).toHaveCount(0)
+  })
+})
+
 test('the iPad and Mac share one board chat: words alone, the sketch, answers and news', async ({
   browser,
 }) => {

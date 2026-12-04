@@ -166,7 +166,7 @@ async function chat_read(session: string, since: number | null, gone: AbortSigna
   }
 }
 
-const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
+export const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
 const read_lanes_key = (session: string) => `tldraw-sync.chat.read.lanes.${session}`
 const lane_key = (session: string) => `tldraw-sync.chat.lane.${session}`
 
@@ -205,7 +205,7 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
 const count_stored = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
-function reads_stored(session: string): Reads {
+export function reads_stored(session: string): Reads {
   try {
     const all = Number(window.localStorage.getItem(read_key(session)) ?? 'NaN')
     const kept: unknown = JSON.parse(window.localStorage.getItem(read_lanes_key(session)) ?? '{}')

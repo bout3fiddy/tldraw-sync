@@ -27,6 +27,8 @@ import {
   session_rename,
   type SessionsState,
 } from './board_sessions'
+import { news_unread } from './chat_lanes'
+import { read_key, reads_stored } from './chat_state'
 import { icon_boards, icon_close, icon_pin, icon_plus, icon_project_new } from './icons'
 import { filing_items, NameField, ProjectSection } from './rail_projects'
 import { BoardList } from './rail_reorder'
@@ -322,6 +324,7 @@ function RailList(props: ListProps) {
   // A heading the person folded or unfolded stays as they left it for this visit. Otherwise
   // the project of the board on screen is open, and so is one with nothing in it yet.
   const [folds, folds_set] = useState<Readonly<Record<string, boolean>>>({})
+  const unread = use_unread(sessions, active)
 
   if (sessions.list === null) {
     const text = sessions.failed ? 'The Mac is not answering.' : 'Loading the boards'
@@ -341,7 +344,7 @@ function RailList(props: ListProps) {
   const here = active === null ? null : (project_of(projects, active)?.id ?? null)
   const loose = boards_loose(projects, list, sessions.arranged)
   const headed = projects.length > 0
-  const { row, order } = rail_rows(props)
+  const { row, order } = rail_rows(props, unread)
 
   return (
     <nav className="rail__nav" aria-label="All boards">
@@ -352,6 +355,7 @@ function RailList(props: ListProps) {
             key={project.id}
             project={project}
             open={open}
+            unread={project.boards.reduce((sum, id) => sum + unread(id), 0)}
             sessions={sessions}
             creating={creating}
             onToggle={() => folds_set({ ...folds, [project.id]: !open })}
@@ -377,8 +381,25 @@ function RailList(props: ListProps) {
   )
 }
 
+// How many answers wait unread on a board, as this device knows it. The board on screen has
+// its own count on Chat, kept as answers arrive, and none here. What another tab reads is read.
+function use_unread(sessions: SessionsState, active: string | null): (id: string) => number {
+  const [, read_set] = useState(0)
+  useEffect(() => {
+    const heard = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(read_key(''))) read_set((count) => count + 1)
+    }
+    window.addEventListener('storage', heard)
+    return () => window.removeEventListener('storage', heard)
+  }, [])
+  return (id) => {
+    const news = sessions.news[id]
+    return id === active || news === undefined ? 0 : news_unread(news, reads_stored(id))
+  }
+}
+
 // One board's row, and what rearranging a list of them does.
-function rail_rows(props: ListProps) {
+function rail_rows(props: ListProps, unread: (id: string) => number) {
   const { role, sessions, active, menu, onMenu, onChoose, onProblem } = props
 
   // The page shows the new order at once; the next list from the board has the last word.
@@ -394,6 +415,7 @@ function rail_rows(props: ListProps) {
       role={role}
       session={session}
       active={session.id === active}
+      unread={unread(session.id)}
       menu={[
         ...filing_items(session, sessions, onProblem),
         ...(session.id === active ? menu : none),
@@ -411,6 +433,7 @@ type ItemProps = {
   role: Role
   session: BoardSession
   active: boolean
+  unread: number
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
@@ -421,7 +444,7 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { role, session, active, menu, onMenu, onChoose, onRenamed, onRemoved } = props
+  const { role, session, active, unread, menu, onMenu, onChoose, onRenamed, onRemoved } = props
   const row = useRef<HTMLLIElement>(null)
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
@@ -475,7 +498,9 @@ function RailItem(props: ItemProps) {
         {problem !== null && (
           <span className="rail__meta rail__meta--problem" role="status">{problem}</span>
         )}
+        {unread > 0 && <span className="visually-hidden">{unread_words(unread)}</span>}
       </a>
+      {unread > 0 && <Unread count={unread} />}
       <BoardActions
         session={session}
         extra={menu}
@@ -485,6 +510,19 @@ function RailItem(props: ItemProps) {
         onError={() => problem_set('Deletion not confirmed. Check the list and try again.')}
       />
     </li>
+  )
+}
+
+const unread_words = (count: number) => `, ${count} new ${count === 1 ? 'answer' : 'answers'}`
+
+// Answers not yet read on this device: their count on an evergreen stone, as on Chat. The
+// words for it are said by the row or heading it sits in.
+function Unread({ count }: { count: number }) {
+  assert(Number.isSafeInteger(count) && count > 0, 'a mark counts at least one answer')
+  return (
+    <span className="rail__unread" data-testid="rail-unread" aria-hidden="true">
+      {count > 9 ? '9+' : count}
+    </span>
   )
 }
 

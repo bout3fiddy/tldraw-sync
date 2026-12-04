@@ -5,12 +5,14 @@
 
 import { expect, test } from 'bun:test'
 import type { ChatItem } from '../shared/board_chat'
+import { board_news, news_answers_max, news_valid } from '../shared/board_news'
 import {
   lane_addressed,
   lane_entries,
   lane_open,
   lane_words,
   lanes_unread,
+  news_unread,
   reads_advanced,
   unread_total,
   type Reads,
@@ -176,4 +178,57 @@ test('words go to the open lane unless they name an agent, and are read without 
   expect(lane_words('@builder ', agents, 'Builder')).toBe('')
   expect(lane_words('@Tester run it', agents, 'Builder')).toBe('@Tester run it')
   expect(lane_words('@Builder fix', agents, null)).toBe('@Builder fix')
+})
+
+// The board's own record of a request, as far as its news reads it.
+const event = ({ kind, state, reply, answer_seq, claim, text }: ChatItem) => ({
+  kind,
+  state,
+  ...(reply !== null && { message: reply }),
+  ...(answer_seq !== null && { answer_seq }),
+  ...(claim && { claim }),
+  ...(text !== null && { text }),
+})
+
+test('the list of boards counts the same unread answers as the chat of the board', () => {
+  const said = [{ answer_seq: 5, author: member('Tester'), text: 'Unasked', created_at_ms: 9 }]
+  const all = thread_entries(braid, [], 0, said, agents)
+  const news = board_news(braid.map(event), said, agents)
+  expect(news).toEqual([
+    [5, 'Tester'],
+    [4, 'Builder'],
+    [3, 'Reviewer'],
+    [2, 'Tester'],
+    [1, 'Reviewer'],
+  ])
+  expect(news_valid({ board: news })).toBe(true)
+
+  const readings = [seen(0), seen(3), seen(5), seen(0, { Builder: 5 }), seen(2, { Tester: 5 })]
+
+  for (const reads of readings) {
+    expect(news_unread(news, reads)).toBe(unread_total(all, reads))
+  }
+
+  // A board this device has never read holds history. With one agent there are no lanes.
+  expect(news_unread(news, { all: null, lanes: {} })).toBe(0)
+  expect(board_news(braid.map(event), said, ['Reviewer'])).toContainEqual([5, null])
+
+  // A request still being answered, and one that ended without words, are not answers.
+  const open = [item(6, { state: 'working', claim: member('Builder') }), item(7)]
+  expect(board_news(open.map(event), [], agents)).toEqual([])
+})
+
+test('only the latest answers are sent, and news that is not news is refused', () => {
+  const many = Array.from({ length: 25 }, (_, n) => answered((n % 9) + 1, 'Builder', n + 1))
+  const news = board_news(many.map(event), [], agents)
+  expect(news).toHaveLength(news_answers_max)
+  expect(news[0]).toEqual([25, 'Builder'])
+  expect(news_unread(news, seen(0))).toBe(news_answers_max)
+
+  for (const bad of [null, [], { a: 'x' }, { a: [[0, null]] }, { a: [[1, '']] }, { a: [[1]] }]) {
+    expect(news_valid(bad)).toBe(false)
+  }
+
+  expect(news_valid({ a: [...news, [26, null]] })).toBe(false)
+  expect(news_valid({})).toBe(true)
 })

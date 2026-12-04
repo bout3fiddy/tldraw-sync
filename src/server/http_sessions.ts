@@ -3,7 +3,9 @@
 // when it is not one.
 
 import { origin_own } from './http_origin'
+import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
+import { board_news, type BoardNews } from '../shared/board_news'
 import { project_id_pattern } from '../shared/board_project'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import {
@@ -26,9 +28,32 @@ export function sessions_list_response(registry: BoardRegistry): Response {
     // In the same answer as the boards, so a page never sees half of a move.
     projects: registry.projects(),
     arranged: registry.loose_order(),
+    news: boards_news(registry),
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })
+}
+
+// The latest answers of each board in memory. A closed board is not opened to be asked: it
+// has no agent at work, and says nothing new until one opens it.
+function boards_news(registry: BoardRegistry): Record<string, BoardNews> {
+  const news: Record<string, BoardNews> = {}
+
+  for (const { id } of registry.list()) {
+    const board = registry.board_open(id)
+
+    if (board === null) continue
+
+    const { events, messages } = board.events.chat()
+    const members = registry.members(id).slice(0, agents_shown_max)
+    const said = board_news(events, messages, members.map((member) => member.label))
+    assert(board.session === id, 'news is read from its own board only')
+
+    if (said.length > 0) news[id] = said
+  }
+
+  assert(Object.keys(news).length <= registry.open_count(), 'only open boards have news')
+  return news
 }
 
 // `{"name": "..."}` names the new board; `{}` or `{"name": null}` leaves it for a title.

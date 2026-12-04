@@ -9,27 +9,16 @@
 
 import { assert } from '../shared/assert'
 import { address_set, addressed_to } from '../shared/addressed'
+import { lane_of, type BoardNews } from '../shared/board_news'
 import type { Entry } from './chat_thread'
+
+export { lane_of }
 
 // The lane on screen: the one chosen, while that agent is on the board, else the first.
 export function lane_open(agents: readonly string[], chosen: string | null): string | null {
   if (agents.length < 2) return null
 
   return chosen !== null && agents.includes(chosen) ? chosen : agents[0]!
-}
-
-// Whose conversation a line belongs to: the agent that took it or wrote it, else the agent
-// it names. `taken_by` is undefined for a request nobody has taken.
-export function lane_of(
-  agents: readonly string[],
-  taken_by: string | undefined,
-  text: string | null | undefined,
-): string | null {
-  if (agents.length < 2) return null
-
-  if (taken_by !== undefined) return agents.includes(taken_by) ? taken_by : null
-
-  return addressed_to(text ?? undefined, agents)
 }
 
 // The answers this device has seen: a count of the board's answers for the whole board, and
@@ -109,6 +98,16 @@ export function lanes_unread(entries: readonly Entry[], reads: Reads): ReadonlyM
 // How many answers wait unseen on the whole board, for the Chat button.
 export const unread_total = (entries: readonly Entry[], reads: Reads): number =>
   entries.filter((entry) => answer_news(entry, reads)).length
+
+// How many of a board's latest answers this device has not seen, for its row in the list of
+// boards. A board this device has never read holds history, not news.
+export function news_unread(news: BoardNews, reads: Reads): number {
+  if (reads.all === null) return 0
+
+  const unread = news.filter(([seq, lane]) => seq > read_mark(reads, lane)).length
+  assert(unread <= news.length, 'only the answers sent are counted')
+  return unread
+}
 
 // The words as they are sent from a lane: for that agent, unless they already name one.
 export function lane_addressed(text: string, agents: readonly string[], lane: string | null) {

@@ -828,6 +828,24 @@ button {
   content: 'Press and hold here, then Paste';
 }
 
+/* Paste, let out just above a finger held on the canvas. */
+
+.hold-paste {
+  position: absolute;
+  z-index: 400;
+  height: var(--control);
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--ink);
+  color: var(--vellum);
+  box-shadow: var(--lift);
+  font-family: var(--type);
+  font-size: 0.9375rem;
+  cursor: pointer;
+  transform: translate(-50%, calc(-100% - 28px));
+}
+
 .paste__close {
   display: grid;
   flex: none;
@@ -2300,6 +2318,26 @@ button {
   font-weight: 500;
 }
 
+/* Answers not yet read on this device: their count on an evergreen stone, as on Chat. */
+.rail__unread {
+  display: grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  box-sizing: border-box;
+  margin: 0 2px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--green);
+  color: #fffefb;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
 .rail__name,
 .rail__meta {
   display: block;
@@ -2603,6 +2641,7 @@ button {
   .chat__composer,
   .chat__slip,
   .chat__send-plate,
+  .rail__unread,
   .chat-toggle__unread {
     outline: 1px solid CanvasText;
   }
