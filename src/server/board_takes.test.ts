@@ -74,6 +74,17 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
   })
 })
 
+test('when each shape was drawn is kept, and a page that does not say is still heard', () => {
+  const { open } = board()
+  const takes = open()
+  expect(takes.piece(piece(1, 0, { drawn_ms: [[200, 600]] }))).toBe('kept')
+  expect(takes.piece(piece(1, 1, { closed: true, drawn_ms: [[200, 1800]] }))).toBe('kept')
+  expect(takes.piece(piece(2, 0, { closed: true }))).toBe('kept')
+  const [said, unsaid] = open().read(id(1))!.phrases
+  expect(said).toMatchObject({ ids: ['shape:s1'], drawn_ms: [[200, 1800]] })
+  expect(unsaid).not.toHaveProperty('drawn_ms')
+})
+
 test('words for the sound so far never settle a phrase that ends while they are being made', () => {
   const { open } = board()
   const takes = open()

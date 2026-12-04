@@ -27,6 +27,7 @@ import {
   take_seconds_max,
   take_view_valid,
   takes_held_max,
+  type DrawnMs,
   type Phrase,
   type Piece,
   type TakeView,
@@ -47,8 +48,11 @@ import {
 
 export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
 
+// What was drawn for a phrase, as it is sent: its shapes in order, and when each was drawn.
+type Drawn = { readonly ids: readonly string[]; readonly drawn_ms: readonly DrawnMs[] }
+
 // A phrase as this page knows it before the board says more: its number, times and shapes.
-type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms' | 'ids'>
+type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
 
 // A stopped take, waiting in the chat to be sent or thrown away.
 export type TalkHeld = {
@@ -57,10 +61,11 @@ export type TalkHeld = {
   readonly said: readonly Said[]
 }
 
-// The shapes made or changed on the take's page since its last phrase, from the press on.
+// The shapes made or changed on the take's page since its last phrase, from the press on, and
+// when each was first and last touched.
 type Gather = {
   readonly page: string
-  readonly ids: Set<string>
+  readonly shapes: Map<string, DrawnMs>
   readonly unlisten: () => void
 
   // When the hand last drew.
@@ -78,7 +83,7 @@ type Segment = {
   slices: Blob[]
   sent: number
   spoken: boolean
-  close: { end_ms: number; ids: string[] } | null
+  close: ({ readonly end_ms: number } & Drawn) | null
   stopped: boolean
   done: boolean
   dropped: boolean
@@ -92,7 +97,7 @@ type Run = {
   readonly levels: readonly number[]
   readonly release: () => void
   readonly gather: Gather
-  readonly ids: Set<string>
+  readonly shapes: Map<string, DrawnMs>
   segment: Segment | null
   closing: Segment | null
   spoken_ms: number
@@ -118,7 +123,11 @@ const view_timeout_ms = 15_000
 // cuts by the clock alone.
 const meterless_ms = 2000
 
-const sorted = (ids: Iterable<string>) => [...ids].sort().slice(0, phrase_ids_max)
+function drawn_of(shapes: ReadonlyMap<string, DrawnMs>): Drawn {
+  const ids = [...shapes.keys()].sort().slice(0, phrase_ids_max)
+  return { ids, drawn_ms: ids.map((id) => shapes.get(id)!) }
+}
+
 const rested = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 
 const stroke_open = (record: TLRecord) =>
@@ -232,32 +241,38 @@ export class TalkTake {
   // starting or running: paused, what is drawn is tied to nothing.
   private gather(editor: Editor): Gather {
     const page = editor.getCurrentPageId()
-    const ids = new Set<string>()
+    const shapes = new Map<string, DrawnMs>()
     const on_page = (record: TLRecord) =>
       record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
     const unlisten = editor.store.listen(
       ({ changes }) => {
         const phase = this.phase.get()
-        const mine = this.opening === gather || this.run?.gather === gather
+        const run = this.run?.gather === gather ? this.run : null
+        const mine = this.opening === gather || run !== null
 
         if (!mine || (phase !== 'starting' && phase !== 'running')) return
 
         // A stroke still under way when its phrase ended goes on being that phrase's.
         const changed = Object.values(changes.updated).filter(
-          ([from, to]) => ids.has(to.id) || !stroke_open(from),
+          ([from, to]) => shapes.has(to.id) || !stroke_open(from),
         )
         const touched = [...Object.values(changes.added), ...changed.map(([, to]) => to)]
 
-        for (const record of touched) if (on_page(record)) ids.add(record.id)
+        // What is drawn while the microphone opens is drawn as the take's clock starts.
+        const ms = run === null ? 0 : this.said_ms(run)
 
-        for (const record of Object.values(changes.removed)) ids.delete(record.id)
+        for (const { id } of touched.filter(on_page)) {
+          shapes.set(id, [shapes.get(id)?.[0] ?? ms, ms])
+        }
+
+        for (const record of Object.values(changes.removed)) shapes.delete(record.id)
 
         gather.drew_ms = performance.now()
-        this.pending.set(sorted(ids))
+        this.pending.set(drawn_of(shapes).ids)
       },
       { source: 'user', scope: 'document' },
     )
-    const gather: Gather = { page, ids, unlisten, drew_ms: 0 }
+    const gather: Gather = { page, shapes, unlisten, drew_ms: 0 }
     return gather
   }
 
@@ -285,7 +300,7 @@ export class TalkTake {
       levels: heard.levels,
       release,
       gather,
-      ids: gather.ids,
+      shapes: gather.shapes,
       segment: null,
       closing: null,
       spoken_ms: 0,
@@ -363,7 +378,7 @@ export class TalkTake {
 
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
-    const drawn = run.ids.size === 0 ? null : rested
+    const drawn = run.shapes.size === 0 ? null : rested
     const cut = phrase_cut(levels, levels_per_second, editor.isIn('draw.drawing') ? 0 : drawn)
 
     if (cut === 'go') {
@@ -387,11 +402,11 @@ export class TalkTake {
 
     if (phrase) {
       const end_ms = Math.max(this.said_ms(run), segment.start_ms)
-      const ids = sorted(run.ids)
-      segment.close = { end_ms, ids }
+      const { n, start_ms } = segment
+      segment.close = { end_ms, ...drawn_of(run.shapes) }
       segment.spoken = true
-      this.said.set([...this.said.get(), { n: segment.n, start_ms: segment.start_ms, end_ms, ids }])
-      run.ids.clear()
+      this.said.set([...this.said.get(), { n, start_ms, ...segment.close }])
+      run.shapes.clear()
       this.pending.set([])
       run.window_start_ms = end_ms
       run.n += 1
@@ -444,8 +459,10 @@ export class TalkTake {
       phrase: segment.n,
       piece: segment.sent,
       start_ms: segment.start_ms,
-      end_ms: segment.close?.end_ms ?? Math.max(this.said_ms(run), segment.start_ms),
-      ids: segment.close?.ids ?? sorted(run.ids),
+      ...(segment.close ?? {
+        end_ms: Math.max(this.said_ms(run), segment.start_ms),
+        ...drawn_of(run.shapes),
+      }),
       closed,
     }
     segment.sent += 1
@@ -542,8 +559,8 @@ export class TalkTake {
     run.spoken_ms = length_ms
     run.live_since_ms = null
     const start_ms = run.window_start_ms
-    const drawn = run.ids.size > 0
-    const tail = drawn ? { n: run.n, start_ms, end_ms: length_ms, ids: sorted(run.ids) } : null
+    const drawn = { n: run.n, start_ms, end_ms: length_ms, ...drawn_of(run.shapes) }
+    const tail = drawn.ids.length > 0 ? drawn : null
     assert(length_ms >= start_ms, 'a take is as long as its phrases')
 
     const said = tail === null ? this.said.get() : [...this.said.get(), tail]
@@ -574,8 +591,8 @@ export class TalkTake {
     const piece = { take: run.id, page: run.page, piece: 0, closed: true, audio: '' }
 
     if (tail !== null) {
-      const { n, start_ms, end_ms, ids } = tail
-      this.enqueue(run, async () => ({ ...piece, phrase: n, start_ms, end_ms, ids: [...ids] }))
+      const { n, ...drawn } = tail
+      this.enqueue(run, async () => ({ ...piece, phrase: n, ...drawn }))
     }
 
     this.enqueue(run, async () => ({ take: run.id, length_ms }))

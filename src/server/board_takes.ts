@@ -75,12 +75,12 @@ export type Hearing = {
 }
 
 // What an agent is given of a take a person sent: the phrases in order, each with its words
-// where they were heard, and the shapes drawn with it.
+// where they were heard, and the shapes drawn with it and when.
 export type TakeRead = {
   readonly id: string
   readonly page: string
   readonly seconds: number
-  readonly phrases: readonly Pick<Phrase, 'n' | 'start_ms' | 'end_ms' | 'ids' | 'text'>[]
+  readonly phrases: readonly Omit<Phrase, 'state' | 'interim'>[]
 }
 
 const key = (take: string, phrase: number) => `${take}/${phrase}`
@@ -148,6 +148,7 @@ function phrase_grown(prior: Kept | null, p: Piece, bytes: Uint8Array, hearing: 
     start_ms: p.start_ms,
     end_ms: p.end_ms,
     ids: [...p.ids],
+    ...(p.drawn_ms && { drawn_ms: p.drawn_ms }),
     state: p.closed ? waiting : 'open',
     ...(type && { type }),
     audio,
@@ -386,11 +387,12 @@ export class BoardTakes {
 
     if (take === undefined) return null
 
-    const phrases = take.phrases.map(({ n, start_ms, end_ms, ids, text }) => ({
+    const phrases = take.phrases.map(({ n, start_ms, end_ms, ids, drawn_ms, text }) => ({
       n,
       start_ms,
       end_ms,
       ids,
+      ...(drawn_ms && { drawn_ms }),
       ...(text !== undefined && { text }),
     }))
     assert(phrases.every((phrase, index) => phrase.n === index + 1), 'phrases are in order')

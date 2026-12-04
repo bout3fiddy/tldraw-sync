@@ -69,11 +69,17 @@ const controls = /[\x00-\x1f\x7f\ud800-\udfff]+/gu
 export const phrase_states = ['open', 'closed', 'heard', 'unheard', 'silent'] as const
 export type PhraseState = (typeof phrase_states)[number]
 
+// When a shape was drawn, by the take's clock: from its first change to its last.
+export type DrawnMs = readonly [number, number]
+
 export type Phrase = {
   readonly n: number
   readonly start_ms: number
   readonly end_ms: number
   readonly ids: readonly string[]
+
+  // One for each id, in the same order. A take from before these were kept has none.
+  readonly drawn_ms?: readonly DrawnMs[]
   readonly state: PhraseState
   readonly text?: string
 
@@ -102,6 +108,7 @@ export type Piece = {
   readonly start_ms: number
   readonly end_ms: number
   readonly ids: readonly string[]
+  readonly drawn_ms?: readonly DrawnMs[]
   readonly closed: boolean
   readonly audio: string
 }
@@ -183,12 +190,32 @@ export function ids_valid(ids: unknown): ids is string[] {
 
 const take_ms_max = take_seconds_max * 1000
 
+// A page left open from before strokes had times sends none.
+function drawn_valid(drawn: unknown, ids: unknown): boolean {
+  assert(take_ms_max > 0, 'a take has a length')
+
+  if (drawn === undefined) return true
+
+  if (!Array.isArray(drawn) || !Array.isArray(ids) || drawn.length !== ids.length) return false
+
+  assert(drawn.length === ids.length, 'each shape has its own times')
+  return drawn.every(
+    (ms) =>
+      Array.isArray(ms) &&
+      ms.length === 2 &&
+      whole(ms[0], 0, take_ms_max) &&
+      whole(ms[1], ms[0], take_ms_max),
+  )
+}
+
 export function piece_valid(value: unknown): value is Piece {
   const p = value as Partial<Piece> | null
   assert(value !== undefined, 'a piece to check is given')
   assert(piece_base64_max % 4 === 0, 'base64 is whole in fours')
 
-  if (p === null || typeof p !== 'object' || Object.keys(p).length !== 9) return false
+  if (p === null || typeof p !== 'object') return false
+
+  if (Object.keys(p).length !== (p.drawn_ms === undefined ? 9 : 10)) return false
 
   return (
     typeof p.take === 'string' &&
@@ -200,6 +227,7 @@ export function piece_valid(value: unknown): value is Piece {
     whole(p.start_ms, 0, take_ms_max) &&
     whole(p.end_ms, p.start_ms as number, take_ms_max) &&
     ids_valid(p.ids) &&
+    drawn_valid(p.drawn_ms, p.ids) &&
     typeof p.closed === 'boolean' &&
     typeof p.audio === 'string' &&
     p.audio.length <= piece_base64_max &&
@@ -222,6 +250,7 @@ function phrase_valid(value: unknown, n: number, from_ms: number): value is Phra
     whole(p.start_ms, from_ms, take_ms_max) &&
     whole(p.end_ms, p.start_ms as number, take_ms_max) &&
     ids_valid(p.ids) &&
+    drawn_valid(p.drawn_ms, p.ids) &&
     phrase_states.includes(p.state as PhraseState) &&
     (p.text === undefined ? p.state !== 'heard' : p.state === 'heard' && said(p.text)) &&
     (p.interim === undefined || ((p.state === 'open' || p.state === 'closed') && said(p.interim)))

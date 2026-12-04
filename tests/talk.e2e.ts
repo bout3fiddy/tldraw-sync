@@ -226,6 +226,19 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       expect(two.text).toMatch(/^phrase 2 heard in \d+ bytes$/)
       expect(event.take.seconds * 1000).toBeGreaterThanOrEqual(two.end_ms - 100)
 
+      // Each stroke has its own time within its phrase, and one was drawn after the other.
+      for (const { start_ms, end_ms, ids, drawn_ms } of [one, two]) {
+        expect(drawn_ms).toHaveLength(ids.length)
+
+        for (const [from, to] of drawn_ms) {
+          expect(from).toBeGreaterThanOrEqual(start_ms)
+          expect(to).toBeGreaterThan(from)
+          expect(to).toBeLessThanOrEqual(end_ms)
+        }
+      }
+      const [earlier, later] = [...two.drawn_ms].sort(([a], [b]) => a - b)
+      expect(earlier[1]).toBeLessThan(later[0])
+
       // The shapes themselves are saved by the agent, and only those the phrases name.
       const saved = path.join(root, 'take.json')
       const taken = cli('whiteboard-take', '--binding', file, '--take', event.take.id, '--out', saved)

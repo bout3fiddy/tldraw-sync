@@ -15,6 +15,7 @@ import {
   speech_of,
   speech_run_seconds_min,
   take_named,
+  take_seconds_max,
   take_text,
   takes_held_max,
   takes_named,
@@ -150,6 +151,16 @@ test('a piece is refused unless every field is in its bounds', () => {
   expect(piece_valid({ ...piece, ids: ['shape:b', 'shape:a'] })).toBe(false)
   expect(piece_valid({ ...piece, ids: ['shape:a', 'shape:a'] })).toBe(false)
   expect(piece_valid({ ...piece, audio: 'not base64!' })).toBe(false)
+
+  for (const drawn_ms of [[[0, 400], [300, 300]], [[0, 0], [0, take_seconds_max * 1000]]]) {
+    expect(piece_valid({ ...piece, drawn_ms })).toBe(true)
+  }
+
+  for (const drawn_ms of [null, [], [[0, 400]], [[0, 400], [300, 200]], [[0, 400], [0.5, 1]],
+    [[0, 400], [-1, 1]], [[0, 400], [1]], [[0, 400], [1, 2, 3]]]) {
+    expect(piece_valid({ ...piece, drawn_ms })).toBe(false)
+  }
+
   const many = Array.from({ length: phrase_ids_max + 1 }, (_, n) => `shape:${1000 + n}`)
   expect(piece_valid({ ...piece, ids: many.slice(1) })).toBe(true)
   expect(piece_valid({ ...piece, ids: many })).toBe(false)
@@ -192,6 +203,7 @@ test('a take is shown only when its phrases follow one another', () => {
   const next = { n: 2, start_ms: 900, end_ms: 1800, ids: ['shape:a'], state: 'open' }
   expect(take_view_valid({ ...view, phrases: [phrase, next] })).toBe(true)
   expect(take_view_valid({ ...view, phrases: [phrase, { ...next, interim: 'and' }] })).toBe(true)
+  expect(take_view_valid({ ...view, phrases: [{ ...phrase, drawn_ms: [[0, 1]] }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: [phrase, { ...next, n: 3 }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: [phrase, { ...next, start_ms: 100 }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: [{ ...phrase, text: undefined }] })).toBe(false)
