@@ -35,24 +35,30 @@ function audio_make(): Audio | null {
 }
 
 // An iPad in silent mode mutes a page's tones unless the page says that it plays sound. Said
-// when the first tone sounds, not before: saying it stops music the person has playing.
-function session_claim(): void {
-  const session = (globalThis.navigator as { audioSession?: { type: string } } | undefined)
-    ?.audioSession
+// while a tone is held and taken back when none is: a page that says so stops music the
+// person has playing, and is given no microphone. What another part of the page has said,
+// such as a recording being made, is left as it is.
+type Session = { type: string }
+const session_now = (): Session | undefined =>
+  (globalThis.navigator as { audioSession?: Session } | undefined)?.audioSession
 
-  if (session !== undefined) session.type = 'playback'
+export function session_say(sounding: boolean, session = session_now()): void {
+  if (session === undefined) return
+
+  if (sounding && session.type === 'auto') session.type = 'playback'
+
+  if (!sounding && session.type === 'playback') session.type = 'auto'
 }
 
 export class Tones {
   private audio: Audio | null = null
   private out: AudioNode | null = null
   private waking = false
-  private claimed = false
   private readonly voices = new Map<string, Set<Voice>>()
 
   constructor(
     private readonly make: () => Audio | null = audio_make,
-    private readonly claim: () => void = session_claim,
+    private readonly say: (sounding: boolean) => void = session_say,
   ) {}
 
   // Called from a press, which is what lets a page be heard.
@@ -91,9 +97,7 @@ export class Tones {
 
     if (held.size >= script_tones_max) return false
 
-    if (!this.claimed) this.claim()
-
-    this.claimed = true
+    this.say(true)
     const begin = audio.currentTime + tone.at
     const end = begin + tone.for
     const edge = Math.min(tone.for / 4, attack_seconds)
@@ -126,6 +130,8 @@ export class Tones {
 
     this.voices.delete(owner)
     assert(!this.voices.has(owner), 'a hushed script holds no tone')
+
+    if (this.voices.size === 0) this.say(false)
   }
 
   held(owner: string): number {
@@ -138,5 +144,7 @@ export class Tones {
     held?.delete(voice)
 
     if (held?.size === 0) this.voices.delete(owner)
+
+    if (this.voices.size === 0) this.say(false)
   }
 }

@@ -4,7 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { script_tones_max, type Tone } from '../shared/board_script'
-import { Tones, type Audio } from './script_tones'
+import { session_say, Tones, type Audio } from './script_tones'
 
 type Call = [string, ...unknown[]]
 
@@ -64,10 +64,10 @@ const tone = (change: Partial<Tone> = {}): Tone => ({
 test('nothing sounds, and no audio exists, before a press', async () => {
   const fake = audio_fake()
   let made = 0
-  let claimed = 0
+  const session = { type: 'auto' }
   const tones = new Tones(
     () => (made++, fake.made()),
-    () => claimed++,
+    (sounding) => session_say(sounding, session),
   )
   expect(tones.play('a', tone())).toBe(false)
   expect(made).toBe(0)
@@ -84,11 +84,11 @@ test('nothing sounds, and no audio exists, before a press', async () => {
   expect(made).toBe(1)
   expect(fake.calls.filter(([name]) => name === 'resume')).toHaveLength(1)
 
-  // Sounding over an iPad's silent mode is claimed by the first tone, once, and not by the
-  // press: a script that makes no sound leaves the person's music playing.
-  expect(claimed).toBe(0)
+  // Sounding over an iPad's silent mode is said by a tone, and not by the press: a script
+  // that makes no sound leaves the person's music playing.
+  expect(session.type).toBe('auto')
   expect(tones.play('a', tone())).toBe(true)
-  expect(claimed).toBe(1)
+  expect(session.type).toBe('playback')
 
   // The browser did not wake: with no press pending, a silent page takes no tone.
   woken()
@@ -98,7 +98,19 @@ test('nothing sounds, and no audio exists, before a press', async () => {
 
   fake.audio.state = 'running'
   expect(tones.play('a', tone())).toBe(true)
-  expect(claimed).toBe(1)
+
+  // Regression: the page went on saying it plays sound after the last tone, and an iPad
+  // gives such a page no microphone. It is taken back when the last tone ends or is hushed.
+  fake.oscillators[0]!.onended?.()
+  expect(session.type).toBe('playback')
+  tones.hush('a')
+  expect(session.type).toBe('auto')
+
+  // A recording being made has said its own: a tone neither changes that nor takes it back.
+  session.type = 'play-and-record'
+  expect(tones.play('a', tone())).toBe(true)
+  tones.hush('a')
+  expect(session.type).toBe('play-and-record')
   expect(new Tones(() => null).wake()).toBeUndefined()
 })
 
