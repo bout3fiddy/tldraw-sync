@@ -17,6 +17,7 @@
 //   board.edit({ update, remove, add })  change the shared drawing, as one step Undo takes back
 //   board.tone({ hz, at, for, gain, wave })  sound one pitch, on this screen only
 //   board.hush()                         silence this script's tones
+//   board.end()                          stop this script, as the person's stop does
 //
 // `script_api` below is that list as agents are told it, and a test holds the worker to it.
 
@@ -100,7 +101,7 @@ export type Tone = {
 // What a script asks of the page. `call` numbers an edit, so its answer finds its promise.
 export type ScriptRequest =
   | { readonly kind: 'tone'; readonly tone: Tone }
-  | { readonly kind: 'hush' }
+  | { readonly kind: 'hush' | 'end' }
   | { readonly kind: 'hide' | 'show' | 'look'; readonly ids: readonly string[] }
   | { readonly kind: 'label'; readonly id: string; readonly text: string | null }
   | { readonly kind: 'choose'; readonly control: string; readonly value: string }
@@ -234,7 +235,7 @@ export function script_request_read(value: unknown): ScriptRequest | null {
 
   if (kind === 'failed') return { kind, message: String(message).slice(0, 200) }
 
-  if (kind === 'hush') return { kind }
+  if (kind === 'hush' || kind === 'end') return { kind }
 
   if (kind === 'tone') {
     const tone = script_tone_read(sent.tone)
@@ -317,4 +318,5 @@ export const script_api: readonly Row[] = [
     ),
   },
   { names: ['hush'], help: told('board.hush()', "silence this script's tones") },
+  { names: ['end'], help: told('board.end()', "stop this script, as the person's stop does") },
 ]

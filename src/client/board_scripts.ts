@@ -320,7 +320,8 @@ export class BoardScripts {
       const failed = { failed: request.message, hash: run.hash }
       this.states.set(new Map([...this.states.get(), [id, failed]]))
     } else if (request.kind === 'hide') {
-      for (const hidden of request.ids) if (hidden !== id) run.hidden.add(hidden)
+      // Its own shape too: the stop that is the person's then stands in that shape's place.
+      for (const hidden of request.ids) run.hidden.add(hidden)
     } else if (request.kind === 'show') {
       for (const shown of request.ids) run.hidden.delete(shown)
     } else if (request.kind === 'label') {
@@ -337,6 +338,8 @@ export class BoardScripts {
       this.tones.play(id, request.tone)
     } else if (request.kind === 'hush') {
       this.tones.hush(id)
+    } else if (request.kind === 'end') {
+      return this.stop(editor, id)
     } else if (request.kind === 'edit') {
       const result = this.edit(editor, run, request.edit)
       run.sandbox.tell({ kind: 'answer', call: request.call, result })

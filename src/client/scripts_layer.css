@@ -47,6 +47,30 @@
   color: var(--vellum);
 }
 
+/* Standing where its script's hidden shape was, the stop is a pill about that point, with the
+   script's words in it. */
+.scripts__marker[data-stood='true'] {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 44px;
+  max-width: 280px;
+  height: 44px;
+  padding: 0 16px;
+  background: var(--sheet);
+  color: var(--green);
+  font: 600 15px/20px var(--type);
+  white-space: nowrap;
+  translate: -50% -50%;
+}
+
+.scripts__said {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* A script that failed: the marker is ringed in ink, the weight the board gives trouble. */
 .scripts__marker[data-failed='true'] {
   color: var(--ink);

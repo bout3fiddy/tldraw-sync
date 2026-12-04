@@ -2,8 +2,10 @@
 // left corner: a press starts the script on this screen, another stops it, and a script that
 // failed says why. A tap on the shape itself starts it too, and where such a tap can be made
 // a script not yet started has no marker: the shape is all there is to press. Words a running
-// script puts beside shapes are shown under them. Nothing here is placed, and the camera is
-// not read, on a board with no script.
+// script puts beside shapes are shown under them. A running script that hides its own shape
+// has its stop standing where the shape was, with the words it put by that shape inside: one
+// control in one place, whose start is the drawing's and whose stop is the person's. Nothing
+// here is placed, and the camera is not read, on a board with no script.
 
 import './scripts_layer.css'
 import { useEffect } from 'react'
@@ -17,7 +19,8 @@ const marker_px = 32
 const gap_px = 6
 const hit_margin_px = 10
 
-type Marker = { id: string; state: ScriptState; at: Point }
+// `said` is set on a stop that stands in its hidden shape's place: the words to show in it.
+type Marker = { id: string; state: ScriptState; at: Point; said?: string }
 type Label = { id: string; text: string; at: Point }
 type Layer = { markers: Marker[]; labels: Label[] }
 
@@ -28,6 +31,13 @@ function foot_of(editor: Editor, id: string): Point | null {
   const shape = editor.getShape(id as TLShapeId)
   const box = shape && !editor.isShapeHidden(shape) ? editor.getShapePageBounds(shape) : undefined
   return box === undefined ? null : editor.pageToViewport({ x: box.minX, y: box.maxY })
+}
+
+// The middle of a shape a running script has hidden from this screen: where its stop stands.
+function place_of(editor: Editor, id: string): Point | null {
+  const shape = editor.getShape(id as TLShapeId)
+  const box = shape && editor.isShapeHidden(shape) ? editor.getShapePageBounds(shape) : undefined
+  return box === undefined ? null : editor.pageToViewport(box.center)
 }
 
 // Whether a tap on a shape reaches it here, as `taps_listen` hears one: with the Mac's hand,
@@ -50,10 +60,16 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     return foot === null ? null : { x: foot.x, y: foot.y + gap_px }
   })
   const placed = markers_place(feet, marker_px, pane)
-  const markers = ids.flatMap((id, index) => {
+  const under = ids.flatMap((id, index) => {
     const at = placed[index]
     return at == null ? [] : [{ id, state: states.get(id)!, at }]
   })
+  const stood = [...states].flatMap(([id, state]) => {
+    const at = state === 'running' ? place_of(editor, id) : null
+    const inside = at !== null && at.x > 0 && at.y > 0 && at.x < pane.w && at.y < pane.h
+    return inside ? [{ id, state, at, said: said.get(id) ?? '' }] : []
+  })
+  const markers = [...under, ...stood]
   const labels = [...said].flatMap(([id, text]) => {
     const foot = foot_of(editor, id)
     const inside = foot !== null && foot.x < pane.w && foot.y < pane.h && foot.y > -40
@@ -122,7 +138,7 @@ export function ScriptsLayer({ store }: { store: BoardScripts }) {
           {label.text}
         </p>
       ))}
-      {layer.markers.map(({ id, state, at }) => (
+      {layer.markers.map(({ id, state, at, said }) => (
         <button
           key={id}
           type="button"
@@ -130,12 +146,14 @@ export function ScriptsLayer({ store }: { store: BoardScripts }) {
           aria-label={name_of(state)}
           aria-pressed={state === 'running'}
           data-failed={typeof state === 'object'}
+          data-stood={said !== undefined}
           title={typeof state === 'object' ? state.failed : undefined}
           style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
           onClick={() => (state === 'running' ? store.stop(editor, id) : store.start(editor, id))}
           {...own_presses}
         >
           {state === 'running' ? icon_stop : icon_run}
+          {said ? <span className="scripts__said">{said}</span> : null}
         </button>
       ))}
     </div>

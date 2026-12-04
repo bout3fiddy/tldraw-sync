@@ -90,7 +90,7 @@ export const icon_boards = (
 export const icon_plus = glyph(Plus, 20)
 export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)
-export const icon_stop = glyph(Stop, 18)
+export const icon_stop = <Stop size={18} weight="fill" aria-hidden="true" focusable="false" />
 export const icon_pause = glyph(Pause, 18)
 export const icon_fold = glyph(CaretDown, 14)
 export const icon_done = glyph(Check, 14)

@@ -50,9 +50,11 @@ test('the worker offers what agents are told, and nothing they are not', () => {
   made.board.tone!({ hz: 440, for: 0.5, extra: 1 })
   made.board.hush!()
   made.board.tone!(null)
+  made.board.end!()
   expect(sent).toEqual([
     { kind: 'tone', tone: { hz: 440, at: undefined, for: 0.5, gain: undefined, wave: undefined } },
     { kind: 'hush' },
     { kind: 'tone', tone: {} },
+    { kind: 'end' },
   ])
 })

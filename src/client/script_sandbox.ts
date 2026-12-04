@@ -33,6 +33,7 @@ const board = Object.freeze({
     send({ kind: 'tone', tone: { hz, at, for: (tone || {}).for, gain, wave } })
   },
   hush: () => send({ kind: 'hush' }),
+  end: () => send({ kind: 'end' }),
   edit(edit) {
     const call = call_next++
     send({ kind: 'edit', call, edit })

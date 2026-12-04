@@ -228,6 +228,65 @@ board.on('scene', async (shapes) => {
   })
 })
 
+// A script whose own shape is its button: hidden while it works, with its stop in that place.
+const toggle = `
+let me = null
+board.on('scene', (shapes) => { me = shapes.find((shape) => shape.text.startsWith('Script'))?.id })
+board.on('tap', ({ id }) => {
+  if (id !== me) return board.end()
+  board.hide([me])
+  board.label(me, 'Stop now')
+})`
+
+test('a script that hides its own shape has its stop in that place, and can end itself', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
+  await board_linked(browser, async (board) => {
+    const { ipad, stage } = board
+    const cli = seed(board, toggle)
+    const scene = cli.read()
+    await board_menu(ipad, 'Fit drawing')
+    await expect(painted(ipad, scene, 'Script')).toBeVisible()
+    const middle = async (of: { boundingBox: () => Promise<{ x: number; width: number } | null> }) => {
+      const box = (await of.boundingBox())!
+      return box.x + box.width / 2
+    }
+    let was = Number.NaN
+
+    // Fitting the drawing moves the view for a moment: the place is read once it rests.
+    const rests = async () => {
+      const before = was
+      was = await middle(painted(ipad, scene, 'Script'))
+      return was === before
+    }
+    await expect.poll(rests).toBe(true)
+
+    // One tap starts it and is heard: the shape goes, and the stop stands where it was with
+    // the script's words in it. Nothing else is added to the screen, and the Mac sees no change.
+    await tap_shape(ipad, scene, 'Script')
+    await expect(stop(ipad)).toHaveText('Stop now')
+    await expect(painted(ipad, scene, 'Script')).toHaveCount(0)
+    await expect(ipad.locator('.scripts__label')).toHaveCount(0)
+    expect(Math.abs((await middle(stop(ipad))) - was)).toBeLessThan(2)
+    await expect(painted(stage, scene, 'Script')).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('stood.png') })
+
+    // The stop is the person's: pressed, the script ends and its shape is back.
+    await stop(ipad).tap()
+    await expect(stop(ipad)).toHaveCount(0)
+    await expect(painted(ipad, scene, 'Script')).toBeVisible()
+
+    // The script may end itself, with the same result.
+    await tap_shape(ipad, scene, 'Script')
+    await expect(stop(ipad)).toHaveText('Stop now')
+    await tap_shape(ipad, scene, 'Button')
+    await expect(stop(ipad)).toHaveCount(0)
+    await expect(painted(ipad, scene, 'Script')).toBeVisible()
+  })
+})
+
 // What a tone-making script asks of the browser's audio, seen from outside the app: each
 // oscillator started, by its pitch, and each stopped before its time.
 async function tones_watch(page: Page) {

@@ -131,6 +131,7 @@ test('a tone is taken as asked with what was left out filled in, or not at all',
     tone: { hz: 440, for: 0.25 },
   })
   expect(script_request_read({ kind: 'hush', ids: ['x'] })).toEqual({ kind: 'hush' })
+  expect(script_request_read({ kind: 'end', ids: ['x'] })).toEqual({ kind: 'end' })
 
   // Nothing out of bounds is bent to fit, and nothing beside a tone rides along.
   for (const tone of [
