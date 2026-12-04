@@ -1,8 +1,9 @@
 // A board's scripts on the canvas. A shape that carries a script has a marker at its lower
 // left corner: a press starts the script on this screen, another stops it, and a script that
-// failed says why. A tap on the shape itself starts it too. Words a running script puts
-// beside shapes are shown under them. Nothing here is placed, and the camera is not read, on
-// a board with no script.
+// failed says why. A tap on the shape itself starts it too, and where such a tap can be made
+// a script not yet started has no marker: the shape is all there is to press. Words a running
+// script puts beside shapes are shown under them. Nothing here is placed, and the camera is
+// not read, on a board with no script.
 
 import './scripts_layer.css'
 import { useEffect } from 'react'
@@ -29,6 +30,11 @@ function foot_of(editor: Editor, id: string): Point | null {
   return box === undefined ? null : editor.pageToViewport({ x: box.minX, y: box.maxY })
 }
 
+// Whether a tap on a shape reaches it here, as `taps_listen` hears one: with the Mac's hand,
+// or a finger while the Pencil holds the tools.
+const tappable = (editor: Editor) =>
+  editor.getCurrentToolId() === 'hand' || editor.getInstanceState().isPenMode
+
 function layer_read(editor: Editor, store: BoardScripts): Layer {
   const states = store.states.get()
   const said = store.labels.get()
@@ -37,7 +43,8 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
 
   const bounds = editor.getViewportScreenBounds()
   const pane = { w: bounds.w, h: bounds.h }
-  const ids = [...states.keys()]
+  const quiet = tappable(editor)
+  const ids = [...states].flatMap(([id, state]) => (state === 'idle' && quiet ? [] : [id]))
   const feet = ids.map((id) => {
     const foot = foot_of(editor, id)
     return foot === null ? null : { x: foot.x, y: foot.y + gap_px }
@@ -50,7 +57,7 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
   const labels = [...said].flatMap(([id, text]) => {
     const foot = foot_of(editor, id)
     const inside = foot !== null && foot.x < pane.w && foot.y < pane.h && foot.y > -40
-    const beside = states.has(id) ? marker_px + gap_px : 0
+    const beside = ids.includes(id) ? marker_px + gap_px : 0
     return inside ? [{ id, text, at: { x: foot.x + beside, y: foot.y + gap_px } }] : []
   })
   return { markers, labels }

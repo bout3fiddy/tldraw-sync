@@ -127,9 +127,14 @@ export class Sandbox {
     if (this.stopped) return
 
     if (this.waiting !== null) {
-      // Only the newest scene is worth keeping while the script starts.
-      this.waiting = this.waiting.filter((held) => held.kind !== 'event' || held.name !== 'scene')
-      this.waiting.push(event)
+      // Only the newest scene is worth keeping while the script starts. It keeps the place
+      // of the one it replaces: a tap told after a scene is still heard after it.
+      const scene = (held: SandboxEvent) => held.kind === 'event' && held.name === 'scene'
+      const at = scene(event) ? this.waiting.findIndex(scene) : -1
+
+      if (at < 0) this.waiting.push(event)
+      else this.waiting[at] = event
+
       return
     }
 

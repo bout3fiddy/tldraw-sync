@@ -79,10 +79,11 @@ const api = script_api
   .join('\n')
 const script_help = `Scripts. Any shape may carry a program: in adds or updates, set its
 meta.script to {"source": "<JavaScript>"}, up to ${source_max} bytes. Put it on a small
-labelled shape so it is seen. The person starts it on their own screen, with the marker
-under that shape or a tap on the shape itself (a finger, or the Mac's hand); a changed
-script must be started again. It runs with no network, storage or document, and speaks
-only through board:
+labelled shape so it is seen. The person starts it on their own screen with a tap on
+that shape (a finger, or the Mac's hand), and the script hears that tap after its first scene;
+where no such tap can be made, a marker under the shape starts it. Running, the marker stops
+it. A changed script must be started again. It runs with no network, storage or document,
+and speaks only through board:
 ${api}
 An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
 {ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits

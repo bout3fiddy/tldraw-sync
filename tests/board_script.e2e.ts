@@ -114,8 +114,12 @@ test('a script runs where it is started, cut off from the network, and edits und
     const cli = seed(board, counter(new URL(origin).port))
     const scene = cli.read()
     await board_menu(ipad, 'Fit drawing')
-    await expect(run(ipad)).toBeVisible()
-    await expect(run(stage)).toBeVisible()
+    await expect(painted(ipad, scene, 'Script')).toBeVisible()
+
+    // Where a tap on the shape starts it, a script not yet started has no marker.
+    await expect(run(ipad)).toHaveCount(0)
+    await expect(stop(ipad)).toHaveCount(0)
+    await expect(stop(stage)).toHaveCount(0)
 
     // Not started, it does nothing: a tap on the button changes no shape.
     await tap_shape(ipad, scene, 'Button')
@@ -123,11 +127,11 @@ test('a script runs where it is started, cut off from the network, and edits und
     expect(cli.read().hashes).toEqual(scene.hashes)
 
     // Started on the iPad only. It cannot reach even the board that serves it.
-    await run(ipad).tap()
+    await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
     await expect(label(ipad, 'Reached the network')).toHaveCount(0)
-    await expect(run(stage)).toBeVisible()
+    await expect(stop(stage)).toHaveCount(0)
 
     // A tap is answered: a label on this screen, and one edit of the shared drawing.
     await tap_shape(ipad, scene, 'Button')
@@ -153,23 +157,23 @@ test('a script runs where it is started, cut off from the network, and edits und
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
     await stop(ipad).tap()
-    await expect(run(ipad)).toBeVisible()
+    await expect(stop(ipad)).toHaveCount(0)
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
     await expect(painted(ipad, scene, 'Extra')).toBeVisible()
 
     // The shape that carries the script is its own start: a tap on it runs the script, and
     // a tap on any other shape still starts nothing.
     await tap_shape(ipad, scene, 'Button')
-    await expect(run(ipad)).toBeVisible()
+    await expect(stop(ipad)).toHaveCount(0)
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
     await stop(ipad).tap()
-    await expect(run(ipad)).toBeVisible()
+    await expect(stop(ipad)).toHaveCount(0)
 
     // The Mac's screen runs it too, and is refused the edit.
     const before = cli.read()
-    await run(stage).click()
+    await tap_shape(stage, scene, 'Script', false)
     await expect(stop(stage)).toBeVisible()
     await expect(label(stage, 'No network')).toBeVisible()
     await tap_shape(stage, scene, 'Button', false)
@@ -180,12 +184,15 @@ test('a script runs where it is started, cut off from the network, and edits und
 
 test('a changed script must be started again, and a broken or runaway one is contained', async ({
   browser,
+  browserName,
 }) => {
+  test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
   await board_linked(browser, async (board) => {
     const { ipad } = board
     const cli = seed(board, 'board.on("scene", () => {})')
+    const scene = cli.read()
     await board_menu(ipad, 'Fit drawing')
-    await run(ipad).tap()
+    await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
 
     // The agent rewrites it: what was started was the old script, so nothing runs.
@@ -197,8 +204,8 @@ test('a changed script must be started again, and a broken or runaway one is con
       expect(cli.edit(scene, { updates }).code).toBe('edit_written')
     }
     rewrite('throw new Error("boom")')
-    await expect(run(ipad)).toBeVisible()
-    await run(ipad).tap()
+    await expect(stop(ipad)).toHaveCount(0)
+    await tap_shape(ipad, scene, 'Script')
     await expect(ipad.getByRole('button', { name: 'Script failed: boom. Run again' })).toBeVisible()
 
     // A script that edits without pause is refused past its allowance, and says so.
@@ -214,7 +221,8 @@ board.on('scene', async (shapes) => {
   const own = await board.edit({ remove: [self.id] })
   board.label(target.id, 'Made ' + made + ', own ' + own.ok)
 })`)
-    await run(ipad).tap()
+    await expect(ipad.getByRole('button', { name: /^Script failed/ })).toHaveCount(0)
+    await tap_shape(ipad, scene, 'Script')
     await expect(label(ipad, /^Made 2\d, own false$/)).toBeVisible()
     expect(by_text(cli.read(), 'Script')).toBeDefined()
   })
@@ -248,6 +256,7 @@ board.on('scene', (now) => {
   if (named('Script')) board.label(named('Script').id, 'Ready')
 })
 board.on('tap', ({ id }) => {
+  if (id === named('Script')?.id) board.label(named('Target').id, 'First tap heard')
   if (id !== named('Button')?.id) return
   board.tone({ hz: 440, for: 0.2 })
   board.tone({ hz: 660, at: 20, for: 1 })
@@ -268,11 +277,13 @@ test('a script sounds tones where it was started, and is silenced when stopped',
     const seen = await tones_watch(ipad)
     const quiet = await tones_watch(stage)
     await board_menu(ipad, 'Fit drawing')
-    await expect(run(ipad)).toBeVisible()
+    await expect(painted(ipad, scene, 'Script')).toBeVisible()
 
-    // Started on the iPad: a tap sounds the tones in bounds there, and nothing on the Mac.
-    await run(ipad).tap()
+    // Started on the iPad by a tap on its shape, which the script hears once it has its
+    // scene. A tap then sounds the tones in bounds there, and nothing on the Mac.
+    await tap_shape(ipad, scene, 'Script')
     await expect(label(ipad, 'Ready')).toBeVisible()
+    await expect(label(ipad, 'First tap heard')).toBeVisible()
     await tap_shape(ipad, scene, 'Button')
     await expect(label(ipad, 'Asked')).toBeVisible()
     await expect.poll(async () => (await seen()).begun).toEqual([440, 660])
@@ -282,11 +293,11 @@ test('a script sounds tones where it was started, and is silenced when stopped',
     // Stopping it silences the tone still waiting. The short one has ended and been let go.
     await ipad.waitForTimeout(500)
     await stop(ipad).tap()
-    await expect(run(ipad)).toBeVisible()
+    await expect(stop(ipad)).toHaveCount(0)
     await expect.poll(async () => (await seen()).hushed).toBe(1)
 
     // Running again after a reload, it is heard from the first touch: no marker is pressed.
-    await run(ipad).tap()
+    await tap_shape(ipad, scene, 'Script')
     await ipad.reload()
     await expect(label(ipad, 'Ready')).toBeVisible()
     expect((await seen()).begun).toEqual([])
