@@ -200,6 +200,10 @@ export class BoardScripts {
     }
     const unlisten = editor.store.listen(changed, { scope: 'document' })
     const untap = taps((id) => {
+      // A shape that carries a script is its own start: the person's tap on it, while it is
+      // not running, starts it here as a press on its marker does. Running, it hears the tap.
+      if (!this.running.has(id) && this.found(editor).has(id)) return this.start(editor, id)
+
       for (const run of this.running.values()) {
         run.sandbox.tell({ kind: 'event', name: 'tap', detail: { id } })
       }

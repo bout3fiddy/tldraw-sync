@@ -1,7 +1,8 @@
 // A board's scripts on the canvas. A shape that carries a script has a marker at its lower
 // left corner: a press starts the script on this screen, another stops it, and a script that
-// failed says why. Words a running script puts beside shapes are shown under them. Nothing
-// here is placed, and the camera is not read, on a board with no script.
+// failed says why. A tap on the shape itself starts it too. Words a running script puts
+// beside shapes are shown under them. Nothing here is placed, and the camera is not read, on
+// a board with no script.
 
 import './scripts_layer.css'
 import { useEffect } from 'react'

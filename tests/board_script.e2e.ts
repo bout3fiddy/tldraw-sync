@@ -157,6 +157,16 @@ test('a script runs where it is started, cut off from the network, and edits und
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
     await expect(painted(ipad, scene, 'Extra')).toBeVisible()
 
+    // The shape that carries the script is its own start: a tap on it runs the script, and
+    // a tap on any other shape still starts nothing.
+    await tap_shape(ipad, scene, 'Button')
+    await expect(run(ipad)).toBeVisible()
+    await tap_shape(ipad, scene, 'Script')
+    await expect(stop(ipad)).toBeVisible()
+    await expect(label(ipad, 'No network')).toBeVisible()
+    await stop(ipad).tap()
+    await expect(run(ipad)).toBeVisible()
+
     // The Mac's screen runs it too, and is refused the edit.
     const before = cli.read()
     await run(stage).click()
