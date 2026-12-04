@@ -7,7 +7,7 @@ import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
-import { PlaceGo, PlaceRing, use_place_go } from './place_go'
+import { PlaceGo, PlaceWash, use_place_go } from './place_go'
 import { use_board_menu } from './board_menu'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
@@ -81,7 +81,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         {editor !== null && <TalkMarks take={take} />}
         <TalkStrip take={take} />
         <AgentMarksLayer store={marks} />
-        <PlaceRing />
+        <PlaceWash />
         <ScriptsLayer store={scripts} />
         <NativeViews choice={views} />
       </Surface>

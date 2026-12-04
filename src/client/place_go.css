@@ -1,29 +1,32 @@
-/* The ring around a place the view has just come to: evergreen, rounded, a little clear of
-   the place, and gone by itself. It lies over the canvas and lets every press through. */
+/* The wash on a place the view has just come to: moss, rounded, and gone by itself. It takes
+   no press. Under a whole thing it lies on the canvas's ground, behind every shape, a little
+   larger than the thing and soft at its edges. Along a line of a block it lies over the card
+   and only darkens what is light, so the words on it stay as they are. */
 
-.place-ring {
-  position: absolute;
-  inset: 0;
-  z-index: 330;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.place-ring__ring {
+.place-wash {
   position: absolute;
   top: 0;
   left: 0;
   box-sizing: border-box;
-  border-radius: 22px;
-  box-shadow:
-    0 0 0 2px var(--green),
-    0 0 0 7px color-mix(in srgb, var(--green) 22%, transparent);
-  animation: place-ring-fade 1800ms ease-out forwards;
+  background: var(--moss);
+  pointer-events: none;
+  animation: place-wash-fade 2000ms ease-out forwards;
 }
 
-@keyframes place-ring-fade {
+.place-wash[data-kind='whole'] {
+  border-radius: 34px;
+  box-shadow: 0 0 22px 10px var(--moss);
+}
+
+.place-wash[data-kind='line'] {
+  z-index: 330;
+  border-radius: 8px;
+  mix-blend-mode: multiply;
+}
+
+@keyframes place-wash-fade {
   0%,
-  45% {
+  55% {
     opacity: 1;
   }
 

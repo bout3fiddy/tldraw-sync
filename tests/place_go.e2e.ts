@@ -1,5 +1,5 @@
 // A comment an agent pins is a place. Pressed in the chat, it brings that screen's view to
-// its shapes and rings them once: a block of text scrolled to the line it names, a block far
+// its shapes and washes them once: a block of text scrolled to the line it names, a block far
 // off brought into view. Each screen goes by itself and nothing is written to the board. On
 // a narrow screen the chat gives way to the canvas; on the Mac the frame stops following.
 
@@ -73,7 +73,9 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
       })
       expect((await seen(page, far.shape)).part).toBe(0)
       await place(page, 'The few lines').click()
-      await expect(page.locator('.place-ring__ring')).toHaveCount(1)
+      // A whole thing is washed from behind: the wash is under the shapes, never over them.
+      const whole = page.locator(".tl-background__wrapper > .place-wash[data-kind='whole']")
+      await expect(whole).toHaveCount(1)
       await expect.poll(async () => (await seen(page, far.shape)).part).toBeGreaterThan(0.99)
 
       // A line of a windowed block: the view comes to the block, scrolled to that line with
@@ -81,6 +83,18 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
       await place(page, 'Line 120 of the long file').click()
       await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts · 118–141 of 200')
       await expect.poll(async () => (await seen(page, block.shape)).part).toBeGreaterThan(0.99)
+
+      // The wash lies along that one line: the third row of the window, inside the card.
+      const band = page.locator(".place-wash[data-kind='line']")
+      await expect(band).toHaveCount(1)
+      await expect(whole).toHaveCount(0)
+      const band_box = (await band.boundingBox())!
+      const window_box = (await windowed(page).boundingBox())!
+      const row = (band_box.y - window_box.y) / band_box.height
+      expect(row).toBeGreaterThan(1.5)
+      expect(row).toBeLessThan(3.5)
+      expect(band_box.x).toBeGreaterThan(window_box.x)
+      expect(band_box.x + band_box.width).toBeLessThan(window_box.x + window_box.width)
 
       // The agent's marker for the comment stands clear of the block's card.
       const marker = (await page.getByRole('button', { name: /^Agent comment 1: / }).boundingBox())!
@@ -90,8 +104,8 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
       await page.screenshot({ path: test.info().outputPath(shot) })
       expect((await seen(page, far.shape)).part).toBe(0)
 
-      // The ring fades by itself, and the chat stayed open beside the canvas.
-      await expect(page.locator('.place-ring__ring')).toHaveCount(0)
+      // The wash fades by itself, and the chat stayed open beside the canvas.
+      await expect(page.locator('.place-wash')).toHaveCount(0)
       await expect(chat_button(page)).toHaveAttribute('aria-expanded', 'true')
 
       // A place whose shapes are gone says so and moves nothing.

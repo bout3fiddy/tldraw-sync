@@ -6,7 +6,7 @@ import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
-import { PlaceGo, PlaceRing, use_place_go } from './place_go'
+import { PlaceGo, PlaceWash, use_place_go } from './place_go'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
@@ -80,7 +80,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
       >
         <NativeViews choice={views} />
         <AgentMarksLayer store={marks} />
-        <PlaceRing />
+        <PlaceWash />
         <ScriptsLayer store={scripts} />
       </Surface>
       {preview && <StagePreview url={preview} />}

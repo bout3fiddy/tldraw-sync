@@ -1,17 +1,19 @@
 // A place on the canvas that words in the chat are about, and going there. A comment pinned
 // to shapes names its place (`shared/shape_comments.ts`): the shapes, and for a block of text
 // perhaps a line of its file. Pressing the comment in the chat brings this screen's view to
-// that place and rings it once. Nothing is written to the board: where a screen looks, and
-// how far a block's window is scrolled, are that screen's own.
+// that place and lays a wash of moss there that fades: under a whole thing, soft at its edges,
+// or along the one line. Nothing is written to the board: where a screen looks, and how far a
+// block's window is scrolled, are that screen's own.
 
 import './place_go.css'
 import { createContext, useCallback, useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { atom, Box, useEditor, useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import { block_read } from '../shared/board_block'
 import { block_rows_default } from '../shared/block_window'
 import { block_card_box } from './block_reach'
-import { block_scroll_to, block_window_of } from './block_scroll'
+import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
 import { camera_fit } from './surface_fit'
 
 export type Place = { readonly ids: readonly string[]; readonly line?: number }
@@ -22,11 +24,16 @@ export const PlaceGo = createContext<Go | null>(null)
 
 // Lines kept in sight above the one a place names, so it is read in its setting.
 const lines_before = 2
-const ring_pad_px = 8
+// The band along a line stops short of the card's sides; the patch under a whole thing is a
+// little larger than it. Both are the screen's pixels: a wash is as soft at any zoom.
+const band_inset_px = 8
+const patch_pad_px = 14
 
-type Ring = { readonly box: Box; readonly n: number }
-const ring = atom<Ring | null>('place ring', null)
-let rings_count = 0
+// Where the view goes, and where the wash lies: along a line, or under the whole place.
+type Found = { readonly view: Box; readonly band: Box | null }
+type Wash = { readonly box: Box; readonly line: boolean; readonly n: number }
+const wash = atom<Wash | null>('place wash', null)
+let washes_count = 0
 
 function shapes_shown(editor: Editor, ids: readonly string[]): TLShape[] {
   return ids.flatMap((id) => {
@@ -36,8 +43,9 @@ function shapes_shown(editor: Editor, ids: readonly string[]): TLShape[] {
 }
 
 // Where a line of a block is on the page. A block seen through a window is scrolled to the
-// line, and its card is the place; a block shown whole gives the lines around the one named.
-function line_box(editor: Editor, shape: TLShape, line: number): Box | null {
+// line, and its card is what the view comes to; a block shown whole gives the lines around
+// the one named. Either way the band is the line itself, from side to side of the card.
+function line_find(editor: Editor, shape: TLShape, line: number): Found | null {
   const block = block_read(shape.meta)
   const card = block_card_box(editor, shape)
   const text = editor.getShapePageBounds(shape)
@@ -53,24 +61,29 @@ function line_box(editor: Editor, shape: TLShape, line: number): Box | null {
 
   if (shown !== null) {
     block_scroll_to(shape.id, from * shown.line_px, shown)
-    return card
+    const line_h = text.h / shown.rows
+    const row = index - block_top_px(shape.id, shown) / shown.line_px
+    assert(row > -1 && row < shown.rows, 'a window shows the line a place names')
+    return { view: card, band: new Box(card.x, text.y + row * line_h, card.w, line_h) }
   }
 
   const line_h = text.h / count
   const rows = Math.min(count - from, block_rows_default)
   assert(rows >= 1 && line_h >= 0, 'a block shows the line a place names')
-  return new Box(card.x, text.y + from * line_h, card.w, rows * line_h)
+  return {
+    view: new Box(card.x, text.y + from * line_h, card.w, rows * line_h),
+    band: new Box(card.x, text.y + index * line_h, card.w, line_h),
+  }
 }
 
-// The page's box of a place, or null when this screen shows none of it.
-export function place_box(editor: Editor, place: Place): Box | null {
+function place_find(editor: Editor, place: Place): Found | null {
   assert(place.ids.length > 0, 'a place names a shape')
   const shapes = shapes_shown(editor, place.ids)
 
   if (shapes.length === 0) return null
 
   if (place.line !== undefined && shapes.length === 1) {
-    const at_line = line_box(editor, shapes[0]!, place.line)
+    const at_line = line_find(editor, shapes[0]!, place.line)
 
     if (at_line !== null) return at_line
   }
@@ -79,19 +92,24 @@ export function place_box(editor: Editor, place: Place): Box | null {
     const box = block_card_box(editor, shape) ?? editor.getShapePageBounds(shape)
     return box === undefined ? [] : [box]
   })
-  return boxes.length === 0 ? null : Box.Common(boxes)
+  return boxes.length === 0 ? null : { view: Box.Common(boxes), band: null }
 }
 
-// Brings the view to a place and rings it. Says whether there was anything to go to.
+// The page's box of a place, or null when this screen shows none of it.
+export function place_box(editor: Editor, place: Place): Box | null {
+  return place_find(editor, place)?.view ?? null
+}
+
+// Brings the view to a place and washes it. Says whether there was anything to go to.
 export function place_go(editor: Editor, place: Place): boolean {
-  const box = place_box(editor, place)
+  const found = place_find(editor, place)
 
-  if (box === null) return false
+  if (found === null) return false
 
-  assert(box.w >= 0 && box.h >= 0, 'a place has a size')
-  camera_fit(editor, box)
-  rings_count += 1
-  ring.set({ box, n: rings_count })
+  assert(found.view.w >= 0 && found.view.h >= 0, 'a place has a size')
+  camera_fit(editor, found.view)
+  washes_count += 1
+  wash.set({ box: found.band ?? found.view, line: found.band !== null, n: washes_count })
   return true
 }
 
@@ -133,37 +151,47 @@ export function use_place_go(
   )
 }
 
-// The ring around the place just gone to. It fades by itself and takes no press.
-export function PlaceRing() {
+// The wash on the place just gone to. It fades by itself and takes no press. Along a line it
+// lies over the card and darkens only what is light, as a highlighter does; under a whole
+// thing it lies on the canvas's own ground, behind the squares and every shape.
+export function PlaceWash() {
   const editor = useEditor()
   const shown = useValue(
-    'place ring',
+    'place wash',
     () => {
-      const now = ring.get()
+      const now = wash.get()
 
       if (now === null) return null
 
+      const pad = now.line ? -band_inset_px : patch_pad_px
       const from = editor.pageToViewport({ x: now.box.minX, y: now.box.minY })
       const to = editor.pageToViewport({ x: now.box.maxX, y: now.box.maxY })
-      return { n: now.n, x: from.x, y: from.y, w: to.x - from.x, h: to.y - from.y }
+      const w = Math.max(0, to.x - from.x + 2 * pad)
+      const h = to.y - from.y + (now.line ? 0 : 2 * pad)
+      return { n: now.n, line: now.line, x: from.x - pad, y: from.y - (now.line ? 0 : pad), w, h }
     },
     [editor],
   )
 
   if (shown === null) return null
 
-  return (
-    <div className="place-ring">
-      <div
-        key={shown.n}
-        className="place-ring__ring"
-        style={{
-          transform: `translate(${shown.x - ring_pad_px}px, ${shown.y - ring_pad_px}px)`,
-          width: shown.w + 2 * ring_pad_px,
-          height: shown.h + 2 * ring_pad_px,
-        }}
-        onAnimationEnd={() => ring.get()?.n === shown.n && ring.set(null)}
-      />
-    </div>
+  const laid = (
+    <div
+      key={shown.n}
+      className="place-wash"
+      data-kind={shown.line ? 'line' : 'whole'}
+      style={{
+        transform: `translate(${shown.x}px, ${shown.y}px)`,
+        width: shown.w,
+        height: shown.h,
+      }}
+      onAnimationEnd={() => wash.get()?.n === shown.n && wash.set(null)}
+    />
   )
+
+  if (shown.line) return laid
+
+  const ground = editor.getContainer().querySelector('.tl-background__wrapper')
+  assert(ground !== null, 'the canvas has a ground behind its shapes')
+  return createPortal(laid, ground)
 }
