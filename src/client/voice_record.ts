@@ -88,6 +88,21 @@ function meter(stream: MediaStream, live: () => boolean) {
   return { levels, stop }
 }
 
+// An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
+// makes this page say (`script_tones.ts`). While recording the page says it does both, so a
+// tone cannot take the microphone away; afterwards it says nothing, and the next tone speaks
+// for itself. Returns the way back.
+function session_record(): () => void {
+  const session = (navigator as { audioSession?: { type: string } }).audioSession
+
+  if (session === undefined) return () => undefined
+
+  session.type = 'play-and-record'
+  return () => {
+    session.type = 'auto'
+  }
+}
+
 async function microphone(): Promise<MediaStream> {
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -96,7 +111,24 @@ async function microphone(): Promise<MediaStream> {
 
     if (name === 'NotFoundError') throw new VoiceError('No microphone found on this device.')
 
-    throw new VoiceError('Allow the microphone for this page, then record again.')
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      throw new VoiceError('Allow the microphone for this page, then record again.')
+    }
+
+    // Allowed, and still not given: something else holds it, or the device refused.
+    throw new VoiceError('The microphone did not start. Close what else uses it and try again.')
+  }
+}
+
+// The microphone, with the way back to what the page said of its sound before.
+async function microphone_held() {
+  const session_back = session_record()
+
+  try {
+    return { stream: await microphone(), session_back }
+  } catch (error) {
+    session_back()
+    throw error
   }
 }
 
@@ -146,7 +178,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
   if (format === undefined) throw new VoiceError('This browser cannot record.')
 
-  const stream = await microphone()
+  const { stream, session_back } = await microphone_held()
   const options = { mimeType: format, audioBitsPerSecond: voice_bits_per_second }
   const recorder = new MediaRecorder(stream, options)
   const parts: Blob[] = []
@@ -160,6 +192,8 @@ export async function voice_record(session: string, full: () => void): Promise<R
     heard.stop()
 
     for (const track of stream.getTracks()) track.stop()
+
+    session_back()
   }
   const limit = window.setInterval(() => {
     if (said_ms() >= voice_seconds_max * 1000) full()

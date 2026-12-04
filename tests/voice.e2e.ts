@@ -142,13 +142,22 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
       'voice_unavailable',
     )
 
-    // Said and sent in one touch: the strip's own Send stops the recording and sends it.
+    // Said and sent in one touch: the strip's own Send stops the recording and sends it. A
+    // script's tone has made the page say it only plays sound, which on an iPad withholds the
+    // microphone: while recording the page says it does both, and afterwards nothing.
+    type Said = { audioSession: { type: string } }
+    const said = () => ipad.evaluate(() => (navigator as unknown as Said).audioSession.type)
+    await ipad.evaluate(() => {
+      Object.defineProperty(navigator, 'audioSession', { value: { type: 'playback' } })
+    })
     await record.click()
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
+    expect(await said()).toBe('play-and-record')
     await ipad.waitForTimeout(1200)
     await ipad.screenshot({ path: test.info().outputPath('recording-send.png') })
     await ipad.getByRole('button', { name: 'Send recording' }).click()
     await expect(mine(ipad, /Voice 0:0[1-9]/)).toHaveCount(2)
+    expect(await said()).toBe('auto')
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
     const quick = await read_event(root, file)
