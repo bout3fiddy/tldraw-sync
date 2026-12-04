@@ -128,12 +128,12 @@ function use_talk_take(
 ): TalkTake {
   const take = useMemo(() => new TalkTake(session), [session])
   const trouble = useValue('talk trouble', () => take.trouble.get(), [take])
-  const held = useValue('talk held', () => take.held.get()?.id ?? null, [take])
+  const held = useValue('talk held', () => take.held.get().length > 0, [take])
   useEffect(() => () => take.dispose(), [take])
 
   // A stopped take is a draft in the chat: the chat opens on it, to be sent or thrown away.
   useEffect(() => {
-    if (held !== null) chat_open_set(true)
+    if (held) chat_open_set(true)
   }, [held, chat_open_set])
   useEffect(() => {
     if (trouble !== '') notice_show(trouble)

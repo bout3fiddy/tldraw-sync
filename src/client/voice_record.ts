@@ -133,6 +133,60 @@ export async function microphone_held() {
   }
 }
 
+type Held = Awaited<ReturnType<typeof microphone_held>>
+
+// A press is felt before it is a click. The microphone is asked for as the finger or the
+// Pencil comes down on a button that records, so it is open, or nearly, by the time the
+// press is a press. One is primed at a time; the recording that starts takes it over, and
+// one that no recording takes is closed: when the press is cancelled or leaves its button,
+// or after a moment with no start. Nothing is kept open between recordings.
+const primed_ms_max = 4000
+let primed: { opening: Promise<Held>; timer: number } | null = null
+
+const held_release = ({ stream, session_back }: Held) => {
+  for (const track of stream.getTracks()) track.stop()
+
+  session_back()
+}
+
+export function microphone_prime(): void {
+  if (primed !== null || voice_ability() !== 'ready') return
+
+  const opening = microphone_held()
+  primed = { opening, timer: window.setTimeout(microphone_unprime, primed_ms_max) }
+
+  // A microphone refused here is said by the start that asks for it, or by nobody.
+  opening.catch(() => undefined)
+}
+
+export function microphone_unprime(): void {
+  const let_go = primed
+
+  if (let_go === null) return
+
+  primed = null
+  window.clearTimeout(let_go.timer)
+  void let_go.opening.then(held_release, () => undefined)
+}
+
+// The microphone for a recording that is starting: the one its press primed, or a new one.
+export function microphone_taken(): Promise<Held> {
+  const taken = primed
+
+  if (taken === null) return microphone_held()
+
+  primed = null
+  window.clearTimeout(taken.timer)
+  return taken.opening
+}
+
+// On a button whose press starts a recording.
+export const prime_events = {
+  onPointerDown: microphone_prime,
+  onPointerLeave: microphone_unprime,
+  onPointerCancel: microphone_unprime,
+} as const
+
 // What was recorded, as the draft a message carries, or why it cannot be one.
 async function voice_draft(session: string, parts: Blob[], seconds: number, levels: number[]) {
   const data = new Uint8Array(await new Blob(parts).arrayBuffer())
@@ -177,9 +231,12 @@ function spoken_clock() {
 export async function voice_record(session: string, full: () => void): Promise<Recording> {
   const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
 
-  if (format === undefined) throw new VoiceError('This browser cannot record.')
+  if (format === undefined) {
+    microphone_unprime()
+    throw new VoiceError('This browser cannot record.')
+  }
 
-  const { stream, session_back } = await microphone_held()
+  const { stream, session_back } = await microphone_taken()
   const options = { mimeType: format, audioBitsPerSecond: voice_bits_per_second }
   const recorder = new MediaRecorder(stream, options)
   const parts: Blob[] = []

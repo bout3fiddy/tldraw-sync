@@ -16,6 +16,14 @@ import {
   read_event,
   send_button,
 } from './whiteboard_board'
+import {
+  microphone_fake,
+  microphone_slow,
+  microphone_state,
+  microphone_wake,
+  press_to_shown,
+  say,
+} from './microphone_fake'
 import { screen_quarters } from './picture_file'
 
 test.use({ trace: 'off', permissions: ['microphone'] })
@@ -204,5 +212,51 @@ test('where the page may not use the microphone, the button says what would let 
     await ipad.getByRole('button', { name: 'Record a voice message' }).click()
     await expect(ipad.locator('.chat__caption')).toHaveText(/^Voice needs a secure link/)
     await expect(ipad.getByRole('button', { name: 'Pause recording' })).toHaveCount(0)
+  })
+})
+
+test('the recording row opens with the press, before a slow microphone has', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await chat_open(ipad)
+    await microphone_fake(ipad)
+    await microphone_slow(ipad, 1500)
+    const record = ipad.getByRole('button', { name: 'Record a voice message' })
+    const row = ipad.getByRole('group', { name: 'Recording' })
+    const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+
+    // The row is there with the press: nothing moves and no time runs while it opens.
+    const shown_ms = await press_to_shown(ipad, '.chat__take', () => record.click())
+    console.log(`recording row ${Math.round(shown_ms)} ms after the press`)
+    expect(shown_ms).toBeLessThan(100)
+    await microphone_wake(ipad)
+    await say(ipad, true)
+    await expect(row.getByRole('timer', { name: 'Starting to record' })).toHaveText('0:00')
+    await expect(loud).toHaveCount(0)
+    expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
+
+    // Thrown away while it opens: the microphone that then arrives is closed.
+    await row.getByRole('button', { name: 'Discard recording' }).click()
+    await expect(row).toHaveCount(0)
+    await ipad.waitForTimeout(1800)
+    expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
+    await expect(ipad.getByRole('button', { name: 'Pause recording' })).toHaveCount(0)
+
+    // A press that leaves the button before it is a press opens nothing that stays open.
+    await record.hover()
+    await ipad.mouse.down()
+    await ipad.mouse.move(40, 40)
+    await ipad.mouse.up()
+    await ipad.waitForTimeout(1800)
+    expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 2 })
+    await expect(row).toHaveCount(0)
+
+    // Pressed again, it opens and records: one microphone, taken from the press.
+    await record.click()
+    await expect(row.getByRole('timer', { name: 'Starting to record' })).toBeVisible()
+    await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+    await expect.poll(() => loud.count()).toBeGreaterThan(8)
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 3 })
+    await row.getByRole('button', { name: 'Discard recording' }).click()
+    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
   })
 })

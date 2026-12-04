@@ -13,6 +13,7 @@ import type { ChatProps } from './chat_pane'
 import { icon_close_small, icon_microphone, icon_pause } from './icons'
 import {
   levels_per_second,
+  prime_events,
   voice_ability,
   voice_record,
   VoiceError,
@@ -26,72 +27,100 @@ const insecure_text = 'Voice needs a secure link. Open this board over https, or
 
 type Phase = 'idle' | 'starting' | 'recording' | 'paused'
 
-export function use_voice({ composer, composer_props }: ChatProps) {
-  const ability = useMemo(voice_ability, [])
+// One recording at a time, from the press that starts it to the end that keeps it or
+// throws it away. The row opens with the press: its clock runs and its bars move once the
+// microphone has opened and sound is being recorded.
+function use_recorder({ composer, composer_props }: ChatProps) {
   const [phase, phase_set] = useState<Phase>('idle')
   const [seconds, seconds_set] = useState(0)
   const [trouble, trouble_set] = useState('')
   const recording = useRef<Recording | null>(null)
   const finish = useRef<(send?: boolean) => void>(() => undefined)
-  const attached = composer.voice ?? composer.pending?.voice
-  const blocked =
-    !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
+
+  // Counts the starts and the endings: a microphone that opens after its recording was
+  // ended or thrown away finds the count moved on, and is closed.
+  const turn = useRef(0)
+  const ended = () => {
+    const held = recording.current
+    recording.current = null
+    turn.current += 1
+    phase_set('idle')
+    return held
+  }
 
   // The recording is ended and becomes the composer's: sent at once when that was asked.
   finish.current = (send = false) => {
-    const held = recording.current
-    recording.current = null
-    phase_set('idle')
+    const held = ended()
 
     if (held !== null) recording_keep(held, composer, send, trouble_set)
+    // Sent before the microphone had opened: the words go, with nothing recorded.
+    else if (send) composer.send()
   }
   const start = async () => {
+    const mine = (turn.current += 1)
+    seconds_set(0)
     phase_set('starting')
     trouble_set('')
 
     try {
-      recording.current = await voice_record(composer_props.session, () => finish.current())
-      seconds_set(0)
+      const begun = await voice_record(composer_props.session, () => finish.current())
+
+      if (turn.current !== mine) return begun.cancel()
+
+      recording.current = begun
       phase_set('recording')
     } catch (error) {
       if (error instanceof AssertionError || !(error instanceof VoiceError)) throw error
+
+      if (turn.current !== mine) return
 
       phase_set('idle')
       trouble_set(error.message)
     }
   }
-  const press = () => {
-    if (ability === 'insecure') return trouble_set(insecure_text)
+  const discard = () => ended()?.cancel()
 
-    if (phase === 'idle' && !attached) void start()
+  use_elapsed(phase !== 'idle', () => seconds_set(recording.current?.seconds() ?? 0))
+  useEffect(() => discard, [])
+  const state = { phase, phase_set, seconds, trouble, trouble_set, recording }
+  return { ...state, start, discard, finish: (send: boolean) => finish.current(send) }
+}
+
+export function use_voice(props: ChatProps) {
+  const { composer, composer_props } = props
+  const ability = useMemo(voice_ability, [])
+  const recorder = use_recorder(props)
+  const { phase, recording } = recorder
+  const attached = composer.voice ?? composer.pending?.voice
+  const blocked =
+    !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
+  const press = () => {
+    if (ability === 'insecure') return recorder.trouble_set(insecure_text)
+
+    if (phase === 'idle' && !attached) void recorder.start()
 
     if (phase !== 'recording' && phase !== 'paused') return
 
     // The same press holds the recording where it is, and goes on with it.
     recording.current?.[phase === 'recording' ? 'pause' : 'resume']()
-    phase_set(phase === 'recording' ? 'paused' : 'recording')
+    recorder.phase_set(phase === 'recording' ? 'paused' : 'recording')
   }
-  const discard = () => {
-    recording.current?.cancel()
-    recording.current = null
-    phase_set('idle')
-  }
-  const open = phase === 'recording' || phase === 'paused'
 
-  use_elapsed(open, () => seconds_set(recording.current?.seconds() ?? 0))
-  useEffect(() => () => recording.current?.cancel(), [])
-
-  const controls = { ability, phase, open, press, discard, send: () => finish.current(true) }
+  // The microphone is asked for as a press that will start a recording comes down.
+  const primes = ability === 'ready' && phase === 'idle' && !attached && !blocked
+  const controls = { ability, phase, open: phase !== 'idle', press, discard: recorder.discard }
   return {
     ...controls,
+    send: () => recorder.finish(true),
+    primed: primes ? prime_events : {},
     blocked,
     held: attached,
     sending: composer.busy || !!composer.pending,
     remove: () => composer.voice_set(undefined),
-    said: voice_length(seconds),
+    said: phase === 'starting' ? '0:00' : voice_length(recorder.seconds),
     levels: () => recording.current?.levels ?? no_levels,
     pauses: () => recording.current?.pauses ?? no_levels,
-    caption: trouble || null,
+    caption: recorder.trouble || null,
   }
 }
 
@@ -146,6 +175,7 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       data-open={voice.open}
       disabled={voice.blocked || voice.phase === 'starting'}
       onClick={voice.press}
+      {...voice.primed}
     >
       {voice.phase === 'recording' ? icon_pause : icon_microphone}
     </button>
@@ -190,7 +220,12 @@ function LiveWave({ voice }: { voice: Voice }) {
     bar(0, -1 - index),
   )
   return (
-    <span className="chat__wave" data-live="true" data-paused={!live} aria-hidden="true">
+    <span
+      className="chat__wave"
+      data-live="true"
+      data-paused={voice.phase === 'paused'}
+      aria-hidden="true"
+    >
       {waiting}
       {levels.slice(first).flatMap((level, index) => {
         const at = first + index
@@ -230,7 +265,9 @@ export function VoiceTake({ voice }: { voice: Voice }) {
 
 function VoiceLive({ voice }: { voice: Voice }) {
   const paused = voice.phase === 'paused'
-  const name = paused ? `Recording paused at ${voice.said}` : `Recording ${voice.said}`
+  const starting = voice.phase === 'starting'
+  const said = paused ? `Recording paused at ${voice.said}` : `Recording ${voice.said}`
+  const name = starting ? 'Starting to record' : said
   return (
     <div className="chat__take" role="group" aria-label="Recording" data-paused={paused}>
       <LiveWave voice={voice} />

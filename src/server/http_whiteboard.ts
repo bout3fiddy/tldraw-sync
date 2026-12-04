@@ -51,7 +51,7 @@ import { picture_put_route } from './http_picture'
 import {
   take_host_actions,
   take_host_route,
-  take_of,
+  takes_handed,
   take_page_actions,
   take_page_route,
 } from './http_takes'
@@ -389,12 +389,6 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   return native_revert_route(request, registry, session, current)
 }
 
-// A request that is a take carries its phrases: what was said, and the shapes drawn with it.
-const take_handed = (board: Board, text: string | undefined) => {
-  const take = take_of(board, text)
-  return take === null ? {} : { take }
-}
-
 // The requests still waiting, as a host is handed them.
 function poll_route(url: URL, board: Board, owner: string, member?: BoardMember) {
   if (url.searchParams.get('protocol') !== String(whiteboard_protocol)) return upgrade()
@@ -403,7 +397,7 @@ function poll_route(url: URL, board: Board, owner: string, member?: BoardMember)
   const events = board.events.poll(member).map((event) => ({
     ...event_public(event),
     ...(event.selection && { selected_shapes: event.selected_shapes }),
-    ...take_handed(board, event.text),
+    ...takes_handed(board, event.text),
     text: delivery_text(event),
   }))
   const sketch_hash = board.document_state().hash

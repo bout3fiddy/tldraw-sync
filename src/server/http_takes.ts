@@ -6,7 +6,7 @@
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import { record_plain } from '../shared/ink_points'
-import { piece_base64_max, take_named, type TakeView } from '../shared/take'
+import { piece_base64_max, takes_held_max, takes_named, type TakeView } from '../shared/take'
 import type { Board } from './board'
 import type { TakeRead } from './board_takes'
 import { body_discard, body_read, json_error } from './http_body'
@@ -183,12 +183,26 @@ function take_read(board: Board, id: string) {
   return { ...read, shapes }
 }
 
-// The take a request's words name, for the host it is handed to: null for any other words,
-// and for a take the board no longer keeps.
-export function take_of(board: Board, text: string | undefined): TakeRead | null {
-  const id = take_named(text)
-  const read = id === null ? null : board.takes.read(id)
-  assert(read === null || read.id === id, 'the take handed over is the one named')
-  assert(read === null || read.phrases.length >= 0, 'a take lists its phrases')
+// The takes a request's words name, for the host it is handed to, in the order named: none
+// for any other words, and without any the board no longer keeps.
+export function takes_of(board: Board, text: string | undefined): TakeRead[] {
+  const ids = takes_named(text)
+  const read = ids.flatMap((id) => board.takes.read(id) ?? [])
+  assert(read.length <= ids.length, 'only the takes named are handed over')
+  assert(read.every((take) => ids.includes(take.id)), 'a take handed over is one named')
   return read
+}
+
+// A request that sends takes carries their phrases: what was said, and the shapes drawn with
+// it. `take` is the first, as it has always been; `takes` is all of them, in order, and is
+// there only when the request names more than one.
+export function takes_handed(board: Board, text: string | undefined) {
+  const takes = takes_of(board, text)
+  const named = takes_named(text).length
+  assert(takes.length <= named, 'a request hands over no more takes than it names')
+  assert(named <= takes_held_max, 'a request names a bounded few takes')
+
+  if (takes.length === 0) return {}
+
+  return named > 1 ? { take: takes[0], takes } : { take: takes[0] }
 }

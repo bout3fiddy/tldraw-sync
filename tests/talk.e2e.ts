@@ -4,13 +4,21 @@
 // speech model. Where ffmpeg is installed the stand-in also decodes every file, so a phrase
 // heard before it is whole is proven to be a recording a transcriber can read.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { canvas_editor } from './canvas_editor'
+import {
+  microphone_fake,
+  microphone_slow,
+  microphone_state,
+  microphone_wake,
+  press_to_shown,
+  say,
+} from './microphone_fake'
 import { answers, board_linked, field, mine, send_button, stroke, surface } from './whiteboard_board'
 
 test.use({ trace: 'off', permissions: ['microphone'] })
@@ -26,33 +34,6 @@ else
 fi
 echo "phrase $n $heard in $(wc -c < "$1" | tr -d ' ') bytes"
 `
-
-type Voice = { say: (on: boolean) => void; wake: () => Promise<void> }
-
-// A tone the test turns on and off, in place of the microphone.
-async function microphone_fake(page: Page) {
-  await page.evaluate(() => {
-    const context = new AudioContext()
-    const out = context.createMediaStreamDestination()
-    const gain = context.createGain()
-    const tone = context.createOscillator()
-    gain.gain.value = 0
-    tone.frequency.value = 220
-    tone.connect(gain).connect(out)
-    tone.start()
-    navigator.mediaDevices.getUserMedia = async () => out.stream.clone()
-    const voice: Voice = {
-      say: (on) => {
-        gain.gain.value = on ? 0.5 : 0
-      },
-      wake: () => context.resume(),
-    }
-    Object.assign(window, { voice })
-  })
-}
-
-const say = (page: Page, on: boolean) =>
-  page.evaluate((loud) => (window as unknown as { voice: Voice }).voice.say(loud), on)
 
 async function shape_ids(page: Page): Promise<string[]> {
   const editor = await canvas_editor(page)
@@ -93,7 +74,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       // The listener has dialled the board and is asking for something to hear.
       await ipad.waitForTimeout(3000)
       await start.click()
-      await ipad.evaluate(() => (window as unknown as { voice: Voice }).voice.wake())
+      await microphone_wake(ipad)
       await expect(rail.getByRole('timer', { name: /^Talking 0:0\d$/ })).toBeVisible()
       await expect(strip).toHaveCount(0)
 
@@ -167,7 +148,8 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
 
       // Stopped, the take is one draft in the chat: each phrase beside its own strokes.
       await rail.getByRole('button', { name: 'Stop talking' }).click()
-      await expect(start).toBeDisabled()
+      await expect(start).toBeEnabled()
+      expect((await microphone_state(ipad)).live).toBe(0)
       await expect(strip).toHaveCount(0)
       const draft = ipad.locator('.talk-draft').getByRole('group', {
         name: 'Talked while sketching',
@@ -221,6 +203,121 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       expect(cli('whiteboard-ack', ...bound, ...done).code).toBe('acknowledged')
       await expect(answers(ipad, 'Yes, that order.')).toBeVisible()
       await expect(surface(ipad)).toBeVisible()
+    } finally {
+      await heard.stop()
+    }
+  })
+})
+
+// One short take: pressed, a stroke drawn, something said, stopped. Gives the stroke's id.
+async function take_quick(ipad: Page, rail: Locator, from: { x: number; y: number }) {
+  const before = await shape_ids(ipad)
+  await rail.getByRole('button', { name: 'Talk while sketching' }).click()
+  await expect(rail.getByRole('timer', { name: /^Talking/ })).toBeVisible()
+  await say(ipad, true)
+  await stroke(ipad, from, { x: 30, y: 12 })
+  await ipad.waitForTimeout(700)
+  await rail.getByRole('button', { name: 'Stop talking' }).click()
+  await say(ipad, false)
+  const made = (await shape_ids(ipad)).filter((id) => !before.includes(id))
+  expect(made).toHaveLength(1)
+  return made[0]!
+}
+
+test('a press shows at once, and several takes held are sent as one message', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad }) => {
+    const heard = listener(root, file)
+
+    try {
+      await microphone_fake(ipad)
+      await microphone_slow(ipad, 1500)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      const start = rail.getByRole('button', { name: 'Talk while sketching' })
+      const stop = rail.getByRole('button', { name: 'Stop talking' })
+      const cards = ipad.locator('.talk-draft').getByRole('group')
+      await ipad.waitForTimeout(3000)
+
+      // The cell is grown with the press, while the microphone is still opening: the time
+      // stands at nothing, there is nothing to pause, and Stop is there.
+      const grown_ms = await press_to_shown(ipad, '.strip__talk', () => start.click())
+      console.log(`rail cell grown ${Math.round(grown_ms)} ms after the press`)
+      expect(grown_ms).toBeLessThan(100)
+      await microphone_wake(ipad)
+      await expect(rail.getByRole('timer', { name: 'Starting' })).toHaveText('0:00')
+      await expect(rail.getByRole('button', { name: 'Pause talking' })).toBeDisabled()
+      await ipad.screenshot({ path: test.info().outputPath('starting.png') })
+      expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
+
+      // Stopped while it opens: the cell folds, and the microphone that arrives is closed.
+      await stop.click()
+      await expect(start).toBeEnabled()
+      await ipad.waitForTimeout(1800)
+      expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
+      await expect(cards).toHaveCount(0)
+
+      // A stroke drawn while the microphone opens belongs to the first phrase.
+      const before = await shape_ids(ipad)
+      await start.click()
+      await expect(rail.getByRole('timer', { name: 'Starting' })).toBeVisible()
+      await stroke(ipad, { x: 150, y: 200 }, { x: 40, y: 20 })
+      const [early] = (await shape_ids(ipad)).filter((id) => !before.includes(id))
+      await expect(rail.getByRole('timer', { name: 'Starting' })).toBeVisible()
+      await expect(ipad.locator('.talk-marks__n[data-now="true"]')).toHaveText('1')
+      await expect(rail.getByRole('timer', { name: /^Talking 0:0\d$/ })).toBeVisible()
+      expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
+      await say(ipad, true)
+      await expect(ipad.getByRole('log').locator('.talk-strip__row')).toContainText('phrase 1')
+      await stop.click()
+      await say(ipad, false)
+      await expect(cards).toHaveCount(1)
+      expect((await microphone_state(ipad)).live).toBe(0)
+
+      // More takes while the first waits: each adds a card, in order, up to the bound.
+      await microphone_slow(ipad, 0)
+      const second = await take_quick(ipad, rail, { x: 150, y: 320 })
+      await expect(cards).toHaveCount(2)
+      const third = await take_quick(ipad, rail, { x: 150, y: 440 })
+      const fourth = await take_quick(ipad, rail, { x: 150, y: 560 })
+      await expect(cards).toHaveCount(4)
+      await expect(cards.nth(3)).toHaveAccessibleName('Talked while sketching 4 of 4')
+      const full = rail.getByRole('button', { name: /^Talk while sketching: 4 takes are waiting/ })
+      await expect(full).toBeDisabled()
+      await expect(cards.nth(0).locator('li')).toHaveText(/^phrase 1 heard in \d+ bytes$/)
+      await ipad.screenshot({ path: test.info().outputPath('several.png') })
+
+      // One is thrown away by its own cross; the rest go as one message with the line typed.
+      await cards.nth(1).getByRole('button', { name: 'Discard take 2 of 4' }).click()
+      await expect(cards).toHaveCount(3)
+      await expect(start).toBeEnabled()
+      await field(ipad).fill('all three of these')
+      await send_button(ipad).click()
+      await expect(field(ipad)).toHaveValue('')
+      await expect(cards).toHaveCount(0)
+      const sent = mine(ipad, 'all three of these')
+      await expect(sent.getByRole('group')).toHaveCount(3)
+      await expect(sent.getByRole('group').nth(2)).toContainText(/phrase 1 heard/)
+      await ipad.screenshot({ path: test.info().outputPath('several-sent.png') })
+
+      // The agent's line names them in order: `take` is the first, `takes` all of them.
+      const next = await heard.lines.next()
+      const event = JSON.parse(String(next.value))
+      const lines = event.text.split('\n')
+      expect(lines.slice(0, 3).every((line: string) => /^Talked while sketching: take /.test(line)))
+        .toBe(true)
+      expect(lines.slice(3)).toEqual(['', 'all three of these'])
+      expect(event.takes).toHaveLength(3)
+      expect(event.take).toEqual(event.takes[0])
+      expect(event.takes.map((take: { id: string }) => take.id)).toEqual(
+        lines.slice(0, 3).map((line: string) => line.slice(-36)),
+      )
+      const drawn = event.takes.map((take: { phrases: { ids: string[] }[] }) =>
+        take.phrases.flatMap((phrase) => phrase.ids),
+      )
+      expect(drawn).toEqual([[early], [third], [fourth]])
+      expect(drawn.flat()).not.toContain(second)
+      expect(event.takes[0].phrases[0]).toMatchObject({ n: 1, start_ms: 0, ids: [early] })
     } finally {
       await heard.stop()
     }

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import {
   pause_seconds,
   phrase_cut,
-  phrase_ended,
+  phrase_spoken,
   phrase_ids_max,
   phrase_seconds_max,
   phrase_words,
@@ -10,9 +10,14 @@ import {
   piece_base64_max,
   piece_valid,
   quiet_restart_seconds,
+  speech_of,
+  speech_run_seconds_min,
   take_named,
   take_summary,
   take_text,
+  takes_held_max,
+  takes_named,
+  takes_text,
   take_view_valid,
   take_words,
 } from './take'
@@ -41,15 +46,45 @@ test('a phrase is cut at the first pause after something was said', () => {
   expect(phrase_cut([...hush(3), ...loud(2), ...hush(pause_seconds)], rate)).toBe('pause')
 })
 
-test('a cough is not a phrase, and going on speaking takes the pause back', () => {
+test('a knock is not speech, and going on speaking takes the pause back', () => {
   expect(phrase_cut([...loud(0.1), ...hush(2)], rate)).toBe('go')
+  expect(phrase_spoken([...loud(0.1), ...hush(2)], rate)).toBe(false)
   expect(phrase_cut([...loud(2), ...hush(1), ...loud(0.5)], rate)).toBe('go')
 })
 
-test('a recorder ended by hand heard a phrase only if more than a knock was heard', () => {
-  expect(phrase_ended([0, 0.9, 0.9, 0.9, 0], 20)).toBe(false)
-  expect(phrase_ended([0, 0.9, 0.9, 0.9, 0.9], 20)).toBe(true)
-  expect(phrase_ended([], 20)).toBe(false)
+// A Pencil on the glass: one loud sample, or two, at each tap.
+const taps = (seconds: number, every = 0.4, width = 2) =>
+  hush(seconds).map((quiet, index) => ((index + 5) % (every * rate) < width ? 0.9 : quiet))
+
+test('taps on the glass never open a phrase, however long they go on', () => {
+  for (const width of [1, 2]) {
+    const tapped = taps(quiet_restart_seconds, 0.4, width)
+    expect(speech_of(tapped, rate).includes(true)).toBe(false)
+    expect(phrase_spoken(tapped, rate)).toBe(false)
+    expect(phrase_cut(tapped.slice(1), rate)).toBe('go')
+    expect(phrase_cut(tapped, rate)).toBe('quiet')
+  }
+})
+
+test('speech with taps in its pause still ends at the pause', () => {
+  const tapped = [...loud(2), ...taps(pause_seconds)]
+  expect(tapped.slice(-4).some((level) => level > 0.5)).toBe(true)
+  expect(phrase_cut(tapped.slice(0, -1), rate)).toBe('go')
+  expect(phrase_cut(tapped, rate)).toBe('pause')
+  expect(phrase_cut([...loud(2), ...taps(3)], rate)).toBe('pause')
+})
+
+test('a short word is a phrase: the shortest is one run, on both sides of it', () => {
+  const run = speech_run_seconds_min * rate
+  expect(run).toBe(3)
+  expect(phrase_spoken(loud(0.1), rate)).toBe(false)
+  expect(phrase_spoken(loud(0.15), rate)).toBe(true)
+  expect(phrase_cut([...hush(1), ...loud(0.3), ...hush(pause_seconds)], rate)).toBe('pause')
+  expect(phrase_cut([...loud(0.15), ...hush(pause_seconds)], rate)).toBe('pause')
+  expect(phrase_cut([...loud(0.1), ...hush(pause_seconds)], rate)).toBe('go')
+  expect(speech_of([0.9, 0.9, 0, 0.9, 0.9, 0.9, 0], rate)).toEqual(
+    [false, false, false, true, true, true, false],
+  )
 })
 
 test('a phrase is cut at its limit, on both sides of it', () => {
@@ -61,7 +96,8 @@ test('a phrase is cut at its limit, on both sides of it', () => {
 test('a recorder that hears only quiet starts over, and never mid-phrase', () => {
   expect(phrase_cut(hush(quiet_restart_seconds).slice(1), rate)).toBe('go')
   expect(phrase_cut(hush(quiet_restart_seconds), rate)).toBe('quiet')
-  expect(phrase_cut([...loud(0.2), ...hush(quiet_restart_seconds)], rate)).toBe('go')
+  expect(phrase_cut([...loud(0.1), ...hush(quiet_restart_seconds)], rate)).toBe('quiet')
+  expect(phrase_cut([...hush(quiet_restart_seconds), ...loud(0.2)], rate)).toBe('go')
 })
 
 test('what was heard is kept as one bounded line, or not at all', () => {
@@ -100,6 +136,23 @@ test('a sent take is a message whose first line names it', () => {
   expect(take_named(`first\n${take_text(id)}`)).toBeNull()
   expect(take_named('Talked while sketching: take soon')).toBeNull()
   expect(take_named(null)).toBeNull()
+})
+
+test('a message may send several takes, each named on its own line, in order', () => {
+  const other = id.replace(/^./, id.startsWith('f') ? 'e' : 'f')
+  const text = takes_text([id, other], 'both of these')
+  expect(text.split('\n').slice(0, 2)).toEqual([take_text(id), take_text(other)])
+  expect(takes_named(text)).toEqual([id, other])
+  expect(take_named(text)).toBe(id)
+  expect(take_words(text)).toBe('both of these')
+  expect(takes_named(`@scout ${text}`)).toEqual([id, other])
+  expect(takes_named(`${take_text(id)}\n@scout ${take_text(other)}`)).toEqual([id])
+  expect(takes_named(`${take_text(id)}\n${take_text(id)}`)).toEqual([id])
+  expect(takes_named(`${take_text(id)}\n\n${take_text(other)}`)).toEqual([id])
+  expect(take_words(`${take_text(id)}\n\n${take_text(other)}`)).toBe(take_text(other))
+  const many = Array.from({ length: takes_held_max + 1 }, (_, n) => id.replace(/.$/, String(n)))
+  expect(takes_named(many.map((one) => take_text(one)).join('\n'))).toHaveLength(takes_held_max)
+  expect(takes_named('no take')).toEqual([])
 })
 
 test('a take is shown only when its phrases follow one another', () => {

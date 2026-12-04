@@ -7,7 +7,12 @@
 // The shapes made or changed on the take's page while a phrase is the one being said are
 // that phrase's. Paused, nothing is recorded and nothing drawn is tied. The take ends on
 // Stop, when the page is left or hidden, when the recorder fails, or when the board cannot
-// be reached: what was said until then is kept, and waits in the chat to be sent.
+// be reached: what was said until then is kept, and waits in the chat to be sent. A few
+// stopped takes wait there together, and another may be recorded while they do.
+//
+// A press shows at once. The microphone is asked for as the press comes down (`prime`), and
+// the take is starting from the press until sound is being recorded: its clock stands at
+// nothing, what is drawn meanwhile is the first phrase's, and Stop lets it go.
 
 import { atom, type Editor, type TLRecord, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -16,11 +21,11 @@ import { voice_bits_per_second } from '../shared/chat_voice'
 import {
   phrase_cut,
   phrase_ids_max,
-  phrase_ended,
   phrase_spoken,
   take_phrases_max,
   take_seconds_max,
   take_view_valid,
+  takes_held_max,
   type Phrase,
   type Piece,
   type TakeView,
@@ -32,18 +37,27 @@ import {
   formats,
   levels_per_second,
   meter,
-  microphone_held,
+  microphone_prime,
+  microphone_taken,
+  microphone_unprime,
   voice_ability,
   VoiceError,
 } from './voice_record'
 
 export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
 
-// A stopped take, waiting in the chat to be sent or thrown away.
-export type TalkHeld = { readonly id: string; readonly length_ms: number }
-
 // A phrase as this page knows it before the board says more: its number, times and shapes.
 type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms' | 'ids'>
+
+// A stopped take, waiting in the chat to be sent or thrown away.
+export type TalkHeld = {
+  readonly id: string
+  readonly length_ms: number
+  readonly said: readonly Said[]
+}
+
+// The shapes made or changed on the take's page since its last phrase, from the press on.
+type Gather = { readonly page: string; readonly ids: Set<string>; readonly unlisten: () => void }
 
 type Segment = {
   readonly recorder: MediaRecorder
@@ -69,6 +83,7 @@ type Run = {
   readonly format: string
   readonly levels: readonly number[]
   readonly release: () => void
+  readonly gather: Gather
   readonly ids: Set<string>
   segment: Segment | null
   closing: Segment | null
@@ -103,16 +118,20 @@ export class TalkTake {
   readonly phase = atom<TalkPhase>('talk phase', 'idle')
   readonly clock = atom('talk clock', { seconds: 0, level: 0 })
 
-  // The phrases said so far, the shapes of the one being said, and the board's word on both.
+  // The take being recorded: its phrases so far and the shapes of the one being said.
+  readonly now = atom<string | null>('talk now', null)
   readonly said = atom<readonly Said[]>('talk said', [])
   readonly pending = atom<readonly string[]>('talk pending', [])
-  readonly view = atom<TakeView | null>('talk view', null)
-  readonly held = atom<TalkHeld | null>('talk held', null)
+
+  // The stopped takes waiting to be sent, oldest first, and the board's word on every take
+  // this page shows.
+  readonly held = atom<readonly TalkHeld[]>('talk held', [])
+  readonly views = atom<Readonly<Record<string, TakeView>>>('talk views', {})
   readonly trouble = atom('talk trouble', '')
   private run: Run | null = null
-  private watching: string | null = null
+  private opening: Gather | null = null
+  private readonly watching = new Set<string>()
   private timer = 0
-  private unlisten: () => void = () => undefined
 
   constructor(readonly session: string) {}
 
@@ -121,10 +140,25 @@ export class TalkTake {
     return Math.min(take_seconds_max * 1000, Math.round(run.spoken_ms + live))
   }
 
-  // Takes the microphone and begins. A take still waiting in the chat is sent or thrown away
-  // first: a press on the rail never loses one.
-  async start(editor: Editor): Promise<void> {
-    if (this.phase.get() !== 'idle' || this.held.get() !== null) return
+  // Whether a press would start a take: none is running, and there is room to hold another.
+  startable(): boolean {
+    return this.phase.get() === 'idle' && this.held.get().length < takes_held_max
+  }
+
+  // The press is coming down on a control that starts a take: the microphone is asked for
+  // now. `unprime` when that press is cancelled or leaves the control.
+  prime = (): void => {
+    if (this.startable() && this.ability === 'ready') microphone_prime()
+  }
+
+  unprime = (): void => {
+    if (this.phase.get() === 'idle') microphone_unprime()
+  }
+
+  // Begins a take with the press: it is starting at once, and running when the microphone
+  // has opened. Takes already waiting in the chat stay there.
+  start(editor: Editor): void {
+    if (!this.startable()) return
 
     if (this.ability !== 'ready') {
       this.trouble.set(
@@ -137,21 +171,85 @@ export class TalkTake {
 
     const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
     assert(format !== undefined, 'a page that can record has a format')
-    this.phase.set('starting')
+    const gather = this.gather(editor)
+    this.opening = gather
+    this.said.set([])
+    this.pending.set([])
+    this.now.set(null)
+    this.clock.set({ seconds: 0, level: 0 })
     this.trouble.set('')
+    this.phase.set('starting')
+    microphone_taken().then(
+      (held) => {
+        // Stopped, or the page left, before the microphone opened: it is closed again.
+        if (this.opening !== gather) {
+          for (const track of held.stream.getTracks()) track.stop()
 
-    try {
-      const { stream, session_back } = await microphone_held()
-      this.begin(editor, stream, format, session_back)
-    } catch (error) {
-      if (!(error instanceof VoiceError)) throw error
+          return held.session_back()
+        }
 
-      this.phase.set('idle')
-      this.trouble.set(error.message)
-    }
+        this.opening = null
+        this.begin(editor, gather, held.stream, format, held.session_back)
+      },
+      (error: unknown) => {
+        if (!(error instanceof VoiceError)) throw error
+
+        if (this.opening !== gather) return
+
+        this.unopen()
+        this.trouble.set(error.message)
+      },
+    )
   }
 
-  private begin(editor: Editor, stream: MediaStream, format: string, session_back: () => void) {
+  // Folds a take that never began back to nothing.
+  private unopen(): void {
+    const gather = this.opening
+    assert(gather !== null && this.run === null, 'only a take still starting is folded back')
+    this.opening = null
+    gather.unlisten()
+    this.pending.set([])
+    this.phase.set('idle')
+  }
+
+  // Notes the shapes made or changed on the page from the press on, while the take is
+  // starting or running: paused, what is drawn is tied to nothing.
+  private gather(editor: Editor): Gather {
+    const page = editor.getCurrentPageId()
+    const ids = new Set<string>()
+    const on_page = (record: TLRecord) =>
+      record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
+    const unlisten = editor.store.listen(
+      ({ changes }) => {
+        const phase = this.phase.get()
+        const mine = this.opening === gather || this.run?.gather === gather
+
+        if (!mine || (phase !== 'starting' && phase !== 'running')) return
+
+        const touched = [
+          ...Object.values(changes.added),
+          ...Object.values(changes.updated).map(([, to]) => to),
+        ]
+
+        for (const record of touched) if (on_page(record)) ids.add(record.id)
+
+        for (const record of Object.values(changes.removed)) ids.delete(record.id)
+
+        this.pending.set(sorted(ids))
+      },
+      { source: 'user', scope: 'document' },
+    )
+    const gather: Gather = { page, ids, unlisten }
+    return gather
+  }
+
+  private begin(
+    editor: Editor,
+    gather: Gather,
+    stream: MediaStream,
+    format: string,
+    session_back: () => void,
+  ): void {
     const live = () => this.phase.get() === 'running'
     const heard = meter(stream, live)
     const release = () => {
@@ -163,12 +261,13 @@ export class TalkTake {
     }
     const run: Run = {
       id: crypto.randomUUID(),
-      page: editor.getCurrentPageId(),
+      page: gather.page,
       stream,
       format,
       levels: heard.levels,
       release,
-      ids: new Set(),
+      gather,
+      ids: gather.ids,
       segment: null,
       closing: null,
       spoken_ms: 0,
@@ -181,42 +280,15 @@ export class TalkTake {
       ending: null,
     }
     this.run = run
-    this.said.set([])
-    this.pending.set([])
-    this.view.set(null)
-    this.clock.set({ seconds: 0, level: 0 })
+    this.now.set(run.id)
     this.phase.set('running')
     this.segment_start(run)
-    this.unlisten = this.listen(editor, run)
     this.timer = window.setInterval(() => this.tick(editor, run), tick_ms)
 
     for (const track of stream.getTracks()) track.addEventListener('ended', this.stop)
 
     document.addEventListener('visibilitychange', this.hidden)
     window.addEventListener('pagehide', this.stop)
-  }
-
-  // The shapes of the phrase being said: made or changed on the take's page while it runs.
-  private listen(editor: Editor, run: Run): () => void {
-    const on_page = (record: TLRecord) =>
-      record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === run.page
-    return editor.store.listen(
-      ({ changes }) => {
-        if (this.run !== run || this.phase.get() !== 'running') return
-
-        const touched = [
-          ...Object.values(changes.added),
-          ...Object.values(changes.updated).map(([, to]) => to),
-        ]
-
-        for (const record of touched) if (on_page(record)) run.ids.add(record.id)
-
-        for (const record of Object.values(changes.removed)) run.ids.delete(record.id)
-
-        this.pending.set(sorted(run.ids))
-      },
-      { source: 'user', scope: 'document' },
-    )
   }
 
   private segment_start(run: Run): void {
@@ -276,7 +348,9 @@ export class TalkTake {
 
     if (cut === 'go') {
       // The first word sends what the recorder holds, without waiting for its next second.
-      if (!segment.spoken && phrase_spoken(levels)) this.flush(run, segment)
+      const spoken = phrase_spoken(levels, levels_per_second)
+
+      if (!segment.spoken && spoken) this.flush(run, segment)
 
       return
     }
@@ -320,7 +394,7 @@ export class TalkTake {
 
     if (run.closing !== null && run.closing !== segment) return
 
-    segment.spoken ||= phrase_spoken(this.heard(run, segment))
+    segment.spoken ||= phrase_spoken(this.heard(run, segment), levels_per_second)
 
     if (!segment.spoken) return
 
@@ -379,9 +453,9 @@ export class TalkTake {
       run.queued -= 1
 
       // The board has the take from its first piece: its words are read from then on.
-      const shown = this.run === run || this.held.get()?.id === run.id
+      const shown = this.run === run || this.held.get().some((held) => held.id === run.id)
 
-      if (refusal === null && shown && this.watching !== run.id) void this.watch(run.id)
+      if (refusal === null && shown && !this.watching.has(run.id)) void this.watch(run.id)
 
       if (refusal === null || run.failed) return
 
@@ -391,9 +465,9 @@ export class TalkTake {
   }
 
   // A recorder ended by hand heard a phrase if its sound has begun to go to the board, or
-  // if more than a knock was heard.
+  // if something was said.
   private ended_phrase(run: Run, segment: Segment): boolean {
-    return segment.sent > 0 || phrase_ended(this.heard(run, segment), levels_per_second)
+    return segment.sent > 0 || phrase_spoken(this.heard(run, segment), levels_per_second)
   }
 
   pause = (): void => {
@@ -428,11 +502,13 @@ export class TalkTake {
   stop = (): void => {
     const run = this.run
 
+    if (this.opening !== null) return this.unopen()
+
     if (run === null) return
 
     this.run = null
     window.clearInterval(this.timer)
-    this.unlisten()
+    run.gather.unlisten()
     document.removeEventListener('visibilitychange', this.hidden)
     window.removeEventListener('pagehide', this.stop)
 
@@ -450,18 +526,20 @@ export class TalkTake {
     const tail = drawn ? { n: run.n, start_ms, end_ms: length_ms, ids: sorted(run.ids) } : null
     assert(length_ms >= start_ms, 'a take is as long as its phrases')
 
-    if (tail !== null) this.said.set([...this.said.get(), tail])
-
+    const said = tail === null ? this.said.get() : [...this.said.get(), tail]
     run.release()
     this.phase.set('idle')
+    this.now.set(null)
+    this.said.set([])
     this.pending.set([])
     this.clock.set({ seconds: length_ms / 1000, level: 0 })
 
-    if (this.said.get().length === 0) return this.sent()
+    if (said.length === 0) return this.forget([run.id])
 
+    assert(this.held.get().length < takes_held_max, 'a take starts only with room to hold it')
     run.ending = { length_ms, tail }
     this.finish(run)
-    this.held.set({ id: run.id, length_ms })
+    this.held.set([...this.held.get(), { id: run.id, length_ms, said }])
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final
@@ -483,37 +561,48 @@ export class TalkTake {
     this.enqueue(run, async () => ({ take: run.id, length_ms }))
   }
 
-  // Throws the held take away: the board lets go of it and of any sound still waiting.
-  discard = (): void => {
-    const held = this.held.get()
-    this.sent()
+  // Throws one held take away: the board lets go of it and of any sound still waiting.
+  discard = (id: string): void => {
+    if (!this.held.get().some((held) => held.id === id)) return
 
-    if (held !== null) void take_post(this.session, { take: held.id, discard: true })
+    this.forget([id])
+    void take_post(this.session, { take: id, discard: true })
   }
 
-  // The held take has gone to the agent: the board keeps it, and this page lets it go.
-  sent = (): void => {
-    this.watching = null
-    this.held.set(null)
-    this.view.set(null)
-    this.said.set([])
+  // Held takes have gone to the agent: the board keeps them, and this page lets them go.
+  sent = (ids: readonly string[]): void => this.forget(ids)
+
+  private forget(ids: readonly string[]): void {
+    for (const id of ids) this.watching.delete(id)
+
+    this.held.set(this.held.get().filter((held) => !ids.includes(held.id)))
+    this.views.set(
+      Object.fromEntries(Object.entries(this.views.get()).filter(([id]) => !ids.includes(id))),
+    )
+  }
+
+  // The take being recorded, as the board has it so far.
+  view_now(): TakeView | null {
+    const id = this.now.get()
+    return id === null ? null : (this.views.get()[id] ?? null)
   }
 
   dispose(): void {
     this.stop()
-    this.watching = null
+    microphone_unprime()
+    this.watching.clear()
   }
 
-  // Reads the take from the board as its words come, for as long as this page shows it and
-  // any phrase is still to be settled.
+  // Reads a take from the board as its words come, for as long as this page shows it and
+  // any phrase is still to be settled: the one being recorded, and each one held.
   private async watch(id: string): Promise<void> {
-    this.watching = id
+    this.watching.add(id)
     let rev = -1
 
-    while (this.watching === id) {
+    while (this.watching.has(id)) {
       const view = await take_view(this.session, id, rev)
 
-      if (this.watching !== id) return
+      if (!this.watching.has(id)) return
 
       if (view === null) {
         await rested(view_retry_ms)
@@ -521,7 +610,7 @@ export class TalkTake {
       }
 
       rev = view.rev
-      this.view.set(view)
+      this.views.set({ ...this.views.get(), [id]: view })
       const settled = view.phrases.every((p) => p.state !== 'open' && p.state !== 'closed')
 
       if (view.stopped && settled) return
@@ -563,7 +652,11 @@ async function take_post(session: string, body: object): Promise<string | null> 
 
 // The take as the board has it, held by the board until it differs from `rev`. Null when
 // the board cannot be asked or does not have the take yet.
-async function take_view(session: string, id: string, rev: number): Promise<TakeView | null> {
+export async function take_view(
+  session: string,
+  id: string,
+  rev: number,
+): Promise<TakeView | null> {
   const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
 
   try {

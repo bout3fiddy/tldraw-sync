@@ -1,20 +1,21 @@
-// A take in the chat. Stopped, it waits above the field as one draft: its length, how many
-// phrases, and each phrase beside a small picture of exactly the strokes drawn with it. Send
-// takes it with any line typed under it, as one message; the cross throws it away. Sent, it
-// reads the same in the thread, on every screen of the board: the message names the take
-// (`shared/take.ts`) and the card is read from the board.
+// A take in the chat. Stopped, it waits above the field as a draft: its length, how many
+// phrases, and each phrase beside a small picture of exactly the strokes drawn with it. A few
+// takes wait there together, in the order they were made, each with a cross that throws that
+// one away. Send takes them all with any line typed under them, as one message. Sent, they
+// read the same in the thread, on every screen of the board: the message names its takes
+// (`shared/take.ts`) and each card is read from the board.
 
 import './talk.css'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import {
-  take_named,
   take_summary,
-  take_text,
   take_view_valid,
   take_words,
+  takes_named,
+  takes_text,
   type Phrase,
   type TakeView,
 } from '../shared/take'
@@ -24,7 +25,7 @@ import type { ChatProps } from './chat_pane'
 import { icon_close_small } from './icons'
 import { TalkBoard } from './talk_board'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
-import { talk_phrases } from './talk_take'
+import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
 
 const shown_first = 2
 const thumb_px = 44
@@ -88,13 +89,16 @@ type CardProps = {
   editor: Editor | null
   onDiscard?: () => void
   note?: string
+
+  // Which of the takes beside it this one is, where there are several.
+  place?: string
 }
 
-function TalkCard({ phrases, length_ms, editor, onDiscard, note }: CardProps) {
+function TalkCard({ phrases, length_ms, editor, onDiscard, note, place = '' }: CardProps) {
   const [all, all_set] = useState(false)
   const shown = all ? phrases : phrases.slice(0, shown_first)
   return (
-    <div className="talk-card" role="group" aria-label="Talked while sketching">
+    <div className="talk-card" role="group" aria-label={`Talked while sketching${place}`}>
       <div className="talk-card__head">
         <b>Talked while sketching</b>
         <span>{note ?? take_summary(length_ms, phrases.length)}</span>
@@ -102,7 +106,7 @@ function TalkCard({ phrases, length_ms, editor, onDiscard, note }: CardProps) {
           <button
             type="button"
             className="chat__voice chat__voice--quiet"
-            aria-label="Discard take"
+            aria-label={`Discard take${place}`}
             onClick={onDiscard}
           >
             {icon_close_small}
@@ -135,49 +139,90 @@ function TalkCard({ phrases, length_ms, editor, onDiscard, note }: CardProps) {
 
 export type TalkDrafted = ReturnType<typeof use_talk_draft>
 
-// The take held for this message, and sending it: the take's line, then any words typed,
-// as one message beside the field. Sent, the field is cleared and the board keeps the take.
+// Sending needs every held take still on the board: one it no longer keeps is named, never
+// left out without a word.
+async function takes_lost(session: string, held: readonly TalkHeld[]): Promise<number[]> {
+  const views = await Promise.all(held.map(({ id }) => take_view(session, id, -1)))
+  return views.flatMap((view, index) => (view === null ? [index + 1] : []))
+}
+
+// The takes held for this message, and sending them: a line for each, then any words typed,
+// as one message beside the field. Sent, the field is cleared and the board keeps the takes.
 export function use_talk_draft({ composer, composer_props, chat, lane }: ChatProps) {
   const take = useContext(TalkBoard)?.take ?? null
-  const held = useValue('talk held', () => take?.held.get() ?? null, [take])
+  const takes = useValue('talk held', () => take?.held.get() ?? [], [take])
   const [refusal, refusal_set] = useState('')
+  const [sending, sending_set] = useState(false)
   const blocked =
-    !composer_props.online || !composer_props.linked || composer.busy || !!composer.pending
-  const send = () => {
-    if (take === null || held === null || blocked) return
+    !composer_props.online ||
+    !composer_props.linked ||
+    composer.busy ||
+    !!composer.pending ||
+    sending
+  const send = async () => {
+    if (take === null || takes.length === 0 || blocked) return
 
-    const text = lane_addressed(take_text(held.id, composer.text), chat.agents, lane)
-    assert(take_named(text) === held.id, 'the message names the take it sends')
+    const ids = takes.map((held) => held.id)
+    const text = lane_addressed(takes_text(ids, composer.text), chat.agents, lane)
+    assert(takes_named(text).join() === ids.join(), 'the message names the takes it sends')
     refusal_set('')
-    void composer.aside(text, undefined, () => undefined).then((outcome) => {
-      if (outcome.kind === 'refused') return refusal_set(`Not sent: ${outcome.message}`)
+    sending_set(true)
+    const lost = await takes_lost(take.session, takes).finally(() => sending_set(false))
 
-      take.sent()
-      composer.change('')
-    })
+    if (lost.length > 0) {
+      const which = takes.length === 1 ? 'This take' : `Take ${lost.join(' and ')}`
+      return refusal_set(`Not sent: ${which} could not be read from the Mac. Discard it, or retry.`)
+    }
+
+    const outcome = await composer.aside(text, undefined, () => undefined)
+
+    if (outcome.kind === 'refused') return refusal_set(`Not sent: ${outcome.message}`)
+
+    take.sent(ids)
+    composer.change('')
   }
-  return { take, held, blocked, send, caption: held === null ? null : refusal || null }
+  const held = takes.length === 0 ? null : takes
+  return { take, held, blocked, send: () => void send(), caption: held && (refusal || null) }
+}
+
+function HeldCard({ take, held, place }: { take: TalkTake; held: TalkHeld; place: string }) {
+  const editor = useContext(TalkBoard)?.editor ?? null
+  const phrases = useValue(
+    'talk draft',
+    () => talk_phrases(held.said, take.views.get()[held.id] ?? null),
+    [take, held],
+  )
+  return (
+    <TalkCard
+      phrases={phrases}
+      length_ms={held.length_ms}
+      editor={editor}
+      place={place}
+      onDiscard={() => take.discard(held.id)}
+    />
+  )
 }
 
 export function TalkDraft({ talk }: { talk: TalkDrafted }) {
   const { take, held } = talk
-  const editor = useContext(TalkBoard)?.editor ?? null
-  const phrases = useValue(
-    'talk draft',
-    () => (take === null ? [] : talk_phrases(take.said.get(), take.view.get())),
-    [take],
-  )
+  const well = useRef<HTMLDivElement>(null)
+  const count = held?.length ?? 0
+
+  // The well scrolls: a take just stopped is the one in sight.
+  useEffect(() => well.current?.scrollTo({ top: well.current.scrollHeight }), [count])
 
   if (take === null || held === null) return null
 
   return (
-    <div className="chat__takes talk-draft">
-      <TalkCard
-        phrases={phrases}
-        length_ms={held.length_ms}
-        editor={editor}
-        onDiscard={take.discard}
-      />
+    <div ref={well} className="chat__takes talk-draft">
+      {held.map((one, index) => (
+        <HeldCard
+          key={one.id}
+          take={take}
+          held={one}
+          place={held.length === 1 ? '' : ` ${index + 1} of ${held.length}`}
+        />
+      ))}
     </div>
   )
 }
@@ -216,22 +261,35 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
   return view
 }
 
-// A sent take in the thread: the card, then the line typed under it.
-export function TalkSlip({ text }: { text: string }) {
-  const id = take_named(text)
-  assert(id !== null, 'only a message that names a take is shown as one')
+function SlipCard({ id, place }: { id: string; place: string }) {
   const board = useContext(TalkBoard)
   const view = use_take_view(board?.session ?? null, id)
-  const words = take_words(text)
   const note = view === false ? 'No longer kept' : view === null ? '' : undefined
   return (
+    <TalkCard
+      phrases={view ? view.phrases : []}
+      length_ms={view ? view.length_ms : 0}
+      editor={board?.editor ?? null}
+      note={note}
+      place={place}
+    />
+  )
+}
+
+// Sent takes in the thread: a card for each, then the line typed under them.
+export function TalkSlip({ text }: { text: string }) {
+  const ids = takes_named(text)
+  assert(ids.length > 0, 'only a message that names a take is shown as one')
+  const words = take_words(text)
+  return (
     <>
-      <TalkCard
-        phrases={view ? view.phrases : []}
-        length_ms={view ? view.length_ms : 0}
-        editor={board?.editor ?? null}
-        note={note}
-      />
+      {ids.map((id, index) => (
+        <SlipCard
+          key={id}
+          id={id}
+          place={ids.length === 1 ? '' : ` ${index + 1} of ${ids.length}`}
+        />
+      ))}
       {words !== '' && <p className="chat__words">{words}</p>}
     </>
   )

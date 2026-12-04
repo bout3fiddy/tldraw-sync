@@ -39,6 +39,7 @@
   line-height: 1;
 }
 
+.strip__talk[data-phase='starting'] .strip__talk-time,
 .strip__talk[data-paused='true'] .strip__talk-time {
   color: var(--lead);
 }
@@ -168,6 +169,8 @@
 /* The take in the chat: a moss card above the field, and the same card in the thread, where
    the slip is its ground. */
 .talk-draft {
+  display: grid;
+  gap: 6px;
   padding: 4px 4px 0;
 }
 

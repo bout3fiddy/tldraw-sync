@@ -14,7 +14,8 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { voice_types } from '../shared/chat_voice'
-import { phrase_bytes_max, take_id_pattern, take_named } from '../shared/take'
+import { stream_frame_bytes_max } from '../shared/request_stream'
+import { phrase_bytes_max, take_id_pattern, takes_named } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request } from './board_client'
 import type { Hearer } from './listen_ear'
@@ -123,7 +124,39 @@ export async function takes_hear(
   }
 }
 
-// A request line with its take written in, when its words name one the board still keeps.
+// A take as a line carries it: its phrases, and when some had to be left out, how many and
+// the command that reads them all.
+type Carried = { id: string; phrases: unknown[]; phrases_omitted?: number; read_with?: string }
+
+// The line with its takes written in, inside one frame. Where they do not all fit, phrases
+// are left out from the end of the longest take until they do, and each take cut short says
+// how many are missing and how to read them. The request itself always goes out.
+export function takes_fitted(request: object, takes: readonly Carried[], bytes_max: number) {
+  assert(takes.length >= 1, 'there is a take to write in')
+  const carried = takes.map((take) => ({ ...take, phrases: [...take.phrases] }))
+  const line = () => {
+    const several = carried.length > 1 ? { takes: carried } : {}
+    return `${JSON.stringify({ ...request, take: carried[0], ...several })}\n`
+  }
+
+  // A line that names several carries the first twice: once as `take`, for readers of that.
+  while (Buffer.byteLength(line()) > bytes_max) {
+    const longest = carried.reduce((most, take) =>
+      take.phrases.length > most.phrases.length ? take : most,
+    )
+
+    if (longest.phrases.length === 0) return `${JSON.stringify(request)}\n`
+
+    const kept = Math.floor(longest.phrases.length / 2)
+    longest.phrases_omitted = (longest.phrases_omitted ?? 0) + longest.phrases.length - kept
+    longest.read_with = `whiteboard-take --binding <file> --take ${longest.id} --out <file>`
+    longest.phrases.length = kept
+  }
+
+  return line()
+}
+
+// A request line with its takes written in, when its words name any the board still keeps.
 // Any other line is returned as it came.
 export async function take_inlined(
   line: string,
@@ -133,16 +166,18 @@ export async function take_inlined(
 ): Promise<string> {
   assert(line.endsWith('\n'), 'a request is one whole line')
   const request = JSON.parse(line) as { text?: string }
-  const id = take_named(request.text)
+  const takes: Carried[] = []
 
-  if (id === null) return line
+  for (const id of takes_named(request.text)) {
+    const route = `${whiteboard_path}take/read?${board_query(binding.session)}&take=${id}`
+    const read = await api_request(port, route, null, binding_headers(binding), signal)
 
-  const route = `${whiteboard_path}take/read?${board_query(binding.session)}&take=${id}`
-  const read = await api_request(port, route, null, binding_headers(binding), signal)
+    if (read.kind !== 'answer' || read.status !== 200 || read.body.id !== id) continue
 
-  if (read.kind !== 'answer' || read.status !== 200 || read.body.id !== id) return line
+    // The shapes are saved with whiteboard-take: a line stays small enough to read at a glance.
+    const { shapes: _shapes, ...take } = read.body
+    takes.push(take as Carried)
+  }
 
-  // The shapes are saved with whiteboard-take: a line stays small enough to read at a glance.
-  const { shapes: _shapes, ...take } = read.body
-  return `${JSON.stringify({ ...request, take })}\n`
+  return takes.length === 0 ? line : takes_fitted(request, takes, stream_frame_bytes_max)
 }

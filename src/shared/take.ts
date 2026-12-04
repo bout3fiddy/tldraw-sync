@@ -37,13 +37,20 @@ export const take_backlog_bytes_max = 2 * 1024 * 1024
 // A listener that asked for something to hear this lately is hearing now.
 export const hearer_fresh_ms = 30_000
 
-// Cutting. Loudness is measured from 0 to 1 (`voice_record.ts`). A phrase ends at the first
-// pause once something has been said, or at its limit. A recorder that has heard only quiet
-// for a while starts over, so a phrase never opens with a long silence.
+// Cutting. Loudness is measured from 0 to 1 (`voice_record.ts`). A sample is speech only
+// inside a run of them over the level: a voice holds its sound, and a Pencil tapping the glass
+// beside the microphones, a knock or a click is one sample or two and is never speech. A
+// phrase opens at the first speech, ends at the first pause after it or at its limit, and a
+// recorder that has heard no speech for a while starts over, so a phrase never opens with a
+// long silence. The shortest word that counts is as long as the shortest run.
 export const speech_level_min = 0.2
+export const speech_run_seconds_min = 0.15
 export const pause_seconds = 0.7
-export const phrase_spoken_seconds_min = 0.6
 export const quiet_restart_seconds = 6
+
+// A page holds this many stopped takes to send together. The board keeps more than these
+// and the one being recorded, so it never lets go of a take a page still holds unsent.
+export const takes_held_max = 4
 
 export const take_id_pattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
 const shape_id_pattern = /^shape:[\w.-]{1,128}$/
@@ -95,36 +102,43 @@ export type Piece = {
 // What the cutting rule says of the sound heard since the recorder last started.
 export type Cut = 'go' | 'pause' | 'limit' | 'quiet'
 
-export function phrase_cut(levels: readonly number[], per_second: number): Cut {
+// Which samples are speech: those in a run over the level at least as long as the shortest.
+export function speech_of(levels: readonly number[], per_second: number): boolean[] {
   assert(Number.isInteger(per_second) && per_second > 0, 'loudness is sampled at a known rate')
   assert(levels.every((level) => level >= 0 && level <= 1), 'loudness is from 0 to 1')
-  const first = levels.findIndex((level) => level >= speech_level_min)
+  const run_min = Math.max(1, Math.round(speech_run_seconds_min * per_second))
+  const speech = levels.map(() => false)
+  let begun = 0
 
-  if (first < 0) return levels.length >= quiet_restart_seconds * per_second ? 'quiet' : 'go'
+  for (let index = 0; index <= levels.length; index += 1) {
+    if (index < levels.length && levels[index]! >= speech_level_min) continue
+
+    if (index - begun >= run_min) speech.fill(true, begun, index)
+
+    begun = index + 1
+  }
+
+  return speech
+}
+
+export function phrase_cut(levels: readonly number[], per_second: number): Cut {
+  const speech = speech_of(levels, per_second)
+  const last = speech.lastIndexOf(true)
+  const quiet = levels.length - 1 - last
+  assert(quiet >= 0 && quiet <= levels.length, 'the quiet since the last word is of this sound')
+  assert(speech.length === levels.length, 'every sample is speech or it is not')
+
+  if (last < 0) return levels.length >= quiet_restart_seconds * per_second ? 'quiet' : 'go'
 
   if (levels.length >= phrase_seconds_max * per_second) return 'limit'
 
-  let last = levels.length - 1
-
-  while (levels[last]! < speech_level_min) last -= 1
-
-  const quiet = levels.length - 1 - last
-  const spoken = last - first + 1
-  assert(quiet >= 0 && spoken >= 1, 'speech began before it paused')
-  const paused = quiet >= pause_seconds * per_second
-  return paused && spoken >= phrase_spoken_seconds_min * per_second ? 'pause' : 'go'
+  return quiet >= pause_seconds * per_second ? 'pause' : 'go'
 }
 
-// Whether anything has been said since the recorder last started: sound is sent from then.
-export const phrase_spoken = (levels: readonly number[]) =>
-  levels.some((level) => level >= speech_level_min)
-
-// Whether a recorder ended by hand, at a pause or the stop, heard a phrase: a knock or the
-// last of a sound is not one.
-export const phrase_ended_seconds_min = 0.2
-export const phrase_ended = (levels: readonly number[], per_second: number) =>
-  levels.filter((level) => level >= speech_level_min).length >=
-  phrase_ended_seconds_min * per_second
+// Whether anything has been said since the recorder last started: sound is sent from then,
+// and a recorder ended by hand, at a pause or the stop, has heard a phrase.
+export const phrase_spoken = (levels: readonly number[], per_second: number) =>
+  speech_of(levels, per_second).includes(true)
 
 // What a transcriber printed, as a phrase keeps it: one line, bounded. Null for nothing.
 export function phrase_words(raw: string): string | null {
@@ -219,33 +233,53 @@ export function take_view_valid(value: unknown, session?: string): value is Take
   )
 }
 
-// A sent take is an ordinary message whose first line names it, perhaps after the name of
-// the agent it is for. Words that only resemble the line stay words: it is a take only where
-// the board holds one of that name.
+// A message that sends takes is an ordinary message whose first lines name them, one to a
+// line in the order they were made, the first perhaps after the name of the agent it is for.
+// Words that only resemble a line stay words: it is a take only where the board holds one of
+// that name.
 //
 //   Talked while sketching: take 0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55
 const take_line = /^(?:@[^\n]{1,64} )?Talked while sketching: take ([\da-f-]{36})$/
+const take_line_next = /^Talked while sketching: take ([\da-f-]{36})$/
 
-export function take_text(id: string, words = ''): string {
-  assert(take_id_pattern.test(id), 'a take is named by its id')
-  const line = `Talked while sketching: take ${id}`
-  const text = words.trim() === '' ? line : `${line}\n\n${words.trim()}`
-  assert(take_named(text) === id, 'a written take is read back')
+export function takes_text(ids: readonly string[], words = ''): string {
+  assert(ids.length >= 1 && ids.length <= takes_held_max, 'a message sends a bounded few takes')
+  assert(ids.every((id) => take_id_pattern.test(id)), 'a take is named by its id')
+  const lines = ids.map((id) => `Talked while sketching: take ${id}`).join('\n')
+  const text = words.trim() === '' ? lines : `${lines}\n\n${words.trim()}`
+  assert(takes_named(text).join() === ids.join(), 'written takes are read back')
   return text
 }
 
-// The take a message names, and the words the person added under it.
-export function take_named(text: string | null | undefined): string | null {
-  const first = (text ?? '').split('\n', 1)[0]!
-  const id = take_line.exec(first)?.[1] ?? null
-  assert(id === null || id.length === 36, 'a take id is a uuid')
-  assert(first.length <= (text ?? '').length, 'the first line is of the message')
-  return id !== null && take_id_pattern.test(id) ? id : null
+export const take_text = (id: string, words = '') => takes_text([id], words)
+
+// The takes a message names, in order: none for any other message.
+export function takes_named(text: string | null | undefined): string[] {
+  const lines = (text ?? '').split('\n')
+  const ids: string[] = []
+
+  for (const line of lines.slice(0, takes_held_max)) {
+    const id = (ids.length === 0 ? take_line : take_line_next).exec(line)?.[1]
+
+    if (id === undefined || !take_id_pattern.test(id) || ids.includes(id)) break
+
+    ids.push(id)
+  }
+
+  assert(ids.length <= takes_held_max, 'a message names a bounded few takes')
+  assert(ids.length <= lines.length, 'each take has its own line')
+  return ids
 }
 
+// The first take a message names.
+export const take_named = (text: string | null | undefined): string | null =>
+  takes_named(text)[0] ?? null
+
+// The words the person added under the takes.
 export function take_words(text: string): string {
-  assert(take_named(text) !== null, 'only a take has words under its line')
-  const rest = text.split('\n').slice(1).join('\n').trim()
+  const count = takes_named(text).length
+  assert(count > 0, 'only a take has words under its line')
+  const rest = text.split('\n').slice(count).join('\n').trim()
   assert(rest.length < text.length, 'the words are the rest of the message')
   return rest
 }

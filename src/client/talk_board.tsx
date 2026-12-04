@@ -9,7 +9,7 @@ import './talk.css'
 import { createContext, useRef } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
 import { voice_length } from '../shared/chat_voice'
-import type { Phrase } from '../shared/take'
+import { takes_held_max, type Phrase } from '../shared/take'
 import { outline_path, outlines_box, outlines_of, type Outline } from './talk_shapes'
 import { talk_phrases, type TalkTake } from './talk_take'
 
@@ -61,49 +61,62 @@ function solid(shape: 'pause' | 'go' | 'stop') {
   )
 }
 
+const full_label =
+  `Talk while sketching: ${takes_held_max} takes are waiting in the chat. ` + 'Send them first'
+
+// The rail's own way to start a take. Another control may start one the same way: `prime`
+// as its press comes down, `unprime` if that press is let go elsewhere, `start` on the press.
 export function TalkCell({ take }: { take: TalkTake }) {
   const editor = useEditor()
   const phase = useValue('talk phase', () => take.phase.get(), [take])
-  const waiting = useValue('talk held', () => take.held.get() !== null, [take])
+  const full = useValue('talk full', () => take.held.get().length >= takes_held_max, [take])
 
   if (take.ability === 'none') return null
 
-  if (phase === 'running' || phase === 'paused') return <TalkRunning take={take} />
+  if (phase !== 'idle') return <TalkRunning take={take} />
 
-  const label = waiting ? 'Talk while sketching: send the last take first' : 'Talk while sketching'
+  const label = full ? full_label : 'Talk while sketching'
   return (
     <button
       type="button"
       className="strip__button strip__talk-start"
       aria-label={label}
       title={label}
-      disabled={waiting || phase === 'starting'}
-      onClick={() => void take.start(editor)}
+      disabled={full}
+      onPointerDown={take.prime}
+      onPointerLeave={take.unprime}
+      onPointerCancel={take.unprime}
+      onClick={() => take.start(editor)}
     >
       <TalkMark level={0.55} />
     </button>
   )
 }
 
-// The cell grown: the rail is longer by the time and two buttons, and no wider.
+// The cell grown: the rail is longer by the time and two buttons, and no wider. It grows
+// with the press. Until the microphone has opened the mark is still, the time stands at
+// nothing and there is nothing to pause; Stop lets the take go.
 function TalkRunning({ take }: { take: TalkTake }) {
-  const paused = useValue('talk paused', () => take.phase.get() === 'paused', [take])
+  const phase = useValue('talk phase', () => take.phase.get(), [take])
   const clock = useValue('talk clock', () => take.clock.get(), [take])
-  const time = voice_length(clock.seconds)
+  const paused = phase === 'paused'
+  const time = phase === 'starting' ? '0:00' : voice_length(clock.seconds)
+  const said = paused ? `Paused at ${time}` : `Talking ${time}`
   return (
     <div
       className="strip__talk"
       role="group"
       aria-label="Talk while sketching"
       data-paused={paused}
+      data-phase={phase}
     >
       <span className="strip__talk-mark">
-        <TalkMark level={clock.level} quiet={paused} />
+        <TalkMark level={clock.level} quiet={phase !== 'running'} />
       </span>
       <span
         className="strip__talk-time"
         role="timer"
-        aria-label={paused ? `Paused at ${time}` : `Talking ${time}`}
+        aria-label={phase === 'starting' ? 'Starting' : said}
       >
         {time}
       </span>
@@ -112,6 +125,7 @@ function TalkRunning({ take }: { take: TalkTake }) {
         className="strip__button strip__talk-go"
         aria-label={paused ? 'Carry on talking' : 'Pause talking'}
         title={paused ? 'Carry on' : 'Pause'}
+        disabled={phase === 'starting'}
         onClick={paused ? take.resume : take.pause}
       >
         {solid(paused ? 'go' : 'pause')}
@@ -162,7 +176,7 @@ function words_shared(before: string, now: string): string {
 
 function strip_rows(take: TalkTake, guess: { n: number; firm: string; text: string }): Row[] {
   const said = take.said.get()
-  const view = take.view.get()
+  const view = take.view_now()
   const phrases = talk_phrases(said, view)
   const current = view?.phrases[said.length]
   const rows: Row[] = []
@@ -243,7 +257,7 @@ function badge_of(editor: Editor, outlines: readonly Outline[], n: number, now: 
 }
 
 function marks_read(editor: Editor, take: TalkTake): Marks | null {
-  if (take.phase.get() === 'idle' || take.phase.get() === 'starting') return null
+  if (take.phase.get() === 'idle') return null
 
   const said = take.said.get()
   const pending = take.pending.get()
