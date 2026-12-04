@@ -72,6 +72,9 @@ function listener(root: string, file: string) {
   return { lines, stop }
 }
 
+// The strokes of the phrase being said, green while it is.
+const green = (ipad: Page) => ipad.locator('.talk-marks path')
+
 const pen_of = (rail: Locator) => rail.getByRole('button', { name: 'Pen', exact: true })
 
 // Long enough to be a hold on a busy machine, and not so long as to look like a resting hand.
@@ -121,14 +124,18 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       const lag_ms = Date.now() - spoken_ms
       console.log(`first words ${lag_ms} ms after the first sound`)
       expect(lag_ms).toBeLessThan(6000)
-      await expect(ipad.locator('.talk-marks__ink path')).toHaveCount(1)
-      await expect(ipad.locator('.talk-marks__n[data-now="true"]')).toHaveText('1')
+      await expect(green(ipad)).toHaveCount(1)
 
-      // A pause ends it: its words settle, and its stroke keeps a number in ink.
+      // Its words and its stroke are the same green, and nothing else is put on the canvas.
+      const stroke_color = await green(ipad).evaluate((path) => getComputedStyle(path).stroke)
+      await expect(rows.first()).toHaveCSS('color', stroke_color)
+      await expect(ipad.locator('.talk-marks')).toHaveText('')
+
+      // A pause ends it: its words settle, and both go back to what they were.
       await say(ipad, false)
       await expect(rows.first()).toHaveAttribute('data-now', 'false')
-      await expect(ipad.locator('.talk-marks__n[data-now="false"]')).toHaveText('1')
-      await expect(ipad.locator('.talk-marks__ink path')).toHaveCount(0)
+      await expect(rows.first()).not.toHaveCSS('color', stroke_color)
+      await expect(green(ipad)).toHaveCount(0)
 
       // The second phrase, with a stroke of its own.
       await say(ipad, true)
@@ -136,7 +143,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await expect(rows).toHaveCount(2)
       await expect(rows.nth(1)).toContainText('phrase 2 so far heard')
       await expect(rows.nth(1)).toHaveAttribute('data-now', 'true')
-      await expect(rows.nth(0)).toHaveText(/^1phrase 1 heard in \d+ bytes$/)
+      await expect(rows.nth(0)).toHaveText(/^phrase 1 heard in \d+ bytes$/)
 
       // The Pencil writes straight through the words: a stroke begun on the strip is drawn.
       const words = (await strip.boundingBox())!
@@ -166,17 +173,10 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       const stood = await paused.textContent()
       await stroke(ipad, { x: 300, y: 600 }, { x: 40, y: 10 })
       await expect.poll(async () => (await shape_ids(ipad)).length).toBe(before.length + 4)
-      await expect(ipad.locator('.talk-marks__ink path')).toHaveCount(0)
+      await expect(green(ipad)).toHaveCount(0)
       await ipad.waitForTimeout(1200)
       expect(await paused.textContent()).toBe(stood)
-      await expect(rows.nth(1)).toHaveText(/^2phrase 2 heard in \d+ bytes$/)
-      await expect(ipad.locator('.talk-marks__n')).toHaveText(['1', '2'])
-
-      // A number stands beside the start of its phrase's first stroke, and not on it.
-      const badge = (await ipad.locator('.talk-marks__n').nth(1).boundingBox())!
-      const from = { x: badge.x + badge.width / 2 - 480, y: badge.y + badge.height / 2 - 420 }
-      expect(Math.hypot(from.x, from.y)).toBeGreaterThan(badge.width / 2)
-      expect(Math.hypot(from.x, from.y)).toBeLessThan(badge.width * 1.5)
+      await expect(rows.nth(1)).toHaveText(/^phrase 2 heard in \d+ bytes$/)
       await ipad.screenshot({ path: test.info().outputPath('paused.png') })
       await say(ipad, false)
       await ipad.waitForTimeout(300)
@@ -283,16 +283,14 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
 }) => {
   await board_linked(browser, async ({ ipad }) => {
     const rail = ipad.locator('.strip')
-    const numbers = ipad.locator('.talk-marks__n')
-    const now = ipad.locator('.talk-marks__n[data-now="true"]')
-    const said = ipad.locator('.talk-marks__n[data-now="false"]')
+    const now = green(ipad)
     const rows = ipad.locator('.talk-draft li')
     await microphone_fake(ipad)
     await talk_hold(ipad, rail)
     await microphone_wake(ipad)
     await expect(rail.getByRole('timer', { name: /^Talking/ })).toBeVisible()
 
-    // A breath before drawing takes no number from what is then drawn.
+    // A breath before drawing does not part the words from what is then drawn.
     await say(ipad, true)
     await ipad.waitForTimeout(400)
     await say(ipad, false)
@@ -304,39 +302,48 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
     await stroke(ipad, { x: 300, y: 260 }, { x: 40, y: 20 }, async () => {
       await say(ipad, false)
       await ipad.waitForTimeout(1500)
-      await expect(now).toHaveText('1')
+      await expect(now).toHaveCount(1)
     })
 
     // Nor is it ended by the pen lifting between the strokes of one thing.
-    for (const x of [420, 540]) {
+    for (const [drawn, x] of [420, 540].entries()) {
       await ipad.waitForTimeout(350)
-      await expect(now).toHaveText('1')
+      await expect(now).toHaveCount(drawn + 1)
       await stroke(ipad, { x, y: 260 }, { x: 20, y: 20 })
     }
-    await expect(said).toHaveText(['1'])
+    await expect(now).toHaveCount(3)
     await expect(now).toHaveCount(0)
 
     // A phrase ended under the pen keeps its stroke, and the next one does not get it too.
     await say(ipad, true)
     await stroke(ipad, { x: 300, y: 460 }, { x: 40, y: 20 }, async () => {
       await ipad.waitForTimeout(400)
+      await expect(now).toHaveCount(1)
       await press_quietly(rail, 'Pause talking')
       await press_quietly(rail, 'Carry on talking')
-      await expect(said).toHaveText(['1', '2'])
+      await expect(now).toHaveCount(0)
     })
     await ipad.waitForTimeout(400)
-    await expect(numbers).toHaveText(['1', '2'])
+    await expect(now).toHaveCount(0)
     await stroke(ipad, { x: 300, y: 660 }, { x: 40, y: 20 })
-    await expect(now).toHaveText('3')
+    await expect(now).toHaveCount(1)
     await say(ipad, false)
-    await expect(said).toHaveText(['1', '2', '3'])
+    await expect(now).toHaveCount(0)
+
+    // One said without drawing is a phrase too, and its tile shows a voice in place of strokes.
+    await say(ipad, true)
+    await ipad.waitForTimeout(600)
     await rail.getByRole('button', { name: 'Stop talking' }).click()
-    await ipad.getByRole('button', { name: 'Show all 3' }).click()
-    await expect(rows).toHaveCount(3)
+    await say(ipad, false)
+    await ipad.getByRole('button', { name: 'Show all 4' }).click()
+    await expect(rows).toHaveCount(4)
 
     for (const [index, strokes] of [3, 1, 1].entries()) {
       await expect(rows.nth(index).locator('svg path')).toHaveCount(strokes)
     }
+    await expect(rows.nth(3).locator('svg')).toHaveAttribute('width', '20')
+    await ipad.waitForTimeout(400)
+    await ipad.screenshot({ path: test.info().outputPath('phrases.png') })
   })
 })
 
@@ -390,7 +397,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       await stroke(ipad, { x: 150, y: 200 }, { x: 40, y: 20 })
       const [early] = (await shape_ids(ipad)).filter((id) => !before.includes(id))
       await expect(rail.getByRole('timer', { name: 'Starting' })).toBeVisible()
-      await expect(ipad.locator('.talk-marks__n[data-now="true"]')).toHaveText('1')
+      await expect(green(ipad)).toHaveCount(1)
       await expect(rail.getByRole('timer', { name: /^Talking 0:0\d$/ })).toBeVisible()
       expect(await microphone_state(ipad)).toEqual({ live: 1, asked: asked + 1 })
       await say(ipad, true)

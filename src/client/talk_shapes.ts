@@ -2,11 +2,10 @@
 // drawn over the strokes of the phrase being said, and for the small picture of a phrase's
 // strokes beside its words. Nothing is written to a shape: these are drawn over or beside it.
 
-import { Box, Mat, Vec, type Editor, type TLShape, type TLShapeId, type VecLike } from 'tldraw'
+import { Box, Mat, type Editor, type TLShape, type TLShapeId, type Vec } from 'tldraw'
 import { assert } from '../shared/assert'
 
 export type Outline = {
-  readonly id: string
   readonly points: readonly Vec[]
   readonly closed: boolean
 
@@ -39,54 +38,12 @@ export function outlines_of(editor: Editor, ids: readonly string[]): Outline[] {
     if (points.length === 0) return []
 
     const box = Box.FromPoints(points)
-    return [{ id, points, closed: geometry.isClosed, width: stroke_width(shape), box }]
+    return [{ points, closed: geometry.isClosed, width: stroke_width(shape), box }]
   })
 }
 
 export function outlines_box(outlines: readonly Outline[]): Box | null {
   return outlines.length === 0 ? null : Box.Common(outlines.map((outline) => outline.box))
-}
-
-// How far a point is from a stroke's edge, or `far` when it is no nearer than that. A board
-// holds many strokes and few are near a number, so one out of reach is never walked.
-function outline_distance({ points, closed, width, box }: Outline, at: VecLike, far: number) {
-  const reach = far + width / 2
-
-  if (at.x < box.minX - reach || at.x > box.maxX + reach) return far
-
-  if (at.y < box.minY - reach || at.y > box.maxY + reach) return far
-
-  let nearest = reach
-
-  for (let index = 0; index < points.length; index += 1) {
-    const from = points[index]!
-    const next = points[index + 1] ?? (closed ? points[0]! : from)
-    const line = Vec.Equals(from, next)
-      ? Vec.Dist(from, at)
-      : Vec.DistanceToLineSegment(from, next, at)
-    nearest = Math.min(nearest, line)
-  }
-
-  return Math.max(0, nearest - width / 2)
-}
-
-const sides = [-3, -2, -1, 4, 0, 3, 2, 1].map((eighth) => (eighth * Math.PI) / 4)
-
-// Where a number that needs `room` round its middle rests beside the start of `first`: on the
-// first side, from above on the left round, where no stroke comes into that room, or else on
-// the side where the strokes leave it most.
-export function number_spot(first: Outline, strokes: readonly Outline[], room: number): VecLike {
-  const start = first.points[0]
-  assert(start !== undefined && room > 0, 'a number takes room beside the start of a stroke')
-  const out = room + first.width / 2
-  const spots = sides.map((angle) => {
-    const at = { x: start.x + out * Math.cos(angle), y: start.y + out * Math.sin(angle) }
-    return { at, left: Math.min(...strokes.map((stroke) => outline_distance(stroke, at, room))) }
-  })
-  const clear = spots.find(({ left }) => left >= room * 0.8)
-  const best = clear ?? spots.reduce((most, next) => (next.left > most.left ? next : most))
-  assert(best.left >= 0, 'a number has a side to rest on')
-  return best.at
 }
 
 // An outline as an SVG path through its points, each placed by `place`.

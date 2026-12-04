@@ -24,7 +24,7 @@ import { whiteboard_path } from '../shared/whiteboard'
 import { lane_addressed } from './chat_lanes'
 import type { ChatProps } from './chat_pane'
 import { icon_close_small } from './icons'
-import { TalkBoard } from './talk_board'
+import { TalkBoard, VoiceBars } from './talk_board'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
 import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
 
@@ -34,8 +34,8 @@ const thumb_pad_px = 8
 const view_timeout_ms = 15_000
 const view_tries_max = 40
 
-// A phrase's strokes, fitted to a small tile. Without a canvas, or once the strokes are
-// gone, the tile holds the phrase's number.
+// A phrase's strokes, fitted to a small tile. Where there are none to show, nothing having been
+// drawn or the strokes being gone, the tile says that it was spoken.
 function TalkThumb({ phrase, editor }: { phrase: Phrase; editor: Editor | null }) {
   const paths = useValue(
     'talk thumb',
@@ -61,7 +61,7 @@ function TalkThumb({ phrase, editor }: { phrase: Phrase; editor: Editor | null }
   return (
     <span className="talk-card__thumb" aria-hidden="true">
       {paths === null ? (
-        <span className="talk-n">{phrase.n}</span>
+        <VoiceBars level={0.8} quiet={false} />
       ) : (
         <svg width={thumb_px} height={thumb_px} viewBox={`0 0 ${thumb_px} ${thumb_px}`}>
           {paths.map((d, index) => (

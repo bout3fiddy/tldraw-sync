@@ -1,16 +1,16 @@
 // Talk while sketching, on the canvas. Held, the pen listens (`tool_strip.tsx`), and its cell
 // of the rail grows where it is: bars that move with the voice, then the time, pause and stop.
 // The words rest along the foot of the canvas as they are heard, and the Pencil writes
-// straight through them: nothing here but the rail's own buttons ever takes a press. While
-// the take runs, the strokes of the phrase being said are evergreen, and each phrase keeps a
-// small number beside the start of its strokes and never on them.
+// straight through them: nothing here but the rail's own buttons ever takes a press. While a
+// phrase is being said its words and the strokes drawn for it are evergreen together, which is
+// all that shows what belongs to what: nothing is put beside the drawing.
 
 import './talk.css'
 import { createContext, useLayoutEffect, useRef } from 'react'
-import { useEditor, useValue, type Editor, type TLShapeId, type VecLike } from 'tldraw'
+import { useEditor, useValue, type Editor } from 'tldraw'
 import { voice_length } from '../shared/chat_voice'
 import type { Phrase } from '../shared/take'
-import { number_spot, outline_path, outlines_of, type Outline } from './talk_shapes'
+import { outline_path, outlines_of } from './talk_shapes'
 import { talk_phrases, type TalkTake } from './talk_take'
 
 // What the chat and the canvas need of the board they are on. The page that draws has a
@@ -23,7 +23,7 @@ export type TalkBoardValue = {
 export const TalkBoard = createContext<TalkBoardValue | null>(null)
 
 // Three bars that move with the voice, or three dots while nothing is heard.
-function VoiceBars({ level, quiet }: { level: number; quiet: boolean }) {
+export function VoiceBars({ level, quiet }: { level: number; quiet: boolean }) {
   const heights = [0.5, 1, 0.7].map((part) => (quiet ? 0.1 : 1.5 + part * level * 10))
   return (
     <svg width={20} height={14} viewBox="0 0 20 14" aria-hidden="true" focusable="false">
@@ -200,15 +200,10 @@ export function TalkStrip({ take }: { take: TalkTake }) {
     >
       {rows.map((row) => (
         <p key={row.n} className="talk-strip__row" data-now={row.now}>
-          <span className="talk-n" data-now={row.now} aria-hidden="true">
-            {row.n}
-          </span>
-          <span className="talk-strip__words">
-            <span>
-              {row.firm}
-              {row.tail !== '' && <i>{row.tail}</i>}
-              {row.quiet !== '' && <small>{row.quiet}</small>}
-            </span>
+          <span>
+            {row.firm}
+            {row.tail !== '' && <i>{row.tail}</i>}
+            {row.quiet !== '' && <small>{row.quiet}</small>}
           </span>
         </p>
       ))}
@@ -216,106 +211,27 @@ export function TalkStrip({ take }: { take: TalkTake }) {
   )
 }
 
-type Spot = { readonly n: number; readonly at: VecLike }
-type Spoken = { readonly outlines: readonly Outline[]; readonly spots: readonly Spot[] }
-type Now = { readonly strokes: { d: string; width: number }[]; readonly spot: Spot | null }
-
-const badge_px = 22
-const badge_gap_px = 4
-
-// A phrase's number rests beside the point its first stroke begins at, clear of the strokes of
-// the take. Shapes lie in the order they were drawn, so the lowest is the first.
-function spot_of(
-  editor: Editor,
-  n: number,
-  outlines: readonly Outline[],
-  all: readonly Outline[],
-): Spot | null {
-  const order = (outline: Outline) => editor.getShape(outline.id as TLShapeId)?.index ?? ''
-  const first = outlines.reduce<Outline | null>(
-    (lowest, next) => (lowest === null || order(next) < order(lowest) ? next : lowest),
-    null,
-  )
-
-  if (first === null) return null
-
-  const room = (badge_px / 2 + badge_gap_px) / editor.getZoomLevel()
-  return { n, at: number_spot(first, all, room) }
-}
-
-// The strokes of the phrases already said and where their numbers rest. This walks the whole
-// take, so nothing in it may hang on the stroke under way: it stands while ink goes down.
-function spoken_read(editor: Editor, take: TalkTake): Spoken {
-  const said = take.phase.get() === 'idle' ? [] : take.said.get()
-  const phrases = said.map((phrase) => ({
-    n: phrase.n,
-    outlines: outlines_of(editor, phrase.ids),
-  }))
-  const outlines = phrases.flatMap((phrase) => phrase.outlines)
-  const spots = phrases.flatMap(
-    (phrase) => spot_of(editor, phrase.n, phrase.outlines, outlines) ?? [],
-  )
-  return { outlines, spots }
-}
-
-// The strokes of the phrase being said, on the screen, and where its number rests.
-function now_read(editor: Editor, take: TalkTake, spoken: Spoken): Now {
-  const outlines = take.phase.get() === 'idle' ? [] : outlines_of(editor, take.pending.get())
+// The strokes of the phrase being said, on the screen. Over the canvas and never in it: the
+// layer takes no press, and is gone when the phrase is.
+function strokes_read(editor: Editor, take: TalkTake) {
   const zoom = editor.getZoomLevel()
-  const strokes = outlines.map((outline) => ({
+  return outlines_of(editor, take.pending.get()).map((outline) => ({
     d: outline_path(outline, (point) => editor.pageToViewport(point)),
     width: outline.width * zoom + 1,
   }))
-  const all = [...spoken.outlines, ...outlines]
-  return { strokes, spot: spot_of(editor, take.said.get().length + 1, outlines, all) }
 }
 
-function Numbers({ editor, spots, now }: { editor: Editor; spots: readonly Spot[]; now: boolean }) {
-  // Off the screen with its stroke, rather than held at the edge away from it.
-  const placed = useValue(
-    'talk numbers',
-    () => {
-      const pane = editor.getViewportScreenBounds()
-      return spots.flatMap(({ n, at }) => {
-        const { x, y } = editor.pageToViewport(at)
-        return x < 0 || y < 0 || x > pane.w || y > pane.h ? [] : [{ n, x, y }]
-      })
-    },
-    [editor, spots],
-  )
-  const corner = (middle: number) => `${Math.round(middle - badge_px / 2)}px`
-  return placed.map(({ n, x, y }) => (
-    <span
-      key={n}
-      className="talk-n talk-marks__n"
-      data-now={now}
-      style={{ transform: `translate(${corner(x)}, ${corner(y)})` }}
-    >
-      {n}
-    </span>
-  ))
-}
-
-const no_spots: readonly Spot[] = []
-
-// Drawn over the canvas and never into it: the layer takes no press, and is gone with the take.
 export function TalkMarks({ take }: { take: TalkTake }) {
   const editor = useEditor()
-  const open = useValue('talk open', () => take.phase.get() !== 'idle', [take])
-  const spoken = useValue('talk spoken', () => spoken_read(editor, take), [editor, take])
-  const now = useValue('talk now', () => now_read(editor, take, spoken), [editor, take, spoken])
+  const strokes = useValue('talk strokes', () => strokes_read(editor, take), [editor, take])
 
-  if (!open) return null
+  if (strokes.length === 0) return null
 
   return (
-    <div className="talk-marks" aria-hidden="true">
-      <svg className="talk-marks__ink">
-        {now.strokes.map((stroke, index) => (
-          <path key={index} d={stroke.d} strokeWidth={stroke.width} />
-        ))}
-      </svg>
-      <Numbers editor={editor} spots={spoken.spots} now={false} />
-      <Numbers editor={editor} spots={now.spot === null ? no_spots : [now.spot]} now />
-    </div>
+    <svg className="talk-marks" aria-hidden="true">
+      {strokes.map((stroke, index) => (
+        <path key={index} d={stroke.d} strokeWidth={stroke.width} />
+      ))}
+    </svg>
   )
 }

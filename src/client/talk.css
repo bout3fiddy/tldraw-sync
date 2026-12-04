@@ -150,30 +150,6 @@
   }
 }
 
-/* A phrase's number: moss for one that has been said, evergreen for the one being said. */
-.talk-n {
-  display: grid;
-  flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--moss);
-  color: var(--green);
-  font-family: var(--type);
-  font-size: 13px;
-  font-style: normal;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.talk-n[data-now='true'] {
-  background: var(--green);
-  color: var(--sheet);
-}
-
 /* The words, along the foot of the canvas: only the room they need, as far from the canvas's
    left and bottom edges as the rail and the title are from theirs. The whole card lets every
    press through: the Pencil writes on the paper under it. At most three lines: one of the
@@ -191,7 +167,7 @@
   width: fit-content;
   min-width: min(var(--said, 0px), var(--words));
   max-width: var(--words);
-  padding: 14px 22px 14px 16px;
+  padding: 14px 22px;
   border-radius: var(--card);
   background: var(--sheet);
   box-shadow: var(--lift);
@@ -210,67 +186,40 @@
 }
 
 .talk-strip__row {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-  margin: 0;
-  color: var(--lead);
-}
-
-.talk-strip__row[data-now='true'] {
-  color: var(--ink);
-}
-
-.talk-strip__row .talk-n {
-  margin-top: 2px;
-}
-
-.talk-strip__words {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   max-height: 1.625rem;
+  margin: 0;
   overflow: hidden;
+  color: var(--lead);
   overflow-wrap: anywhere;
 }
 
-.talk-strip__row[data-now='true'] .talk-strip__words {
+.talk-strip__row[data-now='true'] {
   max-height: 3.25rem;
+  color: var(--green);
 }
 
-.talk-strip__words i,
-.talk-strip__words small {
-  color: var(--lead);
+.talk-strip__row i,
+.talk-strip__row small {
   font-size: inherit;
   font-style: italic;
 }
 
-/* Over the strokes, under every control: evergreen on the strokes of the phrase being said,
-   and a number beside the start of each phrase's strokes. */
+/* Over the strokes of the phrase being said, under every control: the green of its words. */
 .talk-marks {
   position: absolute;
   inset: 0;
   z-index: 320;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.talk-marks__ink {
-  position: absolute;
-  inset: 0;
   width: 100%;
   height: 100%;
+  overflow: hidden;
   fill: none;
   stroke: var(--green);
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.talk-marks__n {
-  position: absolute;
-  top: 0;
-  left: 0;
+  pointer-events: none;
 }
 
 /* Takes in the chat: moss cards above the field, as far apart as the field is from them. The
