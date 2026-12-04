@@ -99,7 +99,17 @@ test('shapes in hand are framed while the agent works, and its comments are pinn
 
     // A press opens it to read. Resolved, it is gone from this device and stays gone.
     await note(ipad, 1).tap()
-    await expect(opened(ipad, 1)).toHaveText('Make this bolder')
+    await expect(opened(ipad, 1).locator('p')).toHaveText('Make this bolder')
+
+    // It is headed as an answer is in the chat: a creature and a name, in the agent's colour,
+    // and which of the answer's comments it is. Nothing on it is square-cut.
+    await expect(opened(ipad, 1).locator('.agent-marks__head')).toContainText('1 of 2')
+    await expect(opened(ipad, 1).locator('.chat__disc svg')).toBeVisible()
+    await expect(note(ipad, 1)).toHaveCSS('border-radius', '50%')
+    await expect(ipad.getByRole('button', { name: 'Resolve comment' }).locator('span')).toHaveCSS(
+      'border-radius',
+      '50%',
+    )
 
     // Open, it lies above its marker: never over the shapes it is about.
     const reading = (await opened(ipad, 1).boundingBox())!

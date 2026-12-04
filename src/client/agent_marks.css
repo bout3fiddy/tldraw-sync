@@ -1,6 +1,6 @@
-/* The agent's marks on the canvas, in the agent's own colour as in the chat: square-cut, no
-   shadow. The layer covers the pane and lets every press through; only a marker and its open
-   comment take one. It lies under the reader's own comments. */
+/* The agent's marks on the canvas, in the agent's own colour as in the chat: rounded, and
+   lifted by the one shadow. The layer covers the pane and lets every press through; only a
+   marker and its open comment take one. It lies under the reader's own comments. */
 
 .agent-marks {
   position: absolute;
@@ -19,72 +19,89 @@
   left: 0;
 }
 
-/* The shapes in hand: a dashed frame a little clear of them, its status on the top edge. */
+/* The shapes in hand: a soft wash of the agent's colour a little clear of them, and above it
+   a lifted label with the agent's creature, its name and what it is doing. */
 .agent-marks__frame {
   box-sizing: border-box;
-  border: 1px dashed var(--agent);
-  border-radius: var(--radius);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--agent) 9%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--agent) 28%, transparent);
 }
 
 .agent-marks__tab {
   position: absolute;
   bottom: 100%;
-  left: -1px;
+  left: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: min(320px, 80vw);
-  margin-bottom: 4px;
-  padding: 3px 7px;
+  gap: 8px;
+  max-width: min(340px, 80vw);
+  margin-bottom: 8px;
+  padding: 5px 14px 5px 5px;
   overflow: hidden;
-  border: 1px solid var(--agent);
-  border-radius: var(--radius);
+  border-radius: var(--round);
   background: var(--sheet);
+  box-shadow: var(--lift);
   color: var(--ink);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 14px;
+  line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.agent-marks__mark {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-inner);
-  background: var(--agent);
+/* With no name and no words, the creature alone. */
+.agent-marks__tab[data-bare='true'] {
+  padding-right: 5px;
+}
+
+.agent-marks__tab b,
+.agent-marks__head b {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+/* At work, the creature is in its own colour inside a ring, and breathes. */
+.agent-marks__tab .chat__disc {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--agent) 30%, transparent);
+  color: var(--agent);
+}
+
+.agent-marks__tab .chat__disc svg {
+  width: 13px;
+  height: 13px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .agent-marks__mark {
+  .agent-marks__tab .chat__disc {
     animation: agent-marks-working 1.6s ease-in-out infinite;
   }
 }
 
 @keyframes agent-marks-working {
   50% {
-    opacity: 0.25;
+    opacity: 0.35;
   }
 }
 
-/* A marker is a square in the agent's colour with its number, larger to a finger than it
-   looks. The one that is open is ringed. */
+/* A marker is the agent's creature on a disc of its colour, with the note's number at its
+   foot. It is larger to a finger than it looks, and the one that is open is ringed. */
 .agent-marks__marker {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1px solid var(--agent);
-  border-radius: var(--radius);
+  border: 0;
+  border-radius: 50%;
   background: var(--agent);
-  color: var(--sheet);
+  box-shadow:
+    0 0 0 3px var(--sheet),
+    0 2px 5px rgb(38 35 30 / 0.22);
   font: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
@@ -96,19 +113,50 @@
   inset: -6px;
 }
 
-.agent-marks__marker[aria-expanded='true'] {
-  outline: 2px solid var(--agent);
-  outline-offset: 2px;
+.agent-marks__marker .chat__disc {
+  width: 36px;
+  height: 36px;
+  background: transparent;
 }
 
-.agent-marks__box {
-  display: flex;
-  align-items: flex-start;
+.agent-marks__marker .chat__disc svg {
+  width: 21px;
+  height: 21px;
+}
+
+.agent-marks__n {
+  position: absolute;
+  right: -7px;
+  bottom: -6px;
+  display: grid;
+  place-items: center;
   box-sizing: border-box;
-  padding: 3px;
-  border: 1px solid var(--agent);
-  border-radius: var(--radius);
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 10px;
   background: var(--sheet);
+  box-shadow: var(--lift-low);
+  color: var(--agent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-marks__marker[aria-expanded='true'] {
+  box-shadow:
+    0 0 0 3px var(--sheet),
+    0 0 0 5.5px var(--agent);
+}
+
+/* An open note: a card lifted off the paper, the agent's words in the book serif. */
+.agent-marks__box {
+  box-sizing: border-box;
+  padding: 14px 14px 16px 18px;
+  border-radius: 22px;
+  background: var(--sheet);
+  box-shadow: var(--lift);
   color: var(--ink);
   pointer-events: auto;
   touch-action: manipulation;
@@ -120,30 +168,52 @@
   bottom: 100%;
 }
 
-.agent-marks__box p {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 7px 8px;
-  font-size: 15px;
+.agent-marks__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
   line-height: 20px;
+}
+
+.agent-marks__head .chat__disc {
+  width: 24px;
+  height: 24px;
+}
+
+.agent-marks__head .chat__disc svg {
+  width: 15px;
+  height: 15px;
+}
+
+.agent-marks__head > span:not(.chat__disc) {
+  color: var(--lead);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-marks__box p {
+  margin: 8px 0 0;
+  padding-right: 6px;
+  font: 400 18px / 26px var(--serif);
   overflow-wrap: anywhere;
 }
 
-.agent-marks__box button {
+/* Resolving is the reader's own act, so it is evergreen: a round tick at the head. */
+.agent-marks__head button {
   flex: none;
+  margin-left: auto;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
 }
 
-.agent-marks__box button span {
+.agent-marks__head button span {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 3px;
-  background: var(--ink);
-  color: var(--vellum);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--moss);
+  color: var(--green);
 }

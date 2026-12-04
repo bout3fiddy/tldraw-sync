@@ -1,4 +1,4 @@
-/* Comments pinned to shapes. Ink on paper, square-cut, like every instrument on the board. The
+/* Comments pinned to shapes. Rounded and evergreen, as what is the reader's own is. The
    layer covers the pane and lets every press through; only its own pieces take one. */
 
 .comments {
@@ -20,18 +20,21 @@
   touch-action: manipulation;
 }
 
-/* A marker is a square of ink with its number; the one whose shapes are selected is ringed.
+/* A marker is an evergreen disc with its number; the one whose shapes are selected is ringed.
    Both it and the button that adds one are larger to a finger than they look. */
 .comments__marker,
 .comments__add {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
+  border: 0;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px var(--sheet),
+    0 2px 5px rgb(38 35 30 / 0.22);
   cursor: pointer;
 }
 
@@ -43,8 +46,8 @@
 }
 
 .comments__marker {
-  background: var(--ink);
-  color: var(--vellum);
+  background: var(--green);
+  color: var(--sheet);
   font-size: 15px;
   font-weight: 700;
   line-height: 1;
@@ -52,38 +55,34 @@
 }
 
 .comments__marker[aria-pressed='true'] {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  box-shadow:
+    0 0 0 3px var(--sheet),
+    0 0 0 5.5px var(--green);
 }
 
 .comments__marker:disabled {
   background: var(--ink-quiet);
-  border-color: transparent;
   cursor: default;
 }
 
 .comments__add {
-  background: var(--vellum);
-  color: var(--ink);
+  background: var(--sheet);
+  color: var(--green);
 }
 
 /* The box: the chat's own field in small, where the shapes are. */
 .comments__box {
   box-sizing: border-box;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
+  border-radius: var(--card);
   background: var(--sheet);
+  box-shadow: var(--lift);
   color: var(--ink);
-}
-
-.comments__box:focus-within {
-  outline: 1px solid var(--ink);
 }
 
 .comments__row {
   display: flex;
   align-items: flex-end;
-  padding: 3px;
+  padding: 4px 4px 4px 10px;
 }
 
 .comments__field-box {
@@ -154,11 +153,11 @@
 .comments__send span {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 3px;
-  background: var(--ink);
-  color: var(--vellum);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--green);
+  color: var(--sheet);
 }
 
 .comments__box p,
@@ -170,7 +169,7 @@
 }
 
 .comments__box p {
-  padding: 0 12px 9px;
+  padding: 0 18px 12px;
 }
 
 /* The plate at the foot of the canvas: how many comments wait, and the one Send for them. */
@@ -192,10 +191,10 @@
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  padding: var(--frame) var(--frame) var(--frame) 16px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--vellum);
+  padding: var(--frame) var(--frame) var(--frame) 20px;
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift);
   color: var(--ink);
 }
 
@@ -236,9 +235,9 @@
 .comments__tray p {
   box-sizing: border-box;
   max-width: 100%;
-  padding: 6px 12px;
-  border-radius: var(--radius);
-  background: var(--vellum);
+  padding: 6px 14px;
+  border-radius: var(--round);
+  background: var(--sheet);
   color: var(--lead);
   text-align: center;
   text-wrap: balance;

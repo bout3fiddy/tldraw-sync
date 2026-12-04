@@ -22,7 +22,7 @@ import { comment_index, markers_place, type Pinned, type Point } from './comment
 import type { CommentStore, Open } from './comment_store'
 import { icon_check_small, icon_delete, icon_send } from './icons'
 
-const marker_px = 32
+const marker_px = 36
 const corner_gap_px = 10
 const box_width_px = 288
 const edge_px = 8

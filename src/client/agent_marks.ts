@@ -14,6 +14,8 @@ import { thread_working } from './chat_thread'
 export type Note = {
   readonly key: string
   readonly n: number
+  // How many the answer pinned, resolved or not.
+  readonly of: number
   readonly ids: readonly string[]
   readonly text: string
 }
@@ -23,20 +25,40 @@ export type Marks = {
   readonly seq: number
   readonly notes: readonly Note[]
   readonly focus: Focus | null
+  // Who pinned the notes and who is at work, by name, where the board knows; and the board's
+  // agents in the order they joined, which gives each its colour and creature.
+  readonly by: string | null
+  readonly focus_by: string | null
+  readonly agents: readonly string[]
 }
 
-export const marks_none: Marks = { seq: 0, notes: [], focus: null }
+export const marks_none: Marks = {
+  seq: 0,
+  notes: [],
+  focus: null,
+  by: null,
+  focus_by: null,
+  agents: [],
+}
 
-type Said = { readonly seq: number; readonly text: string }
+type Said = { readonly seq: number; readonly text: string; readonly by: string | null }
 
 // The newest words the agent has said that pin comments, wherever it said them.
 function said_newest(items: readonly ChatItem[], messages: readonly AgentMessage[]): Said | null {
-  const said: Said[] = messages.map((message) => ({ seq: message.answer_seq, text: message.text }))
+  const said: Said[] = messages.map((message) => ({
+    seq: message.answer_seq,
+    text: message.text,
+    by: message.author?.label ?? null,
+  }))
 
   for (const item of items) {
     const ended = event_state_terminal(item.state) && item.reply !== null
 
-    if (ended && item.answer_seq !== null) said.push({ seq: item.answer_seq, text: item.reply! })
+    const by = item.claim?.label ?? null
+
+    if (ended && item.answer_seq !== null) {
+      said.push({ seq: item.answer_seq, text: item.reply!, by })
+    }
   }
 
   const pinning = said.filter((answer) => answer_pinned(answer.text) !== null)
@@ -48,19 +70,28 @@ export function marks_read(
   items: readonly ChatItem[],
   messages: readonly AgentMessage[],
   resolved: readonly number[],
+  agents: readonly string[] = [],
 ): Marks {
   const newest = said_newest(items, messages)
   const comments = newest === null ? [] : answer_pinned(newest.text)!.comments
   const working = thread_working(items)
   const focus = working?.status ? status_focus(working.status) : null
   const notes = comments
-    .map((comment, index) => ({ ...comment, n: index + 1, key: `${newest!.seq}:${index + 1}` }))
+    .map((comment, index) => ({
+      ...comment,
+      n: index + 1,
+      of: comments.length,
+      key: `${newest!.seq}:${index + 1}`,
+    }))
     .filter((note) => !resolved.includes(note.n))
   assert(notes.length <= comments_max, 'one answer pins a bounded number of comments')
   return {
     seq: newest?.seq ?? 0,
     notes,
     focus: focus !== null && focus.ids.length > 0 ? focus : null,
+    by: newest?.by ?? null,
+    focus_by: working?.claim?.label ?? null,
+    agents,
   }
 }
 
@@ -94,6 +125,7 @@ export class AgentMarks {
   private kept: Kept
   private items: readonly ChatItem[] = []
   private messages: readonly AgentMessage[] = []
+  private agents: readonly string[] = []
 
   constructor(
     session: string,
@@ -113,15 +145,20 @@ export class AgentMarks {
   }
 
   // The chat as this page now holds it.
-  read(items: readonly ChatItem[] | null, messages: readonly AgentMessage[] = []): void {
+  read(
+    items: readonly ChatItem[] | null,
+    messages: readonly AgentMessage[] = [],
+    agents: readonly string[] = this.agents,
+  ): void {
     this.items = items ?? []
     this.messages = messages
-    const fresh = marks_read(this.items, messages, [])
+    this.agents = agents
+    const fresh = marks_read(this.items, messages, [], agents)
 
     // Comments pinned since are new: what was resolved was resolved of the ones before.
     if (fresh.seq !== this.kept.seq && fresh.seq > 0) this.kept = { seq: fresh.seq, resolved: [] }
 
-    const marks = marks_read(this.items, messages, this.kept.resolved)
+    const marks = marks_read(this.items, messages, this.kept.resolved, agents)
     assert(marks.seq === fresh.seq, 'resolving changes no answer')
 
     if (JSON.stringify(marks) !== JSON.stringify(this.marks.get())) this.marks.set(marks)

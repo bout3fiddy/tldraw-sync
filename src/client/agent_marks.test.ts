@@ -40,14 +40,29 @@ test('the newest answer that pins comments is the one on the canvas', () => {
   ]
   expect(marks_read(items, [], [])).toEqual({
     seq: 1,
-    notes: [{ key: '1:1', n: 1, ids: ['shape:s0'], text: 'Old' }],
+    notes: [{ key: '1:1', n: 1, of: 1, ids: ['shape:s0'], text: 'Old' }],
     focus: null,
+    by: null,
+    focus_by: null,
+    agents: [],
   })
   const marks = marks_read(items, [said(3, pins('First', 'Second')), said(2, pins('Older'))], [1])
   expect(marks.seq).toBe(3)
-  expect(marks.notes).toEqual([{ key: '3:2', n: 2, ids: ['shape:s1'], text: 'Second' }])
+  expect(marks.notes).toEqual([{ key: '3:2', n: 2, of: 2, ids: ['shape:s1'], text: 'Second' }])
   expect(marks_read([], [], [])).toEqual(marks_none)
   expect(hash).toHaveLength(64)
+})
+
+test('a note and work in hand are from the agent that said them, among the board\'s agents', () => {
+  const code = { id: 'm-0000000000000001-1', label: 'Code' }
+  const agents = ['Main', 'Code']
+  const pinned = { ...said(2, pins('Here')), author: code }
+  const working = item(3, { state: 'working', status: 'Redrawing [shape:a]', claim: code })
+  const marks = marks_read([working], [pinned], [], agents)
+  expect(marks).toMatchObject({ by: 'Code', focus_by: 'Code', agents })
+  const answered = item(1, { state: 'updated', reply: pins('Mine'), answer_seq: 5, claim: code })
+  expect(marks_read([answered], [], [], agents).by).toBe('Code')
+  expect(marks_read([], [said(1, pins('Unsigned'))], []).by).toBeNull()
 })
 
 test('the shapes in hand are those of the request being worked on, while it is', () => {

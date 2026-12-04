@@ -164,7 +164,10 @@ function DrawChat({
 }) {
   const talk = use_board_chat(chat)
   use_comment_port(comments, talk)
-  useEffect(() => marks.read(talk.chat.items, talk.chat.messages), [marks, talk.chat])
+  useEffect(
+    () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
+    [marks, talk.chat],
+  )
   useLayoutEffect(() => {
     if (!chat.editor || !chat.viewing) return
 

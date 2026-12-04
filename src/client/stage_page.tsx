@@ -55,7 +55,10 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
   const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'stage', views), [session, views])
-  useEffect(() => marks.read(talk.chat.items, talk.chat.messages), [marks, talk.chat])
+  useEffect(
+    () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
+    [marks, talk.chat],
+  )
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
 
