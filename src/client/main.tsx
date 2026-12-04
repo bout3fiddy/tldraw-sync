@@ -9,6 +9,7 @@ import { board_page_parse } from '../shared/board_session'
 import { App } from './app'
 import { generation_valid } from '../shared/generation'
 import { page_generation } from './page_generation'
+import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
 import './styles.css'
@@ -33,6 +34,7 @@ if (native) {
 }
 
 document.documentElement.dataset.role = page.role
+focus_press_install(document)
 
 // Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
 

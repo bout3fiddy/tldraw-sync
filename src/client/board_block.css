@@ -116,7 +116,9 @@
 }
 
 /* With the focus of the keys, the card says so: the window itself is masked at its ends. */
-.board-block:has(.board-block__window:focus-visible) > .board-block__card {
+:where(:root:not([data-pressed]))
+  .board-block:has(.board-block__window:focus-visible)
+  > .board-block__card {
   box-shadow:
     var(--lift),
     0 0 0 2px var(--green);

@@ -42,11 +42,9 @@
   --grid-major: rgb(38 35 30 / 0.17);
   --type: 'Figtree Variable', 'Avenir Next', system-ui, sans-serif;
   --serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
-  /* The one shadow: a stone lifted off the page. Its first layer is a hairline, so a stone's
-     edge is still seen where the card and the squared paper are almost one colour. */
-  --lift:
-    0 0 0 1px rgb(38 35 30 / 0.12), 0 1px 3px rgb(38 35 30 / 0.12),
-    0 10px 28px rgb(38 35 30 / 0.12);
+  /* The one shadow: a stone lifted off the page. It is soft all round and never a hairline:
+     a line drawn round every stone reads as a stray border. */
+  --lift: 0 0 5px rgb(38 35 30 / 0.18), 0 10px 28px rgb(38 35 30 / 0.14);
   --lift-low: 0 1px 2px rgb(38 35 30 / 0.12);
   /* Every floating instrument is one module tall or wide: a 44px control in a 3px frame. */
   --control: 44px;
@@ -108,8 +106,15 @@ button {
   color: inherit;
 }
 
-/* One focus ring for every control: evergreen, clear of the control's edge. */
-:is(button, a, input, [role='button']):focus-visible {
+/* One focus ring for every control: evergreen, clear of the control's edge. A press of a
+   finger, the Pencil or a mouse puts it away until keys move the focus (`focus_press.ts`). The
+   browser's own :focus-visible is not enough: after typing in a field it holds for whatever the
+   page focuses next. */
+:where(:focus-visible) {
+  outline: 0;
+}
+
+:where(:root:not([data-pressed])) :is(button, a, input, [role='button']):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
@@ -738,9 +743,9 @@ button {
   box-sizing: border-box;
   width: 100%;
   padding: 8px;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--sheet);
+  background: var(--blotter);
   color: var(--ink);
   font:
     0.6875rem/1.4 ui-monospace,
@@ -1375,9 +1380,9 @@ button {
   gap: 8px;
   min-height: var(--control);
   padding: 0 14px 0 10px;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: var(--round);
-  background: var(--sheet);
+  background: var(--blotter);
   color: var(--ink);
   font-size: 15px;
   font-weight: 500;
@@ -1497,8 +1502,6 @@ button {
   gap: 12px;
   min-height: var(--control);
   margin-top: 2px;
-  border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
 }
 
 .chat__canvas-text {
@@ -1659,7 +1662,7 @@ button {
   color: var(--ink);
 }
 
-/* What was heard is set aslant under its recording; typed words follow below a rule. */
+/* What was heard is set aslant under its recording; typed words follow below. */
 .chat__heard {
   min-height: 22px;
   padding: 2px 16px 10px;
@@ -1671,8 +1674,7 @@ button {
 
 .chat__heard + .chat__words {
   margin: 0 16px;
-  padding: 10px 0 12px;
-  border-top: 1px solid var(--rule);
+  padding: 2px 0 12px;
 }
 
 .chat__status::after,
@@ -1809,9 +1811,9 @@ button {
   gap: 7px;
   min-height: 36px;
   padding: 0 12px 0 5px;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: var(--round);
-  background: var(--sheet);
+  background: var(--blotter);
   color: var(--ink);
   font: inherit;
   font-size: 15px;
@@ -1863,8 +1865,8 @@ button {
 
 .chat__agents[data-typing='true'] .chat__agent {
   min-height: 44px;
-  border: 0;
   border-radius: 0;
+  background: transparent;
   font-size: 16px;
   padding-left: 12px;
 }
@@ -1875,12 +1877,11 @@ button {
 
 .chat__agent[aria-pressed='true'] {
   background: var(--moss);
-  color: var(--ink);
-  border-color: var(--green);
-  box-shadow: inset 0 0 0 0.5px var(--green);
+  color: var(--green);
 }
 
-/* The composer is a bone well. Being typed in, it takes an evergreen ring. */
+/* The composer is a bone well. The caret says it is being typed in; reached by keys, it takes
+   the ring. */
 .chat__composer {
   display: flex;
   position: relative;
@@ -1889,8 +1890,8 @@ button {
   background: var(--blotter);
 }
 
-.chat__composer:focus-within {
-  box-shadow: 0 0 0 1.5px var(--green);
+:where(:root:not([data-pressed])) .chat__composer:has(.chat__field:focus) {
+  box-shadow: 0 0 0 2px var(--green);
 }
 
 .chat__plate {
@@ -2371,9 +2372,9 @@ button {
   gap: 10px;
   min-height: var(--control);
   padding: 0 14px 0 10px;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: var(--round);
-  background: var(--sheet);
+  background: var(--blotter);
   font-weight: 500;
   cursor: pointer;
 }
@@ -2396,7 +2397,6 @@ button {
   min-height: 0;
   margin: 0 -4px;
   padding: 4px;
-  border-top: 1px solid var(--rule);
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -2711,9 +2711,9 @@ button {
   width: 100%;
   min-height: var(--control);
   padding: 0 12px;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: 12px;
-  background: var(--sheet);
+  background: var(--blotter);
   color: var(--ink);
   font: inherit;
   /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
@@ -2782,8 +2782,13 @@ button {
     outline-offset: -2px;
   }
 
+  .chat__agent,
+  .chat__again,
   .chat__composer,
   .chat__slip,
+  .rail__input,
+  .rail__new,
+  .undo-log__lines,
   .chat__send-plate,
   .chat__newest,
   .rail__unread,

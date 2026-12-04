@@ -126,7 +126,7 @@
   unicode-bidi: isolate;
 }
 
-.chat-text__link:focus-visible {
+:where(:root:not([data-pressed])) .chat-text__link:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -154,7 +154,7 @@
   touch-action: pan-x pan-y;
 }
 
-.chat-code__scroll:focus-visible {
+:where(:root:not([data-pressed])) .chat-code__scroll:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
