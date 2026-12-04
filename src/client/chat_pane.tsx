@@ -31,7 +31,7 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { WorkDone, WorkLine } from './chat_work'
-import { icon_boards, icon_retry } from './icons'
+import { icon_boards, icon_newest, icon_retry } from './icons'
 
 export type ChatProps = {
   role: Role
@@ -68,7 +68,7 @@ export function ChatPane(props: ChatProps) {
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
-  const log = use_follow(entries.length * 100_000 + growth, lane)
+  const follow = use_follow(entries.length * 100_000 + growth, lane, last?.type === 'answer')
   const root = use_keyboard_inset()
   const standing = standing_text(props)
 
@@ -83,7 +83,7 @@ export function ChatPane(props: ChatProps) {
           </p>
         )}
       </header>
-      <div className="chat__scroll" ref={log}>
+      <div className="chat__scroll" ref={follow.scroller}>
         {chat.items !== null && entries.length === 0 && <ChatEmpty role={props.role} />}
         <div className="chat__lane">
           <ol className="chat__log" role="log" aria-label="Messages">
@@ -93,6 +93,7 @@ export function ChatPane(props: ChatProps) {
           </ol>
         </div>
       </div>
+      {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
       <ChatComposer {...props} />
     </div>
   )
@@ -181,32 +182,89 @@ function ChatEmpty({ role }: { role: Role }) {
 }
 
 // Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
-function use_follow(count: number, lane: string | null) {
+// Then it says the reader is away from the newest, whether an answer has come in below since,
+// and how to go back there.
+function use_follow(count: number, lane: string | null, answered: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+  const [away, set_away] = useState(false)
+  const [fresh, set_fresh] = useState(false)
 
   // Another conversation is read from its newest words, wherever the last one was left.
   useLayoutEffect(() => {
     following.current = true
+    set_away(false)
+    set_fresh(false)
   }, [lane])
   useEffect(() => {
     const element = scroller.current
 
     if (element === null) return
 
+    // Only the reader's own move up the thread stops the following. Words that grow under
+    // the last line are followed: an answer set in its type after it arrives, a picture loaded.
+    let top = element.scrollTop
     const scrolled = () => {
       const gap = element.scrollHeight - element.scrollTop - element.clientHeight
-      following.current = gap < 48
+
+      if (gap < 48) following.current = true
+      else if (element.scrollTop < top - 1) following.current = false
+
+      top = element.scrollTop
+      set_away(gap >= 48 && !following.current)
+
+      if (following.current) set_fresh(false)
     }
+    const grown = new ResizeObserver(() => {
+      if (following.current) element.scrollTop = element.scrollHeight
+    })
+    const lane = element.querySelector('.chat__lane')
+    assert(lane !== null, 'a thread holds its lane')
+    grown.observe(lane)
     element.addEventListener('scroll', scrolled, { passive: true })
-    return () => element.removeEventListener('scroll', scrolled)
+    return () => {
+      grown.disconnect()
+      element.removeEventListener('scroll', scrolled)
+    }
   }, [])
   useLayoutEffect(() => {
     const element = scroller.current
 
-    if (element !== null && following.current) element.scrollTop = element.scrollHeight
+    if (element === null) return
+
+    if (following.current) element.scrollTop = element.scrollHeight
+    else if (answered) set_fresh(true)
   }, [count, lane])
-  return scroller
+  const newest = () => {
+    const element = scroller.current
+    assert(element !== null, 'the way back to the newest is pressed in a chat on screen')
+    assert(element.scrollHeight >= element.clientHeight, 'a thread holds at least what it shows')
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    element.scrollTo({ top: element.scrollHeight, behavior: still ? 'auto' : 'smooth' })
+  }
+
+  return { scroller, away, fresh, newest }
+}
+
+// The way back to the newest message, above the field while the reader is scrolled away from
+// it. It says so when an answer has come in below.
+function Newest(props: { fresh: boolean; press: () => void }) {
+  assert(typeof props.fresh === 'boolean', 'whether an answer waits below is known')
+  assert(typeof props.press === 'function', 'the way back can be pressed')
+  return (
+    <div className="chat__newest-slot">
+      <button
+        type="button"
+        className="chat__newest"
+        data-fresh={props.fresh}
+        aria-label={props.fresh ? 'New answer, go to newest message' : 'Go to newest message'}
+        onClick={props.press}
+      >
+        {props.fresh && <span>New answer</span>}
+        {icon_newest}
+      </button>
+    </div>
+  )
 }
 
 // Under this much height left in sight, a chat beside the canvas is too short to read and

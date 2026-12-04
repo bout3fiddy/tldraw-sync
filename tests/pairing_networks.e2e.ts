@@ -14,6 +14,17 @@ async function expect_code(stage: Page, expected: string) {
   // The sheet names itself and says what to do; it never spells an address out.
   await expect(sheet.getByRole('heading', { name: 'Open on iPad' })).toBeVisible()
   expect(await sheet.innerText()).not.toMatch(/\d|\.local|:\/\//)
+  // A wide card with the code at the left of the words, and no line drawn round either.
+  const [card, tile] = [(await sheet.boundingBox())!, sheet.locator('.pair__tile')]
+  expect(card.width).toBeGreaterThan(card.height * 1.5)
+  expect((await tile.boundingBox())!.x).toBeLessThan((await sheet.getByRole('heading').boundingBox())!.x)
+  const lines = (part: typeof sheet) =>
+    part.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return /\b0px 0px 0px 1px\b/.test(style.boxShadow) || style.borderTopWidth !== '0px'
+    })
+  expect([await lines(sheet), await lines(tile)]).toEqual([false, false])
+  await sheet.screenshot({ path: test.info().outputPath('sheet.png') })
 
   const { data, width, height } = await pixels_read(stage, action_ms)
   const rgba = new Uint8ClampedArray(data.buffer, data.byteOffset, data.length)

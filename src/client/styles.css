@@ -901,34 +901,47 @@ button {
   color: var(--sheet);
 }
 
+/* The sheet is a wide card with no line drawn anywhere: the code on a soft tile at the left,
+   the words at the right, and one wide soft shadow under it all. */
 .pair__sheet {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-items: center;
+  gap: 20px;
+  align-items: stretch;
   box-sizing: border-box;
-  width: 20.5rem;
+  width: 26rem;
   max-width: calc(100vw - 16px);
-  padding: 10px 10px 24px;
+  padding: 12px;
   background: var(--sheet);
-  border-radius: 30px;
-  box-shadow: var(--lift);
+  border-radius: 34px;
+  box-shadow:
+    0 2px 6px rgb(38 35 30 / 0.06),
+    0 22px 56px rgb(38 35 30 / 0.16);
+}
+
+.pair__words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 4px 0 6px;
 }
 
 .pair__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   align-self: stretch;
   justify-content: space-between;
-  padding-left: 14px;
 }
 
 .pair__title {
   margin: 0;
-  font: 400 1.5rem/1.875rem var(--serif);
+  padding-top: 6px;
+  font: 400 1.5rem/1.75rem var(--serif);
 }
 
 .pair__close {
@@ -937,52 +950,64 @@ button {
   place-items: center;
   width: var(--control);
   height: var(--control);
+  margin: -4px -2px 0 0;
   padding: 0;
   border: 0;
   border-radius: var(--round);
-  background: var(--blotter);
-  color: var(--ink);
+  background: none;
+  color: var(--lead);
   cursor: pointer;
 }
 
-/* The code stays pure black on pure white in a tile of its own, so it still scans. Its quiet
-   zone is part of the drawing, so the tile adds only a little room. */
+/* The code is ink on the blotter, in a tile of its own. Its quiet zone is part of the
+   drawing, so the tile adds only a little room. */
 .pair__tile {
   display: grid;
+  flex: none;
   place-items: center;
   box-sizing: border-box;
-  width: 12.5rem;
-  min-height: 12.5rem;
-  padding: 8px;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgb(38 35 30 / 0.1);
+  width: 11.5rem;
+  min-height: 11.5rem;
+  padding: 6px;
+  border-radius: 24px;
+  background: var(--blotter);
 }
 
 .pair__tile .guide__code {
   display: block;
   width: 100%;
   height: auto;
-  color: #000;
+  color: var(--ink);
 }
 
 .pair__status,
-.pair__how {
+.pair__how,
+.pair__only {
   margin: 0;
-  text-align: center;
 }
 
 .pair__status {
   padding: 0 12px;
   color: var(--lead);
   line-height: 1.4;
+  text-align: center;
 }
 
 .pair__how {
-  max-width: 17.5rem;
-  font-size: 1rem;
-  line-height: 1.5rem;
-  text-wrap: balance;
+  max-width: 9.5rem;
+  color: var(--lead);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.pair__only {
+  margin-top: auto;
+  padding: 6px 12px;
+  border-radius: var(--round);
+  background: var(--moss);
+  color: var(--green);
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 /* The sketch is tldraw's own canvas, as it comes, and it fills the screen: the pen draws to
@@ -1084,6 +1109,44 @@ button {
   width: 100%;
   max-width: var(--lane);
   margin: 0 auto;
+}
+
+/* The way back to the newest message: a round stone above the field, at the thread's right.
+   Its slot takes no room, so the thread and the field stay where they are. */
+.chat__newest-slot {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 1;
+}
+
+.chat__newest {
+  position: absolute;
+  right: calc(env(safe-area-inset-right) + 24px);
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: var(--control);
+  height: var(--control);
+  padding: 0 12px;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--sheet);
+  color: var(--green);
+  font-weight: 600;
+  box-shadow:
+    0 2px 6px rgb(38 35 30 / 0.08),
+    0 12px 30px rgb(38 35 30 / 0.18);
+  cursor: pointer;
+}
+
+.chat__newest[data-fresh='true'] {
+  padding: 0 16px 0 18px;
+  background: var(--green);
+  color: var(--sheet);
 }
 
 /* An empty chat says so in the middle of the card. */
@@ -2683,6 +2746,7 @@ button {
   .chat__composer,
   .chat__slip,
   .chat__send-plate,
+  .chat__newest,
   .rail__unread,
   .chat-toggle__unread {
     outline: 1px solid CanvasText;

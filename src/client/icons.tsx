@@ -5,6 +5,7 @@
 
 import type { Icon } from '@phosphor-icons/react'
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
+import { ArrowDown } from '@phosphor-icons/react/dist/csr/ArrowDown'
 import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
@@ -109,6 +110,7 @@ export const icon_sketch = glyph(Scribble)
 export const icon_sketch_small = glyph(Scribble, 20)
 export const icon_retry = glyph(ArrowClockwise, 20)
 export const icon_open = glyph(ArrowUpRight, 20)
+export const icon_newest = glyph(ArrowDown, 20)
 
 // The send arrow keeps one small size whatever the message grows to. It is set on solid ink,
 // where a light stroke would thin out, so it alone is drawn bold.
