@@ -170,7 +170,12 @@ function envelope_seen(editor: Editor, envelope: SceneEnvelope | null) {
   })
   const away = far.x < 0 || far.y < 0 || near.x > screen.w || near.y > screen.h
   assert(far.x >= near.x && far.y >= near.y, 'a drawing has no negative extent on screen')
-  return away ? null : { screen, near, far, left: Math.max(near.x, left_clear_px) }
+
+  // Everything on the page, drawn by anyone: a handle rests clear of all of it.
+  const page = editor.getCurrentPageBounds() ?? envelope
+  const top = Math.min(near.y, editor.pageToViewport({ x: page.x, y: page.y }).y)
+  const foot = Math.max(far.y, editor.pageToViewport({ x: page.x, y: page.y + page.h }).y)
+  return away ? null : { screen, near, far, left: Math.max(near.x, left_clear_px), top, foot }
 }
 
 // How wide the switch may be where it rests: from its left edge to the canvas's right edge.
@@ -207,12 +212,12 @@ function switch_place(seen: ReturnType<typeof envelope_seen>, size: Size | null)
 // when that is clear of the board's instruments and on screen, and else under the title. It
 // is never laid on the drawing it belongs to.
 function handle_place(seen: NonNullable<ReturnType<typeof envelope_seen>>): Place {
-  const { screen, near, far } = seen
+  const { screen } = seen
   const left = Math.min(seen.left, screen.w - edge_px - handle_w_px)
-  const above = near.y - gap_px - handle_h_px
-  const below = far.y + gap_px
+  const above = seen.top - gap_px - handle_h_px
+  const below = seen.foot + gap_px
   assert(handle_h_px > 0 && handle_w_px > 0, 'a handle has a size')
-  assert(far.y >= near.y, 'a drawing has no negative height on screen')
+  assert(seen.foot >= seen.top, 'a page has no negative height on screen')
 
   if (left < left_clear_px) return { kind: 'folded', ...handle_rest }
 
