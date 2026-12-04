@@ -38,6 +38,14 @@ type Running = {
   readonly labels: Map<string, string>
   budget: Budget
 }
+
+// A stop that stands in the place of its script's own hidden shape, with the words the script
+// put by that shape. It comes over the shape while the shape is still painted, and goes with
+// the shape painted again under it: one turns into the other, and the paper never shows.
+export type Standing = {
+  readonly said: string
+  readonly phase: 'coming' | 'there' | 'going'
+}
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Chooser = {
   choose(editor: Editor, control: string, value: string): boolean
@@ -47,6 +55,10 @@ type Chooser = {
 const allowed_max = 32
 const scene_settle_ms = 60
 const labels_max = 64
+
+// Longer than the stop takes to come or go (`scripts_layer.css`), so that it is whole when the
+// shape under it is taken away, however the frames fall.
+const blend_ms = 320
 
 // The shapes of the page, as a script is told them. Positions are those an edit sets.
 export function scene_of(editor: Editor): object[] {
@@ -75,6 +87,28 @@ const scripted = (record: TLRecord) =>
 function same<V>(a: ReadonlyMap<string, V>, b: ReadonlyMap<string, V>): boolean {
   assert(a !== undefined && b !== undefined, 'two maps are compared')
   return a.size === b.size && [...a].every(([key, value]) => Object.is(b.get(key), value))
+}
+
+// What stands next, given the words of each stop that should. One kept as it was is the same
+// object.
+export function standing_next(
+  prior: ReadonlyMap<string, Standing>,
+  wanted: ReadonlyMap<string, string>,
+): Map<string, Standing> {
+  const next = new Map<string, Standing>()
+
+  for (const [id, held] of prior) {
+    if (!wanted.has(id)) next.set(id, held.phase === 'going' ? held : { ...held, phase: 'going' })
+  }
+
+  for (const [id, said] of wanted) {
+    const held = prior.get(id)
+    const phase = held === undefined || held.phase === 'going' ? 'coming' : held.phase
+    next.set(id, held?.said === said && held.phase === phase ? held : { said, phase })
+  }
+
+  assert(next.size <= prior.size + wanted.size, 'nothing stands unasked')
+  return next
 }
 
 // Whether a script may change this shape: one that is there, unlocked, and no script itself.
@@ -117,6 +151,8 @@ export class BoardScripts {
   readonly hidden = atom<ReadonlySet<string>>('script hidden', new Set())
   readonly labels = atom<ReadonlyMap<string, string>>('script labels', new Map())
   readonly states = atom<ReadonlyMap<string, ScriptState>>('script states', new Map())
+  readonly standing = atom<ReadonlyMap<string, Standing>>('script stops standing', new Map())
+  private readonly blends = new Map<string, number>()
   private readonly running = new Map<string, Running>()
   private readonly key: string
   private allowed: string[]
@@ -228,6 +264,11 @@ export class BoardScripts {
       for (const id of [...this.running.keys()]) this.halt(id)
 
       this.publish()
+
+      for (const blend of this.blends.values()) window.clearTimeout(blend)
+
+      this.blends.clear()
+      this.standing.set(new Map())
     }
   }
 
@@ -296,9 +337,45 @@ export class BoardScripts {
     assert(!this.running.has(id), 'a halted script is not running')
   }
 
+  // Which stops stand for their shapes, each moved on from coming or going after its time.
+  private stand(): void {
+    const own = [...this.running].filter(([id, run]) => run.hidden.has(id))
+    const wanted = new Map(own.map(([id, run]) => [id, run.labels.get(id) ?? '']))
+    const prior = this.standing.get()
+    const next = standing_next(prior, wanted)
+
+    if (same(next, prior)) return
+
+    for (const [id, { phase }] of next) {
+      if (phase === 'there' || phase === prior.get(id)?.phase) continue
+
+      window.clearTimeout(this.blends.get(id))
+      this.blends.set(id, window.setTimeout(() => this.blended(id), blend_ms))
+    }
+
+    this.standing.set(next)
+  }
+
+  private blended(id: string): void {
+    const standing = new Map(this.standing.get())
+    const held = standing.get(id)
+    this.blends.delete(id)
+
+    if (held?.phase === 'coming') standing.set(id, { ...held, phase: 'there' })
+    else standing.delete(id)
+
+    this.standing.set(standing)
+    this.publish()
+  }
+
   private publish(): void {
+    this.stand()
     const runs = [...this.running.values()]
     const hidden = new Set(runs.flatMap((run) => [...run.hidden]))
+
+    // Still painted under the stop that is coming over it.
+    for (const [id, { phase }] of this.standing.get()) if (phase === 'coming') hidden.delete(id)
+
     const labels = new Map(runs.flatMap((run) => [...run.labels]))
     const hides = this.hidden.get()
 

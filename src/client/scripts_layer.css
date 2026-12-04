@@ -76,6 +76,29 @@
   translate: -50% -50%;
 }
 
+/* It comes over the shape it stands for, and goes with that shape under it again, in less than
+   `blend_ms`: one control turns into the other. Going, it leaves presses to the shape. */
+.scripts__marker[data-phase='going'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scripts__marker[data-phase='coming'] {
+    animation: scripts-seen 240ms ease-in-out backwards;
+  }
+
+  .scripts__marker[data-phase='going'] {
+    animation: scripts-gone 240ms ease-in-out;
+  }
+}
+
+@keyframes scripts-gone {
+  from {
+    opacity: 1;
+  }
+}
+
 .scripts__marker[data-stood='true'] svg {
   flex: none;
   width: 1em;

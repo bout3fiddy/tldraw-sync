@@ -95,6 +95,24 @@ const run = (page: Page) => page.getByRole('button', { name: 'Run script' })
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop script' })
 const label = (page: Page, text: string) => page.locator('.scripts__label', { hasText: text })
 
+const box_of = async (of: Locator) => {
+  const { x, y, width, height } = (await of.boundingBox())!
+  return [x, y, width, height].map(Math.round)
+}
+
+// Fitting the drawing moves the view for a moment. A place is read, and tapped, once it rests.
+async function fit(page: Page, scene: Json) {
+  await board_menu(page, 'Fit drawing')
+  await expect(painted(page, scene, 'Script')).toBeVisible()
+  let was: number[] = []
+  const rests = async () => {
+    const before = was
+    was = await box_of(painted(page, scene, 'Script'))
+    return was.join() === before.join()
+  }
+  await expect.poll(rests).toBe(true)
+}
+
 async function tap_shape(page: Page, scene: Json, name: string, touch = true) {
   const box = (await painted(page, scene, name).boundingBox())!
   const at = [box.x + box.width / 2, box.y + box.height / 2] as const
@@ -113,8 +131,7 @@ test('a script runs where it is started, cut off from the network, and edits und
     const { ipad, stage, origin } = board
     const cli = seed(board, counter(new URL(origin).port))
     const scene = cli.read()
-    await board_menu(ipad, 'Fit drawing')
-    await expect(painted(ipad, scene, 'Script')).toBeVisible()
+    await fit(ipad, scene)
 
     // Where a tap on the shape starts it, a script not yet started has no marker.
     await expect(run(ipad)).toHaveCount(0)
@@ -191,7 +208,7 @@ test('a changed script must be started again, and a broken or runaway one is con
     const { ipad } = board
     const cli = seed(board, 'board.on("scene", () => {})')
     const scene = cli.read()
-    await board_menu(ipad, 'Fit drawing')
+    await fit(ipad, scene)
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
 
@@ -238,6 +255,30 @@ board.on('tap', ({ id }) => {
   board.label(me, 'Stop now')
 })`
 
+// Each frame painted from now on: whether the shape is there, and how solid the stop over it is.
+async function blend_watch(page: Page, id: string) {
+  await page.evaluate((shape) => {
+    const frames: { shape: boolean; stop: number }[] = []
+    const look = () => {
+      const painted = document.querySelector(`.surface .tl-shape[data-shape-id="${shape}"]`)
+      const stood = document.querySelector('.scripts__marker[data-stood="true"]')
+      const stop = stood === null ? 0 : Number(getComputedStyle(stood).opacity)
+      frames.push({ shape: painted !== null, stop })
+      requestAnimationFrame(look)
+    }
+    look()
+    Object.assign(window, { blend_frames: frames })
+  }, id)
+  return () =>
+    page.evaluate(() => {
+      const held = window as unknown as { blend_frames: { shape: boolean; stop: number }[] }
+      const frames = held.blend_frames.splice(0)
+      const bare = frames.filter(({ shape, stop }) => !shape && stop < 0.99).length
+      const both = frames.filter(({ shape, stop }) => shape && stop > 0 && stop < 1).length
+      return { bare, blended: both > 0 }
+    })
+}
+
 test('a script that hides its own shape has its stop in that place, and can end itself', async ({
   browser,
   browserName,
@@ -247,21 +288,10 @@ test('a script that hides its own shape has its stop in that place, and can end 
     const { ipad, stage } = board
     const cli = seed(board, toggle)
     const scene = cli.read()
-    await board_menu(ipad, 'Fit drawing')
-    await expect(painted(ipad, scene, 'Script')).toBeVisible()
-    const box_of = async (of: Locator) => {
-      const { x, y, width, height } = (await of.boundingBox())!
-      return [x, y, width, height].map(Math.round)
-    }
-    let was: number[] = []
+    await fit(ipad, scene)
+    const was = await box_of(painted(ipad, scene, 'Script'))
 
-    // Fitting the drawing moves the view for a moment: the place is read once it rests.
-    const rests = async () => {
-      const before = was
-      was = await box_of(painted(ipad, scene, 'Script'))
-      return was.join() === before.join()
-    }
-    await expect.poll(rests).toBe(true)
+    const frames = await blend_watch(ipad, by_text(scene, 'Script').id)
 
     // One tap starts it and is heard: the shape goes, and the stop stands where it was with
     // the script's words in it. Nothing else is added to the screen, and the Mac sees no change.
@@ -275,6 +305,9 @@ test('a script that hides its own shape has its stop in that place, and can end 
     const stands = await box_of(stop(ipad))
     for (const [n, side] of stands.entries()) expect(Math.abs(side - was[n]!)).toBeLessThan(2)
 
+    // One turns into the other: the paper behind them is bare in no frame.
+    expect(await frames()).toEqual({ bare: 0, blended: true })
+
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('stood.png') })
 
@@ -282,6 +315,7 @@ test('a script that hides its own shape has its stop in that place, and can end 
     await stop(ipad).tap()
     await expect(stop(ipad)).toHaveCount(0)
     await expect(painted(ipad, scene, 'Script')).toBeVisible()
+    expect(await frames()).toEqual({ bare: 0, blended: true })
 
     // The script may end itself, with the same result.
     await tap_shape(ipad, scene, 'Script')
@@ -340,8 +374,7 @@ test('a script sounds tones where it was started, and is silenced when stopped',
     const scene = cli.read()
     const seen = await tones_watch(ipad)
     const quiet = await tones_watch(stage)
-    await board_menu(ipad, 'Fit drawing')
-    await expect(painted(ipad, scene, 'Script')).toBeVisible()
+    await fit(ipad, scene)
 
     // Started on the iPad by a tap on its shape, which the script hears once it has its
     // scene. A tap then sounds the tones in bounds there, and nothing on the Mac.
