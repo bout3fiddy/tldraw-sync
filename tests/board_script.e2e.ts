@@ -12,6 +12,7 @@ import {
   run,
   seed,
   stop,
+  tap_paper,
   tap_shape,
   type Json,
 } from './script_board'
@@ -97,7 +98,7 @@ test('a script runs where it is started, cut off from the network, and edits und
     await ipad.reload()
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await expect(stop(ipad)).toHaveCount(0)
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
     await expect(painted(ipad, scene, 'Extra')).toBeVisible()
@@ -109,7 +110,7 @@ test('a script runs where it is started, cut off from the network, and edits und
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
     await expect(label(ipad, 'No network')).toBeVisible()
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await expect(stop(ipad)).toHaveCount(0)
 
     // The Mac's screen runs it too, and is refused the edit.
@@ -246,6 +247,11 @@ test('a script that hides its own shape has its stop in that place, and can end 
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('stood.png') })
 
+    // A tap on the paper is not for a script that shows its own stop.
+    await tap_paper(ipad)
+    await ipad.waitForTimeout(300)
+    await expect(stop(ipad)).toHaveText('Stop now')
+
     // The stop is the person's: pressed, the script ends and its shape is back.
     await stop(ipad).tap()
     await expect(stop(ipad)).toHaveCount(0)
@@ -326,7 +332,7 @@ test('a script sounds tones where it was started, and is silenced when stopped',
 
     // Stopping it silences the tone still waiting. The short one has ended and been let go.
     await ipad.waitForTimeout(500)
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await expect(stop(ipad)).toHaveCount(0)
     await expect.poll(async () => (await seen()).hushed).toBe(1)
 

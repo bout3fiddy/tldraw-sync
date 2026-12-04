@@ -1,11 +1,12 @@
-// A board's scripts on the canvas. A shape that carries a script has a marker at its lower
-// left corner: a press starts the script on this screen, another stops it, and a script that
-// failed says why. A tap on the shape itself starts it too, and where such a tap can be made
-// a script not yet started has no marker: the shape is all there is to press. Words a running
-// script puts beside shapes are shown under them. A running script that hides its own shape
-// has its stop standing where the shape was, with the words it put by that shape inside: one
-// control in one place, whose start is the drawing's and whose stop is the person's. Nothing
-// here is placed, and the camera is not read, on a board with no script.
+// A board's scripts on the canvas. A tap on a shape that carries a script starts it on this
+// screen, and a tap on the empty paper beside it stops it: the drawing is all there is to see.
+// Its stop is there all the same, unseen until the keyboard comes to it. Where no such tap can
+// be made, a marker at the shape's lower left corner starts and stops it, and a script that
+// failed has that marker anywhere, to say why. Words a running script puts beside shapes are
+// shown under them. A running script that hides its own shape has its stop standing where the
+// shape was, with the words it put by that shape inside: one control in one place, whose start
+// is the drawing's and whose stop is the person's. Nothing here is placed, and the camera is
+// not read, on a board with no script.
 
 import './scripts_layer.css'
 import { useEffect } from 'react'
@@ -18,6 +19,7 @@ import {
   type VecLike,
 } from 'tldraw'
 import type { BoardScripts, ScriptState, Standing } from './board_scripts'
+import { pencil_quiet_ms } from './block_scroll'
 import { markers_place, type Point } from './comment_drafts'
 import { contacts_listen } from './contacts'
 import { contact_free, drags_listen } from './script_drags'
@@ -45,7 +47,7 @@ type Stood = Standing & {
   end_px: number
   letter_px: number
 }
-type Marker = { id: string; state: ScriptState; at: Point; stood?: Stood }
+type Marker = { id: string; state: ScriptState; at: Point; stood?: Stood; unseen?: boolean }
 type Label = { id: string; text: string; at: Point }
 type Layer = { markers: Marker[]; labels: Label[] }
 
@@ -119,8 +121,19 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
   const quiet = tappable(editor)
   const standing = standing_read(editor, store)
   const ids = [...states].flatMap(([id, state]) =>
-    (state === 'idle' && quiet) || standing.has(id) ? [] : [id],
+    (typeof state === 'string' && quiet) || standing.has(id) ? [] : [id],
   )
+
+  // Kept in the pane wherever the drawing is: what runs can always be stopped.
+  const unseen = [...states].flatMap(([id, state]) => {
+    const foot = state !== 'running' || ids.includes(id) ? null : foot_of(editor, store, id)
+
+    if (foot === null || standing.has(id)) return []
+
+    const x = Math.max(0, Math.min(foot.x, pane.w - marker_px))
+    const y = Math.max(0, Math.min(foot.y + gap_px, pane.h - marker_px))
+    return [{ id, state, at: { x, y }, unseen: true }]
+  })
   const feet = ids.map((id) => {
     const foot = foot_of(editor, store, id)
     return foot === null ? null : { x: foot.x, y: foot.y + gap_px }
@@ -140,7 +153,7 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     const inside = x > 0 && y > 0 && x < pane.w && y < pane.h
     return inside ? [{ id, state: 'running' as const, ...place }] : []
   })
-  const markers = [...under, ...stood]
+  const markers = [...under, ...unseen, ...stood]
   const labels = [...said].flatMap(([id, text]) => {
     const foot = standing.has(id) ? null : foot_of(editor, store, id)
     const inside = foot !== null && foot.x < pane.w && foot.y < pane.h && foot.y > -40
@@ -167,25 +180,61 @@ function seen_at(editor: Editor, store: BoardScripts, point: VecLike): string | 
   return back_first.filter((shape) => here.includes(shape.id)).at(-1)?.id ?? null
 }
 
-// A tap that no tool takes, on a shape this screen shows: the Mac's hand, or a finger while
-// the Pencil holds the tools.
+// A tap on the empty paper stops every running script but those whose stop stands to be pressed:
+// nothing on the screen says which of the others would be meant. A tap that only just missed a
+// drawing, or fell between its parts, was meant for that drawing, and stops none.
+function paper_tapped(editor: Editor, store: BoardScripts, point: VecLike): void {
+  const near = grab_margin_px / editor.getZoomLevel()
+  const missed = (id: string) =>
+    store.poses.box(editor, id)?.clone().expandBy(near).containsPoint(point) ?? false
+  const states = [...store.states.get()]
+
+  if (store.poses.at(editor, point, near, store.grabs()) !== null) return
+
+  if (states.some(([id]) => missed(id))) return
+
+  const standing = standing_read(editor, store)
+
+  for (const [id, state] of states) {
+    if (state === 'running' && !standing.has(id)) store.stop(editor, id)
+  }
+}
+
+// What a press on the canvas puts away: a menu or sheet that is open, the paste offered there,
+// and the keyboard of a field. A tap that did so was for that.
+const open_css = '[aria-expanded="true"], .hold-paste--tap, textarea:focus, input:focus'
+const put_away = (element: Element) => !element.isConnected || !element.matches(open_css)
+
+// A tap that no tool takes, on a shape this screen shows or on the paper: the Mac's hand, or a
+// finger while the Pencil holds the tools. The hand that holds the Pencil touches the paper
+// between strokes, and stops nothing.
 function taps_listen(
   editor: Editor,
   store: BoardScripts,
   tapped: (id: string) => void,
 ): () => void {
   let candidate: number | null = null
+  let pen_at_ms = Number.NEGATIVE_INFINITY
+  let open: Element[] = []
   return contacts_listen({
     began: (contact) => {
+      if (contact.type === 'pen') pen_at_ms = contact.at_ms
+
       candidate = contact_free(editor, contact) ? contact.serial : null
+      open = candidate === null ? [] : [...document.querySelectorAll(open_css)]
     },
-    ended: (ending) => {
-      if (ending.contact.serial !== candidate || !ending.tap) return
+    ended: ({ contact, tap, x, y }) => {
+      if (contact.type === 'pen') pen_at_ms = performance.now()
+
+      if (contact.serial !== candidate || !tap) return
 
       candidate = null
-      const id = seen_at(editor, store, editor.screenToPage(ending))
+      const point = editor.screenToPage({ x, y })
+      const id = seen_at(editor, store, point)
+      const resting = contact.type === 'touch' && contact.at_ms - pen_at_ms < pencil_quiet_ms
 
       if (id !== null) tapped(id)
+      else if (!resting && !open.some(put_away)) paper_tapped(editor, store, point)
     },
   })
 }
@@ -254,7 +303,7 @@ export function ScriptsLayer({ store }: { store: BoardScripts }) {
           {label.text}
         </p>
       ))}
-      {layer.markers.map(({ id, state, at, stood }) => (
+      {layer.markers.map(({ id, state, at, stood, unseen }) => (
         <button
           key={id}
           type="button"
@@ -263,6 +312,7 @@ export function ScriptsLayer({ store }: { store: BoardScripts }) {
           aria-pressed={state === 'running'}
           data-failed={typeof state === 'object'}
           data-stood={stood !== undefined}
+          data-unseen={unseen === true}
           data-phase={stood?.phase}
           disabled={stood?.phase === 'going'}
           title={typeof state === 'object' ? state.failed : undefined}

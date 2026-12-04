@@ -9,7 +9,7 @@
 // (`src/client/script_sandbox.ts`). What it asks is checked here before anything is done.
 //
 // Any touch on the shape that carries a script starts it, or on any part of it: on a group, the
-// script is that of the whole drawing.
+// script is that of the whole drawing. A tap on empty paper stops it.
 //
 //   board.on('tap', ({ id }) => …)       a finger tap on a shape
 //   board.on('scene', (shapes) => …)     the shapes now, and again whenever they change
@@ -331,7 +331,7 @@ export const script_api: readonly Row[] = [
       'board.grab(ids)',
       'these shapes can be dragged there, in place of those before',
       "board.on('drag', ({id, phase, x, y}) => {})",
-      "a finger on one of them, or the hand on the Mac: x, y is where,",
+      'a finger on one of them, or the hand on the Mac: x, y is where,',
       "in the terms of that shape's x, y; phase start, move, end, or",
       'cancel when the person pinches or writes instead. A still press',
       'starts and ends at one place, and is a tap as well',

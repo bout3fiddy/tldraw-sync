@@ -90,8 +90,9 @@ meta.script to {"source": "<JavaScript>"}, up to ${source_max} bytes. The person
 their own screen with a tap on that shape (a finger, or the Mac's hand). So put the drawing's
 shapes in one group, and the script on the group: a tap on any part of it starts the drawing,
 or a finger's drag, with no button to draw. The script hears that touch after its first scene.
-Where no such touch can be made, a marker under the shape starts it. Running, the marker stops
-it, all it showed is put back, and the next touch starts it again. A changed script must be
+A tap on empty paper, clear of every drawing with a script, stops all that run: what they
+showed is put back, and the next touch starts one again. So draw no button for either. Where no
+such touch can be made, a marker under the shape starts and stops it. A changed script must be
 started again. It runs with no network, storage or document, and speaks only through board:
 ${api}
 An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
@@ -102,7 +103,8 @@ rewrite. A group is a shape of type group with empty props, and its x, y is wher
 the shapes whose parentId it is: x, y are always those an edit sets, in every call. Find
 shapes by their text in the scene, since new ids are minted on add, or set the script in a
 second edit that holds the ids the first one minted. Timers work.
-A script that hides its own shape has its stop shown in that shape's place. The stop begins
+A script that hides its own shape has its stop shown in that shape's place, and only that stops
+it. Use it for what sounds, or goes on while the person does something else. The stop begins
 at that shape's size and opens to the right for the words put by the shape with board.label,
 and closes back to it when the script is stopped or calls board.end(). It looks best from a
 small pill, half as wide again as it is tall, in #2f5d46 with a white play mark in its middle

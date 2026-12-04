@@ -1,7 +1,8 @@
 // A script moves shapes on one screen as a finger drags, and the drawing hears only of where
 // they are let go. The Pencil still writes on a shape a finger can drag, two fingers still move
 // the canvas, the Mac's hand drags without panning, and nothing a script moved stays moved when
-// it stops, fails, ends or is changed. A touch on any part of a drawing starts its script.
+// it stops, fails, ends or is changed. A touch on any part of a drawing starts its script, and a
+// tap on the paper stops it.
 
 import { expect, test, type Page } from '@playwright/test'
 import { canvas_editor } from './canvas_editor'
@@ -10,9 +11,11 @@ import {
   fit,
   label,
   painted,
+  paper,
   run,
   seed,
   stop,
+  tap_paper,
   tap_shape,
   type Json,
 } from './script_board'
@@ -276,7 +279,7 @@ test("the Mac's hand drags what a script grabs, pans beside it, and keeps nothin
     // Stopped, it is where the drawing has it, and the hand pans from there again.
     const extra = painted(stage, scene, 'Extra')
     expect(await extra.evaluate((element) => element.style.rotate)).toBe('0.5rad')
-    await stop(stage).click()
+    await tap_paper(stage, false)
     await expect(stop(stage)).toHaveCount(0)
     await expect.poll(() => extra.evaluate((element) => element.style.rotate)).toBe('')
     const home = await drawn_at(stage, scene, 'Target')
@@ -391,7 +394,7 @@ test('what a script moves is painted as it goes, and is put back however it ends
     await expect(stop(ipad)).toHaveCount(0)
     await at_home()
     await begins()
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await at_home()
     rewrite(orbit('throw new Error("boom")'))
     await begins()
@@ -616,8 +619,8 @@ test('the first touch on any part of a drawing starts it, and a drag is answered
     // Started on this screen alone: the Mac has what was kept, and runs nothing.
     await expect(label(stage, 'Awake')).toHaveCount(0)
 
-    // One stop, for all of it. The next touch starts it again, and may be over before it runs.
-    await stop(ipad).tap()
+    // Stopped, the next touch starts it again, and may be over before it runs.
+    await tap_paper(ipad)
     await expect(awake).toHaveCount(0)
     await expect(stop(ipad)).toHaveCount(0)
     const again = await drags({ x: -40, y: 20 })
@@ -626,13 +629,13 @@ test('the first touch on any part of a drawing starts it, and a drag is answered
     await settles(ipad, scene, 'Target', again)
 
     // A tap does as well, on a part that is not dragged.
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await expect(awake).toHaveCount(0)
     await tap_shape(ipad, scene, 'Extra')
     await expect(awake).toBeVisible()
 
     // An agent's edit never starts one, of its script or of the shapes.
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await expect(awake).toHaveCount(0)
     const now = cli.read()
     const group = now.records.find((record: Json) => record.type === 'group')
@@ -651,7 +654,7 @@ test('the first touch on any part of a drawing starts it, and a drag is answered
     await expect(awake).toBeVisible()
 
     // The Pencil never starts one: it writes.
-    await stop(ipad).tap()
+    await tap_paper(ipad)
     await expect(awake).toHaveCount(0)
     await stroke(ipad, await middle(ipad, scene, 'Extra'), { x: 12, y: 20 })
     await expect.poll(() => ink(ipad)).toBe(1)
@@ -702,5 +705,123 @@ test("the Mac's hand pans from a drawing that is still, and a click starts it", 
     await drag(held)
     await settles(stage, scene, 'Target', { x: held.x + 20, y: held.y - 40 })
     expect(await camera(stage)).toBe(panned)
+  })
+})
+
+test('a running drawing shows no button, and a tap on the paper stops all that run', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'a finger beside the Pencil needs Chromium input')
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    const scene = sleeper_seed(board).read()
+    await expect(painted(ipad, scene, 'Extra')).toBeVisible()
+    await fit(ipad, scene)
+    const awake = label(ipad, 'Awake')
+    const alone = label(ipad, 'Alone')
+    const both_run = async () => {
+      await ipad.waitForTimeout(300)
+      await expect(awake).toBeVisible()
+      await expect(alone).toBeVisible()
+    }
+    await tap_shape(ipad, scene, 'Extra')
+    await tap_shape(ipad, scene, 'Script')
+    await both_run()
+
+    // Regression: each had a stop under it. There is one for the keyboard, and it is not seen,
+    // nor found by a finger.
+    await expect(stop(ipad)).toHaveCount(2)
+    const seen = await stop(ipad).evaluateAll((stops) =>
+      stops.filter((stop) => {
+        const { x, y, width, height } = stop.getBoundingClientRect()
+        const found = document.elementFromPoint(x + width / 2, y + height / 2)
+        return getComputedStyle(stop).opacity !== '0' || stop.contains(found)
+      }).length,
+    )
+    expect(seen).toBe(0)
+    await ipad.screenshot({ path: test.info().outputPath('no-button.png') })
+
+    // A tap between two parts of a drawing, or just beside one, was meant for it.
+    const target = await middle(ipad, scene, 'Target')
+    const extra = await middle(ipad, scene, 'Extra')
+    await ipad.touchscreen.tap((target.x + extra.x) / 2, (target.y + extra.y) / 2)
+    const lone = (await painted(ipad, scene, 'Script').boundingBox())!
+    await ipad.touchscreen.tap(lone.x + lone.width + 16, lone.y + lone.height / 2)
+    await both_run()
+
+    // A finger dragged over the paper is no tap, nor are two.
+    const hand = await fingers(ipad)
+    const bare = await paper(ipad)
+    const pair = [bare, { x: bare.x + 60, y: bare.y }]
+    const higher = pair.map(({ x, y }) => ({ x, y: y - 40 }))
+    await hand.down(bare)
+    await hand.move([bare], [higher[0]!])
+    await hand.up()
+    await hand.down(...pair)
+    await hand.up()
+    await both_run()
+
+    // Nor is the hand that holds the Pencil, between two strokes.
+    await stroke(ipad, await paper(ipad), { x: 12, y: -20 })
+    await expect.poll(() => ink(ipad)).toBe(1)
+    await tap_paper(ipad)
+    await both_run()
+    await ipad.waitForTimeout(1600)
+
+    // A finger's tap is: all they showed is gone.
+    await tap_paper(ipad)
+    await expect(stop(ipad)).toHaveCount(0)
+    await expect(awake).toHaveCount(0)
+    await expect(alone).toHaveCount(0)
+
+    // One that runs again after a reload is stopped from the keyboard too, and by any paper, with
+    // the drawing itself out of sight.
+    const away = async () =>
+      (await canvas_editor(ipad)).evaluate((editor) => {
+        editor.setCamera({ x: 9000, y: 9000, z: 1 }, { immediate: true })
+      })
+    await tap_shape(ipad, scene, 'Extra')
+    await expect(awake).toBeVisible()
+    await ipad.reload()
+    await expect(stop(ipad)).toHaveCount(1)
+    await away()
+    await ipad.keyboard.press('Shift')
+    await stop(ipad).focus()
+    await expect(stop(ipad)).toHaveCSS('opacity', '1')
+    await expect(stop(ipad)).toBeInViewport({ ratio: 1 })
+    await ipad.keyboard.press('Enter')
+    await expect(stop(ipad)).toHaveCount(0)
+    await fit(ipad, scene)
+    await tap_shape(ipad, scene, 'Extra')
+    await expect(awake).toBeVisible()
+    await away()
+    await tap_paper(ipad)
+    await expect(stop(ipad)).toHaveCount(0)
+  })
+})
+
+test('a click on the paper that puts a sheet away stops nothing', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { stage } = board
+    const scene = sleeper_seed(board).read()
+    await expect(painted(stage, scene, 'Extra')).toBeVisible()
+    await stage.waitForTimeout(400)
+
+    // With room under the drawing, where its words are.
+    await (await canvas_editor(stage)).evaluate((editor) => {
+      editor.setCamera({ x: 100, y: 0, z: 1 }, { immediate: true })
+    })
+    await tap_shape(stage, scene, 'Extra', false)
+    await expect(label(stage, 'Awake')).toBeVisible()
+    const sheet = stage.locator('.corner [aria-expanded="true"]')
+    await stage.locator('.corner [aria-expanded="false"]').first().click()
+    await expect(sheet).toHaveCount(1)
+    await tap_paper(stage, false)
+    await expect(sheet).toHaveCount(0)
+    await stage.waitForTimeout(300)
+    await expect(label(stage, 'Awake')).toBeVisible()
+    await tap_paper(stage, false)
+    await expect(label(stage, 'Awake')).toHaveCount(0)
   })
 })

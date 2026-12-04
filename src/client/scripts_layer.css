@@ -44,8 +44,15 @@
 
 /* A script whose shape is its button hides it as soon as it is up. The stop under the shape
    waits that moment to be seen, so none flashes there first; it can be pressed at once. */
-.scripts__marker[aria-pressed='true'][data-stood='false'] {
+.scripts__marker[aria-pressed='true'][data-stood='false'][data-unseen='false'] {
   animation: scripts-seen 120ms 400ms backwards;
+}
+
+/* The drawing is started and stopped by a touch on it and beside it, and this is for who uses
+   the keyboard or has the screen read out. No finger finds it. */
+.scripts__marker[data-unseen='true']:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
 }
 
 @keyframes scripts-seen {
