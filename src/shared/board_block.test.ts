@@ -116,10 +116,11 @@ test('a range is refused with the rule it broke', () => {
   expect(problem('"'.repeat(room / 2 + 1), null, null)).toContain('bytes')
 
   // A file too long for one record is refused with the lines that do fit, and they do.
-  const long = `${'const total = count + 1 // a line of code\n'.repeat(block_lines_max)}`
+  const long = `${'const total = count + 1 // a line of code'.repeat(5)}\n`.repeat(block_lines_max)
   const told = problem(long, 101, null)
   const fit = Number(/Lines 101-(\d+) fit/.exec(told)?.[1])
-  expect(fit).toBeGreaterThan(600)
+  expect(fit).toBeGreaterThan(1000)
+  expect(fit).toBeLessThan(block_lines_max)
   expect(problem(long, 101, fit)).toBe('taken')
   expect(problem(long, 101, fit + 1)).toContain(`Lines 101-${fit} fit`)
 })
@@ -138,8 +139,13 @@ test('every block that is taken fits one record, at the most lines and the most 
   }
   const short = taken('x\n'.repeat(block_lines_max))
   const wide = taken('x'.repeat(line_room()))
-  expect(short).toBeGreaterThan(block_stored_bytes_max - 4096)
+  expect(short).toBeGreaterThan(block_lines_max * 60)
   expect(short).toBeLessThan(scene_record_bytes_max - 1024)
+
+  // The repository's own longest files are ordinary code, and fit whole.
+  const line = '  const total = records.reduce((sum, record) => sum + record.bytes, 0)\n'
+  const code = taken(line.repeat(1500))
+  expect(code).toBeLessThan(scene_record_bytes_max - 1024)
   expect(wide).toBeGreaterThan(block_stored_bytes_max)
   expect(wide).toBeLessThan(scene_record_bytes_max - 1024)
 })

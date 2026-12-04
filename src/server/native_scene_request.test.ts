@@ -2,6 +2,7 @@
 
 import { expect, test } from 'bun:test'
 import { TLDOCUMENT_ID } from '@tldraw/tlschema'
+import { scene_record_bytes_max } from '../shared/constants'
 import type { SceneRecord } from './native_room_view'
 import { scene_request_parse, type SceneRequest } from './native_scene_request'
 
@@ -75,7 +76,10 @@ const hostile: { name: string; value: unknown }[] = [
     name: 'delete document',
     value: { adds: [], updates: [], deletes: [{ id: TLDOCUMENT_ID, base_hash: '0'.repeat(64) }] },
   },
-  { name: 'oversize', value: adds({ ...geo('shape:new-o'), meta: { text: 'x'.repeat(70_000) } }) },
+  {
+    name: 'oversize',
+    value: adds({ ...geo('shape:new-o'), meta: { text: 'x'.repeat(scene_record_bytes_max) } }),
+  },
   {
     name: 'aggregate byte limit exceeded before the final record',
     value: adds(...Array.from({ length: 19 }, (_, i) => ({
@@ -113,4 +117,8 @@ test('hostile requests are rejected before planning, with a reason', () => {
   }
 
   expect(scene_request_parse(adds(geo('shape:new-ok'))).ok).toBe(true)
+
+  // Just inside the bound on one record, as a long block of text is.
+  const large = { ...geo('shape:new-l'), meta: { text: 'x'.repeat(scene_record_bytes_max - 1024) } }
+  expect(scene_request_parse(adds(large)).ok).toBe(true)
 })

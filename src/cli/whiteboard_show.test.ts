@@ -127,16 +127,22 @@ test('what may not be shown is refused with its rule, before anything is read', 
   expect(source(written('.ssh/config', 'Host a\n'))).toContain('named as a secret')
   expect(source(written('nul.txt', new Uint8Array([97, 0, 98, 10])))).toContain('NUL')
   expect(source(written('latin.txt', new Uint8Array([0xe9, 0x0a])))).toContain('not UTF-8')
-  expect(source(written('long.txt', 'x\n'.repeat(1001)))).toContain('1000 lines')
-  expect(source(written('wide.txt', 'x'.repeat(64 * 1024)))).toContain('bytes')
+  expect(source(written('long.txt', 'x\n'.repeat(2001)))).toContain('2000 lines')
+  expect(source(written('wide.txt', 'x'.repeat(256 * 1024)))).toContain('bytes')
 
   // A file too long for one record is refused with the lines that fit, to show it in parts.
-  const big = written('big.ts', 'const total = count + 1 // a line of code\n'.repeat(900))
+  const wide = `${'const total = count + 1 // a line of code'.repeat(5)}\n`
+  const big = written('big.ts', wide.repeat(1500))
   const told = String(source(big))
   expect(told).toMatch(/^Not shown: a block's words are stored in at most \d+ bytes\./)
   const fit = /Lines 1-(\d+) fit/.exec(told)![1]!
   expect(source(big, { lines: `1-${fit}` })).toMatchObject({ block: { first: 1, rows: 24 } })
-  expect(source(big, { lines: `${Number(fit) + 1}-900` })).toMatchObject({ block: { rows: 24 } })
+  expect(Number(fit)).toBeGreaterThan(900)
+  expect(source(big, { lines: `${Number(fit) + 1}-1500` })).toMatchObject({ block: { rows: 24 } })
+
+  // A thousand lines of ordinary code are one block.
+  const thousand = written('thousand.ts', wide.slice(-42).repeat(1000))
+  expect(source(thousand)).toMatchObject({ block: { first: 1, rows: 24 } })
 
   // A harmless name that leads to a secret is that secret.
   const link = path.join(root, 'settings.txt')

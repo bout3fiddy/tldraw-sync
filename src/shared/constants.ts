@@ -134,11 +134,14 @@ export const scene_depth_max = 8
 // Sketch strokes an agent may name, across the whole scene.
 export const scene_stroke_ids_count_max = 2000
 
-// Native metadata leaves a quarter of a record for framing and shape data. A stroke predicate
-// stores only the id and one value, shorter than the declaration even for an implicit toggle.
-// The mark also has a visible_when wrapper around its list. Reserve those bytes separately.
-export const scene_record_bytes_max = 64 * 1024
-export const native_view_controls_bytes_max = (scene_record_bytes_max * 3) / 4
+// One record an agent's edit may write. It is this large for a block of text: a long file
+// shown whole is one text shape, a paragraph a line. Native view metadata is a field within a
+// record and keeps the bound it had when a record was a quarter of this, so the rest of any
+// record that carries it is room for framing and shape data. A stroke predicate stores only
+// the id and one value, shorter than the declaration even for an implicit toggle. The mark
+// also has a visible_when wrapper around its list. Reserve those bytes separately.
+export const scene_record_bytes_max = 256 * 1024
+export const native_view_controls_bytes_max = 48 * 1024
 export const native_view_mark_bytes_max =
   native_view_controls_bytes_max + JSON.stringify({ visible_when: [] }).length - '[]'.length
 assert(native_view_mark_bytes_max < scene_record_bytes_max, 'ink retains room for shape data')

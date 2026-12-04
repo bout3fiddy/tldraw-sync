@@ -530,10 +530,11 @@ in view, from ${block_rows_min} to ${block_rows_max}; --rows 0 shows them all at
 
 Shown only: a regular file of UTF-8 text, at most ${block_lines_max} lines, whose words are stored
 in at most ${block_stored_bytes_max} bytes once the range is taken. A line costs about 60 bytes
-besides its words, so that is some 650 lines of ordinary code. A longer range is refused with
-the lines that do fit: show the rest as another block with --lines. Never: a file with a NUL
-byte, or one named as a secret is (.env*, *.binding, *.key, *.pem, id_rsa*, or anything under
-.ssh, .aws or .gnupg). A refusal says which rule, and nothing is written.
+besides its words, so that many lines of ordinary code fit, and only long lines run out of
+bytes first. A range past either bound is refused, by bytes with the lines that do fit: show
+the rest as another block with --lines. Never: a file with a NUL byte, or one named as a
+secret is (.env*, *.binding, *.key, *.pem, id_rsa*, or anything under .ssh, .aws or .gnupg).
+A refusal says which rule, and nothing is written.
 
 JSON reports block_shown with shape, the id of the new text shape, its label, language, first
 and last line, rows (the lines in view, or null for all), x and y, and the revision as

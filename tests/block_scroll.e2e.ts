@@ -114,7 +114,8 @@ const source = (count: number) =>
     index % 9 === 4 ? '' : `export const line_${index + 1} = tally(names, ${index}) // row`,
   ).join('\n')
 
-const short = ['// Few enough lines to be shown whole.', 'export const few = 12', '', 'few'].join('\n')
+const few_lines = ['// Few enough lines to be shown whole.', 'export const few = 12', '', 'few']
+const short = few_lines.join('\n')
 
 // The windowed block at its own size, its corner at one place on the screen, clear of the
 // tools and with room under it.
@@ -314,54 +315,74 @@ async function stage_scrolls(stage: Page) {
   await expect(title(stage)).toHaveText('long.ts · 37–60 of 60')
 }
 
-// A file longer than one record holds is refused with the lines that fit, and those lines are
-// one block: scrolled to its end by a finger, with only the lines near the window painted.
-test('the longest block one record holds scrolls to its last line', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, stage, bound, root }) => {
+// A file of a thousand lines is one block. A finger scrolls it to its last line, and only the
+// lines near the window are ever painted.
+test('a thousand lines are one block that scrolls to its last line', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, bound, root, session, origin }) => {
     const file = path.join(root, 'long.ts')
     fs.writeFileSync(file, source(1000))
-    const refused = bound('show', '--file', file)
-    expect(refused).toMatchObject({ status: 'failure', code: 'usage_error' })
-    const last = Number(/Lines 1-(\d+) fit/.exec(String(refused.message))?.[1])
-    expect(last).toBeGreaterThan(500)
-    expect(last).toBeLessThan(1000)
-
-    const began = Date.now()
-    const block = bound('show', '--file', file, '--lines', `1-${last}`)
-    expect(block).toMatchObject({ code: 'block_shown', first: 1, last, rows: 24 })
-
-    for (const page of [ipad, stage]) {
-      await expect(title(page)).toHaveText(`long.ts · 1–24 of ${last}`)
-    }
-
-    const shown_ms = Date.now() - began
+    const block = bound('show', '--file', file)
+    expect(block).toMatchObject({ code: 'block_shown', first: 1, last: 1000, rows: 24 })
+    await expect(title(ipad)).toHaveText('long.ts · 1–24 of 1000')
     await settled(ipad)
-    await settled(stage)
 
-    // Each drag is the height of the screen, and the window follows it line for line.
+    // Each drag is most of the height of the screen, and the window follows it line for line.
     const box = await seen(ipad)
     const from = { x: box.left + box.width / 2, y: box.top + box.height - 20 }
 
     for (let drags = 0; drags < 40; drags += 1) {
-      if ((await title(ipad).textContent())?.includes(`–${last} of`)) break
+      if ((await title(ipad).textContent())?.includes('–1000 of')) break
 
       await finger_drag(ipad, from, { x: 0, y: 40 - from.y })
       expect(await shown(ipad).locator('.board-block__paint > p').count()).toBeLessThan(62)
     }
 
-    await expect(title(ipad)).toHaveText(`long.ts · ${last - 23}–${last} of ${last}`)
+    await expect(title(ipad)).toHaveText('long.ts · 977–1000 of 1000')
     await expect(shown(ipad)).toHaveAttribute('data-below', 'false')
-    await expect.poll(() => row_off(ipad, last, 23)).toBeLessThan(0.75)
+    await expect.poll(() => row_off(ipad, 1000, 23)).toBeLessThan(0.75)
     expect((await seen(ipad)).camera).toBe(box.camera)
-    await ipad.screenshot({ path: test.info().outputPath('pad_longest_end.png') })
+    await ipad.screenshot({ path: test.info().outputPath('pad_thousand_end.png') })
 
     // Every line is coloured, the last as the first: the tokenizer reads a block whole.
-    const final = shown(ipad).locator('.board-block__paint > p').filter({ hasText: `line_${last} ` })
+    const final = shown(ipad).locator('.board-block__paint > p').filter({ hasText: 'line_1000 ' })
     await expect(final.locator('.chat-code__keyword')).toHaveCount(2)
     await expect(final.locator('.chat-code__comment')).toHaveCount(1)
 
-    // What a frame of scrolling costs on the Mac, wheeled a few lines a frame to the end.
-    const stage_box = await seen(stage)
+    // The board keeps the thousand lines in the one shape.
+    const kept = (await held(origin, session)).find((shape) => shape.id === block.shape)!
+    expect((kept.props.richText as { content: unknown[] }).content.length).toBe(1000)
+    expect((await held(origin, session)).length).toBe(1)
+  })
+})
+
+const wide = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => `export const wide_${index + 1} = [${'"a long string of words", '.repeat(8)}]`,
+  ).join('\n')
+
+// The most a block holds: two thousand lines, or as many long ones as fit one record. Past
+// that the command refuses with the lines that do fit, and the board takes those.
+test('the longest blocks are shown, scroll smoothly, and more is refused', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage, bound, root, session, origin }) => {
+    const file = path.join(root, 'long.ts')
+    fs.writeFileSync(file, source(2001))
+    expect(String(bound('show', '--file', file).message)).toContain('at most 2000 lines')
+    expect(await held(origin, session)).toEqual([])
+
+    const began = Date.now()
+    const block = bound('show', '--file', file, '--lines', '1-2000')
+    expect(block).toMatchObject({ code: 'block_shown', first: 1, last: 2000, rows: 24 })
+
+    for (const page of [ipad, stage]) {
+      await expect(title(page)).toHaveText('long.ts · 1–24 of 2000')
+    }
+
+    const shown_ms = Date.now() - began
+    await settled(stage)
+
+    // What a frame of scrolling costs on the Mac, wheeled some lines a frame to the end.
+    const box = await seen(stage)
     const frames = await stage.evaluate(
       async ({ x, y }) => {
         const canvas = document.elementFromPoint(x, y)!
@@ -369,7 +390,7 @@ test('the longest block one record holds scrolls to its last line', async ({ bro
 
         for (let frame = 0; frame < 240; frame += 1) {
           const start = performance.now()
-          const wheel = { deltaY: 60, clientX: x, clientY: y, bubbles: true, cancelable: true }
+          const wheel = { deltaY: 160, clientX: x, clientY: y, bubbles: true, cancelable: true }
           canvas.dispatchEvent(new WheelEvent('wheel', wheel))
           await new Promise(requestAnimationFrame)
           spent.push(performance.now() - start)
@@ -378,14 +399,32 @@ test('the longest block one record holds scrolls to its last line', async ({ bro
         spent.sort((a, b) => a - b)
         return { median_ms: spent[120]!, worst_ms: spent[239]!, nodes: document.all.length }
       },
-      { x: stage_box.left + stage_box.width / 2, y: stage_box.top + stage_box.height / 2 },
+      { x: box.left + box.width / 2, y: box.top + box.height / 2 },
     )
-    await expect(title(stage)).toHaveText(`long.ts · ${last - 23}–${last} of ${last}`)
-    test.info().annotations.push({
-      type: 'cost',
-      description: JSON.stringify({ lines: last, shown_ms, ...frames }),
-    })
-    console.log('block cost', JSON.stringify({ lines: last, shown_ms, ...frames }))
+    await expect(title(stage)).toHaveText('long.ts · 1977–2000 of 2000')
+    await expect.poll(() => row_off(stage, 2000, 23)).toBeLessThan(0.75)
+    const cost = JSON.stringify({ lines: 2000, shown_ms, ...frames })
+    test.info().annotations.push({ type: 'cost', description: cost })
+    console.log('block cost', cost)
+
+    // The usual frame, not the worst: the stage also pictures the board once after a change.
     expect(frames.median_ms).toBeLessThan(34)
+    await stage.screenshot({ path: test.info().outputPath('stage_longest_end.png') })
+
+    // Lines too long for one record are refused with those that fit, and those are a block.
+    const long = path.join(root, 'wide.ts')
+    fs.writeFileSync(long, wide(1800))
+    const refused = bound('show', '--file', long)
+    expect(refused).toMatchObject({ status: 'failure', code: 'usage_error' })
+    const last = Number(/Lines 1-(\d+) fit/.exec(String(refused.message))?.[1])
+    expect(last).toBeGreaterThan(500)
+    expect(last).toBeLessThan(1800)
+    expect((await held(origin, session)).length).toBe(1)
+    const fitted = bound('show', '--file', long, '--lines', `1-${last}`)
+    expect(fitted).toMatchObject({ code: 'block_shown', first: 1, last, rows: 24 })
+    const head = ipad.locator('.board-block__title').filter({ hasText: 'wide.ts' })
+    await expect(head).toHaveText(`wide.ts · 1–24 of ${last}`)
+    const stored = (await held(origin, session)).find((shape) => shape.id === fitted.shape)!
+    expect(JSON.stringify(stored).length).toBeGreaterThan(240 * 1024)
   })
 })

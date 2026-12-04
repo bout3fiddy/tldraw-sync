@@ -21,7 +21,7 @@ export const block_key = 'block'
 // own bytes and those of the paragraph that holds it, so the bound is on the words as they
 // are stored, with room left for the rest of the shape. The count of lines is bounded too:
 // it is what a screen measures and colours in one pass.
-export const block_lines_max = 1000
+export const block_lines_max = 2000
 export const block_stored_bytes_max = scene_record_bytes_max - 4096
 export const block_label_length_max = 120
 export const block_first_max = 10_000_000
