@@ -58,7 +58,7 @@ const labels_max = 64
 
 // Longer than the stop takes to come or go (`scripts_layer.css`), so that it is whole when the
 // shape under it is taken away, however the frames fall.
-const blend_ms = 320
+const blend_ms = 460
 
 // The shapes of the page, as a script is told them. Positions are those an edit sets.
 export function scene_of(editor: Editor): object[] {

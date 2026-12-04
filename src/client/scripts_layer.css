@@ -59,11 +59,11 @@
   }
 }
 
-/* Standing where its script's hidden shape was, the stop is a pill of that shape's size, with
-   the script's words in it. Its size and its letters' are set where it is placed. */
+/* Standing where its script's hidden shape was, the stop is a pill that begins at that shape's
+   size and is as wide as the script's words in it need. Its sizes are set where it is placed. */
 .scripts__marker[data-stood='true'] {
   display: flex;
-  gap: 0.4em;
+  width: max-content;
   align-items: center;
   justify-content: center;
   background: var(--sheet);
@@ -73,11 +73,31 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   white-space: nowrap;
-  translate: -50% -50%;
 }
 
-/* It comes over the shape it stands for, and goes with that shape under it again, in less than
-   `blend_ms`: one control turns into the other. Going, it leaves presses to the shape. */
+/* The words' room opens from nothing. What parts them from the mark is inside it, so that a
+   closed pill is no wider than the button it was. */
+.scripts__opens {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-width: 0;
+}
+
+.scripts__said {
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-indent: 0.4em;
+  text-overflow: clip;
+}
+
+.scripts__marker[data-phase='there'] .scripts__said {
+  text-overflow: ellipsis;
+}
+
+/* It comes over the shape it stands for in the app's evergreen, the colour of a button, and at
+   once opens to its words while it pales. Going, it closes the same way back to the shape,
+   painted again under it, and leaves presses to that. All of it takes less than `blend_ms`. */
 .scripts__marker[data-phase='going'] {
   opacity: 0;
   pointer-events: none;
@@ -85,16 +105,59 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .scripts__marker[data-phase='coming'] {
-    animation: scripts-seen 240ms ease-in-out backwards;
+    animation:
+      scripts-seen 80ms linear backwards,
+      scripts-ink 380ms linear backwards,
+      scripts-button 380ms cubic-bezier(0.3, 0, 0.1, 1) backwards;
+  }
+
+  .scripts__marker[data-phase='coming'] .scripts__opens {
+    animation: scripts-opens 380ms cubic-bezier(0.3, 0, 0.1, 1) backwards;
   }
 
   .scripts__marker[data-phase='going'] {
-    animation: scripts-gone 240ms ease-in-out;
+    animation:
+      scripts-gone 380ms linear,
+      scripts-ink 300ms linear reverse forwards,
+      scripts-button 300ms cubic-bezier(0.3, 0, 0.1, 1) reverse forwards;
+  }
+
+  .scripts__marker[data-phase='going'] .scripts__opens {
+    animation: scripts-opens 300ms cubic-bezier(0.3, 0, 0.1, 1) reverse forwards;
+  }
+}
+
+@keyframes scripts-button {
+  from {
+    background: var(--green);
+    box-shadow: none;
+  }
+}
+
+/* The ink changes at once, where the paling ground is as far from the one as from the other:
+   faded, it would be the ground's own colour for a moment and the mark would go out. */
+@keyframes scripts-ink {
+  0%,
+  26% {
+    color: var(--vellum);
+  }
+
+  27%,
+  100% {
+    color: var(--green);
+  }
+}
+
+@keyframes scripts-opens {
+  from {
+    grid-template-columns: 0fr;
+    opacity: 0;
   }
 }
 
 @keyframes scripts-gone {
-  from {
+  0%,
+  79% {
     opacity: 1;
   }
 }
@@ -103,11 +166,6 @@
   flex: none;
   width: 1em;
   height: 1em;
-}
-
-.scripts__said {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* A script that failed: the marker is ringed in ink, the weight the board gives trouble. */

@@ -97,9 +97,11 @@ An edit changes the shared drawing as one step the person's Undo takes back, and
 {ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits
 a second. Locked shapes and script shapes cannot be edited, and the Mac's screen makes no
 edits. Find shapes by their text in the scene, since new ids are minted on add. Timers work.
-A script that hides its own shape has its stop shown in that shape's place, holding the words
-it put by that shape with board.label: so a drawn Play becomes "Stop" where it stood, and
-comes back when the script is stopped or calls board.end().
+A script that hides its own shape has its stop shown in that shape's place. The stop begins
+at that shape's size and opens to the right for the words put by the shape with board.label,
+and closes back to it when the script is stopped or calls board.end(). It looks best from a
+small pill, half as wide again as it is tall, in #2f5d46 with a white play mark in its middle
+and nothing drawn to its right.
 A tone is heard only on a screen where the person started the script, and stops with it. It is
 a plain pitch: there are no recorded sounds. A script holds at most ${tones_max} tones waiting or
 sounding, and more are dropped. A note n semitones above A is 440 * 2 ** (n / 12) hz.

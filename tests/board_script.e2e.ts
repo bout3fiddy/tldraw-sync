@@ -255,15 +255,17 @@ board.on('tap', ({ id }) => {
   board.label(me, 'Stop now')
 })`
 
-// Each frame painted from now on: whether the shape is there, and how solid the stop over it is.
+// Each frame painted from now on: whether the shape is there, and how solid and how wide the
+// stop over it is.
 async function blend_watch(page: Page, id: string) {
   await page.evaluate((shape) => {
-    const frames: { shape: boolean; stop: number }[] = []
+    const frames: { shape: boolean; stop: number; width: number }[] = []
     const look = () => {
       const painted = document.querySelector(`.surface .tl-shape[data-shape-id="${shape}"]`)
       const stood = document.querySelector('.scripts__marker[data-stood="true"]')
       const stop = stood === null ? 0 : Number(getComputedStyle(stood).opacity)
-      frames.push({ shape: painted !== null, stop })
+      const width = stood?.getBoundingClientRect().width ?? 0
+      frames.push({ shape: painted !== null, stop, width })
       requestAnimationFrame(look)
     }
     look()
@@ -271,11 +273,12 @@ async function blend_watch(page: Page, id: string) {
   }, id)
   return () =>
     page.evaluate(() => {
-      const held = window as unknown as { blend_frames: { shape: boolean; stop: number }[] }
+      type Frame = { shape: boolean; stop: number; width: number }
+      const held = window as unknown as { blend_frames: Frame[] }
       const frames = held.blend_frames.splice(0)
       const bare = frames.filter(({ shape, stop }) => !shape && stop < 0.99).length
-      const both = frames.filter(({ shape, stop }) => shape && stop > 0 && stop < 1).length
-      return { bare, blended: both > 0 }
+      const widths = frames.map(({ width }) => width).filter((width) => width > 0)
+      return { bare, narrowest: Math.min(...widths), widest: Math.max(...widths) }
     })
 }
 
@@ -301,12 +304,20 @@ test('a script that hides its own shape has its stop in that place, and can end 
     await expect(ipad.locator('.scripts__label')).toHaveCount(0)
 
     // Regression: the stop had a size of its own, so the button jumped as one took the
-    // other's place. It fills the very box its shape had.
-    const stands = await box_of(stop(ipad))
-    for (const [n, side] of stands.entries()) expect(Math.abs(side - was[n]!)).toBeLessThan(2)
+    // other's place. It begins as the very box its shape had, and opens to the right only.
+    await expect(stop(ipad)).toHaveAttribute('data-phase', 'there')
+    const [x, y, width, height] = await box_of(stop(ipad))
+    const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(2)
+    near(x!, was[0]!)
+    near(y!, was[1]!)
+    near(height!, was[3]!)
+    expect(width!).toBeGreaterThan(was[2]! + 20)
 
     // One turns into the other: the paper behind them is bare in no frame.
-    expect(await frames()).toEqual({ bare: 0, blended: true })
+    const opened = await frames()
+    expect(opened.bare).toBe(0)
+    expect(opened.narrowest).toBeLessThan(was[2]! + 12)
+    near(opened.widest, width!)
 
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('stood.png') })
@@ -315,7 +326,9 @@ test('a script that hides its own shape has its stop in that place, and can end 
     await stop(ipad).tap()
     await expect(stop(ipad)).toHaveCount(0)
     await expect(painted(ipad, scene, 'Script')).toBeVisible()
-    expect(await frames()).toEqual({ bare: 0, blended: true })
+    const closed = await frames()
+    expect(closed.bare).toBe(0)
+    expect(closed.narrowest).toBeLessThan(was[2]! + 12)
 
     // The script may end itself, with the same result.
     await tap_shape(ipad, scene, 'Script')
