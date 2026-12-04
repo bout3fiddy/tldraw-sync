@@ -15,6 +15,10 @@
 //   board.look(ids)                      move this screen's view to these shapes
 //   board.choose(control, value)         set one of the drawing's view controls, on this screen
 //   board.edit({ update, remove, add })  change the shared drawing, as one step Undo takes back
+//   board.tone({ hz, at, for, gain, wave })  sound one pitch, on this screen only
+//   board.hush()                         silence this script's tones
+//
+// `script_api` below is that list as agents are told it, and a test holds the worker to it.
 
 import { assert } from './assert'
 import { document_hash } from './document_hash'
@@ -30,6 +34,16 @@ export const script_edits_per_second = 10
 export const script_ids_max = 256
 export const script_text_length_max = 2000
 export const script_scene_shapes_max = 2000
+
+// A tone is one pitch a person can hear, begun within ten minutes and at most half a minute
+// long. A script holds a bounded number waiting or sounding; more are not taken.
+export const script_tone_hz_min = 20
+export const script_tone_hz_max = 20000
+export const script_tone_at_max = 600
+export const script_tone_for_min = 0.01
+export const script_tone_for_max = 30
+export const script_tones_max = 256
+export const script_waves = ['sine', 'square', 'triangle', 'sawtooth'] as const
 
 export type Script = { readonly source: string; readonly hash: string }
 
@@ -74,8 +88,19 @@ export type ScriptEdit = {
   readonly add: readonly ShapeAdd[]
 }
 
+// One pitch: how high, how many seconds from now it begins, how many it lasts, how loud.
+export type Tone = {
+  readonly hz: number
+  readonly at: number
+  readonly for: number
+  readonly gain: number
+  readonly wave: (typeof script_waves)[number]
+}
+
 // What a script asks of the page. `call` numbers an edit, so its answer finds its promise.
 export type ScriptRequest =
+  | { readonly kind: 'tone'; readonly tone: Tone }
+  | { readonly kind: 'hush' }
   | { readonly kind: 'hide' | 'show' | 'look'; readonly ids: readonly string[] }
   | { readonly kind: 'label'; readonly id: string; readonly text: string | null }
   | { readonly kind: 'choose'; readonly control: string; readonly value: string }
@@ -129,6 +154,29 @@ function add_valid(value: unknown): value is ShapeAdd {
     within(add.h, 1, 1e4) &&
     (add.text === undefined || words(add.text))
   )
+}
+
+// The tone a script asked for, with what it left out filled in, or null. Nothing is bent to
+// fit: a pitch out of hearing or a length out of bounds is refused, not played as another.
+export function script_tone_read(value: unknown): Tone | null {
+  const asked = value as Partial<Tone> | null
+  assert(script_tone_for_min < script_tone_for_max, 'a tone has a length')
+
+  if (asked === null || typeof asked !== 'object' || Array.isArray(asked)) return null
+
+  if (!keys_only(asked, ['hz', 'at', 'for', 'gain', 'wave'])) return null
+
+  const { hz, at = 0, gain = 0.5, wave = 'sine' } = asked
+  const length = asked.for ?? 0.25
+  const valid =
+    finite(hz) &&
+    hz >= script_tone_hz_min &&
+    hz <= script_tone_hz_max &&
+    within(at, 0, script_tone_at_max) &&
+    within(length, script_tone_for_min, script_tone_for_max) &&
+    within(gain, 0, 1) &&
+    script_waves.includes(wave)
+  return valid ? { hz, at, for: length, gain, wave } : null
 }
 
 // The edit a script asked for, whole and within bounds, or null.
@@ -186,6 +234,13 @@ export function script_request_read(value: unknown): ScriptRequest | null {
 
   if (kind === 'failed') return { kind, message: String(message).slice(0, 200) }
 
+  if (kind === 'hush') return { kind }
+
+  if (kind === 'tone') {
+    const tone = script_tone_read(sent.tone)
+    return tone === null ? null : { kind, tone }
+  }
+
   const read = kind === 'edit' && Number.isSafeInteger(call) ? script_edit_read(edit) : null
   return read === null ? null : { kind: 'edit', call: call as number, edit: read }
 }
@@ -207,3 +262,59 @@ export function budget_spend(budget: Budget, now_ms: number): Budget | null {
   assert(tokens >= 0 && tokens <= script_edits_burst_max, 'the bucket is bounded')
   return tokens < 1 ? null : { tokens: tokens - 1, at_ms: now_ms }
 }
+
+// What a script hears and does, as an agent is told it: the help is written from these rows
+// and from nothing else. `names` are what the worker must offer for the row to be true.
+const told = (call: string, ...says: string[]) =>
+  [call.padEnd(36) + (says[0] ?? ''), ...says.slice(1).map((line) => ' '.repeat(36) + line)]
+    .map((line) => line.trimEnd())
+    .join('\n')
+const heard = '[{id, type, parent, x, y, w, h,'
+const pitch = `hz ${script_tone_hz_min} to ${script_tone_hz_max}`
+
+type Row = { readonly names: readonly string[]; readonly help: string }
+
+export const script_api: readonly Row[] = [
+  {
+    names: ['on:scene'],
+    help: told(
+      "board.on('scene', (shapes) => {})",
+      `now and on every change: ${heard}`,
+      'rotation, text, shown}]',
+    ),
+  },
+  {
+    names: ['on:tap'],
+    help: told("board.on('tap', ({id}) => {})", 'a finger tap on a shape (a click on the Mac)'),
+  },
+  {
+    names: ['hide', 'show'],
+    help: told('board.hide(ids)  board.show(ids)', 'on that screen only'),
+  },
+  {
+    names: ['label'],
+    help: told('board.label(id, text)', 'words under a shape, on that screen only; null clears'),
+  },
+  { names: ['look'], help: told('board.look(ids)', "move that screen's view to these shapes") },
+  {
+    names: ['choose'],
+    help: told('board.choose(control, value)', 'set a view control on that screen'),
+  },
+  {
+    names: ['edit'],
+    help:
+      'await board.edit({update: [{id, x, y, rotation, opacity, text}], remove: [ids],\n' +
+      "                  add: [{type: 'geo'|'text'|'note', x, y, w, h, text}]})",
+  },
+  {
+    names: ['tone'],
+    help: told(
+      'board.tone({hz, at, for, gain, wave})',
+      '',
+      `one pitch on that screen. ${pitch}; at, seconds`,
+      `from now (0); for, seconds long (0.25, at most ${script_tone_for_max});`,
+      `gain 0 to 1 (0.5); wave ${script_waves.join(', ')}`,
+    ),
+  },
+  { names: ['hush'], help: told('board.hush()', "silence this script's tones") },
+]

@@ -12,7 +12,7 @@ import { assert } from '../shared/assert'
 import { script_request_read, type ScriptRequest } from '../shared/board_script'
 
 // What a script calls. Run in the worker, before the script.
-const harness = `
+export const harness = `
 const handlers = { tap: [], scene: [] }
 const calls = new Map()
 let call_next = 1
@@ -28,6 +28,11 @@ const board = Object.freeze({
   look: (ids) => send({ kind: 'look', ids: [].concat(ids) }),
   label: (id, text) => send({ kind: 'label', id, text: text == null ? null : String(text) }),
   choose: (control, value) => send({ kind: 'choose', control, value }),
+  tone(tone) {
+    const { hz, at, gain, wave } = tone || {}
+    send({ kind: 'tone', tone: { hz, at, for: (tone || {}).for, gain, wave } })
+  },
+  hush: () => send({ kind: 'hush' }),
   edit(edit) {
     const call = call_next++
     send({ kind: 'edit', call, edit })

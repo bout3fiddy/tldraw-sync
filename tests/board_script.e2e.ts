@@ -209,3 +209,78 @@ board.on('scene', async (shapes) => {
     expect(by_text(cli.read(), 'Script')).toBeDefined()
   })
 })
+
+// What a tone-making script asks of the browser's audio, seen from outside the app: each
+// oscillator started, by its pitch, and each stopped before its time.
+async function tones_watch(page: Page) {
+  await page.addInitScript(() => {
+    const seen = { begun: [] as number[], hushed: 0 }
+    const make = AudioContext.prototype.createOscillator
+    AudioContext.prototype.createOscillator = function () {
+      const oscillator = make.call(this)
+      const start = oscillator.start.bind(oscillator)
+      const stop = oscillator.stop.bind(oscillator)
+      oscillator.start = (at?: number) => (seen.begun.push(oscillator.frequency.value), start(at))
+      oscillator.stop = (at?: number) => ((seen.hushed += at === undefined ? 1 : 0), stop(at))
+      return oscillator
+    }
+    Object.assign(window, { tones_seen: seen })
+  })
+  await page.reload()
+  return () => page.evaluate(() => (window as unknown as { tones_seen: Json }).tones_seen)
+}
+
+const chime = `
+let shapes = []
+const named = (text) => shapes.find((shape) => shape.text.startsWith(text))
+board.on('scene', (now) => {
+  shapes = now
+  if (named('Script')) board.label(named('Script').id, 'Ready')
+})
+board.on('tap', ({ id }) => {
+  if (id !== named('Button')?.id) return
+  board.tone({ hz: 440, for: 0.2 })
+  board.tone({ hz: 660, at: 20, for: 1 })
+  board.tone({ hz: 5 })
+  board.tone({ hz: 440, wave: 'noise' })
+  board.label(id, 'Asked')
+})`
+
+test('a script sounds tones where it was started, and is silenced when stopped', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
+  await board_linked(browser, async (board) => {
+    const { ipad, stage } = board
+    const cli = seed(board, chime)
+    const scene = cli.read()
+    const seen = await tones_watch(ipad)
+    const quiet = await tones_watch(stage)
+    await board_menu(ipad, 'Fit drawing')
+    await expect(run(ipad)).toBeVisible()
+
+    // Started on the iPad: a tap sounds the tones in bounds there, and nothing on the Mac.
+    await run(ipad).tap()
+    await expect(label(ipad, 'Ready')).toBeVisible()
+    await tap_shape(ipad, scene, 'Button')
+    await expect(label(ipad, 'Asked')).toBeVisible()
+    await expect.poll(async () => (await seen()).begun).toEqual([440, 660])
+    expect((await seen()).hushed).toBe(0)
+    expect((await quiet()).begun).toEqual([])
+
+    // Stopping it silences the tone still waiting. The short one has ended and been let go.
+    await ipad.waitForTimeout(500)
+    await stop(ipad).tap()
+    await expect(run(ipad)).toBeVisible()
+    await expect.poll(async () => (await seen()).hushed).toBe(1)
+
+    // Running again after a reload, it is heard from the first touch: no marker is pressed.
+    await run(ipad).tap()
+    await ipad.reload()
+    await expect(label(ipad, 'Ready')).toBeVisible()
+    expect((await seen()).begun).toEqual([])
+    await tap_shape(ipad, scene, 'Button')
+    await expect.poll(async () => (await seen()).begun).toEqual([440, 660])
+  })
+})

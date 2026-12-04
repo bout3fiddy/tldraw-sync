@@ -8,6 +8,7 @@ import {
   script_read,
   script_request_read,
   script_source_bytes_max,
+  script_tone_read,
 } from './board_script'
 
 test('a shape carries a script as its text, known by its content', () => {
@@ -113,4 +114,42 @@ test('a script that edits without pause is refused until time has passed', () =>
   expect(later.tokens).toBeCloseTo(0)
   expect(budget_spend(later, 100)).toBeNull()
   expect(budget_spend(budget, 60_000)!.tokens).toBe(script_edits_burst_max - 1)
+})
+
+test('a tone is taken as asked with what was left out filled in, or not at all', () => {
+  expect(script_tone_read({ hz: 440 })).toEqual({
+    hz: 440,
+    at: 0,
+    for: 0.25,
+    gain: 0.5,
+    wave: 'sine',
+  })
+  const whole = { hz: 262, at: 1.5, for: 2, gain: 0, wave: 'square' as const }
+  expect(script_tone_read(whole)).toEqual(whole)
+  expect(script_request_read({ kind: 'tone', tone: { hz: 440 } })).toMatchObject({
+    kind: 'tone',
+    tone: { hz: 440, for: 0.25 },
+  })
+  expect(script_request_read({ kind: 'hush', ids: ['x'] })).toEqual({ kind: 'hush' })
+
+  // Nothing out of bounds is bent to fit, and nothing beside a tone rides along.
+  for (const tone of [
+    null,
+    [],
+    {},
+    { hz: '440' },
+    { hz: 19 },
+    { hz: 20001 },
+    { hz: Infinity },
+    { hz: 440, at: -1 },
+    { hz: 440, at: 601 },
+    { hz: 440, for: 0 },
+    { hz: 440, for: 31 },
+    { hz: 440, gain: 1.1 },
+    { hz: 440, wave: 'noise' },
+    { hz: 440, url: 'https://example.com/a.mp3' },
+  ]) {
+    expect(script_tone_read(tone)).toBeNull()
+    expect(script_request_read({ kind: 'tone', tone })).toBeNull()
+  }
 })

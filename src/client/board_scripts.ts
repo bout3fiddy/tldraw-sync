@@ -1,9 +1,9 @@
 // The scripts of one board on this page (`shared/board_script.ts`): which shapes carry one,
 // which the person here has started, and what each running script has asked for. A script is
 // started by its content, on this device, and is started again after a reload. What it shows,
-// hides and labels is this screen's alone and goes when it stops. An edit it asks for is made
-// by this page as the person's own, in one step Undo takes back, and only where the person
-// can draw: the Mac's screen shows a script's edits, and makes none.
+// hides, labels and sounds is this screen's alone and goes when it stops. An edit it asks for
+// is made by this page as the person's own, in one step Undo takes back, and only where the
+// person can draw: the Mac's screen shows a script's edits, and makes none.
 
 import {
   atom,
@@ -28,6 +28,7 @@ import {
 } from '../shared/board_script'
 import type { Role } from '../shared/constants'
 import { Sandbox } from './script_sandbox'
+import { Tones } from './script_tones'
 
 export type ScriptState = 'idle' | 'running' | { readonly failed: string; readonly hash: string }
 type Running = {
@@ -125,6 +126,7 @@ export class BoardScripts {
     private readonly role: Role,
     private readonly views: Chooser,
     private readonly storage: () => Store | null = () => window.localStorage,
+    private readonly tones = new Tones(),
   ) {
     assert(session.length > 0, 'scripts belong to a board')
     this.key = `tldraw-sync.scripts.${session}`
@@ -202,9 +204,19 @@ export class BoardScripts {
         run.sandbox.tell({ kind: 'event', name: 'tap', detail: { id } })
       }
     })
+
+    // A script running again after a reload is silent until the person touches the page:
+    // a browser lets a page be heard only then. No script, no sound to prepare.
+    const touched = () => {
+      if (this.running.size > 0) this.tones.wake()
+    }
+    window.addEventListener('pointerup', touched, true)
+    window.addEventListener('keydown', touched, true)
     settle()
     return () => {
       window.clearTimeout(timer)
+      window.removeEventListener('pointerup', touched, true)
+      window.removeEventListener('keydown', touched, true)
       unlisten()
       untap()
 
@@ -245,6 +257,8 @@ export class BoardScripts {
 
     if (script === undefined || this.running.has(id)) return
 
+    // The press that starts a script is the one that lets this page be heard.
+    this.tones.wake()
     this.allow(script.hash, true)
     this.states.set(new Map([...this.states.get()].filter(([held]) => held !== id)))
     this.reconcile(editor)
@@ -272,6 +286,7 @@ export class BoardScripts {
 
   private halt(id: string): void {
     this.running.get(id)?.sandbox.stop()
+    this.tones.hush(id)
     this.running.delete(id)
     assert(!this.running.has(id), 'a halted script is not running')
   }
@@ -313,6 +328,10 @@ export class BoardScripts {
       if (box !== null) editor.zoomToBounds(box, { inset: 48, animation: { duration: 200 } })
     } else if (request.kind === 'choose') {
       this.views.choose(editor, request.control, request.value)
+    } else if (request.kind === 'tone') {
+      this.tones.play(id, request.tone)
+    } else if (request.kind === 'hush') {
+      this.tones.hush(id)
     } else if (request.kind === 'edit') {
       const result = this.edit(editor, run, request.edit)
       run.sandbox.tell({ kind: 'answer', call: request.call, result })

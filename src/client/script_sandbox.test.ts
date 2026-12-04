@@ -2,7 +2,8 @@
 // script element or reach the frame's own document, and the frame allows no network.
 
 import { expect, test } from 'bun:test'
-import { sandbox_document } from './script_sandbox'
+import { script_api } from '../shared/board_script'
+import { harness, sandbox_document } from './script_sandbox'
 
 test('no script text can close its element or leave the worker', () => {
   const hostile = 'board.label("shape:a", "</script><img src=x onerror=alert(1)>")\n// </SCRIPT>'
@@ -28,4 +29,30 @@ test('the frame allows no network, form or other document', () => {
     "base-uri 'none'",
   ])
   expect(policy).not.toMatch(/connect-src|http|\*/)
+})
+
+// Agents learn what a script can do from `script_api`, and from nowhere else. So the worker
+// offers what the table names, all of it and no more, and a call sends what the page reads.
+test('the worker offers what agents are told, and nothing they are not', () => {
+  const sent: unknown[] = []
+  const scope = { postMessage: (message: unknown) => sent.push(message), addEventListener() {} }
+  const made = new Function('self', `${harness}; return { board, handlers }`)(scope) as {
+    board: Record<string, (...given: unknown[]) => unknown>
+    handlers: Record<string, unknown>
+  }
+  const offered = [
+    ...Object.keys(made.handlers).map((name) => `on:${name}`),
+    ...Object.keys(made.board).filter((name) => name !== 'on'),
+  ]
+  expect(offered.sort()).toEqual(script_api.flatMap((row) => row.names).sort())
+  expect(Object.isFrozen(made.board)).toBe(true)
+
+  made.board.tone!({ hz: 440, for: 0.5, extra: 1 })
+  made.board.hush!()
+  made.board.tone!(null)
+  expect(sent).toEqual([
+    { kind: 'tone', tone: { hz: 440, at: undefined, for: 0.5, gain: undefined, wave: undefined } },
+    { kind: 'hush' },
+    { kind: 'tone', tone: {} },
+  ])
 })
