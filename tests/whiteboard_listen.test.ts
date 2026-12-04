@@ -1014,3 +1014,34 @@ test('ack and say take their words from a file, as written', async () => {
   expect(await run('whiteboard-say', ...say_args)).toBe('message_sent')
   expect(JSON.stringify((await chat_read()).items)).toContain(JSON.stringify(words).slice(1, -1))
 })
+
+// A waiter is left running for hours beside its listener. One that opens anything on each
+// turn of its wait, and does not let it go, fills the machine's table of open files.
+test('a waiter left waiting holds no more open files as it waits', async () => {
+  const { spool_open, spool_put } = await import('../src/cli/listen_spool')
+  const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'spool-'))
+  const close = spool_open(directory)!
+  const args = ['src/cli/main.ts', 'whiteboard-next', '--spool', directory]
+  const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] })
+  const open = () =>
+    Bun.spawnSync(['lsof', '-p', String(child.pid)]).stdout.toString().split('\n').length
+
+  try {
+    await Bun.sleep(1500)
+    const early = open()
+    await Bun.sleep(3000)
+    const late = open()
+    expect(early).toBeGreaterThan(1)
+    expect(late).toBeLessThanOrEqual(early)
+
+    // And it still hands over what the listener keeps.
+    const line = JSON.stringify({ id: crypto.randomUUID(), created_at_ms: 1, text: 'kept' })
+    spool_put(directory, line)
+    const heard = await new Response(child.stdout as unknown as ReadableStream).text()
+    expect(heard.trim()).toBe(line)
+  } finally {
+    child.kill()
+    close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}, 20_000)

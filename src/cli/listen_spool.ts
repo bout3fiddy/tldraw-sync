@@ -142,27 +142,37 @@ export function spool_take(directory: string): Taken | null {
   return null
 }
 
-// Until something is written to the spool, the wait runs out, or the waiter is told to stop.
-function spool_changed(directory: string, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    let watcher: fs.FSWatcher | null = null
-    const done = () => {
-      clearTimeout(timer)
-      watcher?.close()
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, wait_ms)
-    signal.addEventListener('abort', done, { once: true })
+// One watch on the spool for the whole wait. A watch opened for each turn of the wait is never
+// wholly let go by the runtime, and a waiter left overnight fills the machine's table of open
+// files. Watching is only for speed: where it is not to be had, the short wait finds the file.
+type Watch = { changed: (signal: AbortSignal) => Promise<void>; close: () => void }
 
-    // Watching is only for speed: where it is not to be had, the short wait finds the file.
-    try {
-      watcher = fs.watch(ready_of(directory), done)
-      watcher.on('error', () => {})
-    } catch {
-      watcher = null
-    }
-  })
+function spool_watch(directory: string): Watch {
+  let wake: (() => void) | null = null
+  let watcher: fs.FSWatcher | null = null
+
+  try {
+    watcher = fs.watch(ready_of(directory), () => wake?.())
+    watcher.on('error', () => {})
+  } catch {
+    watcher = null
+  }
+
+  // Until something is written to the spool, the wait runs out, or the waiter is told to stop.
+  const changed = (signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      assert(wake === null, 'one wait at a time')
+      const done = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', done)
+        wake = null
+        resolve()
+      }
+      const timer = setTimeout(done, wait_ms)
+      signal.addEventListener('abort', done, { once: true })
+      wake = done
+    })
+  return { changed, close: () => watcher?.close() }
 }
 
 const fail = (code: string) => {
@@ -203,7 +213,17 @@ export async function next_main(args: string[], help: string): Promise<number> {
 
   for (const signal of signals) process.once(signal, stop)
 
-  while (!controller.signal.aborted) {
+  const watch = spool_watch(directory)
+
+  try {
+    return await next_wait(directory, controller.signal, watch)
+  } finally {
+    watch.close()
+  }
+}
+
+async function next_wait(directory: string, signal: AbortSignal, watch: Watch) {
+  while (!signal.aborted) {
     const taken = spool_take(directory)
 
     if (taken !== null) {
@@ -219,7 +239,7 @@ export async function next_main(args: string[], help: string): Promise<number> {
     // What was waiting is handed over first, even after its listener has gone.
     if (!spool_listening(directory, Date.now())) return fail('listener_stopped')
 
-    await spool_changed(directory, controller.signal)
+    await watch.changed(signal)
   }
 
   return 0
