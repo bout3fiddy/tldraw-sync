@@ -4,6 +4,7 @@
 // device only when the person sends it. It may be paused and gone on with: every part is the
 // one recording, and only the time spoken counts toward its length.
 
+import type { PointerEvent } from 'react'
 import {
   voice_bits_per_second,
   voice_bytes_max,
@@ -72,6 +73,9 @@ export function meter(stream: MediaStream, live: () => boolean) {
   void context.resume()
   const wave = new Uint8Array(analyser.fftSize)
   const timer = window.setInterval(() => {
+    // A page may be refused sound until it is pressed again: until then nothing is measured.
+    if (context.state !== 'running') return void context.resume()
+
     if (!live()) return
 
     analyser.getByteTimeDomainData(wave)
@@ -104,9 +108,25 @@ function session_record(): () => void {
   }
 }
 
+// Whether asking for the microphone would show the person nothing: this page has had it, or
+// its browser says it is allowed.
+let opened = false
+let permission: PermissionStatus | null = null
+const microphone_allowed = () => opened || permission?.state === 'granted'
+
+// Asks the browser once how it stands. One that cannot say is taken not to allow it.
+export async function microphone_permission_read(): Promise<void> {
+  if (permission !== null || voice_ability() !== 'ready') return
+
+  const name = 'microphone' as PermissionName
+  permission = (await navigator.permissions?.query({ name }).catch(() => null)) ?? null
+}
+
 async function microphone(): Promise<MediaStream> {
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: true })
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    opened = true
+    return stream
   } catch (error) {
     const name = error instanceof DOMException ? error.name : ''
 
@@ -139,7 +159,8 @@ type Held = Awaited<ReturnType<typeof microphone_held>>
 // Pencil comes down on a button that records, so it is open, or nearly, by the time the
 // press is a press. One is primed at a time; the recording that starts takes it over, and
 // one that no recording takes is closed: when the press is cancelled or leaves its button,
-// or after a moment with no start. Nothing is kept open between recordings.
+// or after a moment with no start. Nothing is kept open between recordings. Where the browser
+// would first ask the person, nothing is primed: its question would take the press away.
 const primed_ms_max = 4000
 let primed: { opening: Promise<Held>; timer: number } | null = null
 
@@ -150,7 +171,7 @@ const held_release = ({ stream, session_back }: Held) => {
 }
 
 export function microphone_prime(): void {
-  if (primed !== null || voice_ability() !== 'ready') return
+  if (primed !== null || voice_ability() !== 'ready' || !microphone_allowed()) return
 
   const opening = microphone_held()
   primed = { opening, timer: window.setTimeout(microphone_unprime, primed_ms_max) }
@@ -180,10 +201,20 @@ export function microphone_taken(): Promise<Held> {
   return taken.opening
 }
 
-// On a button whose press starts a recording.
+// On a button whose press starts a recording. By touch a browser says the pointer has left
+// as the finger lifts, before it says click: only a pointer still pressed has left its button,
+// and one lifted on the button is about to start.
 export const prime_events = {
   onPointerDown: microphone_prime,
-  onPointerLeave: microphone_unprime,
+  onPointerLeave: ({ buttons }: PointerEvent) => {
+    if (buttons !== 0) microphone_unprime()
+  },
+  onPointerUp: ({ currentTarget, clientX, clientY }: PointerEvent) => {
+    const { left, right, top, bottom } = currentTarget.getBoundingClientRect()
+    const on = clientX >= left && clientX <= right && clientY >= top && clientY <= bottom
+
+    if (!on) microphone_unprime()
+  },
   onPointerCancel: microphone_unprime,
 } as const
 

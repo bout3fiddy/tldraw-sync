@@ -698,6 +698,17 @@ button {
   transform: translateX(-50%);
 }
 
+/* Beside the open chat the notice stands over what is left of the canvas, under the board's
+   name: in the middle of the page the chat would cover half of it. */
+@media (min-width: 721px) and (min-height: 481px) {
+  .board[data-chat='true'] .notice--floating {
+    top: calc(env(safe-area-inset-top) + 2 * var(--edge) + var(--module));
+    left: calc((100% - var(--drawer-width)) / 2);
+    width: max-content;
+    max-width: min(34rem, calc(100% - var(--drawer-width) - 2 * var(--edge)));
+  }
+}
+
 /* Led by an icon, the notice is a stone: the icon on a disc at its left, the words beside. */
 .notice--floating:has(.notice__icon) {
   display: flex;
@@ -790,14 +801,14 @@ button {
 .strip {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--frame);
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
 }
 
-.strip__rule {
-  height: 1px;
-  margin: 4px 12px;
-  background: var(--rule);
+/* Undo and redo stand a little apart from the tools that are held. */
+.strip__space {
+  height: 6px;
 }
 
 .strip__button {

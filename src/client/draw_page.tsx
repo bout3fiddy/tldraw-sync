@@ -32,7 +32,7 @@ import { Surface } from './surface'
 import { view_render_expect, view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
 import { view_keep_install } from './view_keep'
-import { pen_ink_set, ToolStrip } from './tool_strip'
+import { pen_ink_set, talk_start, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip } from './talk_board'
 import { TalkTake } from './talk_take'
 import { UndoLog } from './undo_log'
@@ -87,7 +87,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
       </Surface>
       {notice && <Notice floating text={notice} />}
       {logging && <UndoLogPanel log={log} />}
-      <DrawingMenu editor={editor} session={session} notice_show={notice_show} />
+      <DrawingMenu editor={editor} session={session} take={take} notice_show={notice_show} />
       <DrawChat
         chat={chat}
         comments={comments}
@@ -128,16 +128,20 @@ function use_talk_take(
 ): TalkTake {
   const take = useMemo(() => new TalkTake(session), [session])
   const trouble = useValue('talk trouble', () => take.trouble.get(), [take])
-  const held = useValue('talk held', () => take.held.get().length > 0, [take])
+  const newest = useValue('talk newest', () => take.held.get().at(-1)?.id ?? null, [take])
   useEffect(() => () => take.dispose(), [take])
 
-  // A stopped take is a draft in the chat: the chat opens on it, to be sent or thrown away.
+  // A stopped take is a draft in the chat: the chat opens on each, to be sent or thrown away.
   useEffect(() => {
-    if (held) chat_open_set(true)
-  }, [held, chat_open_set])
+    if (newest !== null) chat_open_set(true)
+  }, [newest, chat_open_set])
   useEffect(() => {
-    if (trouble !== '') notice_show(trouble)
-  }, [trouble, notice_show])
+    if (trouble === '') return
+
+    // Said once: the same trouble again is said again.
+    notice_show(trouble)
+    take.trouble.set('')
+  }, [take, trouble, notice_show])
   return take
 }
 
@@ -247,10 +251,16 @@ function fit(editor: Editor | null) {
   if (editor && box) camera_fit(editor, box)
 }
 
-type MenuProps = { editor: Editor | null; session: string; notice_show: (text: string) => void }
+type MenuProps = {
+  editor: Editor | null
+  session: string
+  take: TalkTake
+  notice_show: (text: string) => void
+}
 
-function DrawingMenu({ editor, session, notice_show }: MenuProps) {
+function DrawingMenu({ editor, session, take, notice_show }: MenuProps) {
   const [pasting, pasting_set] = useState(false)
+  const talking = useValue('talking', () => take.phase.get() !== 'idle', [take])
   const empty = useValue('empty', () => !editor?.getCurrentPageShapeIds().size, [editor])
   const items = useMemo(
     () => [
@@ -261,8 +271,15 @@ function DrawingMenu({ editor, session, notice_show }: MenuProps) {
         disabled: editor === null,
       },
       { label: 'Paste picture', run: () => pasting_set(true), disabled: editor === null },
+
+      // What holding the pen does, for keys and for hands that cannot hold.
+      {
+        label: 'Talk while sketching',
+        run: () => editor && talk_start(editor, take),
+        disabled: editor === null || talking || take.ability === 'none',
+      },
     ],
-    [editor, empty, session, notice_show],
+    [editor, empty, session, take, talking, notice_show],
   )
   use_board_menu(items)
 

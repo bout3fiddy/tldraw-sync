@@ -16,6 +16,7 @@ import {
   read_event,
   send_button,
 } from './whiteboard_board'
+import { finger_hold } from './finger'
 import {
   microphone_fake,
   microphone_slow,
@@ -256,6 +257,14 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 3 })
+    await row.getByRole('button', { name: 'Discard recording' }).click()
+    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+
+    // A finger lifts, and only then is it a click: the recording still takes the microphone
+    // the finger asked for, and no other.
+    await finger_hold(ipad, record, 60)
+    await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
   })

@@ -1,14 +1,19 @@
 // The drawing tools, down the left edge under the hand that is not holding the Pencil: pen,
-// eraser, talk while sketching (`talk_board.tsx`), undo and redo, and nothing else.
-// The pen and the eraser are one choice: pressing one
+// eraser, undo and redo, and nothing else. The pen and the eraser are one choice: pressing one
 // lets go of the other, and pressing the one already held puts both down, leaving the pointer,
 // which selects and moves shapes. Both tools edit the shared drawing.
+//
+// Held, the pen also listens: talk while sketching (`talk_board.tsx`). Its own cell grows
+// downward in place and nothing is added beside it. The board's menu starts it too, for hands
+// and keys that cannot hold.
 
-import { useContext, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { icon_eraser, icon_pen, icon_redo, icon_undo } from './icons'
-import { TalkBoard, TalkCell } from './talk_board'
+import { use_press_hold } from './press_hold'
+import { TalkBoard, TalkRunning } from './talk_board'
+import type { TalkTake } from './talk_take'
 
 // The one ink the pen writes in: tldraw's black, which the chrome is drawn in too.
 export const pen_ink = 'black'
@@ -64,13 +69,17 @@ export function ToolStrip() {
         // Leave strip touches to the browser: one click on release, never one on pen-up too.
         onTouchStartCapture={(event) => event.stopPropagation()}
       >
-        <StripButton
-          label="Pen"
-          active={tool === 'draw'}
-          onPress={() => tool_press(editor, 'draw')}
-        >
-          {icon_pen}
-        </StripButton>
+        {take === null || take.ability === 'none' ? (
+          <StripButton
+            label="Pen"
+            active={tool === 'draw'}
+            onPress={() => tool_press(editor, 'draw')}
+          >
+            {icon_pen}
+          </StripButton>
+        ) : (
+          <PenCell take={take} active={tool === 'draw'} />
+        )}
         <StripButton
           label="Eraser"
           active={tool === 'eraser'}
@@ -78,9 +87,7 @@ export function ToolStrip() {
         >
           {icon_eraser}
         </StripButton>
-        {take !== null && <TalkCell take={take} />}
-
-        <div className="strip__rule" />
+        <div className="strip__space" />
         <StripButton label="Undo" disabled={!undo_possible} onPress={() => editor.undo()}>
           {icon_undo}
         </StripButton>
@@ -88,6 +95,57 @@ export function ToolStrip() {
           {icon_redo}
         </StripButton>
       </nav>
+    </div>
+  )
+}
+
+// Takes up the pen, if it is not held, and starts a take with it.
+export function talk_start(editor: Editor, take: TalkTake): void {
+  if (take.startable() && editor.getCurrentToolId() !== 'draw') tool_press(editor, 'draw')
+
+  take.start(editor)
+}
+
+// The pen, whose hold starts a take. The button stays one and the same while its cell grows,
+// so the press that started the take ends on it, and the pen can be put down and taken up
+// while the take runs.
+function PenCell({ take, active }: { take: TalkTake; active: boolean }) {
+  const editor = useEditor()
+  const phase = useValue('talk phase', () => take.phase.get(), [take])
+  const [swelling, swelling_set] = useState(false)
+  const hold = use_press_hold({
+    able: () => take.phase.get() === 'idle',
+    sure: () => {
+      swelling_set(true)
+      take.prime()
+    },
+    held: () => {
+      swelling_set(false)
+      talk_start(editor, take)
+    },
+    let_go: () => {
+      swelling_set(false)
+      take.unprime()
+    },
+  })
+  return (
+    <div className="strip__pen" data-phase={phase} data-swelling={swelling}>
+      <button
+        type="button"
+        className="strip__button strip__pen-button"
+        aria-label="Pen"
+        aria-description="Hold to talk while sketching"
+        title="Pen. Hold to talk while sketching"
+        aria-pressed={active}
+        {...hold.events}
+        onClick={(event) => {
+          if (hold.tapped(event)) tool_press(editor, 'draw')
+        }}
+      >
+        {icon_pen}
+        {phase === 'idle' && <span className="strip__pen-dots" aria-hidden="true" />}
+      </button>
+      {phase !== 'idle' && <TalkRunning take={take} />}
     </div>
   )
 }

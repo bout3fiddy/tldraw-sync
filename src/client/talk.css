@@ -1,113 +1,221 @@
-/* Talk while sketching. On the rail it is one more tool; running, its cell grows downward in
-   place and the rail is longer by it, never wider. Evergreen says the take is live, as it
-   says the pen is held: the mark is a green stone while the voice is heard and a moss one
-   while it is paused. */
+/* Talk while sketching. The pen is the tool that listens: held, its cell grows downward in
+   place and the rail is longer by it, never wider. The whole cell is one evergreen stone with
+   everything the take needs inside it, and moss while paused. */
 
-.strip__talk-start {
-  color: var(--green);
-}
-
-.strip__talk {
+.strip__pen {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  border-radius: 22px;
 }
 
-.strip__talk-mark {
-  display: grid;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  border-radius: var(--radius-inner);
+/* Three dots under the pen say that it can listen: they are the voice's bars at rest. */
+.strip__pen-button {
+  align-content: center;
+  /* A finger held on it is a hold, not a wish to select or to copy. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.strip__pen-button > svg {
+  width: 22px;
+  height: 22px;
+}
+
+.strip__pen-dots {
+  width: 11px;
+  height: 3px;
+  margin-top: 1px;
+  background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 3.67px 3px;
+}
+
+.strip__pen[data-phase='idle'] {
+  transition: transform 160ms ease-out;
+}
+
+/* Held a moment, the pen swells under the finger: it is about to listen. */
+.strip__pen[data-swelling='true'] {
+  transform: scale(1.1);
+}
+
+.strip__pen:not([data-phase='idle']) {
   background: var(--green);
   color: var(--sheet);
 }
 
-.strip__talk[data-paused='true'] .strip__talk-mark {
+.strip__pen[data-phase='paused'] {
   background: var(--moss);
   color: var(--green);
 }
 
-/* The time has room above and below, so it reads as the take's and not as a button's. */
+/* Inside the stone the pen is drawn straight on it, and is fainter while it is put down. */
+.strip__pen:not([data-phase='idle']) .strip__button {
+  background: transparent;
+  color: inherit;
+}
+
+.strip__pen:not([data-phase='idle']) .strip__pen-button:not([aria-pressed='true']) > svg {
+  opacity: 0.5;
+}
+
+/* The bars start four pixels into the pen's own square, so the stone is 172px in all. */
+.strip__talk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 128px;
+  /* Cut at its foot as it grows, and not at its top, which the bars stand above. */
+  clip-path: inset(-8px 0 0);
+}
+
+.strip__talk > svg {
+  flex: none;
+  margin-top: -5px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2.2;
+}
+
 .strip__talk-time {
-  padding: 10px 0 11px;
-  color: var(--ink);
-  font-size: 0.875rem;
+  flex: none;
+  margin: 8px 0 7px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 16px;
 }
 
-.strip__talk[data-phase='starting'] .strip__talk-time,
-.strip__talk[data-paused='true'] .strip__talk-time {
-  color: var(--lead);
+/* A control is pressed on its whole 44px and seen as a 36px stone, so the two stand apart. */
+.strip__talk .strip__button {
+  position: relative;
+  flex: none;
+  z-index: 0;
 }
 
-.strip__talk .strip__talk-go,
-.strip__talk .strip__talk-stop {
-  background: var(--blotter);
+.strip__talk .strip__button::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: 50%;
+  background: rgb(255 254 251 / 0.16);
 }
 
-.strip__talk[data-paused='true'] .strip__talk-go {
-  background: var(--green);
+.strip__talk .strip__button:disabled > svg {
+  opacity: 0.45;
+}
+
+.strip__pen[data-phase='paused'] .strip__button::before {
+  background: rgb(47 93 70 / 0.12);
+}
+
+.strip__pen[data-phase='paused'] .strip__talk-go {
   color: var(--sheet);
 }
 
-/* A phrase's number: ink for one that has been said, evergreen for the one being said. */
+.strip__pen[data-phase='paused'] .strip__talk-go::before {
+  background: var(--green);
+}
+
+/* The rail stands in the middle of the canvas. Grown, it hangs below its own foot and takes no
+   more room there, so its top, and the pen under the finger, stay where they are: a rail that
+   moved would put Pause under the finger as it lifts. On the lowest canvases Undo and Redo hang
+   off the foot of the screen until the take stops. */
+.strip:has(.strip__pen:not([data-phase='idle'])) {
+  margin-bottom: -128px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .strip__talk {
+    animation: talk-grow 180ms ease-out;
+  }
+
+  .strip:has(.strip__pen:not([data-phase='idle'])) {
+    animation: talk-room 180ms ease-out;
+  }
+}
+
+@keyframes talk-grow {
+  from {
+    height: 0;
+  }
+}
+
+@keyframes talk-room {
+  from {
+    margin-bottom: 0;
+  }
+}
+
+/* A phrase's number: moss for one that has been said, evergreen for the one being said. */
 .talk-n {
   display: grid;
   flex: none;
   place-items: center;
   box-sizing: border-box;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--sheet);
+  background: var(--moss);
+  color: var(--green);
   font-family: var(--type);
-  font-size: 0.75rem;
+  font-size: 13px;
   font-style: normal;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
 .talk-n[data-now='true'] {
   background: var(--green);
+  color: var(--sheet);
 }
 
-/* The words, along the foot of the canvas. The whole strip lets every press through: the
-   Pencil writes on the paper under it. At most three lines: one of the phrase before, two of
-   the phrase being said, newest words kept in sight. */
+/* The words, along the foot of the canvas: only the room they need, as far from the canvas's
+   left and bottom edges as the rail and the title are from theirs. The whole card lets every
+   press through: the Pencil writes on the paper under it. At most three lines: one of the
+   phrase before, two of the phrase being said, newest words kept in sight. */
 .talk-strip {
-  position: absolute;
   /* The canvas maker's mark stands at the foot on the right, and stays in sight. */
-  right: calc(env(safe-area-inset-right) + var(--edge) + 112px);
+  --words: min(760px, 100% - 2 * var(--edge) - 96px);
+  position: absolute;
   bottom: calc(env(safe-area-inset-bottom) + var(--edge));
   left: calc(env(safe-area-inset-left) + var(--edge));
   z-index: 390;
   display: grid;
   box-sizing: border-box;
   gap: 6px;
-  max-width: 760px;
-  padding: 14px 20px 14px 16px;
+  width: fit-content;
+  min-width: min(var(--said, 0px), var(--words));
+  max-width: var(--words);
+  padding: 14px 22px 14px 16px;
   border-radius: var(--card);
   background: var(--sheet);
   box-shadow: var(--lift);
   pointer-events: none;
   font-family: var(--serif);
-  font-size: 1.1875rem;
+  font-size: 1.125rem;
   line-height: 1.625rem;
+}
+
+/* On a low canvas the grown rail reaches this far down, and the words stand beside it. */
+@media (max-height: 740px) {
+  .talk-strip {
+    --words: min(760px, 100% - 2 * var(--edge) - 164px);
+    left: calc(env(safe-area-inset-left) + var(--edge) + 68px);
+  }
 }
 
 .talk-strip__row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
   margin: 0;
-  color: rgb(38 35 30 / 0.42);
+  color: var(--lead);
 }
 
 .talk-strip__row[data-now='true'] {
@@ -115,7 +223,7 @@
 }
 
 .talk-strip__row .talk-n {
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .talk-strip__words {
@@ -133,13 +241,13 @@
 
 .talk-strip__words i,
 .talk-strip__words small {
-  color: rgb(38 35 30 / 0.42);
+  color: var(--lead);
   font-size: inherit;
   font-style: italic;
 }
 
 /* Over the strokes, under every control: evergreen on the strokes of the phrase being said,
-   and a number at the corner of each phrase's strokes. */
+   and a number beside the start of each phrase's strokes. */
 .talk-marks {
   position: absolute;
   inset: 0;
@@ -163,58 +271,121 @@
   position: absolute;
   top: 0;
   left: 0;
-  box-shadow: var(--lift-low);
 }
 
-/* The take in the chat: a moss card above the field, and the same card in the thread, where
-   the slip is its ground. */
+/* Takes in the chat: moss cards above the field, as far apart as the field is from them. The
+   newest is open; the ones before it are folded to a row each. The same card stands in the
+   thread, where the slip is its ground. */
 .talk-draft {
   display: grid;
-  gap: 6px;
-  padding: 4px 4px 0;
+  flex: none;
+  align-content: start;
+  gap: 8px;
+  max-height: min(360px, 42dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  scrollbar-width: none;
 }
 
 .talk-card {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px 14px;
+  gap: 8px;
+  padding: 8px 6px 14px 8px;
   border-radius: 22px;
   background: var(--moss);
   color: var(--ink);
   font-family: var(--type);
 }
 
-.talk-card__head {
+.talk-card__head,
+.talk-card__row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 24px;
-  color: var(--green);
-  font-size: 0.875rem;
+  min-height: 44px;
 }
 
-.talk-card__head b {
+.talk-card__head {
+  padding-left: 8px;
+}
+
+/* A take's name and how long it is. */
+.talk-card__name {
   flex: 1 1 auto;
+  min-width: 0;
+  color: var(--green);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+}
+
+.talk-card__name b {
+  margin-right: 4px;
   font-weight: 600;
 }
 
-.talk-card__head .chat__voice {
-  width: 32px;
-  height: 32px;
-  margin: -4px -6px -4px -4px;
+.talk-card__discard {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+}
+
+.talk-card__discard svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* A folded take: its first picture, its name and how it begins. Pressed, it opens. */
+.talk-card[data-folded='true'] {
+  padding: 8px 6px 8px 8px;
+}
+
+.talk-card__fold {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.talk-card__brief {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.talk-card__brief .talk-card__words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .talk-card__phrases {
   display: grid;
   gap: 8px;
   margin: 0;
-  padding: 0;
+  padding: 0 10px 0 0;
   list-style: none;
 }
 
 .talk-card__phrases li {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: 48px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
 }
@@ -222,16 +393,16 @@
 .talk-card__thumb {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius);
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
   background: var(--sheet);
 }
 
 .talk-card__thumb path {
   fill: none;
   stroke: var(--ink);
-  stroke-width: 1.5;
+  stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -239,7 +410,7 @@
 .talk-card__words {
   font-family: var(--serif);
   font-size: 1.0625rem;
-  line-height: 1.45rem;
+  line-height: 1.375rem;
   overflow-wrap: anywhere;
 }
 
@@ -250,7 +421,8 @@
 
 .talk-card__all {
   justify-self: start;
-  padding: 2px 0;
+  min-height: 28px;
+  padding: 0 8px;
   border: 0;
   background: none;
   color: var(--green);
@@ -263,11 +435,7 @@
   background: transparent;
 }
 
-.chat__slip .talk-card__thumb .talk-n {
-  background: transparent;
-}
-
-.chat__slip :is(.talk-card__head, .talk-card__all) {
+.chat__slip :is(.talk-card__name, .talk-card__all) {
   color: var(--ink);
 }
 

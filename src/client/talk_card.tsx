@@ -1,17 +1,18 @@
-// A take in the chat. Stopped, it waits above the field as a draft: its length, how many
-// phrases, and each phrase beside a small picture of exactly the strokes drawn with it. A few
-// takes wait there together, in the order they were made, each with a cross that throws that
-// one away. Send takes them all with any line typed under them, as one message. Sent, they
-// read the same in the thread, on every screen of the board: the message names its takes
-// (`shared/take.ts`) and each card is read from the board.
+// A take in the chat. Stopped, it waits above the field as a draft: its length, and each
+// phrase beside a small picture of exactly the strokes drawn with it. A few takes wait there
+// together, in the order they were made, each with a cross that throws that one away. One is
+// open, the newest unless another is pressed, and the rest are a row each. Send takes them all
+// with any line typed under them, as one message. Sent, they read the same in the thread, on
+// every screen of the board: the message names its takes (`shared/take.ts`) and each card is
+// read from the board.
 
 import './talk.css'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
+import { voice_length } from '../shared/chat_voice'
 import {
-  take_summary,
   take_view_valid,
   take_words,
   takes_named,
@@ -28,8 +29,8 @@ import { outline_path, outlines_box, outlines_of } from './talk_shapes'
 import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
 
 const shown_first = 2
-const thumb_px = 44
-const thumb_pad_px = 7
+const thumb_px = 48
+const thumb_pad_px = 8
 const view_timeout_ms = 15_000
 const view_tries_max = 40
 
@@ -83,56 +84,111 @@ function phrase_said(phrase: Phrase): { words: string; quiet: boolean } {
   return { words: phrase.state === 'unheard' ? 'Not heard' : 'Listening', quiet: true }
 }
 
+// Which of the takes beside it a take is, where there are several.
+type TakePlace = { readonly index: number; readonly count: number }
+
 type CardProps = {
   phrases: readonly Phrase[]
   length_ms: number
   editor: Editor | null
+  place: TakePlace
   onDiscard?: () => void
   note?: string
 
-  // Which of the takes beside it this one is, where there are several.
-  place?: string
+  // Given for a folded take: opens it.
+  unfold?: () => void
 }
 
-function TalkCard({ phrases, length_ms, editor, onDiscard, note, place = '' }: CardProps) {
+const place_words = ({ index, count }: TakePlace) =>
+  count === 1 ? '' : ` ${index + 1} of ${count}`
+
+// A take folded to a row: the first phrase that was drawn with, and the first that has words.
+function TalkFold({ phrases, editor, name, unfold, place }: FoldProps) {
+  const drawn = phrases.find((phrase) => phrase.ids.length > 0) ?? phrases[0]
+  const said = phrases.find((phrase) => phrase.text !== undefined) ?? phrases[0]
+  assert(drawn !== undefined && said !== undefined, 'a held take has a phrase')
+  const { words, quiet } = phrase_said(said)
+  return (
+    <button
+      type="button"
+      className="talk-card__fold"
+      aria-expanded={false}
+      aria-label={`Show take${place_words(place)}`}
+      onClick={unfold}
+    >
+      <TalkThumb phrase={drawn} editor={editor} />
+      <span className="talk-card__brief">
+        {name}
+        <span className="talk-card__words" data-quiet={quiet}>
+          {words}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+type FoldProps = Pick<CardProps, 'phrases' | 'editor' | 'unfold' | 'place'> & { name: ReactNode }
+
+function TalkPhrases({ phrases, editor }: Pick<CardProps, 'phrases' | 'editor'>) {
   const [all, all_set] = useState(false)
   const shown = all ? phrases : phrases.slice(0, shown_first)
+
+  if (shown.length === 0) return null
+
   return (
-    <div className="talk-card" role="group" aria-label={`Talked while sketching${place}`}>
-      <div className="talk-card__head">
-        <b>Talked while sketching</b>
-        <span>{note ?? take_summary(length_ms, phrases.length)}</span>
+    <>
+      <ol className="talk-card__phrases">
+        {shown.map((phrase) => {
+          const said = phrase_said(phrase)
+          return (
+            <li key={phrase.n}>
+              <TalkThumb phrase={phrase} editor={editor} />
+              <span className="talk-card__words" data-quiet={said.quiet}>
+                {said.words}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+      {!all && phrases.length > shown_first && (
+        <button type="button" className="talk-card__all" onClick={() => all_set(true)}>
+          Show all {phrases.length}
+        </button>
+      )}
+    </>
+  )
+}
+
+function TalkCard(props: CardProps) {
+  const { phrases, length_ms, editor, onDiscard, note, place, unfold } = props
+  const folded = unfold !== undefined
+  const name = (
+    <span className="talk-card__name">
+      <b>{place.count === 1 ? 'Talked while sketching' : `Take ${place.index + 1}`}</b>
+      {note ?? voice_length(length_ms / 1000)}
+    </span>
+  )
+  return (
+    <div
+      className="talk-card"
+      role="group"
+      aria-label={`Talked while sketching${place_words(place)}`}
+      data-folded={folded}
+    >
+      <div className={folded ? 'talk-card__row' : 'talk-card__head'}>
+        {folded ? <TalkFold {...{ phrases, editor, name, unfold, place }} /> : name}
         {onDiscard && (
           <button
             type="button"
-            className="chat__voice chat__voice--quiet"
-            aria-label={`Discard take${place}`}
+            className="talk-card__discard"
+            aria-label={`Discard take${place_words(place)}`}
             onClick={onDiscard}
           >
             {icon_close_small}
           </button>
         )}
       </div>
-      {shown.length > 0 && (
-        <ol className="talk-card__phrases">
-          {shown.map((phrase) => {
-            const said = phrase_said(phrase)
-            return (
-              <li key={phrase.n}>
-                <TalkThumb phrase={phrase} editor={editor} />
-                <span className="talk-card__words" data-quiet={said.quiet}>
-                  {said.words}
-                </span>
-              </li>
-            )
-          })}
-        </ol>
-      )}
-      {!all && phrases.length > shown_first && (
-        <button type="button" className="talk-card__all" onClick={() => all_set(true)}>
-          Show all {phrases.length}
-        </button>
-      )}
+      {!folded && <TalkPhrases phrases={phrases} editor={editor} />}
     </div>
   )
 }
@@ -185,7 +241,9 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
   return { take, held, blocked, send: () => void send(), caption: held && (refusal || null) }
 }
 
-function HeldCard({ take, held, place }: { take: TalkTake; held: TalkHeld; place: string }) {
+type HeldProps = { take: TalkTake; held: TalkHeld; place: TakePlace; unfold?: () => void }
+
+function HeldCard({ take, held, place, unfold }: HeldProps) {
   const editor = useContext(TalkBoard)?.editor ?? null
   const phrases = useValue(
     'talk draft',
@@ -199,6 +257,7 @@ function HeldCard({ take, held, place }: { take: TalkTake; held: TalkHeld; place
       editor={editor}
       place={place}
       onDiscard={() => take.discard(held.id)}
+      unfold={unfold}
     />
   )
 }
@@ -206,21 +265,27 @@ function HeldCard({ take, held, place }: { take: TalkTake; held: TalkHeld; place
 export function TalkDraft({ talk }: { talk: TalkDrafted }) {
   const { take, held } = talk
   const well = useRef<HTMLDivElement>(null)
-  const count = held?.length ?? 0
+  const [pressed, pressed_set] = useState<string | null>(null)
+  const newest = held?.at(-1)?.id ?? null
 
-  // The well scrolls: a take just stopped is the one in sight.
-  useEffect(() => well.current?.scrollTo({ top: well.current.scrollHeight }), [count])
+  // A take just stopped is the open one, and in sight.
+  useEffect(() => {
+    pressed_set(null)
+    well.current?.scrollTo({ top: well.current.scrollHeight })
+  }, [newest])
 
   if (take === null || held === null) return null
 
+  const open = held.some((one) => one.id === pressed) ? pressed : newest
   return (
-    <div ref={well} className="chat__takes talk-draft">
+    <div ref={well} className="talk-draft" onKeyDown={(event) => event.stopPropagation()}>
       {held.map((one, index) => (
         <HeldCard
           key={one.id}
           take={take}
           held={one}
-          place={held.length === 1 ? '' : ` ${index + 1} of ${held.length}`}
+          place={{ index, count: held.length }}
+          unfold={one.id === open ? undefined : () => pressed_set(one.id)}
         />
       ))}
     </div>
@@ -261,7 +326,7 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
   return view
 }
 
-function SlipCard({ id, place }: { id: string; place: string }) {
+function SlipCard({ id, place }: { id: string; place: TakePlace }) {
   const board = useContext(TalkBoard)
   const view = use_take_view(board?.session ?? null, id)
   const note = view === false ? 'No longer kept' : view === null ? '' : undefined
@@ -284,11 +349,7 @@ export function TalkSlip({ text }: { text: string }) {
   return (
     <>
       {ids.map((id, index) => (
-        <SlipCard
-          key={id}
-          id={id}
-          place={ids.length === 1 ? '' : ` ${index + 1} of ${ids.length}`}
-        />
+        <SlipCard key={id} id={id} place={{ index, count: ids.length }} />
       ))}
       {words !== '' && <p className="chat__words">{words}</p>}
     </>

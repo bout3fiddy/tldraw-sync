@@ -75,6 +75,7 @@ export function ChatComposer(props: ChatProps) {
           </p>
         )}
         {matches.length > 0 && <Agents {...named} matches={matches} marked={names.marked} />}
+        <TalkDraft talk={talk} />
         <div
           className="chat__composer"
           data-sketch={!!composer.selection}
@@ -84,7 +85,6 @@ export function ChatComposer(props: ChatProps) {
           {...drop.events}
         >
           <PictureRows {...props} />
-          <TalkDraft talk={talk} />
           <VoiceTake voice={voice} />
           <div className="chat__plate">
             <ChatAttachment {...props} attachment={attachment} />

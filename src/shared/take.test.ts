@@ -13,7 +13,6 @@ import {
   speech_of,
   speech_run_seconds_min,
   take_named,
-  take_summary,
   take_text,
   takes_held_max,
   takes_named,
@@ -166,6 +165,4 @@ test('a take is shown only when its phrases follow one another', () => {
   expect(take_view_valid({ ...view, phrases: [{ ...phrase, text: undefined }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: [{ ...phrase, interim: 'so' }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: null })).toBe(false)
-  expect(take_summary(402_000, 14)).toBe('6:42 · 14 phrases')
-  expect(take_summary(7000, 1)).toBe('0:07 · 1 phrase')
 })

@@ -11,7 +11,6 @@
 
 import { assert } from './assert'
 import { board_id_pattern } from './board_session'
-import { voice_length } from './chat_voice'
 
 export const take_seconds_max = 30 * 60
 export const phrase_seconds_max = 20
@@ -282,13 +281,4 @@ export function take_words(text: string): string {
   const rest = text.split('\n').slice(count).join('\n').trim()
   assert(rest.length < text.length, 'the words are the rest of the message')
   return rest
-}
-
-// "6:42 · 14 phrases", as the draft and the chat say it.
-export function take_summary(length_ms: number, phrases_count: number): string {
-  assert(length_ms >= 0 && phrases_count >= 0, 'a take has a length and a count')
-  const count = phrases_count === 1 ? '1 phrase' : `${phrases_count} phrases`
-  const summary = `${voice_length(length_ms / 1000)} · ${count}`
-  assert(summary.includes(' · '), 'the length and the count are both said')
-  return summary
 }

@@ -158,7 +158,12 @@ export class TalkTake {
   // Begins a take with the press: it is starting at once, and running when the microphone
   // has opened. Takes already waiting in the chat stay there.
   start(editor: Editor): void {
-    if (!this.startable()) return
+    if (this.phase.get() !== 'idle') return
+
+    if (!this.startable()) {
+      this.trouble.set(`${takes_held_max} takes are waiting in the chat. Send them first.`)
+      return
+    }
 
     if (this.ability !== 'ready') {
       this.trouble.set(

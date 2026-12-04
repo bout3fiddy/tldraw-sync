@@ -13,6 +13,7 @@ import type { ChatProps } from './chat_pane'
 import { icon_close_small, icon_microphone, icon_pause } from './icons'
 import {
   levels_per_second,
+  microphone_permission_read,
   prime_events,
   voice_ability,
   voice_record,
@@ -89,6 +90,7 @@ function use_recorder({ composer, composer_props }: ChatProps) {
 export function use_voice(props: ChatProps) {
   const { composer, composer_props } = props
   const ability = useMemo(voice_ability, [])
+  useEffect(() => void microphone_permission_read(), [])
   const recorder = use_recorder(props)
   const { phase, recording } = recorder
   const attached = composer.voice ?? composer.pending?.voice
