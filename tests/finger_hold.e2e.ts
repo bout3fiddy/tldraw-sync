@@ -75,7 +75,8 @@ test('a finger held on the canvas opens no menu, with the pen held or put down',
 type Touch = { x: number; y: number }
 
 // One finger down at `from`, moved at once to `to` if given, and kept there past the hold.
-async function finger_rest(page: Page, from: Touch, to?: Touch) {
+// `held` looks at the page while the finger is still down, before it lifts.
+async function finger_rest(page: Page, from: Touch, to?: Touch, held?: () => Promise<void>) {
   const cdp = await page.context().newCDPSession(page)
 
   try {
@@ -86,6 +87,7 @@ async function finger_rest(page: Page, from: Touch, to?: Touch) {
     if (to) await send('touchMove', [{ ...to, id: 1 }])
 
     await page.waitForTimeout(hold_ms)
+    await held?.()
     await send('touchEnd', [])
   } finally {
     await cdp.detach()
@@ -113,40 +115,46 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
     await page.goto(`${origin}/s/${session}/draw`)
     await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
+    const offered = page.getByRole('status').filter({ hasText: /^Paste$/ })
     const paste = page.getByRole('button', { name: 'Paste', exact: true })
     const pictures = page.locator('.tl-shape[data-shape-type="image"]')
+    const at = { x: 400, y: 500 }
 
     // A finger that moves is panning, and is offered nothing.
-    await finger_rest(page, { x: 400, y: 500 }, { x: 440, y: 540 })
-    await expect(paste).toHaveCount(0)
+    await finger_rest(page, at, { x: 440, y: 540 }, () => expect(offered).toHaveCount(0))
+    await expect(offered).toHaveCount(0)
 
-    // Held with words on the clipboard: Paste is offered, and says there is no picture.
+    // Held with words on the clipboard: Paste is shown, and lifting says there is no picture.
     await page.evaluate(() => navigator.clipboard.writeText('words'))
-    await finger_rest(page, { x: 400, y: 500 })
-    await expect(paste).toBeVisible()
-    await paste.tap()
+    await finger_rest(page, at, undefined, () => expect(offered).toBeVisible())
     await expect(page.getByText('There is no picture to paste. Copy one first.')).toBeVisible()
+    await expect(offered).toHaveCount(0)
     await expect(pictures).toHaveCount(0)
 
-    // The next touch anywhere puts an offer away.
-    await finger_rest(page, { x: 400, y: 500 })
-    await expect(paste).toBeVisible()
-    await page.touchscreen.tap(200, 300)
-    await expect(paste).toHaveCount(0)
-
+    // Held with a picture copied: lifting the finger is the asking, with nothing else to tap.
     await page.evaluate(async (base64) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
       const picture = new Blob([bytes], { type: 'image/png' })
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })])
     }, screen_quarters(320, 200).toString('base64'))
-    await finger_rest(page, { x: 400, y: 500 })
-    await page.screenshot({ path: test.info().outputPath('hold-paste.png') })
-    await paste.tap()
+    await finger_rest(page, at, undefined, () =>
+      page.screenshot({ path: test.info().outputPath('hold-paste.png') }).then(() => undefined),
+    )
+    await expect(pictures).toHaveCount(1)
+    await expect(offered).toHaveCount(0)
+    await expect(paste).toHaveCount(0)
+    const box = (await pictures.boundingBox())!
+    expect(Math.abs(box.x + box.width / 2 - at.x)).toBeLessThan(4)
+    expect(Math.abs(box.y + box.height / 2 - at.y)).toBeLessThan(4)
+
+    // Where the browser will not take a lifted finger as asking, Paste stays to be tapped,
+    // and the next touch anywhere puts it away.
+    await context.clearPermissions()
+    await finger_rest(page, { x: 200, y: 900 })
+    await expect(paste).toBeVisible()
+    await page.touchscreen.tap(600, 300)
     await expect(paste).toHaveCount(0)
     await expect(pictures).toHaveCount(1)
-    const box = (await pictures.boundingBox())!
-    expect(Math.abs(box.x + box.width / 2 - 400)).toBeLessThan(4)
-    expect(Math.abs(box.y + box.height / 2 - 500)).toBeLessThan(4)
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
 

@@ -842,8 +842,14 @@ button {
   box-shadow: var(--lift);
   font-family: var(--type);
   font-size: 0.9375rem;
-  cursor: pointer;
+  line-height: var(--control);
+  pointer-events: none;
   transform: translate(-50%, calc(-100% - 28px));
+}
+
+.hold-paste--tap {
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .paste__close {

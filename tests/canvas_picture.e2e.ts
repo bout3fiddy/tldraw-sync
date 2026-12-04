@@ -8,7 +8,7 @@ import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
 import { board_menu } from './one_canvas'
-import { board_linked } from './whiteboard_board'
+import { board_linked, stroke } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -137,15 +137,42 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
 
-    // The eraser passes over a picture and leaves it: only what was drawn on it is rubbed out.
-    const left = await editor.evaluate((editor) => {
-      const [picture] = editor.getCurrentPageShapes()
+    // The eraser rubbing out what was drawn on a picture leaves the picture. Rubbed on its
+    // own, the picture is erased.
+    const rub = (alone: boolean) =>
+      editor.evaluate((editor, alone) => {
+        const picture = editor.getCurrentPageShapes().find((shape) => shape.type === 'image')!
+        const drawn = editor.createShape({ type: 'geo' }).getCurrentPageShapes().at(-1)!
+        const rubbed = alone ? [picture.id] : [picture.id, drawn.id]
+        editor.setCurrentTool('eraser')
+        editor.setErasingShapes(rubbed)
+        editor.deleteShapes(rubbed)
+        editor.setErasingShapes([])
+        editor.setCurrentTool('draw')
+        editor.deleteShapes([drawn.id])
+        return editor.getCurrentPageShapes().map((shape) => shape.type)
+      }, alone)
+    expect(await rub(false)).toEqual(five)
+    five.pop()
+    expect(await rub(true)).toEqual(five)
+
+    // And by hand: the eraser pressed where pictures lie, with no ink among them, takes them,
+    // as it takes every line it crosses.
+    const spot = await editor.evaluate((editor) => {
+      const picture = editor.getCurrentPageShapes().findLast((shape) => shape.type === 'image')!
+      editor.bringToFront([picture.id])
       editor.setCurrentTool('eraser')
-      editor.deleteShapes([picture!.id])
-      editor.setCurrentTool('draw')
-      return editor.getCurrentPageShapes().length
+      const centre = editor.pageToViewport(editor.getShapePageBounds(picture)!.center)
+      const frame = editor.getContainer().getBoundingClientRect()
+      return { x: frame.left + centre.x, y: frame.top + centre.y }
     })
-    expect(left).toBe(5)
+    await stroke(ipad, spot, { x: 6, y: 6 })
+    five.length = 0
+    await expect
+      .poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().map((s) => s.type)))
+      .toEqual(five)
+    await editor.evaluate((editor) => editor.setCurrentTool('draw'))
+    await expect.poll(() => held(origin, session)).toEqual(five)
 
     // A page that offers an image from elsewhere, or an embedded page, has them left out:
     // the board never holds them, and the page comes to agree.
@@ -159,7 +186,7 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     })
     await expect
       .poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().length))
-      .toBe(5)
+      .toBe(0)
     await expect
       .poll(() => editor.evaluate((editor) => editor.getAssets().map((asset) => asset.id)))
       .not.toContain('asset:outside')
