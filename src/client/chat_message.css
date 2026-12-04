@@ -244,3 +244,56 @@
   font-size: 14px;
   white-space: nowrap;
 }
+
+/* A comment that is also a place: the whole row is pressed, and the view goes to its shapes.
+   Soft and rounded, with the mark of going there at its end. */
+.chat__comments li[data-place='true'] {
+  display: block;
+}
+
+.chat__place {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  gap: 10px;
+  align-items: start;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control);
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--blotter);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chat__place-go {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  color: var(--lead);
+}
+
+.chat__place-go svg {
+  width: 20px;
+  height: 20px;
+}
+
+.chat__place:active {
+  background: var(--moss);
+}
+
+.chat__place:active .chat__place-go {
+  color: var(--green);
+}
+
+@media (hover: hover) {
+  .chat__place:hover .chat__place-go {
+    color: var(--green);
+  }
+}

@@ -103,3 +103,43 @@ test('seeded: comments round-trip, and text is parsed only if written back the s
     if (parsed !== null) expect(comments_text(parsed), `seed ${seed}`).toBe(damaged)
   }
 })
+
+test('a comment about one block may name a line, and is read back the same', () => {
+  const comments: ShapeComment[] = [
+    { ids: ['shape:d'], text: 'Where a request finds its agent', line: 144 },
+    { ids: ['shape:a', 'shape:b'], text: 'The drawing' },
+  ]
+  const text = comments_text(comments)
+  expect(text).toBe(
+    'Comments on shapes:\n' +
+      '1. [shape:d @144] Where a request finds its agent\n' +
+      '2. [shape:a shape:b] The drawing',
+  )
+  expect(comments_parse(text)).toEqual(comments)
+  expect(comments_ids(comments)).toEqual(['shape:a', 'shape:b', 'shape:d'])
+})
+
+test('a line is whole, in bounds, written one way, and of one shape alone', () => {
+  const read = (named: string) => comments_parse(`${comments_header}\n1. [${named}] Here`)
+  expect(read('shape:a @1')).toEqual([{ ids: ['shape:a'], text: 'Here', line: 1 }])
+  expect(read('shape:a @9999999')).toEqual([{ ids: ['shape:a'], text: 'Here', line: 9_999_999 }])
+
+  for (const named of [
+    'shape:a @0',
+    'shape:a @014',
+    'shape:a @10000000',
+    'shape:a @1-4',
+    'shape:a @1 @2',
+    'shape:a shape:b @3',
+    '@3',
+    'shape:a @3 shape:b',
+    'shape:a  @3',
+  ]) {
+    expect(read(named)).toBeNull()
+  }
+
+  expect(comment_valid({ ids: ['shape:a'], text: 'x', line: 1.5 })).toBe(false)
+  expect(comment_valid({ ids: ['shape:a'], text: 'x', line: 0 })).toBe(false)
+  expect(comment_valid({ ids: ['shape:a', 'shape:b'], text: 'x', line: 2 })).toBe(false)
+  expect(comment_valid({ ids: ['shape:a'], text: 'x', line: 2 })).toBe(true)
+})

@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
+import { block_card_box } from './block_reach'
 import type { AgentMarks, Marks, Note } from './agent_marks'
 import { markers_place, type Point } from './comment_drafts'
 import { icon_check_small } from './icons'
@@ -39,11 +40,15 @@ const nothing: Layer = {
   pane: { w: 0, h: 0 },
 }
 
-// These shapes together, on the screen: those of them this screen shows.
+// These shapes together, on the screen: those of them this screen shows. A block of text is
+// its whole card, so a marker stands beside its line numbers and never on them.
 function rect_of(editor: Editor, ids: readonly string[]): Rect | null {
   const boxes = ids.flatMap((id) => {
     const shape = editor.getShape(id as TLShapeId)
-    const box = shape && !editor.isShapeHidden(shape) ? editor.getShapePageBounds(shape) : undefined
+
+    if (shape === undefined || editor.isShapeHidden(shape)) return []
+
+    const box = block_card_box(editor, shape) ?? editor.getShapePageBounds(shape)
     return box === undefined ? [] : [box]
   })
 

@@ -5,6 +5,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AnswerText, SlipText } from './chat_message'
+import { PlaceGo } from './place_go'
 
 // The text a reader would select and copy: markup removed, entities read.
 function text_of(html: string): string {
@@ -96,4 +97,29 @@ test('an answer is set as a lead, quote, heading, hanging list and paragraphs', 
   expect(html).toContain('<h3 class="chat-text__heading">What happens</h3>')
   expect(html).toContain('<ol class="chat-text__list" style="--chat-gutter:1.65em">')
   expect(html).toContain('<span class="chat-text__marker">2.</span>')
+})
+
+// A pinned comment is its place. Goal: on a page with a canvas every comment is one thing to
+// press, named for what it shows, and without a canvas it stays words.
+test('a pinned comment is pressed to go to its place only where there is a canvas', () => {
+  const answer = [
+    'Two pieces.',
+    '',
+    'Comments on shapes:',
+    '1. [shape:a @144] Where a request finds its agent',
+    '2. [shape:b shape:c] The drawing',
+  ].join('\n')
+  const plain = renderToStaticMarkup(<AnswerText text={answer} />)
+  expect(plain).not.toContain('<button')
+  expect(text_of(plain)).toBe('Two pieces.1Where a request finds its agent2The drawing · 2 shapes')
+
+  const placed = renderToStaticMarkup(
+    <PlaceGo.Provider value={() => true}>
+      <AnswerText text={answer} />
+    </PlaceGo.Provider>,
+  )
+  expect(placed.match(/<button type="button" class="chat__place"/g)?.length).toBe(2)
+  expect(placed).toContain('aria-label="Show on the canvas: Where a request finds its agent"')
+  expect(text_of(placed)).toBe(text_of(plain))
+  expect(placed).not.toContain('@144')
 })

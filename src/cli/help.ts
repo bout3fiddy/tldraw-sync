@@ -62,7 +62,12 @@ const pinned_help = `To pin comments to shapes on the canvas, end with an empty 
   Comments on shapes:
   1. [shape:a shape:b] These overlap
   2. [shape:c] Too small to read
-Number from 1, name each comment's shapes once in sorted order, and keep each to one line.`
+Number from 1, name each comment's shapes once in sorted order, and keep each to one line.
+Each comment is also a place: the person presses it in the chat and their view comes to its
+shapes. So name what you drew or showed, and they need not look for it. For one block of
+text from whiteboard-show, a line of its file may follow the shape, and the view comes to
+that line:
+  3. [shape:d @144] Where a request finds its agent`
 
 // How an agent gives a drawing behaviour. Agents learn the board from this text.
 const source_max = script_source_bytes_max

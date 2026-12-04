@@ -7,6 +7,7 @@ import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
+import { PlaceGo, PlaceRing, use_place_go } from './place_go'
 import { use_board_menu } from './board_menu'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
@@ -80,6 +81,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         {editor !== null && <ToolStrip />}
         {editor !== null && <ShapeComments store={comments} />}
         <AgentMarksLayer store={marks} />
+        <PlaceRing />
         <ScriptsLayer store={scripts} />
         <NativeViews choice={views} />
       </Surface>
@@ -177,8 +179,10 @@ function DrawChat({
     assert(drawer !== null, 'the open drawer belongs to the drawing board')
     return pencil_chat_boundary(chat.editor, drawer, board)
   }, [chat.editor, chat.viewing])
+  const close = useCallback(() => setOpen(false), [setOpen])
+  const go = use_place_go(chat.editor, chat.viewing, close)
   return (
-    <>
+    <PlaceGo.Provider value={go}>
       <div className="corner">
         <ChatButton
           open={chat.viewing}
@@ -196,7 +200,7 @@ function DrawChat({
           onOpenCanvas={onOpenCanvas}
         />
       </ChatDrawer>
-    </>
+    </PlaceGo.Provider>
   )
 }
 

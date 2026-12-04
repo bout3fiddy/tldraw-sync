@@ -5,7 +5,16 @@
 // Everything is rendered as React text: no message can become markup, run code, or fetch.
 
 import { answer_pinned } from '../shared/agent_marks'
-import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react'
 import { assert, unreachable } from '../shared/assert'
 import { comments_parse, type ShapeComment } from '../shared/shape_comments'
 import { code_tokens } from './chat_code'
@@ -18,6 +27,8 @@ import {
   type Leaf,
   type ListItem,
 } from './chat_markup'
+import { icon_recenter } from './icons'
+import { PlaceGo } from './place_go'
 import './chat_message.css'
 
 // Keys pressed in a message's links and code stay in the chat: arrows scroll code, not the
@@ -58,21 +69,50 @@ export function SlipText({ text }: { text: string }) {
 
 // Comments pinned to shapes read as the numbered list they were on the canvas. The shapes'
 // ids are for the agent; the reader sees how many each comment is about, when more than one.
+// On a page with a canvas each comment is also its place: a press brings the view there.
 function SlipComments({ comments }: { comments: readonly ShapeComment[] }) {
   return (
     <ol className="chat__comments">
       {comments.map((comment, index) => (
-        <li key={index}>
-          <span className="chat__comment-n" aria-hidden="true">
-            {index + 1}
-          </span>
-          <span>
-            {comment.text}
-            {comment.ids.length > 1 && <small> · {comment.ids.length} shapes</small>}
-          </span>
-        </li>
+        <CommentRow key={index} comment={comment} n={index + 1} />
       ))}
     </ol>
+  )
+}
+
+function CommentRow({ comment, n }: { comment: ShapeComment; n: number }) {
+  const go = useContext(PlaceGo)
+  const [gone, gone_set] = useState(false)
+  const words = (
+    <>
+      <span className="chat__comment-n" aria-hidden="true">
+        {n}
+      </span>
+      <span>
+        {comment.text}
+        {comment.ids.length > 1 && <small> · {comment.ids.length} shapes</small>}
+        {gone && <small> · not on the board now</small>}
+      </span>
+    </>
+  )
+
+  if (go === null) return <li>{words}</li>
+
+  return (
+    <li data-place="true">
+      <button
+        type="button"
+        className="chat__place"
+        aria-label={`Show on the canvas: ${comment.text}`}
+        onClick={() => gone_set(!go({ ids: comment.ids, line: comment.line }))}
+        onKeyDown={keys_kept}
+      >
+        {words}
+        <span className="chat__place-go" aria-hidden="true">
+          {icon_recenter}
+        </span>
+      </button>
+    </li>
   )
 }
 

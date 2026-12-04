@@ -67,6 +67,8 @@ const capabilities = [
       'End an answer, or a say, with an empty line, then "Comments on shapes:" and numbered',
       'lines "1. [shape:a shape:b] words": ids sorted, each comment one line. Each is pinned',
       'to its shapes on the canvas until the reader resolves it or newer ones are pinned.',
+      'Each is also a place: pressed in the chat, it brings the reader to its shapes. For one',
+      'block of text a line of its file may follow the shape, "[shape:d @144] words".',
     ].join(' '),
   },
   {

@@ -1,0 +1,33 @@
+/* The ring around a place the view has just come to: evergreen, rounded, a little clear of
+   the place, and gone by itself. It lies over the canvas and lets every press through. */
+
+.place-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 330;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.place-ring__ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 2px var(--green),
+    0 0 0 7px color-mix(in srgb, var(--green) 22%, transparent);
+  animation: place-ring-fade 1800ms ease-out forwards;
+}
+
+@keyframes place-ring-fade {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}

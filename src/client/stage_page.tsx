@@ -6,6 +6,7 @@ import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
+import { PlaceGo, PlaceRing, use_place_go } from './place_go'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
 import { board_query } from '../shared/board_session'
@@ -61,6 +62,8 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
     [marks, talk.chat],
   )
 
+  const go = use_stage_go(editor, following, chat_open, chat_open_set)
+
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
 
   if (board.status === 'error') {
@@ -77,6 +80,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
       >
         <NativeViews choice={views} />
         <AgentMarksLayer store={marks} />
+        <PlaceRing />
         <ScriptsLayer store={scripts} />
       </Surface>
       {preview && <StagePreview url={preview} />}
@@ -90,18 +94,33 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
         />
       </div>
       <ChatDrawer role="stage" open={chat_open} onClose={() => chat_open_set(false)}>
-        <ChatPane
-          role="stage"
-          title={title}
-          linked={linked}
-          online={online}
-          {...talk}
-          onOpenCanvas={() => chat_open_set(false)}
-        />
+        <PlaceGo.Provider value={go}>
+          <ChatPane
+            role="stage"
+            title={title}
+            linked={linked}
+            online={online}
+            {...talk}
+            onOpenCanvas={() => chat_open_set(false)}
+          />
+        </PlaceGo.Provider>
       </ChatDrawer>
       {board.connectionStatus === 'offline' && <Notice floating text={offline_notice} />}
     </main>
   )
+}
+
+// A place gone to from the chat is where someone at the Mac chose to look: the frame is
+// theirs from then, as when they move it by hand.
+function use_stage_go(
+  editor: Editor | null,
+  following: Atom<boolean>,
+  chat_open: boolean,
+  chat_open_set: (open: boolean) => void,
+) {
+  const chat_close = useCallback(() => chat_open_set(false), [chat_open_set])
+  const let_go = useCallback(() => following.set(false), [following])
+  return use_place_go(editor, chat_open, chat_close, let_go)
 }
 
 function StageFit({ following, editor }: { following: Atom<boolean>; editor: Editor | null }) {

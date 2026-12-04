@@ -7,12 +7,23 @@
 //   Comments on shapes:
 //   1. [shape:a shape:b] Make this bolder
 //   2. [shape:c] Remove this
+//
+// A comment is also a place: the chat shows it as something to press, and the press brings
+// the view to its shapes. A comment about one block of text may name a line of the file the
+// block shows, after the shape, and the view then comes to that line:
+//
+//   3. [shape:d @144] Where a request finds its agent
 
 import { assert } from './assert'
 import { selection_count_max } from './chat_selection'
 import { request_text_valid } from './whiteboard'
 
-export type ShapeComment = { readonly ids: readonly string[]; readonly text: string }
+export type ShapeComment = {
+  readonly ids: readonly string[]
+  readonly text: string
+  // The line of its file, counted as the block's label counts, that the comment is about.
+  readonly line?: number
+}
 
 // One message selects at most sixteen shapes, so it holds at most as many comments.
 export const comments_max = selection_count_max
@@ -21,6 +32,8 @@ export const comments_header = 'Comments on shapes:'
 
 const id_pattern = /^shape:[\w.-]{1,128}$/
 const line_pattern = /^(\d{1,2})\. \[([^\]]+)\] (.+)$/u
+const at_line_pattern = /^@([1-9]\d{0,6})$/
+export const comment_line_max = 9_999_999
 
 // A comment is one line: whatever was typed or pasted, with its breaks and runs of space made
 // single spaces and anything a message may not hold removed.
@@ -40,6 +53,14 @@ function ids_valid(ids: readonly string[]): boolean {
   return ids.every((id, index) => id_pattern.test(id) && (index === 0 || ids[index - 1]! < id))
 }
 
+// A line is named for one shape alone: only a block of text has lines.
+function line_valid(line: unknown, ids: readonly string[]): boolean {
+  assert(ids.length > 0, 'a line is of a named shape')
+  assert(String(comment_line_max).length === 7, 'a line is written in at most seven digits')
+  const whole = Number.isSafeInteger(line) && Number(line) >= 1 && Number(line) <= comment_line_max
+  return whole && ids.length === 1
+}
+
 // Its shapes are named once each, in order, and its words are already clean.
 export function comment_valid(value: unknown): value is ShapeComment {
   const comment = value as Partial<ShapeComment> | null
@@ -50,6 +71,8 @@ export function comment_valid(value: unknown): value is ShapeComment {
   if (!Array.isArray(comment.ids) || typeof comment.text !== 'string') return false
 
   if (!comment.ids.every((id) => typeof id === 'string') || !ids_valid(comment.ids)) return false
+
+  if (comment.line !== undefined && !line_valid(comment.line, comment.ids)) return false
 
   return comment.text !== '' && comment_text_clean(comment.text) === comment.text
 }
@@ -65,9 +88,10 @@ export function comments_ids(comments: readonly ShapeComment[]): string[] {
 export function comments_text(comments: readonly ShapeComment[]): string {
   assert(comments.length > 0 && comments.length <= comments_max, 'one to sixteen comments')
   assert(comments.every(comment_valid), 'only valid comments are written')
-  const lines = comments.map(
-    (comment, index) => `${index + 1}. [${comment.ids.join(' ')}] ${comment.text}`,
-  )
+  const lines = comments.map((comment, index) => {
+    const at = comment.line === undefined ? '' : ` @${comment.line}`
+    return `${index + 1}. [${comment.ids.join(' ')}${at}] ${comment.text}`
+  })
   return [comments_header, ...lines].join('\n')
 }
 
@@ -86,7 +110,12 @@ export function comments_parse(text: string): ShapeComment[] | null {
 
     if (match === null || match[1] !== String(index + 1)) return null
 
-    const comment = { ids: match[2]!.split(' '), text: match[3]! }
+    const named = match[2]!.split(' ')
+    const at = named.length > 1 ? at_line_pattern.exec(named[named.length - 1]!) : null
+    const ids = at === null ? named : named.slice(0, -1)
+    assert(ids.length >= 1 && ids.length <= named.length, 'a comment names what it is about')
+    const words = { ids, text: match[3]! }
+    const comment = at === null ? words : { ...words, line: Number(at[1]) }
 
     if (!comment_valid(comment)) return null
 
