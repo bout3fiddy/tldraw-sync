@@ -63,14 +63,14 @@ export function ChatSize({ preferred, save, controls }: Preference & { controls:
 
     return () => {
       observer.disconnect()
-      board.style.removeProperty('--drawer-width')
     }
   }, [])
 
   useLayoutEffect(() => {
-    const board = handle.current?.closest<HTMLElement>('.board')
-    assert(board != null, 'the drawer shares its width with the canvas')
-    board.style.setProperty('--drawer-width', `${width}px`)
+    const shell = handle.current?.closest<HTMLElement>('.shell')
+    assert(shell != null, 'the drawer shares its width with the canvas and the headline')
+    shell.style.setProperty('--drawer-width', `${width}px`)
+    return () => void shell.style.removeProperty('--drawer-width')
   }, [width])
 
   const commit = (value: number) => {

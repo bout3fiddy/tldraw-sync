@@ -61,3 +61,23 @@ export async function board_menu(page: Page, item: string | RegExp) {
   await active.getByRole('menuitem', { name: item }).click()
   await expect(rail).toBeHidden()
 }
+
+// The pill beside the board's name that opens the list of the drawing's views, and closes it.
+export const views_pill = (page: Page) =>
+  page.getByRole('button', { name: /Views of this drawing$/ })
+
+export async function views_open(page: Page) {
+  if ((await views_pill(page).getAttribute('aria-expanded')) !== 'true') {
+    await views_pill(page).click()
+  }
+
+  await expect(views_pill(page)).toHaveAttribute('aria-expanded', 'true')
+}
+
+export async function views_close(page: Page) {
+  if ((await views_pill(page).getAttribute('aria-expanded')) === 'true') {
+    await views_pill(page).click()
+  }
+
+  await expect(views_pill(page)).toHaveAttribute('aria-expanded', 'false')
+}

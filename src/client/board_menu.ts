@@ -1,5 +1,5 @@
 // The board's own menu: the actions for the board on screen, beside Rename and Delete in the
-// list of boards. Fit and folded drawing view controls live here.
+// list of boards. Fit lives here.
 
 import { createContext, useContext, useEffect } from 'react'
 

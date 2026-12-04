@@ -11,7 +11,7 @@ import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { canvas_editor } from './canvas_editor'
 import { handwriting_history } from './handwriting'
 import { looped_ink_history } from './looped_ink'
-import { board_menu } from './one_canvas'
+import { board_menu, views_close, views_open } from './one_canvas'
 import {
   action_ms,
   command,
@@ -27,18 +27,10 @@ const painted = (page: Page, id: string) =>
   page.locator(`.surface .tl-shape[data-shape-id="${id}"]`)
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 
-// The switch rests on the drawing when it fits there and folds into the menu when it does not,
-// and which one can change as a view settles: a control seen on the drawing may fold before
-// it is pressed. So look again until the press lands.
 async function choose(page: Page, control: Locator) {
-  await expect(async () => {
-    if (!(await control.isVisible())) await board_menu(page, 'Drawing views…')
-
-    await control.click({ timeout: 1000 })
-  }).toPass({ timeout: 10_000 })
-  const done = page.getByRole('button', { name: 'Done' })
-
-  if (await done.isVisible()) await done.click()
+  await views_open(page)
+  await control.click()
+  await views_close(page)
 }
 
 async function records(url: string): Promise<Shape[]> {

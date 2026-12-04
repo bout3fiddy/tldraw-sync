@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Editor } from 'tldraw'
-import { board_menu } from './one_canvas'
+import { views_close, views_open } from './one_canvas'
 import {
   attach_shapes,
   chat_open,
@@ -118,9 +118,9 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
       await expect(pen).toHaveAttribute('aria-pressed', 'true')
 
       if (sheet === 'ink-tabs') {
-        await board_menu(page, 'Drawing views…')
+        await views_open(page)
         await page.getByRole('radio', { name: 'Load', exact: true }).tap()
-        await page.getByRole('button', { name: 'Done' }).tap()
+        await views_close(page)
       }
 
       const before = await state(page)

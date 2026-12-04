@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { answers, type Box } from './fixtures/interactive-authoring/answers'
-import { at_rest, board_menu } from './one_canvas'
+import { at_rest, views_close, views_open } from './one_canvas'
 import { ink_in, pixels_read } from './screen_pixels'
 import { action_ms, command, start_disposable } from './whiteboard_board'
 
@@ -36,12 +36,9 @@ for (const answer of answers) {
 
       for (const [index, view] of answer.views.entries()) {
         if (index > 0) {
-          if (!(await next.isVisible())) await board_menu(page, 'Drawing views…')
-
+          await views_open(page)
           await next.click()
-          const done = page.getByRole('button', { name: 'Done' })
-
-          if (await done.isVisible()) await done.click()
+          await views_close(page)
         }
 
         await at_rest(page, frame)

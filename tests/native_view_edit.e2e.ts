@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { marker_write } from './native_marker'
-import { board_menu } from './one_canvas'
+import { board_menu, views_close, views_open } from './one_canvas'
 import { board_linked, stroke, type Linked } from './whiteboard_board'
 
 type Json = Record<string, any>
@@ -123,12 +123,12 @@ function retags(scene: Json) {
 }
 
 async function choose(page: Page, control: string, name: string) {
-  await board_menu(page, 'Drawing views…')
+  await views_open(page)
   await page
     .getByRole('radiogroup', { name: control, exact: true })
     .getByRole('radio', { name, exact: true })
     .click()
-  await page.getByRole('button', { name: 'Done' }).click()
+  await views_close(page)
 }
 
 const painted = (page: Page, scene: Json, name: string) =>
@@ -256,12 +256,12 @@ test('last topic is reachable and ink keeps every active condition', async ({ br
     await board_menu(ipad, 'Fit drawing')
     const last = painted(ipad, written, 'Last topic')
     const choose_last = async () => {
-      await board_menu(ipad, 'Drawing views…')
+      await views_open(ipad)
       const group = ipad.getByRole('radiogroup', { name: 'Topic' })
       expect(await group.getByRole('radio').count()).toBeLessThan(options.length)
       await ipad.getByRole('button', { name: 'Next options: Topic' }).click()
       await group.getByRole('radio', { name: 'Topic-24', exact: true }).click()
-      await ipad.getByRole('button', { name: 'Done' }).click()
+      await views_close(ipad)
     }
     await expect(last).toHaveCount(0)
     await choose_last()
@@ -273,20 +273,20 @@ test('last topic is reachable and ink keeps every active condition', async ({ br
     expect(ink.meta.view).toEqual({ visible_when })
     const drawn = ipad.locator(`.surface .tl-shape[data-shape-id="${ink.id}"]`)
     await expect(drawn).toBeVisible()
-    await board_menu(ipad, 'Drawing views…')
+    await views_open(ipad)
     const group = ipad.getByRole('radiogroup', { name: 'Topic' })
     await group.getByRole('radio', { name: 'Topic-24', exact: true }).press('Home')
     await expect(group.getByRole('radio', { name: 'Topic-1', exact: true })).toBeFocused()
-    await ipad.getByRole('button', { name: 'Done' }).click()
+    await views_close(ipad)
     await expect(drawn).toHaveCount(0)
     await choose_last()
     await expect(drawn).toBeVisible()
 
     const flip = async () => {
-      await board_menu(ipad, 'Drawing views…')
+      await views_open(ipad)
       await ipad.getByRole('button', { name: 'Next controls' }).click()
       await ipad.getByRole('switch', { name: 'Flag 8', exact: true }).click()
-      await ipad.getByRole('button', { name: 'Done' }).click()
+      await views_close(ipad)
     }
     await flip()
     await expect(drawn).toHaveCount(0)

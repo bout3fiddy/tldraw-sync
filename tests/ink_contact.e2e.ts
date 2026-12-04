@@ -16,7 +16,7 @@ import {
   trace_stop,
   wire_probe,
 } from './ink_contact_probe'
-import { board_menu } from './one_canvas'
+import { views_open, views_pill } from './one_canvas'
 import { pixels_read } from './screen_pixels'
 import { command, ipad_portrait, start_disposable } from './whiteboard_board'
 
@@ -37,9 +37,11 @@ function p95(values: number[]) {
 }
 
 async function choose(page: Page) {
-  await board_menu(page, 'Drawing views…')
+  await views_open(page)
   await page.getByRole('radio', { name: 'Load', exact: true }).click()
-  await page.getByRole('button', { name: 'Done' }).click()
+
+  // The drawing's one choice is made, so the list is done: it closes by itself.
+  await expect(views_pill(page)).toHaveAttribute('aria-expanded', 'false')
 }
 
 async function open_board(root: string, sheet: string, page: Page, stage: Page) {

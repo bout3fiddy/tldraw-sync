@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { finish_probe, moves, point, pressure, probe, scribble } from './ink_probe'
-import { board_menu } from './one_canvas'
+import { views_close, views_open } from './one_canvas'
 import { command, ipad_portrait, start_disposable } from './whiteboard_board'
 
 const throttle = 4
@@ -55,38 +55,6 @@ async function task_ms(cdp: CDPSession) {
   return metrics.find(({ name }) => name === 'TaskDuration')!.value * 1000
 }
 
-// A cheap but incorrect optimization would ignore partial strokes. Extend one past the card
-// edge and check the live inline switch before allowing pointerup.
-async function switch_follows_ink(page: Page, cdp: CDPSession) {
-  const frame = page.locator('.switch:not(.switch--measure, .switch--panel)')
-  const left = () => frame.evaluate((el) => el.getBoundingClientRect().left)
-  const before = await left()
-  const pen = { pointerType: 'pen', button: 'left', y: 420, clickCount: 1 } as const
-  await cdp.send('Input.dispatchMouseEvent', {
-    ...pen,
-    type: 'mousePressed',
-    x: 250,
-    buttons: 1,
-    force: 0.4,
-  })
-  await cdp.send('Input.dispatchMouseEvent', {
-    ...pen,
-    type: 'mouseMoved',
-    x: 62,
-    buttons: 1,
-    force: 0.6,
-  })
-  await expect.poll(left).toBeLessThan(before)
-  await cdp.send('Input.dispatchMouseEvent', {
-    ...pen,
-    type: 'mouseReleased',
-    x: 62,
-    buttons: 0,
-    force: 0,
-  })
-  expect(await left()).toBeLessThan(before)
-}
-
 for (const sheet of ['plain', 'tabs', 'study']) {
   test(`live Pencil work on ${sheet} sheet`, async ({ page }) => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ink-cadence-'))
@@ -110,16 +78,16 @@ for (const sheet of ['plain', 'tabs', 'study']) {
       await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
 
       if (sheet !== 'plain') {
-        await board_menu(page, 'Drawing views…')
+        await views_open(page)
         await page.getByRole('radio', { name: 'Load', exact: true }).click()
-        await page.getByRole('button', { name: 'Done' }).click()
+        await views_close(page)
       }
 
       const shapes = page.locator('.surface .tl-shape')
       await expect(shapes).toHaveCount(cards)
 
-      // The rest of a drawing follows its first view in, and the page is then measured in
-      // short slices between frames. That is the opening's work, not the pen's: let it end.
+      // The rest of a drawing follows its first view in. That is the opening's work, not the
+      // pen's: let it end.
       await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
       await page.waitForTimeout(400)
       await page.evaluate(() => document.fonts.ready.then(() => null))
@@ -161,8 +129,6 @@ for (const sheet of ['plain', 'tabs', 'study']) {
 
       // Neither pen points nor changing stroke bounds invalidate an unrelated card's view mark.
       expect(fixture_reads).toBe(0)
-
-      if (sheet === 'tabs') await switch_follows_ink(page, cdp)
     } finally {
       await cdp.detach()
       await page.close()

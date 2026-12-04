@@ -6,7 +6,7 @@
 // Every board is a real link, so a board opens in a tab or window of its own with the usual
 // modifier click, and two boards can be watched side by side.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 import {
   board_default_id,
@@ -34,6 +34,7 @@ import { filing_items, NameField, ProjectSection } from './rail_projects'
 import { BoardList } from './rail_reorder'
 import { BoardActions } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
+import { TitleSlotContext } from './title_slot'
 
 type ShellProps = {
   role: Role
@@ -57,6 +58,7 @@ export function SessionShell(props: ShellProps) {
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
   const [open, open_set] = useState(false)
   const [menu, menu_set] = useState<readonly BoardMenuItem[]>([])
+  const [slot, slot_set] = useState<HTMLElement | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const docked = wide && pinned
   const empty = sessions.list?.length === 0
@@ -82,25 +84,16 @@ export function SessionShell(props: ShellProps) {
   return (
     <div className="shell" data-rail={mode}>
       <BoardMenuContext.Provider value={menu_set}>
-        <div className="shell__board">{children}</div>
+        <TitleSlotContext.Provider value={slot}>
+          <div className="shell__board">{children}</div>
+        </TitleSlotContext.Provider>
       </BoardMenuContext.Provider>
-      {!shown && (
-        <div className="title">
-          <button
-            ref={toggle}
-            type="button"
-            className="rail-toggle"
-            aria-expanded={false}
-            aria-controls={rail_id}
-            aria-label="Boards"
-            title="Boards"
-            onClick={() => open_set(true)}
-          >
-            {icon_boards}
-          </button>
-          {title !== null && <Title name={title} project={project} />}
-        </div>
-      )}
+      <div className="headline">
+        {!shown && (
+          <Headline toggle={toggle} title={title} project={project} onOpen={() => open_set(true)} />
+        )}
+        <div className="headline__slot" ref={slot_set} />
+      </div>
       {shown && !empty && !docked && <div className="rail-scrim" onPointerDown={close} />}
       {shown && (
         <Rail
@@ -118,6 +111,34 @@ export function SessionShell(props: ShellProps) {
           onClose={close}
         />
       )}
+    </div>
+  )
+}
+
+type HeadlineProps = {
+  toggle: RefObject<HTMLButtonElement>
+  title: string | null
+  project: string | null
+  onOpen: () => void
+}
+
+// The button for the list, and the name of the board on screen.
+function Headline({ toggle, title, project, onOpen }: HeadlineProps) {
+  return (
+    <div className="title">
+      <button
+        ref={toggle}
+        type="button"
+        className="rail-toggle"
+        aria-expanded={false}
+        aria-controls={rail_id}
+        aria-label="Boards"
+        title="Boards"
+        onClick={onOpen}
+      >
+        {icon_boards}
+      </button>
+      {title !== null && <Title name={title} project={project} />}
     </div>
   )
 }

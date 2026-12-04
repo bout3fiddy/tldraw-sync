@@ -10,7 +10,7 @@ import type { TLDrawShape } from 'tldraw'
 import { canvas_editor } from './canvas_editor'
 import { read_scene } from './ink_contact_oracle'
 import { pen, position, top } from './ink_contact_probe'
-import { at_rest, board_menu, expect_framed } from './one_canvas'
+import { at_rest, expect_framed, views_close, views_open } from './one_canvas'
 import { ink_in, pixels_read } from './screen_pixels'
 import {
   action_ms,
@@ -26,11 +26,11 @@ import {
 test.use({ trace: 'off' })
 
 async function choose(page: Page, season: 'SUMMER' | 'WINTER') {
-  await board_menu(page, 'Drawing views…')
+  await views_open(page)
   const button = page.getByRole('radio', { name: season, exact: true })
   await button.click()
   await expect(button).toHaveAttribute('aria-checked', 'true')
-  await page.getByRole('button', { name: 'Done' }).click()
+  await views_close(page)
 }
 
 async function strokes(url: string) {

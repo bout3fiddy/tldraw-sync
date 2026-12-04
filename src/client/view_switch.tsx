@@ -1,17 +1,15 @@
-// The switch of an interactive drawing: its controls, floating on the drawing's top edge (or
-// under its bottom edge when the top has no room) and going away with it. It is there only
-// for a revision whose views differ, and only while the current revision is on show. It has
-// no header: each control says in words what it changes.
-// When the row would cover the drawing, or dwarf it, it folds to one handle that names the
-// view on show and opens the whole switch. The handle rests clear of the drawing: above it,
-// under it, or failing both under the board's title, among the board's own instruments.
+// The switch of an interactive drawing. One pill beside the board's name says which view is on
+// show and opens the list of its controls under itself. It is there only for a drawing whose
+// views differ. It belongs to the board, not to the drawing: it stays in one place while the
+// canvas moves under it, so it is always where it was and never laid over what is drawn there.
 //
 // A choice changes the drawing on this screen only (`native_view_choice.tsx`). The switch never
 // moves the camera, and never takes the pen's ink: the Pencil writes straight through it, and
-// only a finger, a mouse or the keyboard chooses. Tab reaches it after the canvas, arrows
-// change a choice or a step, Space or Enter flips a toggle, and Escape returns to the canvas.
+// only a finger, a mouse or the keyboard chooses. The list goes away at a press anywhere else,
+// at Escape, and, where it holds one choice and nothing more, once that is made.
 
 import {
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -21,40 +19,18 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { atom, useValue, type Editor } from 'tldraw'
+import { createPortal } from 'react-dom'
+import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
-import { use_board_menu } from './board_menu'
-import { board_loading } from './board_store'
-import { bounds_measure, native_view_envelope } from './native_view_envelope'
 import { icon_check_small, icon_fold, icon_step_back, icon_step_next } from './icons'
-import type { BoxModel as SceneEnvelope } from 'tldraw'
+import { TitleSlotContext } from './title_slot'
 
-// Room kept clear of the board's own instruments: the title and Chat along the top, and the
-// tool strip down the left. The switch keeps this far above the drawing it belongs to.
-const top_clear_px = 80
-const left_clear_px = 80
+// The least the list keeps between itself and the canvas's edges.
 const edge_px = 16
-const gap_px = 12
-
-// The key and tldraw's notice along the canvas's foot.
-const bottom_clear_px = 76
-
-// Zoomed this far out, the switch would dwarf the drawing it changes, so it folds.
-const width_ratio_max = 2
 
 // What the switch says after each choice, so a screen reader hears where it went.
 const scope_words = 'Changes this drawing on this screen only.'
-
-type Size = { w: number; h: number }
-type Spot = { left: number; top: number }
-type Place = { kind: 'hidden' } | { kind: 'folded' } | ({ kind: 'inline' } & Spot)
-
-// The handle of a folded switch: its height, the most room it takes, and where it rests when
-// the drawing leaves no room above or under itself: under the board's title.
-const handle_h_px = 44
-const handle_w_px = 256
-const handle_rest: Spot = { left: 16, top: 76 }
 
 // What the switch shows and changes: a drawing's controls and the view chosen on this screen.
 export type SwitchChoice = {
@@ -63,41 +39,44 @@ export type SwitchChoice = {
   readonly choose: (control: string, value: string) => boolean
 }
 
-// The switch over one drawing. Keyed by the drawing, so a new one starts unfolded.
+// The switch of one drawing. Keyed by the drawing, so a new one starts closed.
 export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: SwitchChoice }) {
+  const slot = useContext(TitleSlotContext)
   const [open, open_set] = useState(false)
-  const actions = useMemo(
-    () => [
-      {
-        label: 'Drawing views…',
-        run: () => open_set(true),
-        disabled: false,
-      },
-    ],
-    [],
-  )
-  use_board_menu(actions)
+  const root = useRef<HTMLDivElement>(null)
+  const list_id = useId()
   const words = use_announcement(choice)
-  const paged =
-    choice.controls.length > rows_per_page ||
-    choice.controls.some(
-      ({ kind, options }) => kind === 'choice' && options.length > radios_per_page,
-    )
+  const close = () => {
+    open_set(false)
+    canvas_focus(editor)
+  }
+
+  // A press anywhere else puts the list away, and still does there what it would have done.
+  // The Pencil's press is handed through the list to the canvas, and so counts as elsewhere.
+  useEffect(() => {
+    if (!open) return
+
+    const pressed = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) open_set(false)
+    }
+    document.addEventListener('pointerdown', pressed, true)
+    return () => document.removeEventListener('pointerdown', pressed, true)
+  }, [open])
+
+  const switched = (
+    <div className="views" ref={root}>
+      <SwitchPill
+        choice={choice}
+        open={open}
+        list_id={list_id}
+        press={() => (open ? close() : open_set(true))}
+      />
+      {open && <SwitchList editor={editor} choice={choice} id={list_id} close={close} />}
+    </div>
+  )
   return (
     <>
-      {!open && (
-        <SwitchInline editor={editor} choice={choice} paged={paged} unfold={() => open_set(true)} />
-      )}
-      {open && (
-        <SwitchPanel
-          editor={editor}
-          choice={choice}
-          close={() => {
-            open_set(false)
-            canvas_focus(editor)
-          }}
-        />
-      )}
+      {slot !== null && createPortal(switched, slot)}
       <p className="visually-hidden" role="status">
         {words}
       </p>
@@ -105,204 +84,69 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
   )
 }
 
-type InlineProps = { editor: Editor; choice: SwitchChoice; paged: boolean; unfold: () => void }
-
-// A paged switch belongs in the scrollable panel. Only measure a drawing's ordinary inline tabs.
-function SwitchInline({ editor, choice, paged, unfold }: InlineProps) {
-  const measure = useRef<HTMLDivElement>(null)
-  const { controls } = choice
-  const envelope = useMemo(() => native_view_envelope(editor, controls), [editor, controls])
-  const measured = useMemo(() => atom('bounds measured', false), [editor])
-
-  // Counted once the whole drawing has arrived: a board opens on one view of many, and the
-  // others' shapes follow it in.
-  const whole = useValue('board whole', () => board_loading(editor.store)?.whole.get() ?? true, [
-    editor,
-  ])
-  useEffect(() => (whole ? bounds_measure(editor, measured) : undefined), [editor, measured, whole])
-
-  // Only an inline switch needs page geometry. A camera move projects the current bounds;
-  // neither measuring the controls nor choosing a view rebuilds that drawing-wide envelope.
-  // The switch has no place until the page has been measured, after the board is on screen.
-  const seen = useValue(
-    'switch envelope',
-    () => (measured.get() ? envelope_seen(editor, envelope.get()) : null),
-    [editor, envelope, measured],
-  )
-  const room = switch_room(seen)
-  const size = use_size(measure)
-  const place = switch_place(seen, paged ? { w: Infinity, h: 0 } : size)
-  return (
-    <>
-      {!paged && (
-        <div
-          className="switch switch--measure"
-          ref={measure}
-          style={{ maxWidth: room }}
-          aria-hidden="true"
-        >
-          <SwitchRows choice={choice} idle />
-        </div>
-      )}
-      {place.kind === 'folded' && seen !== null && (
-        <SwitchHandle editor={editor} choice={choice} seen={seen} unfold={unfold} />
-      )}
-      {place.kind === 'inline' && (
-        <SwitchFrame
-          editor={editor}
-          style={{ left: place.left, top: place.top, maxWidth: room }}
-          onEscape={() => canvas_focus(editor)}
-        >
-          <SwitchRows choice={choice} idle={false} />
-        </SwitchFrame>
-      )}
-    </>
-  )
-}
-
-// The drawing's corners on the screen, or null when none of it is in view.
-function envelope_seen(editor: Editor, envelope: SceneEnvelope | null) {
-  if (envelope === null) return null
-
-  const screen = editor.getViewportScreenBounds()
-  const near = editor.pageToViewport({ x: envelope.x, y: envelope.y })
-  const far = editor.pageToViewport({
-    x: envelope.x + envelope.w,
-    y: envelope.y + envelope.h,
-  })
-  const away = far.x < 0 || far.y < 0 || near.x > screen.w || near.y > screen.h
-  assert(far.x >= near.x && far.y >= near.y, 'a drawing has no negative extent on screen')
-  return away ? null : { screen, near, far, left: Math.max(near.x, left_clear_px) }
-}
-
-// How wide the switch may be where it rests: from its left edge to the canvas's right edge.
-// Its controls wrap into lines within that.
-function switch_room(seen: ReturnType<typeof envelope_seen>): number {
-  const room = seen === null ? 0 : Math.floor(seen.screen.w - edge_px - seen.left)
-  return Math.max(room, 0)
-}
-
-// Where the switch goes: on the drawing's top edge, or else under its bottom edge, wherever it
-// fits clear of the board's instruments; folded when it would cover the drawing, or dwarf it;
-// nowhere when the drawing is off screen.
-function switch_place(seen: ReturnType<typeof envelope_seen>, size: Size | null): Place {
-  if (seen === null || size === null) return { kind: 'hidden' }
-
-  const { screen, near, far, left } = seen
-  const above = near.y - gap_px - size.h
-  const below = far.y + gap_px
-  const wide =
-    left + size.w > screen.w - edge_px || size.w > Math.max(far.x - near.x, 1) * width_ratio_max
-  assert(size.w >= 0 && size.h >= 0, 'a measured switch has a size')
-
-  // A cropped envelope can span distant parts of a board. Its edge is not a local anchor.
-  if (wide || far.x - near.x > screen.w || far.y - near.y > screen.h) return { kind: 'folded' }
-
-  if (above >= top_clear_px) return { kind: 'inline', left, top: above }
-
-  if (below + size.h <= screen.h - bottom_clear_px) return { kind: 'inline', left, top: below }
-
-  return { kind: 'folded' }
-}
-
-type Seen = NonNullable<ReturnType<typeof envelope_seen>>
-
-// Where a folded switch's handle rests: above everything on the page, drawn by anyone, or
-// under it, when that is clear of the board's instruments and on screen, and else under the
-// title.
-function handle_spot(seen: Seen, top: number, foot: number): Spot {
-  const { screen } = seen
-  const left = Math.min(seen.left, screen.w - edge_px - handle_w_px)
-  const above = Math.min(seen.near.y, top) - gap_px - handle_h_px
-  const below = Math.max(seen.far.y, foot) + gap_px
-  assert(handle_h_px > 0 && handle_w_px > 0, 'a handle has a size')
-  assert(foot >= top, 'a page has no negative height on screen')
-
-  if (left < left_clear_px) return handle_rest
-
-  if (above >= top_clear_px) return { left, top: above }
-
-  return below + handle_h_px <= screen.h - bottom_clear_px ? { left, top: below } : handle_rest
-}
-
-// The top and the foot of everything on the page, on the screen. Measuring them visits every
-// shape, so it is done for a folded switch alone and never for a stroke under way: those stand
-// as they were until the pen lifts.
-function use_page_reach(editor: Editor): { top: number; foot: number } {
-  const last = useRef<{ y: number; h: number }>({ y: 0, h: 0 })
-  const reach = useValue(
-    'page reach',
-    () => {
-      if (editor.isIn('draw.drawing')) return last.current
-
-      const { y, h } = editor.getCurrentPageBounds() ?? { y: 0, h: 0 }
-      last.current = { y, h }
-      return last.current
-    },
-    [editor],
-  )
-  return useValue(
-    'page reach seen',
-    () => ({
-      top: editor.pageToViewport({ x: 0, y: reach.y }).y,
-      foot: editor.pageToViewport({ x: 0, y: reach.y + reach.h }).y,
-    }),
-    [editor, reach],
-  )
-}
-
-type HandleProps = { editor: Editor; choice: SwitchChoice; seen: Seen; unfold: () => void }
-
-// The folded switch: one control that names the view on show and opens the whole switch. The
-// Pencil writes through it, as through the switch.
-function SwitchHandle({ editor, choice, seen, unfold }: HandleProps) {
-  const { top, foot } = use_page_reach(editor)
-  const place = handle_spot(seen, top, foot)
-  const frame = useRef<HTMLDivElement>(null)
+// Whether a drawing's only control is one choice: the pill can then name what is chosen.
+function choice_alone(choice: SwitchChoice): SceneControl | null {
   const [first] = choice.controls
   assert(first !== undefined, 'a switch has a control')
-  const alone = choice.controls.length === 1 && first.kind === 'choice'
-  const shown = first.options.find((option) => option.value === choice.state[first.id])
-  assert(!alone || shown !== undefined, 'a chosen value is one of its control')
-  const words = alone ? `${first.label}, ${shown?.label}` : 'Views'
+  return choice.controls.length === 1 && first.kind === 'choice' ? first : null
+}
+
+type PillProps = { choice: SwitchChoice; open: boolean; list_id: string; press: () => void }
+
+function SwitchPill({ choice, open, list_id, press }: PillProps) {
+  const frame = useRef<HTMLDivElement>(null)
+  const alone = choice_alone(choice)
+  const shown = alone?.options.find((option) => option.value === choice.state[alone.id])
+  assert(alone === null || shown !== undefined, 'a chosen value is one of its control')
+  const name = alone === null ? 'Views' : `${alone.label}, ${shown?.label}`
   return (
     <div
       ref={frame}
-      className="switch-handle"
-      style={{ left: place.left, top: place.top }}
+      className="views__pill"
       onPointerDownCapture={(event) => pen_through(event, frame.current)}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <button type="button" aria-label={`${words}. Show this drawing’s views`} onClick={unfold}>
-        {alone ? <span className="switch-handle__label">{first.label}</span> : 'Views'}
-        {alone && <span className="switch-handle__value">{shown?.label}</span>}
+      <button
+        type="button"
+        aria-label={`${name}. Views of this drawing`}
+        aria-expanded={open}
+        aria-controls={open ? list_id : undefined}
+        onClick={press}
+      >
+        <span className="views__name">{shown?.label ?? 'Views'}</span>
         {icon_fold}
       </button>
     </div>
   )
 }
 
-// The switch's own size, measured on an unseen copy of its inline form laid out in `room`. A
-// control too wide for the room overflows it, and the overflow is measured too.
-function use_size(ref: React.RefObject<HTMLDivElement>): Size | null {
-  const [size, size_set] = useState<Size | null>(null)
+type ListProps = { editor: Editor; choice: SwitchChoice; id: string; close: () => void }
+
+// The list opens under the pill, moved left as far as it must be to stay on the canvas.
+function SwitchList({ editor, choice, id, close }: ListProps) {
+  const list = useRef<HTMLDivElement>(null)
+  const [left, left_set] = useState(0)
+  const right = useValue('canvas right', () => editor.getViewportScreenBounds().maxX, [editor])
   useLayoutEffect(() => {
-    const element = ref.current
-
-    if (element === null) return
-
-    const read = () => {
-      const w = Math.ceil(Math.max(element.offsetWidth, element.scrollWidth))
-      const h = Math.ceil(Math.max(element.offsetHeight, element.scrollHeight))
-      size_set((last) => (last?.w === w && last.h === h ? last : { w, h }))
-    }
-
-    // ResizeObserver reports the initial box and subsequent reflows before paint.
-    const observer = new ResizeObserver(read)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref])
-  return size
+    const anchor = list.current?.parentElement
+    assert(list.current !== null && anchor != null, 'the list hangs from the pill')
+    const pill = anchor.getBoundingClientRect().left
+    const room = right - edge_px - pill - list.current.offsetWidth
+    left_set(Math.max(Math.min(room, 0), edge_px - pill))
+  }, [right])
+  useLayoutEffect(() => {
+    list.current
+      ?.querySelector<HTMLElement>('button:enabled:not([tabindex="-1"])')
+      ?.focus({ preventScroll: true })
+  }, [])
+  const picked = choice_alone(choice) === null ? () => {} : close
+  return (
+    <div className="views__place" ref={list} style={{ left }}>
+      <SwitchFrame editor={editor} id={id} onEscape={close}>
+        <SwitchRows choice={choice} picked={picked} />
+      </SwitchFrame>
+    </div>
+  )
 }
 
 // The words for the last choice made here: the control, its value and where that is among its
@@ -330,11 +174,7 @@ function use_announcement(choice: SwitchChoice): string {
 
 type FrameProps = {
   editor: Editor
-  className?: string
-  style?: React.CSSProperties
-  id?: string
-
-  // What Escape does here: by default, return to the canvas.
+  id: string
   onEscape: () => void
   children: React.ReactNode
 }
@@ -343,8 +183,7 @@ type FrameProps = {
 // were not there; a finger or a mouse reaches its buttons. Keys typed in it go no further.
 // tldraw listens for keys on its container, below the page's own handlers, and would take
 // Escape to put the pen down: each key but Tab is marked as handled before it gets there.
-function SwitchFrame(props: FrameProps) {
-  const { editor, className = 'switch', style, id, onEscape, children } = props
+function SwitchFrame({ editor, id, onEscape, children }: FrameProps) {
   const frame = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const element = frame.current
@@ -373,10 +212,9 @@ function SwitchFrame(props: FrameProps) {
     <div
       ref={frame}
       id={id}
-      className={className}
+      className="switch"
       role="group"
       aria-label="Views of this drawing"
-      style={style}
       onPointerDownCapture={(event) => pen_through(event, frame.current)}
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={key_down}
@@ -450,34 +288,12 @@ function pointer_init(native: PointerEvent): PointerEventInit {
   }
 }
 
-type PanelProps = { editor: Editor; choice: SwitchChoice; close: () => void }
-
-// The board menu can open the controls even when the drawing is outside the viewport.
-function SwitchPanel({ editor, choice, close }: PanelProps) {
-  const panel = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    panel.current
-      ?.querySelector<HTMLElement>('button:enabled:not([tabindex="-1"])')
-      ?.focus({ preventScroll: true })
-  }, [])
-  return (
-    <div className="switch-fold" ref={panel}>
-      <SwitchFrame editor={editor} className="switch switch--panel" onEscape={close}>
-        <SwitchRows choice={choice} idle={false} />
-        <button type="button" className="switch__close" onClick={close}>
-          Done
-        </button>
-      </SwitchFrame>
-    </div>
-  )
-}
-
 // These are window sizes, not schema limits. Paging through controls or options does not
 // select anything. The panel mounts only the rows and radio buttons on the current pages.
 const rows_per_page = 8
 const radios_per_page = 12
 
-function use_window(count: number, size: number, selected: number, label: string, idle: boolean) {
+function use_window(count: number, size: number, selected: number, label: string) {
   const current = Math.floor(selected / size)
   const [browsed, browse] = useState({ selected, page: current })
 
@@ -493,7 +309,6 @@ function use_window(count: number, size: number, selected: number, label: string
         type="button"
         aria-label={`Previous ${label}`}
         disabled={page === 0}
-        tabIndex={idle ? -1 : 0}
         onClick={() => show(page - 1)}
       >
         {icon_step_back}
@@ -506,7 +321,6 @@ function use_window(count: number, size: number, selected: number, label: string
         type="button"
         aria-label={`Next ${label}`}
         disabled={page === last}
-        tabIndex={idle ? -1 : 0}
         onClick={() => show(page + 1)}
       >
         {icon_step_next}
@@ -516,27 +330,25 @@ function use_window(count: number, size: number, selected: number, label: string
   return { start: page * size, pager, show }
 }
 
-type RowsProps = { choice: SwitchChoice; idle: boolean }
+type RowsProps = { choice: SwitchChoice; picked: () => void }
 
-// One row for each control, in the scene's order. `idle` draws the rows for measuring only.
-function SwitchRows({ choice, idle }: RowsProps) {
+// One group of rows for each control, in the scene's order.
+function SwitchRows({ choice, picked }: RowsProps) {
   const controls = choice.controls
-  const { start, pager } = use_window(controls.length, rows_per_page, 0, 'controls', idle)
-  const choose = (control: string, value: string) => {
-    if (!idle) choice.choose(control, value)
-  }
+  const { start, pager } = use_window(controls.length, rows_per_page, 0, 'controls')
+  const alone = choice_alone(choice) !== null
   return (
     <>
       {pager}
       {controls.slice(start, start + rows_per_page).map((control) => {
         const value = choice.state[control.id] ?? ''
-        const props = { control, value, choose, idle }
+        const props = { control, value, choose: choice.choose }
 
         if (control.kind === 'toggle') return <ToggleRow key={control.id} {...props} />
 
         if (control.kind === 'steps') return <StepsRow key={control.id} {...props} />
 
-        return <ChoiceRow key={control.id} {...props} />
+        return <ChoiceRow key={control.id} {...props} alone={alone} picked={picked} />
       })}
     </>
   )
@@ -545,8 +357,7 @@ function SwitchRows({ choice, idle }: RowsProps) {
 type RowProps = {
   control: SceneControl
   value: string
-  idle: boolean
-  choose: (control: string, value: string) => void
+  choose: (control: string, value: string) => boolean
 }
 
 // The value a key moves to among a control's values: arrows step, Home and End jump. Null
@@ -573,7 +384,6 @@ export function value_after_key(control: SceneControl, value: string, key: strin
 function RowLabel({ id, control }: { id: string; control: SceneControl }) {
   return (
     <span className="switch__label" id={id}>
-      <span className="switch__swatch" aria-hidden="true" />
       {control.label}
     </span>
   )
@@ -595,9 +405,12 @@ function use_radio_focus() {
   return { group, focus }
 }
 
-// A choice between labelled values: one radio button each, the chosen one in ink with a tick.
-// Arrows move the choice and the focus together.
-function ChoiceRow({ control, value, idle, choose }: RowProps) {
+type ChoiceProps = RowProps & { alone: boolean; picked: () => void }
+
+// A choice between labelled values: a radio button to a line, the chosen one with a tick.
+// Arrows move the choice and the focus together; a press picks one and is done. Alone in the
+// list, its label is the pill's to say.
+function ChoiceRow({ control, value, choose, alone, picked }: ChoiceProps) {
   const label_id = useId()
   const selected = useMemo(
     () => control.options.findIndex((o) => o.value === value),
@@ -608,7 +421,6 @@ function ChoiceRow({ control, value, idle, choose }: RowProps) {
     radios_per_page,
     selected,
     `options: ${control.label}`,
-    idle,
   )
   const { group, focus } = use_radio_focus()
   const keyed = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -629,40 +441,61 @@ function ChoiceRow({ control, value, idle, choose }: RowProps) {
   }
   return (
     <div
-      className="switch__row"
+      className="switch__choice"
       ref={group}
       role="radiogroup"
-      aria-labelledby={label_id}
+      aria-label={alone ? control.label : undefined}
+      aria-labelledby={alone ? undefined : label_id}
       onKeyDown={keyed}
     >
-      <RowLabel id={label_id} control={control} />
+      {!alone && <RowLabel id={label_id} control={control} />}
       {pager}
       {control.options.slice(start, start + radios_per_page).map((option, i) => {
         const checked = option.value === value
         const selected_here = selected >= start && selected < start + radios_per_page
-        const tabbable = checked || (!selected_here && i === 0)
         return (
-          <button
+          <ChoiceOption
             key={option.value}
-            type="button"
-            role="radio"
-            className="switch__option"
-            aria-checked={checked}
-            tabIndex={tabbable && !idle ? 0 : -1}
-            data-value={option.value}
-            onClick={() => choose(control.id, option.value)}
-          >
-            {checked && icon_check_small}
-            {option.label}
-          </button>
+            option={option}
+            checked={checked}
+            tabbable={checked || (!selected_here && i === 0)}
+            press={() => {
+              choose(control.id, option.value)
+              picked()
+            }}
+          />
         )
       })}
     </div>
   )
 }
 
+type OptionProps = {
+  option: SceneControl['options'][number]
+  checked: boolean
+  tabbable: boolean
+  press: () => void
+}
+
+function ChoiceOption({ option, checked, tabbable, press }: OptionProps) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      className="switch__option"
+      aria-checked={checked}
+      tabIndex={tabbable ? 0 : -1}
+      data-value={option.value}
+      onClick={press}
+    >
+      <span className="switch__text">{option.label}</span>
+      {checked && icon_check_small}
+    </button>
+  )
+}
+
 // Steps in order: back, where it is, and on. Arrows step too.
-function StepsRow({ control, value, idle, choose }: RowProps) {
+function StepsRow({ control, value, choose }: RowProps) {
   const label_id = useId()
   const index = control.options.findIndex((option) => option.value === value)
   const option = control.options[index]
@@ -677,60 +510,55 @@ function StepsRow({ control, value, idle, choose }: RowProps) {
   const keyed = (event: KeyboardEvent<HTMLDivElement>) => {
     if (go(event.key)) event.preventDefault()
   }
-  const tab_index = idle ? -1 : 0
   return (
-    <div className="switch__row" role="group" aria-labelledby={label_id} onKeyDown={keyed}>
+    <div className="switch__steps" role="group" aria-labelledby={label_id} onKeyDown={keyed}>
       <RowLabel id={label_id} control={control} />
-      <button
-        type="button"
-        className="switch__step"
-        aria-label={`Back: ${control.label}`}
-        disabled={index === 0}
-        tabIndex={tab_index}
-        onClick={() => go('ArrowLeft')}
-      >
-        {icon_step_back}
-      </button>
-      <span className="switch__now" aria-live="off">
-        {option.label}
-        <span className="switch__count">
-          {index + 1} of {control.options.length}
+      <div className="switch__row">
+        <button
+          type="button"
+          className="switch__step"
+          aria-label={`Back: ${control.label}`}
+          disabled={index === 0}
+          onClick={() => go('ArrowLeft')}
+        >
+          {icon_step_back}
+        </button>
+        <span className="switch__now" aria-live="off">
+          {option.label}
+          <span className="switch__count">
+            {index + 1} of {control.options.length}
+          </span>
         </span>
-      </span>
-      <button
-        type="button"
-        className="switch__step"
-        aria-label={`Next: ${control.label}`}
-        disabled={index === control.options.length - 1}
-        tabIndex={tab_index}
-        onClick={() => go('ArrowRight')}
-      >
-        {icon_step_next}
-      </button>
+        <button
+          type="button"
+          className="switch__step"
+          aria-label={`Next: ${control.label}`}
+          disabled={index === control.options.length - 1}
+          onClick={() => go('ArrowRight')}
+        >
+          {icon_step_next}
+        </button>
+      </div>
     </div>
   )
 }
 
 // A toggle: one switch, named by its control, on or off.
-function ToggleRow({ control, value, idle, choose }: RowProps) {
+function ToggleRow({ control, value, choose }: RowProps) {
   const on = value === 'on'
   assert(on || value === 'off', 'a toggle is on or off')
   return (
-    <div className="switch__row">
-      <button
-        type="button"
-        role="switch"
-        className="switch__toggle"
-        aria-checked={on}
-        tabIndex={idle ? -1 : 0}
-        onClick={() => choose(control.id, on ? 'off' : 'on')}
-      >
-        <span className="switch__swatch" aria-hidden="true" />
-        {control.label}
-        <span className="switch__track" data-on={on} aria-hidden="true">
-          <span className="switch__thumb" />
-        </span>
-      </button>
-    </div>
+    <button
+      type="button"
+      role="switch"
+      className="switch__toggle"
+      aria-checked={on}
+      onClick={() => choose(control.id, on ? 'off' : 'on')}
+    >
+      <span className="switch__text">{control.label}</span>
+      <span className="switch__track" data-on={on} aria-hidden="true">
+        <span className="switch__thumb" />
+      </span>
+    </button>
   )
 }

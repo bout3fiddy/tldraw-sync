@@ -18,7 +18,7 @@ import {
 import type { TLStore } from 'tldraw'
 import * as sync_core from '@tldraw/sync-core'
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
-import { browser_slices } from './native_view_envelope'
+import { after_paint } from './after_paint'
 import { reconnect_watch } from './reconnect_watch'
 import { StagedSocket } from './staged_socket'
 import { page_generation } from './page_generation'
@@ -114,7 +114,7 @@ export function use_board_store(role: Role, session: string) {
         return href
       })
 
-      const staged = watched(new StagedSocket(plain, browser_slices.later, loading.whole))
+      const staged = watched(new StagedSocket(plain, after_paint, loading.whole))
       socket.current = staged
       loading.finish = () => staged.finish()
       return staged

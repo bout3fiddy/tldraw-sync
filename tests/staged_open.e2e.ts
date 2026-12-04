@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { board_menu } from './one_canvas'
+import { views_close, views_open } from './one_canvas'
 import { command, ipad_landscape, start_disposable, stroke } from './whiteboard_board'
 
 const scenes = 342
@@ -41,11 +41,10 @@ async function dense(run: Run) {
   }
 }
 
-// The sheet is far wider than the screen, so its views are chosen from the board's menu.
 async function winter(page: Page) {
-  await board_menu(page, 'Drawing views…')
+  await views_open(page)
   await page.getByRole('radio', { name: /^winter$/i }).click()
-  await page.getByRole('button', { name: 'Done' }).click()
+  await views_close(page)
 }
 
 const surface = (page: Page) => page.getByRole('region', { name: 'Canvas' })

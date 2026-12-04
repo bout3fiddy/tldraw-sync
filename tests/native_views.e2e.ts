@@ -12,9 +12,10 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { at_rest, board_menu } from './one_canvas'
+import { at_rest, board_menu, views_close, views_open, views_pill } from './one_canvas'
 import {
-  action_ms, command, ipad_portrait, navigation_ms, soon, start_disposable, step,
+  action_ms, chat_open, command, ipad_portrait, navigation_ms, sketch_open, soon, start_disposable,
+  step,
 } from './whiteboard_board'
 
 type Shape = { id: string; type: string; x: number; y: number; props: Record<string, unknown> }
@@ -22,7 +23,6 @@ type Shape = { id: string; type: string; x: number; y: number; props: Record<str
 const shape = (page: Page, id: string) =>
   page.locator(`.surface .tl-shape[data-shape-id="shape:scene-${id}"]`)
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
-const switch_frame = (page: Page) => page.locator('.switch:not(.switch--measure)')
 
 // What each view shows of the fixture's season control (`scene_controlled`).
 const summer = { shown: ['house', 'sun', 'shine', 'caption'], hidden: ['snow', 'note', 'crane'] }
@@ -32,17 +32,6 @@ async function view_is(page: Page, view: { shown: string[]; hidden: string[] }) 
   for (const id of view.shown) await expect(shape(page, id)).toBeVisible()
 
   for (const id of view.hidden) await expect(shape(page, id)).toHaveCount(0)
-}
-
-async function open_views(page: Page) {
-  if (!(await switch_frame(page).isVisible())) await board_menu(page, 'Drawing views…')
-}
-
-// Puts the switch away if the board menu opened it over the canvas.
-async function close_views(page: Page) {
-  const done = page.getByRole('button', { name: 'Done' })
-
-  if (await done.isVisible()) await done.click()
 }
 
 // The middle of a shape on the screen. The canvas, not the shape, takes the press there.
@@ -101,9 +90,9 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       await soon(ipad.context().setOffline(true))
 
       try {
-        await open_views(ipad)
+        await views_open(ipad)
         await radio(ipad, 'WINTER').click()
-        await close_views(ipad)
+        await views_close(ipad)
         await view_is(ipad, winter)
       } finally {
         await soon(ipad.context().setOffline(false))
@@ -115,11 +104,11 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     })
 
     await step('the Mac steps to build and taps the sun; the iPad keeps winter', async () => {
-      await open_views(stage)
+      await views_open(stage)
       await stage.getByRole('button', { name: 'Next: Stage' }).click()
       await expect(shape(stage, 'crane')).toBeVisible()
       await expect(shape(ipad, 'crane')).toHaveCount(0)
-      await close_views(stage)
+      await views_close(stage)
       await stage.mouse.click(...(await middle(stage, 'sun')))
       await view_is(stage, { shown: winter.shown, hidden: ['sun', 'shine'] })
       await view_is(ipad, winter)
@@ -134,22 +123,58 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       expect(records.get('shape:scene-sun')).toEqual(sun)
     })
 
-    await step('the folded keyboard controls change only this screen', async () => {
+    await step('the pill keeps its place beside the name; its list opens under it', async () => {
+      const pill = async () => (await views_pill(ipad).boundingBox())!
+      const name = (await ipad.locator('.title').boundingBox())!
+      const rested = await pill()
+      expect(rested.x).toBeCloseTo(name.x + name.width + 8, 0)
+      expect([rested.y, rested.height]).toEqual([name.y, name.height])
+
+      // Moving the canvas, and opening the chat over it, leave the pill where it was.
+      await ipad.mouse.move(...(await middle(ipad, 'house')))
+      await ipad.mouse.wheel(140, 260)
+      await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
+      expect(await pill()).toEqual(rested)
+      await chat_open(ipad)
+      expect(await pill()).toEqual(rested)
+
+      // The list stays on the canvas, clear of the chat.
+      await views_open(ipad)
+      const list = (await ipad.locator('.switch').boundingBox())!
+      const canvas = (await ipad.locator('.surface').boundingBox())!
+      expect(list.y).toBeGreaterThanOrEqual(rested.y + rested.height)
+      expect(list.x).toBeGreaterThanOrEqual(canvas.x)
+      expect(list.x + list.width).toBeLessThanOrEqual(canvas.x + canvas.width)
+      await ipad.screenshot({ path: test.info().outputPath('list.png') })
+
+      // A press anywhere else puts it away.
+      await ipad.mouse.click(canvas.x + 200, canvas.y + canvas.height - 120)
+      await expect(views_pill(ipad)).toHaveAttribute('aria-expanded', 'false')
+      await sketch_open(ipad)
+      await board_menu(ipad, 'Fit drawing')
+      await view_is(ipad, summer)
+    })
+
+    await step('a long name gives way to the pill, which stays clear of Chat', async () => {
+      const long = 'A very long board name for the quarterly product vision and strategy'
+      command(native, 'session-rename', '--session', session, '--name', long)
+      await expect(ipad.locator('.title__name')).toHaveText(long)
+
+      for (const width of [375, 820]) {
+        await ipad.setViewportSize({ width, height: 1180 })
+        const name = (await ipad.locator('.title').boundingBox())!
+        const pill = (await views_pill(ipad).boundingBox())!
+        const corner = (await ipad.locator('.corner').boundingBox())!
+        expect(name.x + name.width).toBeLessThanOrEqual(pill.x)
+        expect(pill.x + pill.width).toBeLessThanOrEqual(corner.x)
+        expect(pill.width).toBeGreaterThan(80)
+      }
+    })
+
+    await step('the keyboard controls change only this screen', async () => {
       const before = hash()
       await ipad.setViewportSize({ width: 375, height: 800 })
-
-      // Folded, the switch leaves one handle in sight, clear of the drawing, that opens it.
-      const handle = ipad.getByRole('button', { name: /Show this drawing’s views$/ })
-      await expect(handle).toBeVisible()
-      const covered = await ipad.locator('.surface .tl-shape').evaluateAll((drawn, box) => {
-        const over = (r: DOMRect) =>
-          r.left < box.x + box.width && r.right > box.x && r.top < box.y + box.height && r.bottom > box.y
-        return drawn.filter((one) => over(one.getBoundingClientRect())).length
-      }, (await handle.boundingBox())!)
-      expect(covered).toBe(0)
-      await ipad.screenshot({ path: test.info().outputPath('handle.png') })
-      await handle.click()
-      await expect(handle).toHaveCount(0)
+      await views_open(ipad)
       await radio(ipad, 'SUMMER').press('ArrowRight')
       await expect(radio(ipad, 'WINTER')).toHaveAttribute('aria-checked', 'true')
       const labels = ipad.getByRole('switch', { name: 'Labels' })
@@ -171,7 +196,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
         return document.activeElement?.getAttribute('data-value')
       })
       expect(moved_focus).toBe('summer')
-      await close_views(ipad)
+      await views_close(ipad)
       await ipad.setViewportSize(ipad_portrait)
       await view_is(ipad, summer)
       expect(hash()).toBe(before)
@@ -201,11 +226,11 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       const moved = (await shapes(origin, session)).get('shape:scene-house')!
       const placed = (await shape(ipad, 'house').boundingBox())!
       const before = hash()
-      await open_views(ipad)
+      await views_open(ipad)
       await radio(ipad, 'WINTER').click()
       await view_is(ipad, winter)
       await radio(ipad, 'SUMMER').click()
-      await close_views(ipad)
+      await views_close(ipad)
       await view_is(ipad, summer)
       expect(hash()).toBe(before)
       expect((await shapes(origin, session)).get('shape:scene-house')).toEqual(moved)
@@ -267,31 +292,27 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     await ipad.goto(`${origin}/s/${session}/draw`)
     await board_menu(ipad, 'Fit drawing')
     await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
-    await ipad.mouse.move(...(await middle(ipad, 'house')))
-    await ipad.keyboard.down('Control')
-
-    try {
-      for (let i = 0; i < 8 && !(await switch_frame(ipad).isVisible()); i++) {
-        await ipad.mouse.wheel(0, -200)
-      }
-    } finally {
-      await ipad.keyboard.up('Control')
-    }
-
-    const button = radio(ipad, 'WINTER')
-    await expect(ipad.locator('.switch:not(.switch--measure, .switch--panel)')).toBeVisible()
-    await button.tap({ trial: true })
+    const pill = views_pill(ipad)
     const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
-    await pen_drag(ipad, await hit_center(button), { x: 24, y: 0 })
+
+    // The Pencil writes straight through the pill, and through its open list, which it puts away.
+    await pen_drag(ipad, await hit_center(pill), { x: 24, y: 0 })
     await expect(ink).toHaveCount(1)
     await expect.poll(async () => (await ink.boundingBox())?.width ?? 0).toBeGreaterThan(20)
+    await expect(pill).toHaveAttribute('aria-expanded', 'false')
+    await views_open(ipad)
+    await pen_drag(ipad, await hit_center(radio(ipad, 'WINTER')), { x: 0, y: 20 })
+    await expect(pill).toHaveAttribute('aria-expanded', 'false')
     await view_is(ipad, summer)
 
-    // The next finger down must hit the button on the first try, not re-enable it on lift.
-    await pen_drag(ipad, await hit_center(button), { x: 0, y: 20 })
-    const finger = await hit_center(button)
-    await ipad.touchscreen.tap(finger.x, finger.y)
-    await expect(button).toHaveAttribute('aria-checked', 'true')
+    // The next finger down must hit the buttons on the first try, not re-enable them on lift.
+    for (const button of [pill, radio(ipad, 'WINTER')]) {
+      const finger = await hit_center(button)
+      await ipad.touchscreen.tap(finger.x, finger.y)
+    }
+
+    await expect(radio(ipad, 'WINTER')).toHaveAttribute('aria-checked', 'true')
+    await views_close(ipad)
     expect(
       await ipad.evaluate(() => performance.getEntriesByName('pen-lift-interrupted').length),
     ).toBe(1)
@@ -309,8 +330,7 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
   }
 })
 
-// Scoped ink expands the drawing envelope. The inline switch follows its edge, so hit-test
-// the visible radio anew for each physical press without issuing any input to find it.
+// Hit-test a visible button for each physical press without issuing any input to find it.
 async function hit_center(button: Locator) {
   const point = await button.evaluate((element) => {
     const box = element.getBoundingClientRect()
@@ -318,7 +338,7 @@ async function hit_center(button: Locator) {
     const y = Math.round(box.top + box.height / 2)
     return { x, y, hit: element.contains(document.elementFromPoint(x, y)) }
   })
-  expect(point.hit, 'the radio receives input at its current center').toBe(true)
+  expect(point.hit, 'the button receives input at its center').toBe(true)
   return point
 }
 
