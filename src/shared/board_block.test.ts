@@ -14,12 +14,14 @@ import {
   block_place,
   block_read,
   block_shape,
+  block_stored_bytes_max,
   block_text,
-  block_text_bytes_max,
   block_title,
 } from './board_block'
+import { block_rows_max, block_rows_min } from './block_window'
+import { scene_record_bytes_max } from './constants'
 
-const block = { language: 'ts', label: 'src/shared/addressed.ts', first: 12 }
+const block = { language: 'ts', label: 'src/shared/addressed.ts', first: 12, rows: null }
 
 test('a shape carries a block in its meta, read whole and within bounds', () => {
   expect(block_read({ block })).toEqual(block)
@@ -42,6 +44,11 @@ test('a shape carries a block in its meta, read whole and within bounds', () => 
     { block: { ...block, first: 0 } },
     { block: { ...block, first: 1.5 } },
     { block: { ...block, first: '12' } },
+    { block: { ...block, rows: block_rows_min - 1 } },
+    { block: { ...block, rows: block_rows_max + 1 } },
+    { block: { ...block, rows: 24.5 } },
+    { block: { ...block, rows: '24' } },
+    { block: { ...block, rows: 0 } },
   ]) {
     expect(block_read(meta)).toBeNull()
   }
@@ -49,6 +56,14 @@ test('a shape carries a block in its meta, read whole and within bounds', () => 
   expect(block_read({ block: { ...block, label: 'x'.repeat(block_label_length_max) } })).not.toBe(
     null,
   )
+
+  // A window is a whole count of lines within its bounds, and none is all the lines.
+  const { rows: _, ...unwindowed } = block
+  expect(block_read({ block: unwindowed })).toEqual(block)
+
+  for (const rows of [block_rows_min, 24, block_rows_max]) {
+    expect(block_read({ block: { ...block, rows } })).toEqual({ ...block, rows })
+  }
 })
 
 test('a language is a known extension, and anything else is plain text', () => {
@@ -92,25 +107,61 @@ test('a range is refused with the rule it broke', () => {
   expect(problem(many(block_lines_max), null, null)).toBe('taken')
   expect(problem(many(block_lines_max + 1), null, null)).toContain(`${block_lines_max} lines`)
   expect(problem(many(block_lines_max + 1), 2, null)).toBe('taken')
-  expect(problem('x'.repeat(block_text_bytes_max), null, null)).toBe('taken')
-  expect(problem('x'.repeat(block_text_bytes_max + 1), null, null)).toContain('bytes')
-  expect(problem('é'.repeat(block_text_bytes_max / 2 + 1), null, null)).toContain('bytes')
+
+  // One line of words, and the paragraph and document that hold it.
+  const room = line_room()
+  expect(problem('x'.repeat(room), null, null)).toBe('taken')
+  expect(problem('x'.repeat(room + 1), null, null)).toContain('first line alone')
+  expect(problem('é'.repeat(room / 2 + 1), null, null)).toContain('bytes')
+  expect(problem('"'.repeat(room / 2 + 1), null, null)).toContain('bytes')
+
+  // A file too long for one record is refused with the lines that do fit, and they do.
+  const long = `${'const total = count + 1 // a line of code\n'.repeat(block_lines_max)}`
+  const told = problem(long, 101, null)
+  const fit = Number(/Lines 101-(\d+) fit/.exec(told)?.[1])
+  expect(fit).toBeGreaterThan(600)
+  expect(problem(long, 101, fit)).toBe('taken')
+  expect(problem(long, 101, fit + 1)).toContain(`Lines 101-${fit} fit`)
+})
+
+const place = { x: 0, y: 0, parent: 'page:page', index: 'a1' }
+
+// How many bytes of words one line may hold: all a block stores, less what holds the line.
+const line_room = () =>
+  block_stored_bytes_max - JSON.stringify(block_shape(['x'], block, place).props.richText).length
+
+test('every block that is taken fits one record, at the most lines and the most words', () => {
+  const taken = (text: string) => {
+    const read = block_text(text, null, null)
+    const windowed = { ...block, label: 'x'.repeat(block_label_length_max), rows: block_rows_max }
+    return read.ok ? JSON.stringify(block_shape(read.lines, windowed, place)).length : null
+  }
+  const short = taken('x\n'.repeat(block_lines_max))
+  const wide = taken('x'.repeat(line_room()))
+  expect(short).toBeGreaterThan(block_stored_bytes_max - 4096)
+  expect(short).toBeLessThan(scene_record_bytes_max - 1024)
+  expect(wide).toBeGreaterThan(block_stored_bytes_max)
+  expect(wide).toBeLessThan(scene_record_bytes_max - 1024)
 })
 
 test('a block is a plain text shape with one paragraph a line, and the board keeps it', () => {
   const lines = ['const a = 1', '', '  return a // done']
-  const place = { x: 40, y: 300, parent: 'page:page', index: 'a2' }
-  const shape = block_shape(lines, block, place)
+  const shape = block_shape(lines, block, { ...place, x: 40, y: 300, index: 'a2' })
   expect(shape).toMatchObject({
     type: 'text',
     x: 40,
     y: 300,
     parentId: 'page:page',
     index: 'a2',
-    meta: { block },
     props: { font: 'mono', autoSize: true, textAlign: 'start' },
   })
+
+  // A block with no window is kept as it always was, and one with a window says so.
+  expect(shape.meta).toEqual({ block: { language: 'ts', label: block.label, first: 12 } })
   expect(block_read(shape.meta)).toEqual(block)
+  const windowed = block_shape(lines, { ...block, rows: 24 }, place)
+  expect(windowed.meta.block).toEqual({ language: 'ts', label: block.label, first: 12, rows: 24 })
+  expect(windowed.props).toEqual(shape.props)
 
   const paragraphs = shape.props.richText.content as { type: string; content?: unknown[] }[]
   expect(paragraphs.map((p) => p.type)).toEqual(['paragraph', 'paragraph', 'paragraph'])
@@ -123,16 +174,24 @@ test('a block is a plain text shape with one paragraph a line, and the board kee
   expect(canvas_records_problem([kept])).toBeNull()
 })
 
-test('a block of the most lines and bytes fits one record', () => {
-  const line = 'x'.repeat(Math.floor(block_text_bytes_max / block_lines_max) - 1)
-  const lines = Array.from({ length: block_lines_max }, () => line)
-  const shape = block_shape(lines, block, { x: 0, y: 0, parent: 'page:page', index: 'a1' })
-  expect(JSON.stringify(shape).length).toBeLessThan(64 * 1024)
-})
-
 test('the head names the path and the lines', () => {
   expect(block_title(block, 29)).toBe('src/shared/addressed.ts · 12–40')
   expect(block_title(block, 1)).toBe('src/shared/addressed.ts · 12')
+})
+
+test('through a window the head counts the lines in view, of all there are', () => {
+  const whole = { ...block, label: 'src/shared/addressed.test.ts', first: 1, rows: 18 }
+  expect(block_title(whole, 35, 10)).toBe('src/shared/addressed.test.ts · 11–28 of 35')
+  expect(block_title(whole, 35)).toBe('src/shared/addressed.test.ts · 1–18 of 35')
+  expect(block_title(whole, 35, 17)).toBe('src/shared/addressed.test.ts · 18–35 of 35')
+
+  // A range that is not from the file's first line says the range it is of.
+  const ranged = { ...block, rows: 24 }
+  expect(block_title(ranged, 60, 3)).toBe('src/shared/addressed.ts · 15–38 of 12–71')
+
+  // Lines that fit their window are shown whole, and said as they always were.
+  expect(block_title(ranged, 24)).toBe('src/shared/addressed.ts · 12–35')
+  expect(block_title(whole, 18)).toBe('src/shared/addressed.test.ts · 1–18')
 })
 
 test('a new block goes under everything on the page, at its left edge and in front', () => {
@@ -194,6 +253,19 @@ test('a new block goes under everything on the page, at its left edge and in fro
     parent: 'page:first',
     index: 'a5V',
   })
+})
+
+test('a new block goes under the window of a long one, not under all its lines', () => {
+  const lines = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`)
+  const page = { id: 'page:page', typeName: 'page', index: 'a1' }
+  const under = (rows: number | null) => {
+    const shape = block_shape(lines, { ...block, rows }, { ...place, y: 100 })
+    return block_place([page, shape], 40).y - 100 - block_gap_px
+  }
+  const line_px = 18 * 1.35 * 0.75
+  expect(under(null)).toBeCloseTo(60 * line_px)
+  expect(under(24)).toBeCloseTo(24 * line_px)
+  expect(under(60)).toBeCloseTo(60 * line_px)
 })
 
 test('the card reaches past the text by its head, gutter and margins, and holds its path', () => {

@@ -73,7 +73,7 @@ const options_by_command = {
   'whiteboard-picture': { ...bound, file: string_option },
   'whiteboard-show': {
     ...bound, file: string_option, lines: string_option, language: string_option,
-    x: string_option, y: string_option,
+    x: string_option, y: string_option, rows: string_option,
   },
   'whiteboard-poll': { ...bound, protocol: string_option },
   'whiteboard-ack': {

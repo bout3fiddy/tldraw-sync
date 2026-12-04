@@ -76,6 +76,64 @@
   position: relative;
 }
 
+/* A long block is seen through a window. It reaches a little past the rows in view, into the
+   card's own margins, and there the lines that wait above or below fade into the card: the
+   fade is a mask, so it is the card's colour whatever that is, and there is no line. */
+.board-block__window {
+  --block-peek: 12px;
+  --block-fade: calc(var(--block-peek) + 0.45lh);
+  --block-fade-above: 0px;
+  --block-fade-below: 0px;
+  position: absolute;
+  top: calc(-1 * var(--block-peek));
+  right: calc(-1 * var(--block-pad));
+  bottom: calc(-1 * var(--block-peek));
+  left: calc(-1 * (var(--block-gutter) + var(--block-pad)));
+  overflow: hidden;
+  outline: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--block-fade-above),
+    #000 calc(100% - var(--block-fade-below)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--block-fade-above),
+    #000 calc(100% - var(--block-fade-below)),
+    transparent
+  );
+}
+
+.board-block__window[data-above='true'] {
+  --block-fade-above: var(--block-fade);
+}
+
+.board-block__window[data-below='true'] {
+  --block-fade-below: var(--block-fade);
+}
+
+/* With the focus of the keys, the card says so: the window itself is masked at its ends. */
+.board-block:has(.board-block__window:focus-visible) > .board-block__card {
+  box-shadow:
+    var(--lift),
+    0 0 0 2px var(--green);
+}
+
+.board-block__lines {
+  position: absolute;
+  top: var(--block-peek);
+  right: var(--block-pad);
+  left: calc(var(--block-gutter) + var(--block-pad));
+  will-change: transform;
+}
+
+.board-block__lines > .board-block__paint {
+  inset: 0 0 auto;
+}
+
 /* The canvas's own words stay where they are, to be measured, pressed and edited, and are
    seen through to the painted ones until they are being edited. */
 .board-block__stock[data-painted='true'] .tl-text-wrapper[data-isediting='false'] .tl-rich-text {

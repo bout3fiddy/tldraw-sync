@@ -1,6 +1,7 @@
 // A block: a range of a file shown on the board as real text. It is a stock text shape in the
 // monospace face, one paragraph a line, exactly the file's words. What it is a range of is kept
 // in the shape's meta under `block_key`: the language, the label and the first line's number.
+// A long block may also say how many lines it shows at a time (`src/shared/block_window.ts`).
 // So the record stays plain text, and the board checks, hashes, reads and pictures it as it
 // does any other. Colour, the card behind and the line numbers are drawn by a page from that
 // meta and are never stored (`src/client/board_block.tsx`).
@@ -10,14 +11,18 @@
 
 import { toRichText } from '@tldraw/tlschema'
 import { assert } from './assert'
+import { rows_valid, window_rows } from './block_window'
+import { scene_record_bytes_max } from './constants'
 import { segment_points } from './ink_points'
 
 export const block_key = 'block'
 
-// One block is at most this much text: what the tokenizer colours in one pass, and well
-// inside one record.
-export const block_lines_max = 400
-export const block_text_bytes_max = 16 * 1024
+// One block is one record, and the board takes no record over its bound. A line costs its
+// own bytes and those of the paragraph that holds it, so the bound is on the words as they
+// are stored, with room left for the rest of the shape. The count of lines is bounded too:
+// it is what a screen measures and colours in one pass.
+export const block_lines_max = 1000
+export const block_stored_bytes_max = scene_record_bytes_max - 4096
 export const block_label_length_max = 120
 export const block_first_max = 10_000_000
 
@@ -65,6 +70,9 @@ export type Block = {
   readonly language: string | null
   readonly label: string
   readonly first: number
+
+  // How many lines its window shows, or null when it shows them all.
+  readonly rows: number | null
 }
 
 // The block a shape carries, or null.
@@ -75,6 +83,7 @@ export function block_read(meta: unknown): Block | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
 
   const { language, label, first } = value
+  const rows = (value as { rows?: unknown }).rows ?? null
 
   if (language !== null && !block_languages.some((known) => known === language)) return null
 
@@ -84,9 +93,11 @@ export function block_read(meta: unknown): Block | null {
 
   if (first < 1 || first > block_first_max) return null
 
+  if (rows !== null && !rows_valid(rows)) return null
+
   assert(label.length <= block_label_length_max, 'a block that is read has a bounded label')
   assert(language === null || typeof language === 'string', 'a language is a known name')
-  return { language: language as string | null, label, first }
+  return { language: language as string | null, label, first, rows }
 }
 
 const label_valid = (label: string): boolean => {
@@ -157,21 +168,58 @@ function lines_bounded(lines: readonly string[], first: number): BlockText {
     return { ok: false, problem: 'Those lines are empty: there is nothing to show.' }
   }
 
-  if (new TextEncoder().encode(lines.join('\n')).length > block_text_bytes_max) {
-    const problem = `A block shows at most ${block_text_bytes_max} bytes: name a smaller range.`
+  const fitting = lines_fitting(lines)
+
+  if (fitting < lines.length) {
+    const fit = `Lines ${first}-${first + fitting - 1} fit: show the rest in another block.`
+    const told = fitting === 0 ? 'Its first line alone is too long.' : fit
+    const problem = `A block's words are stored in at most ${block_stored_bytes_max} bytes. ${told}`
     return { ok: false, problem }
   }
 
   return { ok: true, lines, first }
 }
 
-// What a block's head says: the path and the lines, or the line.
-export function block_title(block: Block, lines_count: number): string {
+// What a line costs in the record: a paragraph of one run of text, or an empty paragraph.
+const paragraph_bytes = JSON.stringify(toRichText('x').content[0]).length - 1
+const paragraph_empty_bytes = JSON.stringify(toRichText('').content[0]).length
+const document_bytes = JSON.stringify(toRichText('')).length - paragraph_empty_bytes
+
+// How many of `lines`, from the first, one block can store.
+function lines_fitting(lines: readonly string[]): number {
+  const encoder = new TextEncoder()
+  let bytes = document_bytes
+  let count = 0
+  assert(paragraph_bytes > paragraph_empty_bytes, 'a paragraph of words is more than its words')
+
+  for (const line of lines) {
+    const words = line === '' ? 0 : encoder.encode(JSON.stringify(line)).length - 2
+    bytes += (line === '' ? paragraph_empty_bytes : paragraph_bytes + words) + 1
+
+    if (bytes > block_stored_bytes_max) break
+
+    count += 1
+  }
+
+  assert(count <= lines.length, 'the lines that fit are some of the lines')
+  return count
+}
+
+// What a block's head says: the path and the lines, or the line. Seen through a window, the
+// lines in view and what they are lines of: `a.ts · 11–34 of 135`. `view_first` is the first
+// line in view, counted from 0.
+export function block_title(block: Block, lines_count: number, view_first = 0): string {
   assert(Number.isSafeInteger(lines_count) && lines_count >= 1, 'a block has a line')
+  const range = (from: number, to: number) => (from === to ? String(to) : `${from}–${to}`)
   const last = block.first + lines_count - 1
-  const range = last === block.first ? String(last) : `${block.first}–${last}`
-  assert(range.length > 0, 'a range is said')
-  return `${block.label} · ${range}`
+  const rows = window_rows(block.rows, lines_count)
+
+  if (rows === null) return `${block.label} · ${range(block.first, last)}`
+
+  assert(view_first >= 0 && view_first + rows <= lines_count, 'the lines in view are lines')
+  const from = block.first + view_first
+  const whole = block.first === 1 ? String(last) : range(block.first, last)
+  return `${block.label} · ${range(from, from + rows - 1)} of ${whole}`
 }
 
 export type BlockPlace = {
@@ -197,7 +245,7 @@ export function block_shape(lines: readonly string[], block: Block, place: Block
     rotation: 0,
     isLocked: false,
     opacity: 1,
-    meta: { [block_key]: { language: block.language, label: block.label, first: block.first } },
+    meta: { [block_key]: block_meta(block) },
     props: {
       color: 'black',
       size: 's',
@@ -209,6 +257,14 @@ export function block_shape(lines: readonly string[], block: Block, place: Block
       richText: toRichText(lines.join('\n')),
     },
   }
+}
+
+// What is kept of a block: a window only when it has one, so a block without is as it was.
+function block_meta(block: Block) {
+  const { language, label, first, rows } = block
+  assert(rows === null || rows_valid(rows), 'a window is written within its bounds')
+  assert(first >= 1, 'lines are counted from 1')
+  return rows === null ? { language, label, first } : { language, label, first, rows }
 }
 
 type Json = Record<string, unknown>
@@ -298,8 +354,9 @@ function shape_extent(shape: Json, origin: { x: number; y: number }): Extent {
   if (shape.type === 'text') {
     const paragraphs = (props.richText as { content?: unknown } | undefined)?.content
     const lines_count = Array.isArray(paragraphs) ? Math.max(1, paragraphs.length) : 1
+    const rows = window_rows(block_read(shape.meta)?.rows ?? null, lines_count)
     w *= scale
-    h = lines_count * (size_px[String(props.size)] ?? size_px.m!) * line_ratio * scale
+    h = (rows ?? lines_count) * (size_px[String(props.size)] ?? size_px.m!) * line_ratio * scale
   }
 
   const xs = [0, w, ...points.map((point) => point.x)]

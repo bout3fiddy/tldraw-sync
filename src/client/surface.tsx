@@ -1,5 +1,5 @@
 // Both screens show the same native scene; only visibility and camera are local.
-import { cloneElement, useMemo, type MouseEvent, type ReactNode } from 'react'
+import { cloneElement, useCallback, useMemo, type MouseEvent, type ReactNode } from 'react'
 import {
   defaultShapeUtils,
   DrawShapeUtil,
@@ -15,6 +15,7 @@ import {
   type TLStore,
 } from 'tldraw'
 import { SurfaceText } from './board_block'
+import { block_scroll_install } from './block_scroll'
 import { dot_gap_px, grid_tile } from './dot_grid'
 import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
@@ -42,6 +43,18 @@ export function Surface({
   children,
 }: SurfaceProps) {
   // Busy while views the board is not showing are still on their way in.
+  // A long block scrolls on both screens, so its listeners are the surface's own.
+  const mount = useCallback(
+    (editor: Editor) => {
+      const stop_scroll = block_scroll_install(editor)
+      const stop = onMount(editor)
+      return () => {
+        stop?.()
+        stop_scroll()
+      }
+    },
+    [onMount],
+  )
   const busy = useValue('board arriving', () => board_loading(store)?.whole.get() === false, [
     store,
   ])
@@ -57,7 +70,7 @@ export function Surface({
         assetUrls={asset_urls}
         components={surface_components}
         tools={tools}
-        onMount={onMount}
+        onMount={mount}
         getShapeVisibility={visibility}
       >
         {children}

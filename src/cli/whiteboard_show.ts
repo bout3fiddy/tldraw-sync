@@ -7,6 +7,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import {
+  block_rows_default,
+  block_rows_max,
+  block_rows_min,
+  rows_valid,
+  window_rows,
+} from '../shared/block_window'
+import {
   block_label_length_max,
   block_language,
   block_languages,
@@ -14,7 +21,6 @@ import {
   block_place,
   block_shape,
   block_text,
-  block_text_bytes_max,
   block_title,
   type Block,
 } from '../shared/board_block'
@@ -57,6 +63,21 @@ export function lines_range(flag: string): { from: number; to: number } | null {
   return from >= 1 && to >= from ? { from, to } : null
 }
 
+// How many lines the window of a block of `lines_count` shows, or null for all of them, or the
+// rule the flag broke. Unasked, a range longer than the default window is seen through it.
+export function show_rows(flag: string | undefined, lines_count: number): number | null | string {
+  const asked = flag === undefined ? block_rows_default : /^\d{1,3}$/.test(flag) ? Number(flag) : -1
+  assert(lines_count >= 1, 'a block has a line')
+
+  if (asked === 0) return null
+
+  if (!rows_valid(asked)) {
+    return `Give --rows as ${block_rows_min} to ${block_rows_max} lines in view, or 0 for all.`
+  }
+
+  return window_rows(asked, lines_count)
+}
+
 // What the block's head calls the file: its path from the folder the command runs in, or its
 // bare name when it lies outside, so no home folder is written on a shared board.
 export function show_label(file: string, cwd: string): string {
@@ -72,7 +93,7 @@ type Source = { lines: readonly string[]; block: Block }
 
 // The lines to show and what they are, or the rule that refuses them. Nothing is sent.
 export function show_source(options: Options, cwd: string): Source | string {
-  const { file, lines: lines_flag, language: language_flag } = options
+  const { file, lines: lines_flag, language: language_flag, rows } = options
   const range = lines_flag === undefined ? null : lines_range(lines_flag)
 
   if (!file) return 'Name the file with --file <path>.'
@@ -99,13 +120,14 @@ export function show_source(options: Options, cwd: string): Source | string {
 
   if (read.kind === 'unreadable') return 'Not shown: the file cannot be read.'
 
-  return source_decoded(read.bytes, range, { language, label: show_label(file, cwd) })
+  return source_decoded(read.bytes, range, { language, label: show_label(file, cwd) }, rows)
 }
 
 function source_decoded(
   bytes: Uint8Array,
   range: { from: number; to: number } | null,
   named: Pick<Block, 'language' | 'label'>,
+  rows_flag: string | undefined,
 ): Source | string {
   let text: string
 
@@ -119,9 +141,13 @@ function source_decoded(
 
   if (!taken.ok) return `Not shown: ${taken.problem.replace(/^./, (c) => c.toLowerCase())}`
 
+  const rows = show_rows(rows_flag, taken.lines.length)
+
+  if (typeof rows === 'string') return rows
+
   assert(taken.lines.length <= block_lines_max, 'a block holds a bounded count of lines')
-  assert(taken.lines.join('\n').length <= block_text_bytes_max, 'and a bounded text')
-  return { lines: taken.lines, block: { ...named, first: taken.first } }
+  assert(rows === null || rows < taken.lines.length, 'a window is smaller than its lines')
+  return { lines: taken.lines, block: { ...named, first: taken.first, rows } }
 }
 
 const coordinate = (flag: string | undefined): number | null => {
@@ -199,6 +225,7 @@ function shown(
     language: block.language,
     first: block.first,
     last: block.first + lines.length - 1,
+    rows: block.rows,
     x: sent.x,
     y: sent.y,
     request_id: sent.request_id,

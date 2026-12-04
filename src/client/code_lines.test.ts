@@ -3,7 +3,7 @@
 // block may name is one the tokenizer colours.
 
 import { expect, test } from 'bun:test'
-import { block_languages, block_text_bytes_max } from '../shared/board_block'
+import { block_languages, block_stored_bytes_max } from '../shared/board_block'
 import { code_length_max, code_tokens } from './chat_code'
 import { code_lines, rich_lines } from './code_lines'
 
@@ -69,7 +69,21 @@ test('every language a block may name is coloured, and the largest block is too'
     expect(code_tokens('x = 1', language).some((token) => token.kind === 'literal')).toBe(true)
   }
 
-  expect(block_text_bytes_max).toBeLessThanOrEqual(code_length_max)
+  // A block is longer than a chat message may be: it is coloured to its own bound, on every
+  // line, and the chat's bound is as it was.
+  const line = 'const total = count + 1 // sum'
+  const long = Array.from({ length: 1000 }, () => line).join('\n')
+  expect(long.length).toBeGreaterThan(code_length_max)
+  expect(long.length).toBeLessThan(block_stored_bytes_max)
+  expect(code_tokens(long, 'ts')).toEqual([{ kind: 'plain', text: long }])
+  const lines = code_lines(long, 'ts')
+  expect(lines.length).toBe(1000)
+  expect(lines.at(-1)).toEqual(code_lines(line, 'ts')[0]!)
+  expect(lines.at(-1)!.map((token) => token.kind)).toContain('comment')
+
+  // Past a block's own bound the words are still all there, as ink.
+  const past = `${long}\n${'x'.repeat(block_stored_bytes_max)}`
+  expect(code_lines(past, 'ts').flat().length).toBe(1001)
 })
 
 test('only paragraphs of plain words are painted', () => {

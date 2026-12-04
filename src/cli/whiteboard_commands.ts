@@ -68,7 +68,8 @@ export type BoardFlags = Partial<
     | 'lines'
     | 'language'
     | 'x'
-    | 'y',
+    | 'y'
+    | 'rows',
     string
   >
 > & { readonly stream?: boolean; readonly dry_run?: boolean }

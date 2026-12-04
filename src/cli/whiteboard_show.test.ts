@@ -10,7 +10,13 @@ import { block_label_length_max } from '../shared/board_block'
 import type { Options } from './commands'
 import { help_commands, help_top } from './help'
 import { directives } from './whiteboard_directives'
-import { lines_range, secret_named, show_label, show_source } from './whiteboard_show'
+import {
+  lines_range,
+  secret_named,
+  show_label,
+  show_rows,
+  show_source,
+} from './whiteboard_show'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'show-test-')))
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -72,13 +78,41 @@ test('a file range is taken with its language, label and first line', () => {
   const file = written('src/tool.ts', 'const a = 1\n\tconst b = 2 \nconst c = 3\n')
   expect(source(file, { lines: '2-3' })).toEqual({
     lines: ['  const b = 2', 'const c = 3'],
-    block: { language: 'ts', label: 'src/tool.ts', first: 2 },
+    block: { language: 'ts', label: 'src/tool.ts', first: 2, rows: null },
   })
   expect(source(file, { language: 'Python' })).toMatchObject({ block: { language: 'python' } })
   expect(source(written('notes.md', '# Notes\n'))).toMatchObject({
     lines: ['# Notes'],
     block: { language: null, label: 'notes.md', first: 1 },
   })
+})
+
+test('a long range is seen through a window of 24 lines unless --rows says otherwise', () => {
+  expect(show_rows(undefined, 24)).toBeNull()
+  expect(show_rows(undefined, 25)).toBe(24)
+  expect(show_rows(undefined, 1000)).toBe(24)
+  expect(show_rows('0', 1000)).toBeNull()
+  expect(show_rows('40', 1000)).toBe(40)
+  expect(show_rows('40', 40)).toBeNull()
+  expect(show_rows('40', 12)).toBeNull()
+  expect(show_rows('4', 5)).toBe(4)
+  expect(show_rows('60', 61)).toBe(60)
+
+  for (const flag of ['3', '61', '-4', '12.5', 'all', '', ' 24', '1000']) {
+    expect(show_rows(flag, 100)).toContain('--rows')
+  }
+
+  const long = written('long.ts', 'const a = 1\n'.repeat(60))
+  const rows = (flags: Partial<Options>) => {
+    const taken = source(long, flags)
+    return typeof taken === 'string' ? taken : [taken.lines.length, taken.block.rows]
+  }
+  expect(rows({})).toEqual([60, 24])
+  expect(rows({ rows: '10' })).toEqual([60, 10])
+  expect(rows({ rows: '0' })).toEqual([60, null])
+  expect(rows({ lines: '1-24' })).toEqual([24, null])
+  expect(rows({ lines: '10-40', rows: '30' })).toEqual([31, 30])
+  expect(rows({ rows: '2' })).toContain('--rows as 4 to 60')
 })
 
 test('what may not be shown is refused with its rule, before anything is read', () => {
@@ -93,8 +127,16 @@ test('what may not be shown is refused with its rule, before anything is read', 
   expect(source(written('.ssh/config', 'Host a\n'))).toContain('named as a secret')
   expect(source(written('nul.txt', new Uint8Array([97, 0, 98, 10])))).toContain('NUL')
   expect(source(written('latin.txt', new Uint8Array([0xe9, 0x0a])))).toContain('not UTF-8')
-  expect(source(written('long.txt', 'x\n'.repeat(401)))).toContain('400 lines')
-  expect(source(written('wide.txt', 'x'.repeat(16 * 1024 + 1)))).toContain('bytes')
+  expect(source(written('long.txt', 'x\n'.repeat(1001)))).toContain('1000 lines')
+  expect(source(written('wide.txt', 'x'.repeat(64 * 1024)))).toContain('bytes')
+
+  // A file too long for one record is refused with the lines that fit, to show it in parts.
+  const big = written('big.ts', 'const total = count + 1 // a line of code\n'.repeat(900))
+  const told = String(source(big))
+  expect(told).toMatch(/^Not shown: a block's words are stored in at most \d+ bytes\./)
+  const fit = /Lines 1-(\d+) fit/.exec(told)![1]!
+  expect(source(big, { lines: `1-${fit}` })).toMatchObject({ block: { first: 1, rows: 24 } })
+  expect(source(big, { lines: `${Number(fit) + 1}-900` })).toMatchObject({ block: { rows: 24 } })
 
   // A harmless name that leads to a secret is that secret.
   const link = path.join(root, 'settings.txt')
@@ -107,6 +149,9 @@ test('agents are told the command: in the help, with an example, and in the dire
   expect(help).toContain('--file src/shared/addressed.ts')
   expect(help).toContain('--lines 12-40')
   expect(help).toContain('block_shown')
+  expect(help).toContain('--rows 40')
+  expect(help).toContain('window of that many')
+  expect(help).toContain('--rows 0 shows them all')
   expect(help).toContain('.env*')
   expect(help_top).toContain('whiteboard-show')
 

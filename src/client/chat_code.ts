@@ -151,13 +151,19 @@ const aliases: ReadonlyMap<string, string> = new Map(
 
 for (const target of aliases.values()) assert(grammars.has(target), 'every alias has a grammar')
 
-export function code_tokens(code: string, language: string | null): CodeToken[] {
+// `length_max` is the chat's unless a caller with longer text of its own bound names it: the
+// pass is linear whatever the length.
+export function code_tokens(
+  code: string,
+  language: string | null,
+  length_max = code_length_max,
+): CodeToken[] {
   const name = language === null ? undefined : aliases.get(language.toLowerCase())
   const grammar = name === undefined ? undefined : grammars.get(name)
 
   if (code === '') return []
 
-  if (grammar === undefined || code.length > code_length_max) return [{ kind: 'plain', text: code }]
+  if (grammar === undefined || code.length > length_max) return [{ kind: 'plain', text: code }]
 
   const tokens: CodeToken[] = []
   let index = 0
