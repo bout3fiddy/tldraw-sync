@@ -48,7 +48,7 @@ const scope_words = 'Changes this drawing on this screen only.'
 
 type Size = { w: number; h: number }
 type Spot = { left: number; top: number }
-type Place = { kind: 'hidden' } | ({ kind: 'folded' } & Spot) | ({ kind: 'inline' } & Spot)
+type Place = { kind: 'hidden' } | { kind: 'folded' } | ({ kind: 'inline' } & Spot)
 
 // The handle of a folded switch: its height, the most room it takes, and where it rests when
 // the drawing leaves no room above or under itself: under the board's title.
@@ -144,7 +144,9 @@ function SwitchInline({ editor, choice, paged, unfold }: InlineProps) {
           <SwitchRows choice={choice} idle />
         </div>
       )}
-      {place.kind === 'folded' && <SwitchHandle choice={choice} place={place} unfold={unfold} />}
+      {place.kind === 'folded' && seen !== null && (
+        <SwitchHandle editor={editor} choice={choice} seen={seen} unfold={unfold} />
+      )}
       {place.kind === 'inline' && (
         <SwitchFrame
           editor={editor}
@@ -170,12 +172,7 @@ function envelope_seen(editor: Editor, envelope: SceneEnvelope | null) {
   })
   const away = far.x < 0 || far.y < 0 || near.x > screen.w || near.y > screen.h
   assert(far.x >= near.x && far.y >= near.y, 'a drawing has no negative extent on screen')
-
-  // Everything on the page, drawn by anyone: a handle rests clear of all of it.
-  const page = editor.getCurrentPageBounds() ?? envelope
-  const top = Math.min(near.y, editor.pageToViewport({ x: page.x, y: page.y }).y)
-  const foot = Math.max(far.y, editor.pageToViewport({ x: page.x, y: page.y + page.h }).y)
-  return away ? null : { screen, near, far, left: Math.max(near.x, left_clear_px), top, foot }
+  return away ? null : { screen, near, far, left: Math.max(near.x, left_clear_px) }
 }
 
 // How wide the switch may be where it rests: from its left edge to the canvas's right edge.
@@ -199,39 +196,68 @@ function switch_place(seen: ReturnType<typeof envelope_seen>, size: Size | null)
   assert(size.w >= 0 && size.h >= 0, 'a measured switch has a size')
 
   // A cropped envelope can span distant parts of a board. Its edge is not a local anchor.
-  if (wide || far.x - near.x > screen.w || far.y - near.y > screen.h) return handle_place(seen)
+  if (wide || far.x - near.x > screen.w || far.y - near.y > screen.h) return { kind: 'folded' }
 
   if (above >= top_clear_px) return { kind: 'inline', left, top: above }
 
   if (below + size.h <= screen.h - bottom_clear_px) return { kind: 'inline', left, top: below }
 
-  return handle_place(seen)
+  return { kind: 'folded' }
 }
 
-// Where a folded switch's handle rests: over the drawing's top edge or under its bottom edge
-// when that is clear of the board's instruments and on screen, and else under the title. It
-// is never laid on the drawing it belongs to.
-function handle_place(seen: NonNullable<ReturnType<typeof envelope_seen>>): Place {
+type Seen = NonNullable<ReturnType<typeof envelope_seen>>
+
+// Where a folded switch's handle rests: above everything on the page, drawn by anyone, or
+// under it, when that is clear of the board's instruments and on screen, and else under the
+// title.
+function handle_spot(seen: Seen, top: number, foot: number): Spot {
   const { screen } = seen
   const left = Math.min(seen.left, screen.w - edge_px - handle_w_px)
-  const above = seen.top - gap_px - handle_h_px
-  const below = seen.foot + gap_px
+  const above = Math.min(seen.near.y, top) - gap_px - handle_h_px
+  const below = Math.max(seen.far.y, foot) + gap_px
   assert(handle_h_px > 0 && handle_w_px > 0, 'a handle has a size')
-  assert(seen.foot >= seen.top, 'a page has no negative height on screen')
+  assert(foot >= top, 'a page has no negative height on screen')
 
-  if (left < left_clear_px) return { kind: 'folded', ...handle_rest }
+  if (left < left_clear_px) return handle_rest
 
-  if (above >= top_clear_px) return { kind: 'folded', left, top: above }
+  if (above >= top_clear_px) return { left, top: above }
 
-  const fits = below + handle_h_px <= screen.h - bottom_clear_px
-  return fits ? { kind: 'folded', left, top: below } : { kind: 'folded', ...handle_rest }
+  return below + handle_h_px <= screen.h - bottom_clear_px ? { left, top: below } : handle_rest
 }
 
-type HandleProps = { choice: SwitchChoice; place: Spot; unfold: () => void }
+// The top and the foot of everything on the page, on the screen. Measuring them visits every
+// shape, so it is done for a folded switch alone and never for a stroke under way: those stand
+// as they were until the pen lifts.
+function use_page_reach(editor: Editor): { top: number; foot: number } {
+  const last = useRef<{ y: number; h: number }>({ y: 0, h: 0 })
+  const reach = useValue(
+    'page reach',
+    () => {
+      if (editor.isIn('draw.drawing')) return last.current
+
+      const { y, h } = editor.getCurrentPageBounds() ?? { y: 0, h: 0 }
+      last.current = { y, h }
+      return last.current
+    },
+    [editor],
+  )
+  return useValue(
+    'page reach seen',
+    () => ({
+      top: editor.pageToViewport({ x: 0, y: reach.y }).y,
+      foot: editor.pageToViewport({ x: 0, y: reach.y + reach.h }).y,
+    }),
+    [editor, reach],
+  )
+}
+
+type HandleProps = { editor: Editor; choice: SwitchChoice; seen: Seen; unfold: () => void }
 
 // The folded switch: one control that names the view on show and opens the whole switch. The
 // Pencil writes through it, as through the switch.
-function SwitchHandle({ choice, place, unfold }: HandleProps) {
+function SwitchHandle({ editor, choice, seen, unfold }: HandleProps) {
+  const { top, foot } = use_page_reach(editor)
+  const place = handle_spot(seen, top, foot)
   const frame = useRef<HTMLDivElement>(null)
   const [first] = choice.controls
   assert(first !== undefined, 'a switch has a control')
