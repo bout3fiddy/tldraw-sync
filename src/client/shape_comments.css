@@ -74,6 +74,7 @@
 .comments__box {
   box-sizing: border-box;
   border-radius: var(--card);
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
   color: var(--ink);

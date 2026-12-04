@@ -23,7 +23,8 @@
    a lifted label with the agent's creature, its name and what it is doing. */
 .agent-marks__frame {
   box-sizing: border-box;
-  border-radius: 20px;
+  border-radius: calc(20px * var(--turn));
+  corner-shape: var(--corner);
   background: color-mix(in srgb, var(--agent) 9%, transparent);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--agent) 28%, transparent);
 }
@@ -154,7 +155,8 @@
 .agent-marks__box {
   box-sizing: border-box;
   padding: 14px 14px 16px 18px;
-  border-radius: 22px;
+  border-radius: calc(22px * var(--turn));
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
   color: var(--ink);

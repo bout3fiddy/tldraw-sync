@@ -8,7 +8,8 @@
   height: 32px;
   object-fit: contain;
   background: white;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--turn));
+  corner-shape: var(--corner);
   box-shadow: var(--lift-low);
 }
 
@@ -25,7 +26,8 @@
   z-index: 2;
   box-sizing: border-box;
   padding: 4px;
-  border-radius: 18px;
+  border-radius: calc(18px * var(--turn));
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
   color: var(--ink);
@@ -45,6 +47,7 @@
   width: min(274px, 100%);
   padding: 6px;
   border-radius: var(--card);
+  corner-shape: var(--corner);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -58,7 +61,8 @@
   margin: 10px 10px 4px;
   object-fit: contain;
   background: white;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--turn));
+  corner-shape: var(--corner);
   box-shadow: var(--lift-low);
 }
 
@@ -71,7 +75,8 @@
 
 .attachment__inspect > button:not(:disabled) {
   padding: 0 10px;
-  border-radius: 20px;
+  border-radius: calc(20px * var(--turn));
+  corner-shape: var(--corner);
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
@@ -90,7 +95,8 @@
   min-height: 44px;
   padding: 0 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--turn));
+  corner-shape: var(--corner);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -105,13 +111,15 @@
   gap: 2px;
   padding: 6px;
   border-radius: var(--card);
+  corner-shape: var(--corner);
 }
 
 .attachment__menu button {
   width: 100%;
   min-height: 60px;
   padding: 0 10px;
-  border-radius: 20px;
+  border-radius: calc(20px * var(--turn));
+  corner-shape: var(--corner);
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
@@ -247,6 +255,7 @@
   outline: 2px solid var(--green);
   outline-offset: 2px;
   border-radius: var(--card);
+  corner-shape: var(--corner);
 }
 
 .attachment__menu button:enabled:is(:hover, :focus-visible) {

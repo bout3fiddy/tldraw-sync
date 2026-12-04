@@ -27,7 +27,8 @@
   bottom: calc(-1 * var(--block-foot));
   left: calc(-1 * (var(--block-gutter) + var(--block-pad)));
   min-width: var(--block-min);
-  border-radius: 18px;
+  border-radius: calc(18px * var(--turn));
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
 }

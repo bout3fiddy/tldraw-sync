@@ -90,6 +90,15 @@ test('ink is painted and repainted, commented on, and a crop of it reaches the a
     await send_button(ipad).click()
     await expect(field(ipad)).toHaveValue('')
 
+    // An engine that draws squircles gives them a longer radius; one that does not, as the
+    // iPad's, must be left the round corners, never a long radius drawn as an arc.
+    const squircle = await ipad.evaluate(() => CSS.supports('corner-shape', 'squircle'))
+    const turned = (selector: string) =>
+      ipad.locator(selector).last().evaluate((shape) => getComputedStyle(shape).borderTopLeftRadius)
+    expect(squircle).toBe(browserName === 'chromium')
+    expect(await turned('.chat__composer')).toBe(squircle ? '46.8px' : '26px')
+    expect(await turned('.chat__slip')).toBe(squircle ? '36px' : '20px')
+
     const [event] = bound('poll').events.filter((queued: { crop?: unknown }) => queued.crop)
     expect(event).toMatchObject({ crop: { width: 130, height: 120 } })
     const out = path.join(root, 'stroke.png')

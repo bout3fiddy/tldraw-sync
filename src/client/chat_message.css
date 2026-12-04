@@ -136,6 +136,7 @@
   position: relative;
   min-width: 0;
   border-radius: var(--radius);
+  corner-shape: var(--corner);
   background: var(--blotter);
 }
 
@@ -172,6 +173,7 @@
   bottom: 0;
   width: 36px;
   border-radius: 0 var(--radius) var(--radius) 0;
+  corner-shape: var(--corner);
   background: linear-gradient(to right, rgb(255 255 255 / 0), var(--sheet));
   pointer-events: none;
 }
@@ -262,7 +264,8 @@
   margin: 0;
   padding: 10px 12px;
   border: 0;
-  border-radius: 18px;
+  border-radius: calc(18px * var(--turn));
+  corner-shape: var(--corner);
   background: var(--blotter);
   color: inherit;
   font: inherit;

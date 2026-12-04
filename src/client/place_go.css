@@ -14,13 +14,15 @@
 }
 
 .place-wash[data-kind='whole'] {
-  border-radius: 34px;
+  border-radius: calc(34px * var(--turn));
+  corner-shape: var(--corner);
   box-shadow: 0 0 22px 10px var(--moss);
 }
 
 .place-wash[data-kind='line'] {
   z-index: 330;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--turn));
+  corner-shape: var(--corner);
   mix-blend-mode: multiply;
 }
 
