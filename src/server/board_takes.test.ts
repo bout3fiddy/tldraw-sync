@@ -74,6 +74,23 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
   })
 })
 
+test('words for the sound so far never settle a phrase that ends while they are being made', () => {
+  const { open } = board()
+  const takes = open()
+  takes.hear_next()
+  expect(takes.piece(piece(1, 0))).toBe('kept')
+  expect(takes.hear_next()).toMatchObject({ pieces: 1, whole: false })
+
+  // It ends with no more sound than the listener was given.
+  expect(takes.piece(piece(1, 1, { closed: true, audio: '' }))).toBe('kept')
+  expect(takes.heard(id(1), 1, 1, 'so quick')).toBe('kept')
+  expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so quick' })
+  expect(takes.hear_next()).toMatchObject({ pieces: 1, whole: true })
+  expect(takes.heard(id(1), 1, 1, 'so well')).toBe('kept')
+  expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'heard', text: 'so well' })
+  expect(takes.hear_next()).toBeNull()
+})
+
 test('a take is on disk before it is acknowledged, and a failed write changes nothing', () => {
   const { disk, open } = board()
   const takes = open()

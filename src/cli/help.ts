@@ -421,11 +421,13 @@ line and flush. It stops with the listener, and is started again if it dies. For
 
 With --transcriber the listener also hears talk while sketching: as a person talks and draws,
 the board hands this listener each phrase's sound as it grows, about once a second, in a file
-named phrase-<n> with the recorder's extension, and then the whole phrase (at most
-${phrase_seconds_max} seconds; a take runs up to ${take_minutes} minutes). <program> is run on each
-as on a recording, and its words go to the person's canvas while they speak. A transcriber
-that stays makes this quick. A request that is such a take has take in its line, and takes
-when the person sent several: see whiteboard-take --help.
+named phrase-<n>-so-far with the recorder's extension, and then the whole phrase, as phrase-<n>
+(at most ${phrase_seconds_max} seconds; a take runs up to ${take_minutes} minutes). <program> is run
+on each as on a recording, and its words go to the person's canvas while they speak. A
+transcriber that stays makes this quick. Use a small model for the phrase so far and a better
+one for the whole: the person sees words at once, and you get the better ones. A request that is
+such a take has take in its line, and takes when the person sent several: see whiteboard-take
+--help.
 
 Answering quickly. The person waits at a screen, so aim for first words within two seconds.
 If you are a large model whose turns take longer, do not read this stream yourself. Give it

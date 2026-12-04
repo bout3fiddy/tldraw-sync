@@ -32,7 +32,14 @@ const extensions: Record<string, string> = {
   'audio/ogg': 'ogg',
 }
 
-type Heard = { take: string; phrase: number; pieces: number; type: string; bytes: Buffer }
+type Heard = {
+  take: string
+  phrase: number
+  pieces: number
+  whole: boolean
+  type: string
+  bytes: Buffer
+}
 
 const rested = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -63,6 +70,7 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
   const take = reply.headers.get('x-take') ?? ''
   const phrase = Number(reply.headers.get('x-take-phrase'))
   const pieces = Number(reply.headers.get('x-take-pieces'))
+  const whole = reply.headers.get('x-take-whole') === '1'
   const known = voice_types.some((voice) => voice === type) && take_id_pattern.test(take)
 
   if (!reply.ok || !known || !Number.isInteger(phrase) || !Number.isInteger(pieces)) {
@@ -74,14 +82,17 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
 
   if (bytes.length === 0 || bytes.length > phrase_bytes_max) return retry_ms
 
-  return { take, phrase, pieces, type, bytes } satisfies Heard
+  return { take, phrase, pieces, whole, type, bytes } satisfies Heard
 }
 
-// Runs the transcriber on one phrase's sound, in a private file named for the phrase.
+// Runs the transcriber on one phrase's sound, in a private file named for the phrase. The name
+// says whether it is the whole of it, so a transcriber may be quick while the person speaks
+// and take its time over the words that are kept.
 async function heard_words(sound: Heard, hearer: Hearer): Promise<string> {
   assert(sound.bytes.length > 0, 'there is sound to hear')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-take-'))
-  const file = path.join(directory, `phrase-${sound.phrase}.${extensions[sound.type] ?? 'audio'}`)
+  const name = `phrase-${sound.phrase}${sound.whole ? '' : '-so-far'}`
+  const file = path.join(directory, `${name}.${extensions[sound.type] ?? 'audio'}`)
 
   try {
     fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })

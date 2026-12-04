@@ -39,6 +39,9 @@ const transcriber = `#!/bin/sh
 name=$(basename "$1")
 n=\${name#phrase-}
 n=\${n%%.*}
+case "$n" in
+  *-so-far) n="\${n%-so-far} so far" ;;
+esac
 if command -v ffmpeg >/dev/null 2>&1; then
   if ffmpeg -v error -i "$1" -f null - >/dev/null 2>&1; then heard=heard; else heard=undecodable; fi
 else
@@ -114,7 +117,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await stroke(ipad, { x: 300, y: 260 }, { x: 40, y: 20 })
       const [first] = (await shape_ids(ipad)).filter((id) => !before.includes(id))
       await expect(rows.first()).toHaveAttribute('data-now', 'true')
-      await expect(rows.first()).toContainText(/phrase 1 heard in \d+ bytes/)
+      await expect(rows.first()).toContainText(/phrase 1 so far heard in \d+ bytes/)
       const lag_ms = Date.now() - spoken_ms
       console.log(`first words ${lag_ms} ms after the first sound`)
       expect(lag_ms).toBeLessThan(6000)
@@ -131,7 +134,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await say(ipad, true)
       await stroke(ipad, { x: 480, y: 420 }, { x: 40, y: 30 })
       await expect(rows).toHaveCount(2)
-      await expect(rows.nth(1)).toContainText(/phrase 2 heard/)
+      await expect(rows.nth(1)).toContainText('phrase 2 so far heard')
       await expect(rows.nth(1)).toHaveAttribute('data-now', 'true')
       await expect(rows.nth(0)).toHaveText(/^1phrase 1 heard in \d+ bytes$/)
 

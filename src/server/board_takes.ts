@@ -239,9 +239,11 @@ export class BoardTakes {
   private takes: readonly TakeKept[] | null = null
 
   // Not durable: the listener's words so far for phrases still waiting, how much of each it
-  // has heard, when it last asked, and who is waiting to be told of a change.
+  // has heard, which it was given as whole, when it last asked, and who is waiting to be told
+  // of a change.
   private readonly interim = new Map<string, string>()
   private readonly heard_pieces = new Map<string, number>()
+  private readonly given_whole = new Set<string>()
   private hearer_seen_ms = Number.NEGATIVE_INFINITY
   private readonly watchers = new Set<() => void>()
   private rev: number
@@ -275,8 +277,8 @@ export class BoardTakes {
       ),
     )
 
-    for (const map of [this.interim, this.heard_pieces]) {
-      for (const name of [...map.keys()]) if (!waiting.has(name)) map.delete(name)
+    for (const kept of [this.interim, this.heard_pieces, this.given_whole]) {
+      for (const name of [...kept.keys()]) if (!waiting.has(name)) kept.delete(name)
     }
 
     this.changed()
@@ -413,6 +415,9 @@ export class BoardTakes {
         const sound = phrase.audio.map((piece) => Buffer.from(piece, 'base64'))
         const bytes = new Uint8Array(Buffer.concat(sound))
         const pieces = phrase.audio.length
+
+        if (whole) this.given_whole.add(key(take.id, phrase.n))
+
         return { take: take.id, phrase: phrase.n, pieces, whole, type: phrase.type, bytes }
       }
     }
@@ -421,7 +426,9 @@ export class BoardTakes {
   }
 
   // What the listener made of the sound it was given. The whole of a phrase settles it: its
-  // words are kept and its sound let go. Less than the whole is the words so far.
+  // words are kept and its sound let go. Less than the whole is the words so far, and so is
+  // all of the sound when it was given before the phrase had ended: a listener may hear that
+  // quickly and the whole well.
   heard(id: string, n: number, pieces: number, raw: string): 'kept' | 'gone' | 'invalid' {
     assert(typeof raw === 'string', 'what was heard is text')
 
@@ -440,7 +447,8 @@ export class BoardTakes {
     const words = phrase_words(raw)
     assert(phrase.state === 'open' || phrase.state === 'closed', 'a waiting phrase is heard')
 
-    if (phrase.state === 'closed' && pieces === phrase.audio.length) {
+    if (this.given_whole.has(key(id, n)) && pieces === phrase.audio.length) {
+      assert(phrase.state === 'closed', 'only a phrase that has ended is given as whole')
       const settled: Kept = {
         ...phrase,
         audio: [],
