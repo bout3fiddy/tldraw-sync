@@ -8,6 +8,9 @@
 // Run: bun run build && npx playwright test tests/chat.e2e.ts
 
 import { expect, test, type Page, type Request } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createInterface } from 'node:readline'
 import { compact_chat, resize_chat } from './chat_geometry'
 import { at_rest } from './one_canvas'
 import {
@@ -107,6 +110,101 @@ test('a board with unread answers is marked in the list of boards on another boa
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(boards.getByRole('link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
+  })
+})
+
+// A listener as an agent leaves one running, for as long as the test wants it there.
+async function agent_there(root: string, file: string) {
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl']
+  const child = spawn(process.env.BUN ?? 'bun', args, {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const [line] = await once(createInterface({ input: child.stdout }), 'line')
+  const leave = async () => {
+    child.kill('SIGTERM')
+    await once(child, 'close')
+  }
+  return { event: JSON.parse(line).id as string, leave }
+}
+
+test('a ring turns in the list of boards where an agent is at work, and while it is there', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad, bound, session, origin }) => {
+    const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    const rings = boards.locator('.rail__ring')
+    const at_work = boards.getByRole('link', { name: /, agent working/ })
+    const open = () => ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+
+    // Within what it lies in, so that neither the turn nor the list sliding in is measured.
+    const place = (mark: string) =>
+      boards.locator(mark).evaluate((element: HTMLElement) => {
+        const { offsetLeft: left, offsetTop: top, offsetWidth: width } = element
+        return { left, top, width }
+      })
+    await chat_send(ipad, 'Build it')
+    let agent = await agent_there(root, file)
+
+    try {
+      ack(bound, agent.event, 'received')
+      await ipad.goto(`${origin}/s/${session}/draw`)
+      await open()
+      await expect(at_work).toHaveCount(0)
+      ack(bound, agent.event, 'working', '--message', 'Building')
+
+      // On the board itself, and from another one.
+      await expect(at_work).toHaveCount(1)
+      await expect(rings).toHaveCount(1)
+      await ipad.screenshot({ path: test.info().outputPath('rail-ring-here.png') })
+      await boards.getByRole('button', { name: 'New board' }).click()
+      await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
+      await open()
+      await expect(at_work).toHaveCount(1)
+      const turns = () => rings.evaluate((ring) => ring.getAnimations().length)
+      expect(await turns()).toBe(1)
+      await ipad.emulateMedia({ reducedMotion: 'reduce' })
+      expect(await turns()).toBe(0)
+      await ipad.emulateMedia({ reducedMotion: 'no-preference' })
+
+      // With answers waiting the ring goes round their count, in the same place.
+      const alone = await place('.rail__mark')
+      const key = '00000000-0000-7000-8000-000000000004'
+      expect(bound('say', '--idempotency-key', key, '--message', 'Halfway').status).toBe('success')
+      const both = boards.getByRole('link', { name: /, agent working, 1 new answer/ })
+      await expect(both).toHaveCount(1)
+      expect(await place('.rail__mark')).toEqual(alone)
+      const count = await place('.rail__unread')
+      expect(Math.abs(2 * count.left + count.width - alone.width)).toBeLessThanOrEqual(1)
+      expect(count.width).toBeLessThan(alone.width - 6)
+      await ipad.screenshot({ path: test.info().outputPath('rail-ring.png') })
+
+      // Folded away in a project, its heading has both.
+      await boards.getByRole('button', { name: 'New project' }).click()
+      await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
+      await ipad.keyboard.press('Enter')
+      await boards.locator(`[data-board="${session}"]`).getByRole('button').click()
+      await boards.getByRole('menuitem', { name: 'Move', exact: true }).click()
+      await boards.getByRole('menuitem', { name: 'Garden', exact: true }).click()
+      const heading = boards.getByRole('button', { name: /^Garden.*, agent working, 1 new answer/ })
+      await expect(heading).toBeVisible()
+      await expect(at_work).toHaveCount(0)
+      await ipad.screenshot({ path: test.info().outputPath('rail-ring-project.png') })
+      await heading.click()
+      await expect(at_work).toHaveCount(1)
+      await expect(rings).toHaveCount(1)
+
+      // An agent that went away is not at work; one that comes back to it is, until it ends.
+      await agent.leave()
+      await expect(rings).toHaveCount(0)
+      agent = await agent_there(root, file)
+      await expect(at_work).toHaveCount(1)
+      ack(bound, agent.event, 'updated', '--message', 'Built')
+      await expect(rings).toHaveCount(0)
+      await expect(boards.getByRole('link', { name: /, 2 new answers/ })).toHaveCount(1)
+    } finally {
+      await agent.leave()
+    }
   })
 })
 

@@ -17,6 +17,7 @@ import {
   type SessionsState,
 } from './board_sessions'
 import { icon_actions, icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
+import { mark_words, RailMark } from './rail_mark'
 
 type SectionProps = {
   project: BoardProject
@@ -24,6 +25,9 @@ type SectionProps = {
 
   // Answers not yet read on this device, on all the project's boards together.
   unread: number
+
+  // Whether an agent is at work on any of them.
+  working: boolean
   sessions: SessionsState
   creating: boolean
   onToggle(): void
@@ -33,7 +37,7 @@ type SectionProps = {
 }
 
 export function ProjectSection(props: SectionProps) {
-  const { project, open, unread, sessions, creating } = props
+  const { project, open, unread, working, sessions, creating } = props
   const { onToggle, onCreate, onProblem, children } = props
   const [editing, editing_set] = useState(false)
   const count = project.boards.length
@@ -64,16 +68,8 @@ export function ProjectSection(props: SectionProps) {
             <span className="rail__project-caret">{icon_fold}</span>
             <span className="rail__project-name">{project.name}</span>
             {!open && <span className="rail__project-count">{count}</span>}
-            {!open && unread > 0 && (
-              <>
-                <span className="rail__unread" data-testid="rail-unread" aria-hidden="true">
-                  {unread > 9 ? '9+' : unread}
-                </span>
-                <span className="visually-hidden">
-                  , {unread} new {unread === 1 ? 'answer' : 'answers'}
-                </span>
-              </>
-            )}
+            {!open && <RailMark unread={unread} working={working} />}
+            {!open && <span className="visually-hidden">{mark_words({ unread, working })}</span>}
           </button>
         )}
         <button

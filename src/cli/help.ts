@@ -533,6 +533,9 @@ answer of 1 to ${text_code_points_max} characters. The board's chat shows that a
 While working, --at "shape:a shape:b" marks up to 16 shapes on the canvas as the ones in hand.
 Ack working again with a new --message or --at as the work moves on. The mark goes when the
 request ends.
+End a request when its work is done, not when you have replied: for as long as one is working and
+you are listening, the person's list of boards shows that an agent is at work on this board. For
+words in the meantime use a working --message, or whiteboard-say.
 ${pinned_help}
 ${request_workflow}`,
   'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file> [--out <file>] --json

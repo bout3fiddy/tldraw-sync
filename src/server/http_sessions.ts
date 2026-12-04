@@ -5,6 +5,7 @@
 import { origin_own } from './http_origin'
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
+import { initial_member } from '../shared/board_member'
 import { board_news, type BoardNews } from '../shared/board_news'
 import { project_id_pattern } from '../shared/board_project'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
@@ -29,6 +30,7 @@ export function sessions_list_response(registry: BoardRegistry): Response {
     projects: registry.projects(),
     arranged: registry.loose_order(),
     news: boards_news(registry),
+    working: boards_working(registry),
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })
@@ -54,6 +56,22 @@ function boards_news(registry: BoardRegistry): Record<string, BoardNews> {
 
   assert(Object.keys(news).length <= registry.open_count(), 'only open boards have news')
   return news
+}
+
+// The boards where an agent is at work: one that is there, with a request in hand. An agent that
+// went away in the middle of a request is not at work, whatever it said last.
+function boards_working(registry: BoardRegistry): string[] {
+  const working = registry.list().flatMap(({ id }) => {
+    const events = registry.board_open(id)?.events.chat().events ?? []
+    const at_work = events.some(
+      ({ state, claim }) =>
+        state === 'working' && registry.listening(id, claim?.id ?? initial_member.id),
+    )
+    return at_work ? [id] : []
+  })
+  assert(working.length <= registry.open_count(), 'an agent works on an open board')
+  assert(new Set(working).size === working.length, 'a board is named once')
+  return working
 }
 
 // `{"name": "..."}` names the new board; `{}` or `{"name": null}` leaves it for a title.

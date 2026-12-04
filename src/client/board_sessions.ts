@@ -42,6 +42,9 @@ export type SessionsState = {
   // Each board's latest answers, for the mark on a board that holds something unread.
   readonly news: Readonly<Record<string, BoardNews>>
 
+  // The boards where an agent is at work now.
+  readonly working: readonly string[]
+
   // The board did not answer the last request for the list.
   readonly failed: boolean
   merge(session: BoardSession, created?: boolean): void
@@ -59,6 +62,7 @@ type Listed = {
   projects: readonly BoardProject[]
   arranged: readonly string[]
   news: Readonly<Record<string, BoardNews>>
+  working: readonly string[]
 }
 
 export type CreateOutcome =
@@ -72,7 +76,7 @@ export function use_sessions(): SessionsState {
   const [list, list_set] = useState<readonly BoardSession[] | null>(null)
   const [projects, projects_set] = useState<readonly BoardProject[]>([])
   const [arranged, arranged_set] = useState<readonly string[]>([])
-  const [news, news_set] = useState<Listed['news']>({})
+  const [marks, marks_set] = useState<Pick<Listed, 'news' | 'working'>>({ news: {}, working: [] })
   const [failed, failed_set] = useState(false)
   // Counts merges, so a list requested before a merge is known to be older than it.
   const merges = useRef(0)
@@ -100,7 +104,7 @@ export function use_sessions(): SessionsState {
           list_set(sessions.sessions)
           projects_set(sessions.projects)
           arranged_set(sessions.arranged)
-          news_set(sessions.news)
+          marks_set({ news: sessions.news, working: sessions.working })
         }
       }
 
@@ -136,7 +140,7 @@ export function use_sessions(): SessionsState {
     projects_set((all) => all.map((one) => (one.id === project ? { ...one, boards } : one)))
   }, [])
 
-  return { list, projects, arranged, news, failed, merge, remove, file, arrange }
+  return { list, projects, arranged, ...marks, failed, merge, remove, file, arrange }
 }
 
 // The list with `session` as the board now has it: in its place, or last when just made.
@@ -201,9 +205,14 @@ function sessions_parse(text: string): Listed | null {
   if (!named || !arranged_consistent(arranged, projects, ids)) return null
 
   // A board from before the marks sends no news, and news that cannot be read marks nothing.
-  const news = (json as { news?: unknown }).news
-
-  return { sessions, projects, arranged, news: news_valid(news) ? news : {} }
+  const { news, working } = json as { news?: unknown; working?: unknown }
+  return {
+    sessions,
+    projects,
+    arranged,
+    news: news_valid(news) ? news : {},
+    working: Array.isArray(working) ? working.filter((id) => ids.has(id)) : [],
+  }
 }
 
 function project_valid(value: unknown): value is BoardProject {

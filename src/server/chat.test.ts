@@ -17,6 +17,7 @@ import {
 } from '../shared/whiteboard'
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
+import { sessions_list_response } from './http_sessions'
 import { whiteboard_route } from './http_whiteboard'
 import { envelope_encode } from './storage'
 
@@ -243,6 +244,33 @@ test('a retry is the same request, never a second one, and never a different one
   const request = { request_id: request_id(4), text: 'Again', include_sketch: false }
   const queued = journal.queue('sketch_notify', '1'.repeat(16), 1, '0'.repeat(36), request)
   expect(journal.replay('sketch_notify', '2'.repeat(16), request)).toEqual(queued)
+  registry.close()
+})
+
+test('the list of boards says where an agent is at work, while it is there', async () => {
+  const { pad, host, poll, registry, session } = await linked()
+  const working = async () => (await sessions_list_response(registry).json()).working
+  const words = { kind: 'sketch_notify', request_id: request_id(6), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Build it' })).json()
+  const ack = (state: string, message?: string) => host('ack', { event: id, state, message })
+  expect((await poll()).events).toMatchObject([{ id }])
+  const leave = registry.subscribe(session, () => {})!
+
+  // Sent and taken is not yet work.
+  expect(await working()).toEqual([])
+  expect((await ack('received')).status).toBe(200)
+  expect(await working()).toEqual([])
+  expect((await ack('working', 'Building')).status).toBe(200)
+  expect(await working()).toEqual([session])
+
+  // An agent that went away in the middle of it is not at work, and one that came back is.
+  leave()
+  expect(await working()).toEqual([])
+  const leave_again = registry.subscribe(session, () => {})!
+  expect(await working()).toEqual([session])
+  expect((await ack('updated', 'Built')).status).toBe(200)
+  expect(await working()).toEqual([])
+  leave_again()
   registry.close()
 })
 

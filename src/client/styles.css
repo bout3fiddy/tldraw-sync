@@ -2507,14 +2507,46 @@ button {
   font-weight: 500;
 }
 
-/* Answers not yet read on this device: their count on an evergreen stone, as on Chat. */
-.rail__unread {
+/* What waits on a board, in one place in every row: a stone, a ring, or the one in the other. */
+.rail__mark {
+  position: relative;
   display: grid;
   flex: none;
   align-self: center;
   place-items: center;
+  min-width: 26px;
+  height: 26px;
+}
+
+/* An agent at work, as on its name in the chat: a ring in its colour. The ring turns, slowly,
+   for a reader who has not asked for stillness. */
+.rail__ring {
+  position: absolute;
+  inset: 0;
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: var(--agent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.rail__item[data-active='true'] .rail__ring {
+  stroke: var(--vellum);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rail__ring {
+    stroke-dasharray: 75 25;
+    animation: chat-ring-turns 2.4s linear infinite;
+  }
+}
+
+/* Answers not yet read on this device: their count on an evergreen stone, as on Chat. */
+.rail__unread {
+  display: grid;
+  place-items: center;
   box-sizing: border-box;
-  margin: 0 2px;
   min-width: 22px;
   height: 22px;
   padding: 0 6px;
@@ -2525,6 +2557,13 @@ button {
   font-weight: 700;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
+}
+
+.rail__ring + .rail__unread {
+  min-width: 17px;
+  height: 17px;
+  padding: 0;
+  font-size: 11px;
 }
 
 .rail__name,

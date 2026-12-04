@@ -31,6 +31,7 @@ import { news_unread } from './chat_lanes'
 import { read_key, reads_stored } from './chat_state'
 import { icon_boards, icon_close, icon_pin, icon_plus, icon_project_new } from './icons'
 import { filing_items, NameField, ProjectSection } from './rail_projects'
+import { mark_words, RailMark } from './rail_mark'
 import { BoardList } from './rail_reorder'
 import { BoardActions } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
@@ -377,6 +378,7 @@ function RailList(props: ListProps) {
             project={project}
             open={open}
             unread={project.boards.reduce((sum, id) => sum + unread(id), 0)}
+            working={project.boards.some((id) => sessions.working.includes(id))}
             sessions={sessions}
             creating={creating}
             onToggle={() => folds_set({ ...folds, [project.id]: !open })}
@@ -437,6 +439,7 @@ function rail_rows(props: ListProps, unread: (id: string) => number) {
       session={session}
       active={session.id === active}
       unread={unread(session.id)}
+      working={sessions.working.includes(session.id)}
       menu={[
         ...filing_items(session, sessions, onProblem),
         ...(session.id === active ? menu : none),
@@ -455,6 +458,7 @@ type ItemProps = {
   session: BoardSession
   active: boolean
   unread: number
+  working: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
@@ -465,7 +469,8 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { role, session, active, unread, menu, onMenu, onChoose, onRenamed, onRemoved } = props
+  const { role, session, active, unread, working, menu } = props
+  const { onMenu, onChoose, onRenamed, onRemoved } = props
   const row = useRef<HTMLLIElement>(null)
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
@@ -519,9 +524,9 @@ function RailItem(props: ItemProps) {
         {problem !== null && (
           <span className="rail__meta rail__meta--problem" role="status">{problem}</span>
         )}
-        {unread > 0 && <span className="visually-hidden">{unread_words(unread)}</span>}
+        <span className="visually-hidden">{mark_words({ unread, working })}</span>
       </a>
-      {unread > 0 && <Unread count={unread} />}
+      <RailMark unread={unread} working={working} />
       <BoardActions
         session={session}
         extra={menu}
@@ -531,19 +536,6 @@ function RailItem(props: ItemProps) {
         onError={() => problem_set('Deletion not confirmed. Check the list and try again.')}
       />
     </li>
-  )
-}
-
-const unread_words = (count: number) => `, ${count} new ${count === 1 ? 'answer' : 'answers'}`
-
-// Answers not yet read on this device: their count on an evergreen stone, as on Chat. The
-// words for it are said by the row or heading it sits in.
-function Unread({ count }: { count: number }) {
-  assert(Number.isSafeInteger(count) && count > 0, 'a mark counts at least one answer')
-  return (
-    <span className="rail__unread" data-testid="rail-unread" aria-hidden="true">
-      {count > 9 ? '9+' : count}
-    </span>
   )
 }
 
