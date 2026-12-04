@@ -143,21 +143,27 @@ async function cancel_and_rotate(page: Page) {
 
 async function retry_crop(page: Page) {
   const post = '**/api/whiteboard/event/crop?*'
+  const refusal = {
+    status: 429,
+    contentType: 'application/json',
+    body: JSON.stringify({ message: 'Try again.' }),
+  }
+  let posts = 0
+
+  // One route for both answers: while Playwright is still taking a spent one away, a second
+  // put in its place can be dropped, and the message then goes to the Mac after all.
   await page.route(
     post,
-    (route) =>
-      route.fulfill({
-        status: 429,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'Try again.' }),
-      }),
-    { times: 1 },
+    (route) => {
+      posts += 1
+      return posts === 1 ? route.fulfill(refusal) : route.abort()
+    },
+    { times: 2 },
   )
   await send_button(page).tap()
   await expect(field(page)).toHaveValue('Just this opening.')
   await expect(page.locator('.chat__take--picture img')).toBeVisible()
   await expect(page.locator('.chat__caption')).toHaveText('Not sent: Try again.')
-  await page.route(post, (route) => route.abort(), { times: 1 })
   const first = page.waitForRequest(post)
   await send_button(page).tap()
   await expect(page.getByRole('button', { name: 'Send again' })).toBeVisible()
