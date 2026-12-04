@@ -66,9 +66,7 @@ export function command(root: string, ...args: string[]) {
   return command_at(process.cwd(), root, ...args)
 }
 
-// A temporary data root does not isolate the CLI's preferred port. Pick an ephemeral port
-// before linking, and verify that the actual daemon took it rather than hiding a failed start.
-export async function start_disposable(root: string, cwd = process.cwd()) {
+async function port_free(): Promise<number> {
   const probe = createServer()
   probe.listen(0, '0.0.0.0')
   await once(probe, 'listening')
@@ -79,9 +77,25 @@ export async function start_disposable(root: string, cwd = process.cwd()) {
 
   if (!address || typeof address === 'string') throw Error('Expected an assigned TCP port.')
 
-  const started = command_at(cwd, root, 'start', '--no-open', '--port', String(address.port))
+  return address.port
+}
+
+// A temporary data root does not isolate the CLI's preferred port. Pick an ephemeral port
+// before linking, and verify that the actual daemon took it rather than hiding a failed start.
+// Anything on the machine may take the port between the two: then another is picked.
+export async function start_disposable(root: string, cwd = process.cwd()) {
+  const start = (port: number) =>
+    command_at(cwd, root, 'start', '--no-open', '--port', String(port))
+  let port = await port_free()
+  let started = start(port)
+
+  for (let tries = 1; tries < 3 && started.code === 'port_busy'; tries += 1) {
+    port = await port_free()
+    started = start(port)
+  }
+
   expect(started.status, `${started.code}: ${brief(started.message)}`).toBe('success')
-  expect(started.port).toBe(address.port)
+  expect(started.port).toBe(port)
 }
 
 // A caller interested in a line must stop the continuous process, not wait for EOF.
