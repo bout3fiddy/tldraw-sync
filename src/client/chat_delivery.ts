@@ -240,7 +240,8 @@ function draft_carried(draft: Partial<Draft>, session: string, accompanied: bool
     throw Error('Cannot read this board’s cropped image.')
   }
 
-  if (voice !== undefined && (!voice_draft_valid(voice, session) || accompanied || crop)) {
+  // A recording is held beside pictures, as it is sent with them: only shapes exclude it.
+  if (voice !== undefined && (!voice_draft_valid(voice, session) || accompanied)) {
     throw Error('Cannot read this board’s recording.')
   }
 }

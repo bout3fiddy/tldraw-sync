@@ -83,6 +83,20 @@ test('a draft and its request keep every picture in order across a reload', () =
   expect(send_prepare('One', undefined, crop)).not.toHaveProperty('crops')
 })
 
+// Regression: a recording held beside a picture was saved and then refused on the next load,
+// so a reload left the field shut with "Cannot read this board’s draft".
+test('a draft that holds a recording beside pictures is read again after a reload', () => {
+  const stores = stores_new()
+  const held = [picture(2), picture(3)]
+  const voice = { session, type: 'audio/webm' as const, seconds: 2.5, audio: 'AAAA' }
+  const draft: Draft = { text: 'And this', include_sketch: false, pending: null, voice }
+  draft_save(session, stores, { ...draft, ...pictures_fields(held) })
+  const read = draft_load(session, stores)
+  expect(pictures_of(read)).toEqual(held)
+  expect(read.voice).toEqual(voice)
+  expect(read.text).toBe('And this')
+})
+
 test('a saved draft with more pictures than a message carries is refused, not trimmed', () => {
   const write = (fields: object) => {
     const stores = stores_new()
