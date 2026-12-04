@@ -100,10 +100,10 @@ const capabilities = [
     argv: 'edit',
     how: [
       'Put a JavaScript program on a shape as meta.script {"source": "…"} in an edit. The person',
-      'starts it on their screen. It runs with no network and can answer taps, run timers,',
-      'label, show and hide shapes there, and change the shared drawing in undoable steps:',
-      'counters, steppers, quizzes, small simulations. The API and an example are in',
-      'whiteboard-edit --help.',
+      'starts it on their screen. It runs with no network and can answer taps and drags, run',
+      'timers, label, move, show and hide shapes there, and change the shared drawing in',
+      'undoable steps: sliders, counters, quizzes, a system that runs and can be asked what if.',
+      'When to use a script and when not, the API and examples are in whiteboard-edit --help.',
     ].join(' '),
   },
   {

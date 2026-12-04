@@ -9,15 +9,24 @@
 
 import './scripts_layer.css'
 import { useEffect } from 'react'
-import { useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
+import {
+  useEditor,
+  useValue,
+  type Editor,
+  type TLShape,
+  type TLShapeId,
+  type VecLike,
+} from 'tldraw'
 import type { BoardScripts, ScriptState, Standing } from './board_scripts'
 import { markers_place, type Point } from './comment_drafts'
 import { contacts_listen } from './contacts'
+import { contact_free, drags_listen } from './script_drags'
 import { icon_run, icon_stop } from './icons'
 
 const marker_px = 32
 const gap_px = 6
 const hit_margin_px = 10
+const grab_margin_px = 22
 
 // The largest button a stop stands in for, in the drawing's units. A script may hide a whole
 // picture that carries it: its stop is then a button of this size in the picture's middle.
@@ -42,10 +51,10 @@ type Layer = { markers: Marker[]; labels: Label[] }
 
 const nothing: Layer = { markers: [], labels: [] }
 
-// The lower left corner of a shape this screen shows, on the screen.
-function foot_of(editor: Editor, id: string): Point | null {
+// The lower left corner of a shape this screen shows, where this screen shows it.
+function foot_of(editor: Editor, store: BoardScripts, id: string): Point | null {
   const shape = editor.getShape(id as TLShapeId)
-  const box = shape && !editor.isShapeHidden(shape) ? editor.getShapePageBounds(shape) : undefined
+  const box = shape && !editor.isShapeHidden(shape) ? store.poses.box(editor, id) : undefined
   return box === undefined ? null : editor.pageToViewport({ x: box.minX, y: box.maxY })
 }
 
@@ -55,11 +64,11 @@ function foot_of(editor: Editor, id: string): Point | null {
 // shape does, but never too small to press.
 function stood_of(
   editor: Editor,
+  store: BoardScripts,
   id: string,
   { said, phase }: Standing,
 ): { at: Point; stood: Stood } | null {
-  const shape = editor.getShape(id as TLShapeId)
-  const box = shape && editor.getShapePageBounds(shape)
+  const box = store.poses.box(editor, id)
 
   if (box === undefined) return null
 
@@ -113,7 +122,7 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     (state === 'idle' && quiet) || standing.has(id) ? [] : [id],
   )
   const feet = ids.map((id) => {
-    const foot = foot_of(editor, id)
+    const foot = foot_of(editor, store, id)
     return foot === null ? null : { x: foot.x, y: foot.y + gap_px }
   })
   const placed = markers_place(feet, marker_px, pane)
@@ -122,7 +131,7 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
     return at == null ? [] : [{ id, state: states.get(id)!, at }]
   })
   const stood = [...standing].flatMap(([id, held]) => {
-    const place = stood_of(editor, id, held)
+    const place = stood_of(editor, store, id, held)
 
     if (place === null) return []
 
@@ -133,7 +142,7 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
   })
   const markers = [...under, ...stood]
   const labels = [...said].flatMap(([id, text]) => {
-    const foot = standing.has(id) ? null : foot_of(editor, id)
+    const foot = standing.has(id) ? null : foot_of(editor, store, id)
     const inside = foot !== null && foot.x < pane.w && foot.y < pane.h && foot.y > -40
     const beside = ids.includes(id) ? marker_px + gap_px : 0
     return inside ? [{ id, text, at: { x: foot.x + beside, y: foot.y + gap_px } }] : []
@@ -141,32 +150,60 @@ function layer_read(editor: Editor, store: BoardScripts): Layer {
   return { markers, labels }
 }
 
+const margin_of = (editor: Editor) => hit_margin_px / editor.getZoomLevel()
+
+// What a person sees at a point: a shape a script has moved there, or one in its own place,
+// whichever is in front.
+function seen_at(editor: Editor, store: BoardScripts, x: number, y: number): string | null {
+  const point = editor.screenToPage({ x, y })
+  const margin = margin_of(editor)
+  const moved = store.poses.moved(editor)
+  const filter = (shape: TLShape) => !moved.has(shape.id)
+  const options = { hitInside: true, hitLabels: true, margin, filter }
+  const here = [
+    store.poses.at(editor, point, margin, moved),
+    editor.getShapeAtPoint(point, options)?.id,
+  ]
+  const back_first = editor.getCurrentPageShapesSorted()
+  return back_first.filter((shape) => here.includes(shape.id)).at(-1)?.id ?? null
+}
+
 // A tap that no tool takes, on a shape this screen shows: the Mac's hand, or a finger while
 // the Pencil holds the tools.
-function taps_listen(editor: Editor, tapped: (id: string) => void): () => void {
+function taps_listen(
+  editor: Editor,
+  store: BoardScripts,
+  tapped: (id: string) => void,
+): () => void {
   let candidate: number | null = null
   return contacts_listen({
     began: (contact) => {
-      const target = contact.target
-      const on_canvas = target instanceof Element && target.closest('.tl-canvas') !== null
-      const hand = editor.getCurrentToolId() === 'hand'
-      const beside_pen = editor.getInstanceState().isPenMode && contact.type !== 'pen'
-      const free = contact.primary && contact.alone && contact.button === 0
-      candidate = free && on_canvas && (hand || beside_pen) ? contact.serial : null
+      candidate = contact_free(editor, contact) ? contact.serial : null
     },
     ended: (ending) => {
       if (ending.contact.serial !== candidate || !ending.tap) return
 
       candidate = null
-      const shape = editor.getShapeAtPoint(editor.screenToPage({ x: ending.x, y: ending.y }), {
-        hitInside: true,
-        hitLabels: true,
-        margin: hit_margin_px / editor.getZoomLevel(),
-      })
+      const id = seen_at(editor, store, ending.x, ending.y)
 
-      if (shape !== undefined) tapped(shape.id)
+      if (id !== null) tapped(id)
     },
   })
+}
+
+function scripts_attach(editor: Editor, store: BoardScripts): () => void {
+  // What is under the finger itself, or else what is near enough to be meant: a thin line is as
+  // easy to take hold of as a button is to press.
+  const under = (point: VecLike) => {
+    const grabs = store.grabs()
+    const near = grab_margin_px / editor.getZoomLevel()
+    return store.poses.at(editor, point, 0, grabs) ?? store.poses.at(editor, point, near, grabs)
+  }
+  return store.attach(
+    editor,
+    (tapped) => taps_listen(editor, store, tapped),
+    (dragged) => drags_listen(editor, under, dragged),
+  )
 }
 
 // Presses here are this layer's own: the canvas never draws, selects or pans for one.
@@ -192,7 +229,7 @@ const stood_style = (stood: Stood) => ({
 
 export function ScriptsLayer({ store }: { store: BoardScripts }) {
   const editor = useEditor()
-  useEffect(() => store.attach(editor, (tapped) => taps_listen(editor, tapped)), [editor, store])
+  useEffect(() => scripts_attach(editor, store), [editor, store])
   const layer = useValue('scripts layer', () => layer_read(editor, store), [editor, store])
 
   if (layer === nothing) return null

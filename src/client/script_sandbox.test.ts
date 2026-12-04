@@ -51,10 +51,14 @@ test('the worker offers what agents are told, and nothing they are not', () => {
   made.board.hush!()
   made.board.tone!(null)
   made.board.end!()
+  made.board.pose!({ id: 'shape:a', x: 1 })
+  made.board.grab!('shape:a')
   expect(sent).toEqual([
     { kind: 'tone', tone: { hz: 440, at: undefined, for: 0.5, gain: undefined, wave: undefined } },
     { kind: 'hush' },
     { kind: 'tone', tone: {} },
     { kind: 'end' },
+    { kind: 'pose', poses: [{ id: 'shape:a', x: 1 }] },
+    { kind: 'grab', ids: ['shape:a'] },
   ])
 })

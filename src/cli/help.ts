@@ -96,7 +96,9 @@ ${api}
 An edit changes the shared drawing as one step the person's Undo takes back, and resolves to
 {ok} or {ok: false, reason}. At most ${changes_max} changes an edit, and about ${rate} edits
 a second. Locked shapes and script shapes cannot be edited, and the Mac's screen makes no
-edits. Find shapes by their text in the scene, since new ids are minted on add. Timers work.
+edits: so a script goes on a shape of its own, never on one it is to move or rewrite. Find
+shapes by their text in the scene, since new ids are minted on add, or set the script in a
+second edit that holds the ids the first one minted. Timers work.
 A script that hides its own shape has its stop shown in that shape's place. The stop begins
 at that shape's size and opens to the right for the words put by the shape with board.label,
 and closes back to it when the script is stopped or calls board.end(). It looks best from a
@@ -111,6 +113,23 @@ Example, a tap counter:
   board.on('tap', ({id}) => {
     const button = shapes.find((s) => s.text === 'Count')
     if (button && id === button.id) board.label(id, 'Taps: ' + ++n)
+  })
+Example, a knob dragged along a line: it follows the finger, its value is under it, and where
+it is let go is saved. The saved place is the value, so both screens agree on it:
+  let knob, line
+  const value = (x) => Math.round((x + knob.w / 2 - line.x) / line.w * 100)
+  board.on('scene', (shapes) => {
+    knob = shapes.find((s) => s.text === 'Knob'); line = shapes.find((s) => s.text === 'Line')
+    if (!knob || !line) return
+    board.grab([knob.id, line.id])
+    board.label(knob.id, value(knob.x) + '%')
+  })
+  board.on('drag', ({phase, x}) => {
+    const to = Math.min(Math.max(x, line.x), line.x + line.w) - knob.w / 2
+    if (phase === 'cancel') return board.pose({id: knob.id})
+    board.pose({id: knob.id, x: to})
+    board.label(knob.id, value(to) + '%')
+    if (phase === 'end') board.edit({update: [{id: knob.id, x: to}]})
   })
 Example, a shape that plays three notes when tapped and says which is sounding:
   const notes = [[262, 'C'], [330, 'E'], [392, 'G']], beat = 0.5
@@ -526,6 +545,13 @@ Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes i
 With --dry-run the board decides the edit against the scene as it stands and writes nothing:
 edit_checked means it would be written now, and a refusal reads as it would for the edit. Run
 the same file again without the flag to apply it.
+
+Which to use. Take the first line that does the job:
+  change the drawing now, once               adds, updates, deletes. No script
+  let the person switch what is shown        view_controls and meta.view. No script
+  answer a tap, a drag or the passing time   a script, and in it:
+    seen on that screen, gone when it stops  label, hide, show, pose, tone
+    kept, and seen on every screen           board.edit, once, when the person has finished
 
   {"base_sequence": n,          from whiteboard-scene
    "adds": [record, …],         shapes or bindings, using shape:new-<key> or binding:new-<key>

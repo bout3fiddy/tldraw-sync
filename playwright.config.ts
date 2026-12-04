@@ -12,7 +12,12 @@ import { defineConfig } from '@playwright/test'
 delete process.env.TLDRAW_LICENSE_KEY
 delete process.env.TLDRAW_LICENSE
 
-const webkit_journeys = ['**/picture.e2e.ts', '**/webkit_board.e2e.ts', '**/board_script.e2e.ts']
+const webkit_journeys = [
+  '**/picture.e2e.ts',
+  '**/webkit_board.e2e.ts',
+  '**/board_script.e2e.ts',
+  '**/board_pose.e2e.ts',
+]
 
 export default defineConfig({
   testDir: 'tests',

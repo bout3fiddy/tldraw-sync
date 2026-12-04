@@ -10,6 +10,9 @@
 //
 //   board.on('tap', ({ id }) => …)       a finger tap on a shape
 //   board.on('scene', (shapes) => …)     the shapes now, and again whenever they change
+//   board.on('drag', ({ id, phase, x, y }) => …)  a finger dragged from a shape it grabs
+//   board.grab(ids)                      the shapes a finger can drag, on this screen only
+//   board.pose([{ id, x, y, rotation }]) where shapes are shown, on this screen only
 //   board.hide(ids)  board.show(ids)     on this screen only
 //   board.label(id, text)                words beside a shape, on this screen only; null clears
 //   board.look(ids)                      move this screen's view to these shapes
@@ -33,6 +36,7 @@ export const script_edit_changes_max = 64
 export const script_edits_burst_max = 20
 export const script_edits_per_second = 10
 export const script_ids_max = 256
+export const script_poses_max = 256
 export const script_text_length_max = 2000
 export const script_scene_shapes_max = 2000
 
@@ -89,6 +93,24 @@ export type ScriptEdit = {
   readonly add: readonly ShapeAdd[]
 }
 
+// Where a shape is shown on one screen, in the terms of an edit. What it leaves out is as the
+// drawing has it, so one that gives only an id puts the shape back.
+export type Pose = {
+  readonly id: string
+  readonly x?: number
+  readonly y?: number
+  readonly rotation?: number
+}
+
+// A finger on a shape the script grabs: the shape, and where the finger is on the page. It ends
+// with a lift, or is cancelled when the canvas takes it, for a second finger or the Pencil.
+export type Drag = {
+  readonly id: string
+  readonly phase: 'start' | 'move' | 'end' | 'cancel'
+  readonly x: number
+  readonly y: number
+}
+
 // One pitch: how high, how many seconds from now it begins, how many it lasts, how loud.
 export type Tone = {
   readonly hz: number
@@ -102,7 +124,8 @@ export type Tone = {
 export type ScriptRequest =
   | { readonly kind: 'tone'; readonly tone: Tone }
   | { readonly kind: 'hush' | 'end' }
-  | { readonly kind: 'hide' | 'show' | 'look'; readonly ids: readonly string[] }
+  | { readonly kind: 'hide' | 'show' | 'look' | 'grab'; readonly ids: readonly string[] }
+  | { readonly kind: 'pose'; readonly poses: readonly Pose[] }
   | { readonly kind: 'label'; readonly id: string; readonly text: string | null }
   | { readonly kind: 'choose'; readonly control: string; readonly value: string }
   | { readonly kind: 'edit'; readonly call: number; readonly edit: ScriptEdit }
@@ -137,6 +160,11 @@ function change_valid(value: unknown): value is ShapeChange {
     within(change.opacity, 0, 1) &&
     (change.text === undefined || words(change.text))
   )
+}
+
+function pose_valid(value: unknown): value is Pose {
+  assert(script_poses_max <= script_ids_max, 'a script poses no more shapes than it may name')
+  return change_valid(value) && keys_only(value, ['id', 'x', 'y', 'rotation'])
 }
 
 function add_valid(value: unknown): value is ShapeAdd {
@@ -216,10 +244,15 @@ export function script_request_read(value: unknown): ScriptRequest | null {
 
   if (sent === null || typeof sent !== 'object') return null
 
-  const { kind, ids, id, text, control, value: chosen, call, edit, message } = sent
+  const { kind, ids, id, text, control, value: chosen, call, edit, message, poses } = sent
 
-  if (kind === 'hide' || kind === 'show' || kind === 'look') {
+  if (kind === 'hide' || kind === 'show' || kind === 'look' || kind === 'grab') {
     return ids_valid(ids, script_ids_max) ? { kind, ids } : null
+  }
+
+  if (kind === 'pose') {
+    const listed = Array.isArray(poses) && poses.length <= script_poses_max
+    return listed && poses.every(pose_valid) ? { kind, poses } : null
   }
 
   if (kind === 'label') {
@@ -287,6 +320,27 @@ export const script_api: readonly Row[] = [
   {
     names: ['on:tap'],
     help: told("board.on('tap', ({id}) => {})", 'a finger tap on a shape (a click on the Mac)'),
+  },
+  {
+    names: ['on:drag', 'grab'],
+    help: told(
+      'board.grab(ids)',
+      'these shapes can be dragged there, in place of those before',
+      "board.on('drag', ({id, phase, x, y}) => {})",
+      'a finger on one of them, or the hand on the Mac: x, y is where',
+      'it is on the page; phase start, move, end, or cancel when the',
+      'person pinches or writes instead. A still press starts and ends',
+      'at one place, and is a tap as well',
+    ),
+  },
+  {
+    names: ['pose'],
+    help: told(
+      'board.pose([{id, x, y, rotation}])',
+      'show shapes there, on that screen only, as often as it draws.',
+      'Nothing is saved. {id} alone puts one back, as a stop does, and',
+      'as a saved place does. x, y is the corner a shape turns about',
+    ),
   },
   {
     names: ['hide', 'show'],

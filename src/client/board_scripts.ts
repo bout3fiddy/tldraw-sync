@@ -1,8 +1,8 @@
 // The scripts of one board on this page (`shared/board_script.ts`): which shapes carry one,
 // which the person here has started, and what each running script has asked for. A script is
 // started by its content, on this device, and is started again after a reload. What it shows,
-// hides, labels and sounds is this screen's alone and goes when it stops. An edit it asks for
-// is made by this page as the person's own, in one step Undo takes back, and only where the
+// hides, moves, labels and sounds is this screen's alone and goes when it stops. An edit it asks
+// for is made by this page as the person's own, in one step Undo takes back, and only where the
 // person can draw: the Mac's screen shows a script's edits, and makes none.
 
 import {
@@ -19,14 +19,18 @@ import { assert } from '../shared/assert'
 import {
   budget_full,
   budget_spend,
+  script_poses_max,
   script_read,
   script_scene_shapes_max,
   type Budget,
+  type Drag,
+  type Pose,
   type Script,
   type ScriptEdit,
   type ScriptRequest,
 } from '../shared/board_script'
 import type { Role } from '../shared/constants'
+import { ShapePoses } from './script_poses'
 import { Sandbox } from './script_sandbox'
 import { Tones } from './script_tones'
 
@@ -36,6 +40,8 @@ type Running = {
   readonly sandbox: Sandbox
   readonly hidden: Set<string>
   readonly labels: Map<string, string>
+  readonly poses: Map<string, Pose>
+  grabs: ReadonlySet<string>
   budget: Budget
 }
 
@@ -78,6 +84,16 @@ export function scene_of(editor: Editor): object[] {
       text: editor.getShapeUtil(shape).getText(shape) ?? '',
       shown: !editor.isShapeHidden(shape),
     }
+  })
+}
+
+// The shapes the drawing now has in another place than it had them.
+function replaced(updated: RecordsDiff<TLRecord>['updated']): string[] {
+  const placed = ['x', 'y', 'rotation', 'parentId'] as const
+  return Object.values(updated).flatMap(([from, to]) => {
+    if (from.typeName !== 'shape' || to.typeName !== 'shape') return []
+
+    return placed.some((key) => from[key] !== to[key]) ? [to.id] : []
   })
 }
 
@@ -152,6 +168,8 @@ export class BoardScripts {
   readonly labels = atom<ReadonlyMap<string, string>>('script labels', new Map())
   readonly states = atom<ReadonlyMap<string, ScriptState>>('script states', new Map())
   readonly standing = atom<ReadonlyMap<string, Standing>>('script stops standing', new Map())
+  readonly poses = new ShapePoses()
+  private pose_frame = 0
   private readonly blends = new Map<string, number>()
   private readonly running = new Map<string, Running>()
   private readonly key: string
@@ -207,8 +225,34 @@ export class BoardScripts {
     return found
   }
 
-  // Keeps what runs in step with the drawing, tells scripts of changes, and hears taps.
-  attach(editor: Editor, taps: (tapped: (id: string) => void) => () => void): () => void {
+  // The shapes a finger can drag now, for whichever script it is.
+  grabs(): ReadonlySet<string> {
+    return new Set([...this.running.values()].flatMap((run) => [...run.grabs]))
+  }
+
+  // A shape that carries a script is its own start: the person's tap on it, while it is not
+  // running, starts it here as a press on its marker does. The script then hears that tap
+  // after its first scene, so one tap both starts it and is answered.
+  private tapped(editor: Editor, id: string): void {
+    if (!this.running.has(id) && this.found(editor).has(id)) this.start(editor, id)
+
+    for (const run of this.running.values()) {
+      run.sandbox.tell({ kind: 'event', name: 'tap', detail: { id } })
+    }
+  }
+
+  private dragged(drag: Drag): void {
+    for (const run of this.running.values()) {
+      if (run.grabs.has(drag.id)) run.sandbox.tell({ kind: 'event', name: 'drag', detail: drag })
+    }
+  }
+
+  // Keeps what runs in step with the drawing, tells scripts of changes, and hears the person.
+  attach(
+    editor: Editor,
+    taps: (tapped: (id: string) => void) => () => void,
+    drags: (dragged: (drag: Drag) => void) => () => void,
+  ): () => void {
     let timer = 0
     const settle = () => {
       this.reconcile(editor)
@@ -231,20 +275,19 @@ export class BoardScripts {
 
       if (this.running.size === 0 && !touched.some((record) => scripted(record))) return
 
+      // A place the drawing is given, by this script or anyone, is where the shape now is.
+      for (const id of replaced(updated)) {
+        for (const run of this.running.values()) run.poses.delete(id)
+      }
+
+      this.pose_soon()
       window.clearTimeout(timer)
       timer = window.setTimeout(settle, scene_settle_ms)
     }
     const unlisten = editor.store.listen(changed, { scope: 'document' })
-    const untap = taps((id) => {
-      // A shape that carries a script is its own start: the person's tap on it, while it is
-      // not running, starts it here as a press on its marker does. The script then hears
-      // that tap after its first scene, so one tap both starts it and is answered.
-      if (!this.running.has(id) && this.found(editor).has(id)) this.start(editor, id)
-
-      for (const run of this.running.values()) {
-        run.sandbox.tell({ kind: 'event', name: 'tap', detail: { id } })
-      }
-    })
+    const unpose = this.poses.attach(editor)
+    const untap = taps((id) => this.tapped(editor, id))
+    const undrag = drags((drag) => this.dragged(drag))
 
     // A script running again after a reload is silent until the person touches the page:
     // a browser lets a page be heard only then. No script, no sound to prepare.
@@ -260,10 +303,12 @@ export class BoardScripts {
       window.removeEventListener('keydown', touched, true)
       unlisten()
       untap()
+      undrag()
 
       for (const id of [...this.running.keys()]) this.halt(id)
 
       this.publish()
+      unpose()
 
       for (const blend of this.blends.values()) window.clearTimeout(blend)
 
@@ -325,7 +370,12 @@ export class BoardScripts {
     const heard = (request: ScriptRequest) => this.heard(editor, id, request)
     const sandbox = new Sandbox(script.source, heard)
     const budget = budget_full(performance.now())
-    const shown = { hidden: new Set<string>(), labels: new Map<string, string>() }
+    const shown = {
+      hidden: new Set<string>(),
+      labels: new Map<string, string>(),
+      poses: new Map<string, Pose>(),
+      grabs: new Set<string>(),
+    }
     this.running.set(id, { hash: script.hash, sandbox, ...shown, budget })
     assert(this.running.size <= script_scene_shapes_max, 'one script a shape')
   }
@@ -368,8 +418,31 @@ export class BoardScripts {
     this.publish()
   }
 
+  // Poses are asked for as often as a screen draws, so they are gathered and painted once a
+  // frame, and nothing else a script shows is looked at for them.
+  private pose_soon(): void {
+    this.pose_frame ||= requestAnimationFrame(() => {
+      this.pose_frame = 0
+      this.poses.set(new Map([...this.running.values()].flatMap((run) => [...run.poses])))
+    })
+  }
+
+  private posed(run: Running, poses: readonly Pose[]): void {
+    for (const pose of poses) {
+      const back = pose.x === undefined && pose.y === undefined && pose.rotation === undefined
+
+      if (back) run.poses.delete(pose.id)
+      else if (run.poses.has(pose.id) || run.poses.size < script_poses_max) {
+        run.poses.set(pose.id, pose)
+      }
+    }
+
+    this.pose_soon()
+  }
+
   private publish(): void {
     this.stand()
+    this.pose_soon()
     const runs = [...this.running.values()]
     const hidden = new Set(runs.flatMap((run) => [...run.hidden]))
 
@@ -392,6 +465,8 @@ export class BoardScripts {
 
     if (run === undefined) return
 
+    if (request.kind === 'pose') return this.posed(run, request.poses)
+
     if (request.kind === 'failed') {
       this.halt(id)
       const failed = { failed: request.message, hash: run.hash }
@@ -401,6 +476,8 @@ export class BoardScripts {
       for (const hidden of request.ids) run.hidden.add(hidden)
     } else if (request.kind === 'show') {
       for (const shown of request.ids) run.hidden.delete(shown)
+    } else if (request.kind === 'grab') {
+      run.grabs = new Set(request.ids)
     } else if (request.kind === 'label') {
       if (request.text === null) run.labels.delete(request.id)
       else if (run.labels.size < labels_max) run.labels.set(request.id, request.text)

@@ -19,6 +19,7 @@ import { block_scroll_install } from './block_scroll'
 import { dot_gap_px, grid_tile } from './dot_grid'
 import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
 import type { NativeViewChoice } from './native_view_choice'
+import { pose_holds } from './script_poses'
 
 type SurfaceProps = {
   store: TLStore
@@ -122,7 +123,8 @@ const writing_layer = { willChange: 'transform' }
 // The pinned SDK decides what is off screen by measuring every shape on the page, and a text
 // shape is measured by laying its words out in the document. A shape this view hides is never
 // drawn, hit or selected, so it is left out of that question unmeasured: a board opens, and a
-// tab changes, at the cost of what it shows, not of everything it holds.
+// tab changes, at the cost of what it shows, not of everything it holds. A shape a script shows
+// elsewhere than the drawing has it is painted wherever its own place is.
 // The pen page starts on its pen for the same reason: the selection tool, entered, asks what
 // lies under the pointer, and that question is answered by measuring the whole page.
 function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: Util): Util {
@@ -131,7 +133,8 @@ function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: U
   // @ts-expect-error A default shape util is concrete; only its declared type is abstract.
   class Shown extends Stock {
     override canCull(shape: TLShape) {
-      return !this.editor.isShapeHidden(shape) && super.canCull(shape)
+      const { editor } = this
+      return !editor.isShapeHidden(shape) && !pose_holds(editor, shape.id) && super.canCull(shape)
     }
   }
 

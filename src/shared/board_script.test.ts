@@ -5,6 +5,7 @@ import {
   script_edit_changes_max,
   script_edit_read,
   script_edits_burst_max,
+  script_poses_max,
   script_read,
   script_request_read,
   script_source_bytes_max,
@@ -153,4 +154,36 @@ test('a tone is taken as asked with what was left out filled in, or not at all',
     expect(script_tone_read(tone)).toBeNull()
     expect(script_request_read({ kind: 'tone', tone })).toBeNull()
   }
+})
+
+test('a pose says where shapes are shown, and nothing else about them', () => {
+  const poses = [{ id: 'shape:a', x: 1, y: -2.5, rotation: 0.5 }, { id: 'shape:b' }]
+  expect(script_request_read({ kind: 'pose', poses })).toEqual({ kind: 'pose', poses })
+  expect(script_request_read({ kind: 'pose', poses: [] })).toEqual({ kind: 'pose', poses: [] })
+  const many = (count: number) => Array.from({ length: count }, (_, n) => ({ id: `shape:s${n}` }))
+  expect(script_request_read({ kind: 'pose', poses: many(script_poses_max) })).not.toBeNull()
+
+  for (const refused of [
+    undefined,
+    { id: 'shape:a' },
+    many(script_poses_max + 1),
+    [null],
+    [{ x: 1 }],
+    [{ id: 'page:page', x: 1 }],
+    [{ id: 'shape:a', x: Number.NaN }],
+    [{ id: 'shape:a', y: 1e8 }],
+    [{ id: 'shape:a', rotation: 'half' }],
+    [{ id: 'shape:a', opacity: 0.5 }],
+    [{ id: 'shape:a', text: 'words are the drawing’s' }],
+  ]) {
+    expect(script_request_read({ kind: 'pose', poses: refused })).toBeNull()
+  }
+})
+
+test('a script grabs a bounded number of shapes', () => {
+  const ids = Array.from({ length: 256 }, (_, n) => `shape:s${n}`)
+  expect(script_request_read({ kind: 'grab', ids })).toEqual({ kind: 'grab', ids })
+  expect(script_request_read({ kind: 'grab', ids: [] })).toEqual({ kind: 'grab', ids: [] })
+  expect(script_request_read({ kind: 'grab', ids: [...ids, 'shape:more'] })).toBeNull()
+  expect(script_request_read({ kind: 'grab' })).toBeNull()
 })

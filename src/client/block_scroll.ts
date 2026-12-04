@@ -34,7 +34,7 @@ import { rich_lines } from './code_lines'
 export const block_tops_count_max = 256
 
 // A finger within this long of the Pencil is the hand that holds it.
-const pencil_quiet_ms = 1500
+export const pencil_quiet_ms = 1500
 
 // Wheel events closer than this are one gesture, and stay with what it began on: a block
 // scrolled to its end does not hand the rest of a swipe to the canvas, nor the canvas a pan

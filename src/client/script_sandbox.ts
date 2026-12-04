@@ -13,19 +13,21 @@ import { script_request_read, type ScriptRequest } from '../shared/board_script'
 
 // What a script calls. Run in the worker, before the script.
 export const harness = `
-const handlers = { tap: [], scene: [] }
+const handlers = { tap: [], scene: [], drag: [] }
 const calls = new Map()
 let call_next = 1
 const send = (message) => self.postMessage(message)
 const board = Object.freeze({
   on(name, handler) {
     const known = handlers[name] && typeof handler === 'function'
-    if (!known) throw new Error('board.on: tap or scene')
+    if (!known) throw new Error('board.on: tap, scene or drag')
     handlers[name].push(handler)
   },
   hide: (ids) => send({ kind: 'hide', ids: [].concat(ids) }),
   show: (ids) => send({ kind: 'show', ids: [].concat(ids) }),
   look: (ids) => send({ kind: 'look', ids: [].concat(ids) }),
+  grab: (ids) => send({ kind: 'grab', ids: [].concat(ids) }),
+  pose: (poses) => send({ kind: 'pose', poses: [].concat(poses) }),
   label: (id, text) => send({ kind: 'label', id, text: text == null ? null : String(text) }),
   choose: (control, value) => send({ kind: 'choose', control, value }),
   tone(tone) {
@@ -89,7 +91,7 @@ addEventListener('message', (event) => {
 }
 
 export type SandboxEvent =
-  | { readonly kind: 'event'; readonly name: 'tap' | 'scene'; readonly detail: unknown }
+  | { readonly kind: 'event'; readonly name: 'tap' | 'scene' | 'drag'; readonly detail: unknown }
   | { readonly kind: 'answer'; readonly call: number; readonly result: unknown }
 
 // One running script. `heard` is given each request it makes that the page understands.
