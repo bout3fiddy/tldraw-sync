@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test'
 import {
   pause_seconds,
+  pause_undrawn_seconds,
   phrase_cut,
   phrase_spoken,
   phrase_ids_max,
+  phrase_seconds_long,
   phrase_seconds_max,
   phrase_words,
   phrase_words_code_points_max,
@@ -38,17 +40,17 @@ const piece = {
 }
 
 test('a phrase is cut at the first pause after something was said', () => {
-  expect(phrase_cut([], rate)).toBe('go')
-  expect(phrase_cut(loud(2), rate)).toBe('go')
-  expect(phrase_cut([...loud(2), ...hush(pause_seconds - 0.1)], rate)).toBe('go')
-  expect(phrase_cut([...loud(2), ...hush(pause_seconds)], rate)).toBe('pause')
-  expect(phrase_cut([...hush(3), ...loud(2), ...hush(pause_seconds)], rate)).toBe('pause')
+  expect(phrase_cut([], rate, 9)).toBe('go')
+  expect(phrase_cut(loud(2), rate, 9)).toBe('go')
+  expect(phrase_cut([...loud(2), ...hush(pause_seconds - 0.1)], rate, 9)).toBe('go')
+  expect(phrase_cut([...loud(2), ...hush(pause_seconds)], rate, 9)).toBe('pause')
+  expect(phrase_cut([...hush(3), ...loud(2), ...hush(pause_seconds)], rate, 9)).toBe('pause')
 })
 
 test('a knock is not speech, and going on speaking takes the pause back', () => {
-  expect(phrase_cut([...loud(0.1), ...hush(2)], rate)).toBe('go')
+  expect(phrase_cut([...loud(0.1), ...hush(2)], rate, 9)).toBe('go')
   expect(phrase_spoken([...loud(0.1), ...hush(2)], rate)).toBe(false)
-  expect(phrase_cut([...loud(2), ...hush(1), ...loud(0.5)], rate)).toBe('go')
+  expect(phrase_cut([...loud(2), ...hush(1), ...loud(0.5)], rate, 9)).toBe('go')
 })
 
 // A Pencil on the glass: one loud sample, or two, at each tap.
@@ -60,17 +62,17 @@ test('taps on the glass never open a phrase, however long they go on', () => {
     const tapped = taps(quiet_restart_seconds, 0.4, width)
     expect(speech_of(tapped, rate).includes(true)).toBe(false)
     expect(phrase_spoken(tapped, rate)).toBe(false)
-    expect(phrase_cut(tapped.slice(1), rate)).toBe('go')
-    expect(phrase_cut(tapped, rate)).toBe('quiet')
+    expect(phrase_cut(tapped.slice(1), rate, 9)).toBe('go')
+    expect(phrase_cut(tapped, rate, 9)).toBe('quiet')
   }
 })
 
 test('speech with taps in its pause still ends at the pause', () => {
   const tapped = [...loud(2), ...taps(pause_seconds)]
-  expect(tapped.slice(-4).some((level) => level > 0.5)).toBe(true)
-  expect(phrase_cut(tapped.slice(0, -1), rate)).toBe('go')
-  expect(phrase_cut(tapped, rate)).toBe('pause')
-  expect(phrase_cut([...loud(2), ...taps(3)], rate)).toBe('pause')
+  expect(tapped.slice(2 * rate).some((level) => level > 0.5)).toBe(true)
+  expect(phrase_cut(tapped.slice(0, -1), rate, 9)).toBe('go')
+  expect(phrase_cut(tapped, rate, 9)).toBe('pause')
+  expect(phrase_cut([...loud(2), ...taps(3)], rate, 9)).toBe('pause')
 })
 
 test('a short word is a phrase: the shortest is one run, on both sides of it', () => {
@@ -78,25 +80,55 @@ test('a short word is a phrase: the shortest is one run, on both sides of it', (
   expect(run).toBe(3)
   expect(phrase_spoken(loud(0.1), rate)).toBe(false)
   expect(phrase_spoken(loud(0.15), rate)).toBe(true)
-  expect(phrase_cut([...hush(1), ...loud(0.3), ...hush(pause_seconds)], rate)).toBe('pause')
-  expect(phrase_cut([...loud(0.15), ...hush(pause_seconds)], rate)).toBe('pause')
-  expect(phrase_cut([...loud(0.1), ...hush(pause_seconds)], rate)).toBe('go')
+  const short = [...hush(1), ...loud(0.3), ...hush(pause_seconds)]
+  expect(phrase_cut(short, rate, 9)).toBe('pause')
+  expect(phrase_cut([...loud(0.15), ...hush(pause_seconds)], rate, 9)).toBe('pause')
+  expect(phrase_cut([...loud(0.1), ...hush(pause_seconds)], rate, 9)).toBe('go')
   expect(speech_of([0.9, 0.9, 0, 0.9, 0.9, 0.9, 0], rate)).toEqual(
     [false, false, false, true, true, true, false],
   )
 })
 
+test('a phrase ends when the voice and the hand have both rested', () => {
+  const said = (quiet: number) => [...loud(2), ...hush(quiet)]
+  const before = pause_seconds - 0.05
+  expect(phrase_cut(said(pause_seconds), rate, pause_seconds)).toBe('pause')
+  expect(phrase_cut(said(before), rate, pause_seconds)).toBe('go')
+  expect(phrase_cut(said(pause_seconds), rate, before)).toBe('go')
+
+  // The strokes of one thing, with the pen lifted between them, and a pen that is down.
+  expect(phrase_cut(said(6), rate, 0.5)).toBe('go')
+  expect(phrase_cut(said(6), rate, 0)).toBe('go')
+})
+
+test('before anything is drawn the voice may rest for longer', () => {
+  const said = (quiet: number) => [...loud(2), ...hush(quiet)]
+  expect(phrase_cut(said(pause_undrawn_seconds - 0.05), rate, null)).toBe('go')
+  expect(phrase_cut(said(pause_undrawn_seconds), rate, null)).toBe('pause')
+})
+
+test('a long phrase ends at the next rest of the voice, whatever the hand is doing', () => {
+  const talk = phrase_seconds_long - pause_seconds
+  const long = [...loud(talk), ...hush(pause_seconds)]
+
+  for (const hand of [0, 0.2, null]) {
+    expect(phrase_cut(long.slice(1), rate, hand)).toBe('go')
+    expect(phrase_cut(long, rate, hand)).toBe('pause')
+    expect(phrase_cut([...long, ...loud(1)], rate, hand)).toBe('go')
+  }
+})
+
 test('a phrase is cut at its limit, on both sides of it', () => {
   const under = loud(phrase_seconds_max).slice(1)
-  expect(phrase_cut(under, rate)).toBe('go')
-  expect(phrase_cut([...under, 0.6], rate)).toBe('limit')
+  expect(phrase_cut(under, rate, 9)).toBe('go')
+  expect(phrase_cut([...under, 0.6], rate, 9)).toBe('limit')
 })
 
 test('a recorder that hears only quiet starts over, and never mid-phrase', () => {
-  expect(phrase_cut(hush(quiet_restart_seconds).slice(1), rate)).toBe('go')
-  expect(phrase_cut(hush(quiet_restart_seconds), rate)).toBe('quiet')
-  expect(phrase_cut([...loud(0.1), ...hush(quiet_restart_seconds)], rate)).toBe('quiet')
-  expect(phrase_cut([...hush(quiet_restart_seconds), ...loud(0.2)], rate)).toBe('go')
+  expect(phrase_cut(hush(quiet_restart_seconds).slice(1), rate, 9)).toBe('go')
+  expect(phrase_cut(hush(quiet_restart_seconds), rate, 9)).toBe('quiet')
+  expect(phrase_cut([...loud(0.1), ...hush(quiet_restart_seconds)], rate, 9)).toBe('quiet')
+  expect(phrase_cut([...hush(quiet_restart_seconds), ...loud(0.2)], rate, 9)).toBe('go')
 })
 
 test('what was heard is kept as one bounded line, or not at all', () => {

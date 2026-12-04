@@ -447,6 +447,9 @@ export async function stroke(
   ipad: Page,
   from: { x: number; y: number },
   by: { x: number; y: number },
+
+  // What happens while the pen is down, before it moves on and lifts.
+  during: () => Promise<void> = async () => undefined,
 ) {
   const cdp = await ipad.context().newCDPSession(ipad)
 
@@ -457,6 +460,8 @@ export async function stroke(
       'mouseMoved',
       'mouseReleased',
     ].entries()) {
+      if (n === 2) await during()
+
       await cdp.send('Input.dispatchMouseEvent', {
         type: type as 'mousePressed' | 'mouseMoved' | 'mouseReleased',
         x: from.x + n * by.x,

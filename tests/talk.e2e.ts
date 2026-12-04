@@ -258,6 +258,72 @@ async function take_quick(ipad: Page, rail: Locator, from: { x: number; y: numbe
   return made[0]!
 }
 
+// Said while the pen is down: a press on the rail that no finger makes, so the pen stays down.
+const press_quietly = (rail: Locator, name: string) =>
+  rail.getByRole('button', { name }).evaluate((button) => (button as HTMLElement).click())
+
+test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad }) => {
+    const rail = ipad.locator('.strip')
+    const numbers = ipad.locator('.talk-marks__n')
+    const now = ipad.locator('.talk-marks__n[data-now="true"]')
+    const said = ipad.locator('.talk-marks__n[data-now="false"]')
+    const rows = ipad.locator('.talk-draft li')
+    await microphone_fake(ipad)
+    await talk_hold(ipad, rail)
+    await microphone_wake(ipad)
+    await expect(rail.getByRole('timer', { name: /^Talking/ })).toBeVisible()
+
+    // A breath before drawing takes no number from what is then drawn.
+    await say(ipad, true)
+    await ipad.waitForTimeout(400)
+    await say(ipad, false)
+    await ipad.waitForTimeout(1100)
+    await say(ipad, true)
+    await ipad.waitForTimeout(400)
+
+    // Quiet while the pen is down, the phrase is still the one being said. The pen up, it ends.
+    await stroke(ipad, { x: 300, y: 260 }, { x: 40, y: 20 }, async () => {
+      await say(ipad, false)
+      await ipad.waitForTimeout(1500)
+      await expect(now).toHaveText('1')
+    })
+
+    // Nor is it ended by the pen lifting between the strokes of one thing.
+    for (const x of [420, 540]) {
+      await ipad.waitForTimeout(350)
+      await expect(now).toHaveText('1')
+      await stroke(ipad, { x, y: 260 }, { x: 20, y: 20 })
+    }
+    await expect(said).toHaveText(['1'])
+    await expect(now).toHaveCount(0)
+
+    // A phrase ended under the pen keeps its stroke, and the next one does not get it too.
+    await say(ipad, true)
+    await stroke(ipad, { x: 300, y: 460 }, { x: 40, y: 20 }, async () => {
+      await ipad.waitForTimeout(400)
+      await press_quietly(rail, 'Pause talking')
+      await press_quietly(rail, 'Carry on talking')
+      await expect(said).toHaveText(['1', '2'])
+    })
+    await ipad.waitForTimeout(400)
+    await expect(numbers).toHaveText(['1', '2'])
+    await stroke(ipad, { x: 300, y: 660 }, { x: 40, y: 20 })
+    await expect(now).toHaveText('3')
+    await say(ipad, false)
+    await expect(said).toHaveText(['1', '2', '3'])
+    await rail.getByRole('button', { name: 'Stop talking' }).click()
+    await ipad.getByRole('button', { name: 'Show all 3' }).click()
+    await expect(rows).toHaveCount(3)
+
+    for (const [index, strokes] of [3, 1, 1].entries()) {
+      await expect(rows.nth(index).locator('svg path')).toHaveCount(strokes)
+    }
+  })
+})
+
 test('a press shows at once, and several takes held are sent as one message', async ({
   browser,
 }) => {

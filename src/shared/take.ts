@@ -39,12 +39,20 @@ export const hearer_fresh_ms = 30_000
 // Cutting. Loudness is measured from 0 to 1 (`voice_record.ts`). A sample is speech only
 // inside a run of them over the level: a voice holds its sound, and a Pencil tapping the glass
 // beside the microphones, a knock or a click is one sample or two and is never speech. A
-// phrase opens at the first speech, ends at the first pause after it or at its limit, and a
-// recorder that has heard no speech for a while starts over, so a phrase never opens with a
-// long silence. The shortest word that counts is as long as the shortest run.
+// phrase opens at the first speech, ends at a pause after it or at its limit, and a recorder
+// that has heard no speech for a while starts over, so a phrase never opens with a long
+// silence. The shortest word that counts is as long as the shortest run.
+//
+// A phrase is something said together with what was drawn for it, so it ends when the voice
+// and the hand have both rested. People fall quiet while they draw, lift the pen between the
+// strokes of one thing, and stop for breath before they begin: with nothing drawn yet the
+// voice may rest for longer. A long phrase ends at the next rest of the voice, whatever the
+// hand is doing, rather than at the limit in the middle of a word.
 export const speech_level_min = 0.2
 export const speech_run_seconds_min = 0.15
-export const pause_seconds = 0.7
+export const pause_seconds = 0.9
+export const pause_undrawn_seconds = 2
+export const phrase_seconds_long = 12
 export const quiet_restart_seconds = 6
 
 // A page holds this many stopped takes to send together. The board keeps more than these
@@ -120,7 +128,13 @@ export function speech_of(levels: readonly number[], per_second: number): boolea
   return speech
 }
 
-export function phrase_cut(levels: readonly number[], per_second: number): Cut {
+// `hand` is how many seconds ago the hand last drew for the phrase being said: none while the
+// pen is down, and null when nothing has been drawn for it.
+export function phrase_cut(
+  levels: readonly number[],
+  per_second: number,
+  hand: number | null,
+): Cut {
   const speech = speech_of(levels, per_second)
   const last = speech.lastIndexOf(true)
   const quiet = levels.length - 1 - last
@@ -131,7 +145,12 @@ export function phrase_cut(levels: readonly number[], per_second: number): Cut {
 
   if (levels.length >= phrase_seconds_max * per_second) return 'limit'
 
-  return quiet >= pause_seconds * per_second ? 'pause' : 'go'
+  const long = levels.length >= phrase_seconds_long * per_second
+
+  if (!long && hand !== null && hand < pause_seconds) return 'go'
+
+  const pause = long || hand !== null ? pause_seconds : pause_undrawn_seconds
+  return quiet >= pause * per_second ? 'pause' : 'go'
 }
 
 // Whether anything has been said since the recorder last started: sound is sent from then,

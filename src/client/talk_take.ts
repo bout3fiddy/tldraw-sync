@@ -4,11 +4,12 @@
 // speaker's pause or at its limit, and its sound leaves for the board a second at a time,
 // from the moment something is said: quiet before the first word is never sent.
 //
-// The shapes made or changed on the take's page while a phrase is the one being said are
-// that phrase's. Paused, nothing is recorded and nothing drawn is tied. The take ends on
-// Stop, when the page is left or hidden, when the recorder fails, or when the board cannot
-// be reached: what was said until then is kept, and waits in the chat to be sent. A few
-// stopped takes wait there together, and another may be recorded while they do.
+// The shapes made or changed on the take's page while a phrase is the one being said are that
+// phrase's, and a stroke is its phrase's that it began in. Paused, nothing is recorded and
+// nothing drawn is tied. The take ends on Stop, when the page is left or hidden, when the
+// recorder fails, or when the board cannot be reached: what was said until then is kept, and
+// waits in the chat to be sent. A few stopped takes wait there together, and another may be
+// recorded while they do.
 //
 // A press shows at once. The microphone is asked for as the press comes down (`prime`), and
 // the take is starting from the press until sound is being recorded: its clock stands at
@@ -57,7 +58,14 @@ export type TalkHeld = {
 }
 
 // The shapes made or changed on the take's page since its last phrase, from the press on.
-type Gather = { readonly page: string; readonly ids: Set<string>; readonly unlisten: () => void }
+type Gather = {
+  readonly page: string
+  readonly ids: Set<string>
+  readonly unlisten: () => void
+
+  // When the hand last drew.
+  drew_ms: number
+}
 
 type Segment = {
   readonly recorder: MediaRecorder
@@ -112,6 +120,9 @@ const meterless_ms = 2000
 
 const sorted = (ids: Iterable<string>) => [...ids].sort().slice(0, phrase_ids_max)
 const rested = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
+
+const stroke_open = (record: TLRecord) =>
+  record.typeName === 'shape' && record.type === 'draw' && !record.props.isComplete
 
 export class TalkTake {
   readonly ability = voice_ability()
@@ -231,20 +242,22 @@ export class TalkTake {
 
         if (!mine || (phase !== 'starting' && phase !== 'running')) return
 
-        const touched = [
-          ...Object.values(changes.added),
-          ...Object.values(changes.updated).map(([, to]) => to),
-        ]
+        // A stroke still under way when its phrase ended goes on being that phrase's.
+        const changed = Object.values(changes.updated).filter(
+          ([from, to]) => ids.has(to.id) || !stroke_open(from),
+        )
+        const touched = [...Object.values(changes.added), ...changed.map(([, to]) => to)]
 
         for (const record of touched) if (on_page(record)) ids.add(record.id)
 
         for (const record of Object.values(changes.removed)) ids.delete(record.id)
 
+        gather.drew_ms = performance.now()
         this.pending.set(sorted(ids))
       },
       { source: 'user', scope: 'document' },
     )
-    const gather: Gather = { page, ids, unlisten }
+    const gather: Gather = { page, ids, unlisten, drew_ms: 0 }
     return gather
   }
 
@@ -349,7 +362,9 @@ export class TalkTake {
     if (full || run.failed || editor.getCurrentPageId() !== run.page) return this.stop()
 
     const levels = this.heard(run, segment)
-    const cut = phrase_cut(levels, levels_per_second)
+    const rested = (performance.now() - run.gather.drew_ms) / 1000
+    const drawn = run.ids.size === 0 ? null : rested
+    const cut = phrase_cut(levels, levels_per_second, editor.isIn('draw.drawing') ? 0 : drawn)
 
     if (cut === 'go') {
       // The first word sends what the recorder holds, without waiting for its next second.
