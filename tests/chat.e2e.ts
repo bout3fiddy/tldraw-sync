@@ -128,16 +128,16 @@ async function agent_there(root: string, file: string) {
   return { event: JSON.parse(line).id as string, leave }
 }
 
-test('a ring turns in the list of boards where an agent is at work, and while it is there', async ({
+test('a plant stands in the list of boards where an agent is at work, while it is there', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, file, ipad, bound, session, origin }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
-    const rings = boards.locator('.rail__ring')
+    const plants = boards.locator('.rail__plant')
     const at_work = boards.getByRole('link', { name: /, agent working/ })
     const open = () => ipad.getByRole('button', { name: 'Boards', exact: true }).click()
 
-    // Within what it lies in, so that neither the turn nor the list sliding in is measured.
+    // Within what it lies in, so that neither the wind nor the list sliding in is measured.
     const place = (mark: string) =>
       boards.locator(mark).evaluate((element: HTMLElement) => {
         const { offsetLeft: left, offsetTop: top, offsetWidth: width } = element
@@ -155,29 +155,32 @@ test('a ring turns in the list of boards where an agent is at work, and while it
 
       // On the board itself, and from another one.
       await expect(at_work).toHaveCount(1)
-      await expect(rings).toHaveCount(1)
-      await ipad.screenshot({ path: test.info().outputPath('rail-ring-here.png') })
+      await expect(plants).toHaveCount(1)
+      await ipad.screenshot({ path: test.info().outputPath('rail-plant-here.png') })
       await boards.getByRole('button', { name: 'New board' }).click()
       await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
       await open()
       await expect(at_work).toHaveCount(1)
-      const turns = () => rings.evaluate((ring) => ring.getAnimations().length)
-      expect(await turns()).toBe(1)
+      const moving = () =>
+        plants.evaluate((plant) => plant.getAnimations({ subtree: true }).length)
+      expect(await moving()).toBeGreaterThan(0)
       await ipad.emulateMedia({ reducedMotion: 'reduce' })
-      expect(await turns()).toBe(0)
+      expect(await moving()).toBe(0)
       await ipad.emulateMedia({ reducedMotion: 'no-preference' })
 
-      // With answers waiting the ring goes round their count, in the same place.
+      // With answers waiting it grows round their count, in the same place.
+      await expect(plants).toHaveAttribute('data-plant', 'sprig')
       const alone = await place('.rail__mark')
       const key = '00000000-0000-7000-8000-000000000004'
       expect(bound('say', '--idempotency-key', key, '--message', 'Halfway').status).toBe('success')
       const both = boards.getByRole('link', { name: /, agent working, 1 new answer/ })
       await expect(both).toHaveCount(1)
+      await expect(plants).toHaveAttribute('data-plant', 'wreath')
       expect(await place('.rail__mark')).toEqual(alone)
       const count = await place('.rail__unread')
       expect(Math.abs(2 * count.left + count.width - alone.width)).toBeLessThanOrEqual(1)
       expect(count.width).toBeLessThan(alone.width - 6)
-      await ipad.screenshot({ path: test.info().outputPath('rail-ring.png') })
+      await ipad.screenshot({ path: test.info().outputPath('rail-plant.png') })
 
       // Folded away in a project, its heading has both.
       await boards.getByRole('button', { name: 'New project' }).click()
@@ -189,18 +192,18 @@ test('a ring turns in the list of boards where an agent is at work, and while it
       const heading = boards.getByRole('button', { name: /^Garden.*, agent working, 1 new answer/ })
       await expect(heading).toBeVisible()
       await expect(at_work).toHaveCount(0)
-      await ipad.screenshot({ path: test.info().outputPath('rail-ring-project.png') })
+      await ipad.screenshot({ path: test.info().outputPath('rail-plant-project.png') })
       await heading.click()
       await expect(at_work).toHaveCount(1)
-      await expect(rings).toHaveCount(1)
+      await expect(plants).toHaveCount(1)
 
       // An agent that went away is not at work; one that comes back to it is, until it ends.
       await agent.leave()
-      await expect(rings).toHaveCount(0)
+      await expect(plants).toHaveCount(0)
       agent = await agent_there(root, file)
       await expect(at_work).toHaveCount(1)
       ack(bound, agent.event, 'updated', '--message', 'Built')
-      await expect(rings).toHaveCount(0)
+      await expect(plants).toHaveCount(0)
       await expect(boards.getByRole('link', { name: /, 2 new answers/ })).toHaveCount(1)
     } finally {
       await agent.leave()

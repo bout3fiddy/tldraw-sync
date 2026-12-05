@@ -1,0 +1,265 @@
+/* The plant beside a board where an agent is at work (`rail_plant.tsx`). */
+
+.rail__plant {
+  --leaf: #6fa24c;
+  --leaf-shade: #44834a;
+  --bud: #8db85a;
+  --bud-shade: #639a48;
+  --stem: #3f7a48;
+  --grows: 3s;
+
+  position: absolute;
+  inset: -1px;
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+  transform-origin: 45.6% 95.6%;
+}
+
+.rail__plant[data-plant='wreath'] {
+  inset: -3px;
+  width: 32px;
+  height: 32px;
+  transform-origin: center;
+}
+
+/* The board on screen is evergreen itself: there the plant is as pale as the words. */
+.rail__item[data-active='true'] .rail__plant {
+  --leaf: #e9f2d6;
+  --leaf-shade: #b9d39a;
+  --bud: #f3f8e6;
+  --bud-shade: #c9deab;
+  --stem: #d9e8c0;
+}
+
+.rail__stem {
+  fill: none;
+  stroke: var(--stem);
+  stroke-linecap: round;
+  stroke-dasharray: 1 2;
+}
+
+.rail__leaf-light {
+  fill: var(--leaf);
+}
+
+.rail__leaf-shade {
+  fill: var(--leaf-shade);
+}
+
+.rail__bud-light {
+  fill: var(--bud);
+}
+
+.rail__bud-shade {
+  fill: var(--bud-shade);
+}
+
+.rail__bud {
+  transform: translate(16.2px, 10.4px) rotate(-2.3deg);
+}
+
+/* Round the middle, where the stem has come to, and then along it. */
+[data-plant='wreath'] > .rail__bud {
+  transform: translate(16px, 16px) rotate(468deg) translateY(-10px) rotate(92deg);
+}
+
+/* The count lies on what grows round it, and makes room for it. */
+.rail__plant + .rail__unread {
+  position: relative;
+}
+
+.rail__plant[data-plant='wreath'][data-going='false'] + .rail__unread {
+  min-width: 17px;
+  height: 17px;
+  padding: 0;
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail__plant[data-going='true'] {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rail__plant[data-going='true'] {
+    --grows: 0.6s;
+  }
+
+  .rail__leaf {
+    animation: rail-leaf-opens calc(var(--takes) * var(--grows)) cubic-bezier(0.215, 0.61, 0.355, 1)
+      calc(var(--opens) * var(--grows)) backwards;
+  }
+
+  .rail__stem {
+    animation: rail-sprig-stem var(--grows) linear backwards;
+  }
+
+  .rail__bud {
+    animation: rail-sprig-bud var(--grows) linear backwards;
+  }
+
+  [data-plant='wreath'] > :is(.rail__stem, .rail__bud) {
+    animation-name: rail-wreath-stem;
+    animation-duration: calc(0.95 * var(--grows));
+    animation-timing-function: cubic-bezier(0.215, 0.61, 0.355, 1);
+  }
+
+  [data-plant='wreath'] > .rail__bud {
+    animation-name: rail-wreath-bud;
+  }
+
+  /* Back the way it came, the last leaf first. */
+  [data-going='true'] > :is(.rail__stem, .rail__bud),
+  [data-going='true'] .rail__leaf {
+    animation-direction: reverse;
+    animation-fill-mode: forwards;
+  }
+
+  [data-going='true'] .rail__leaf {
+    animation-delay: calc((1 - var(--opens) - var(--takes)) * var(--grows));
+  }
+
+  /* A light wind, which no two neighbours feel alike. */
+  .rail__plant[data-going='false'] {
+    animation: rail-plant-sways 6.8s ease-in-out 2.6s infinite;
+  }
+
+  .rail__plant[data-plant='wreath'][data-going='false'] {
+    animation-duration: 8.6s;
+  }
+
+  .rail__item:nth-child(2n) .rail__plant[data-going='false'] {
+    animation-duration: 7.7s;
+  }
+
+  .rail__unread {
+    transition:
+      min-width 250ms ease-out,
+      height 250ms ease-out;
+  }
+
+  /* An answer that comes as a sprig goes takes its place, not a place on it. */
+  .rail__plant[data-plant='sprig'] + .rail__unread {
+    animation: rail-count-comes 250ms ease-out 400ms backwards;
+  }
+}
+
+@keyframes rail-plant-sways {
+  20% {
+    transform: rotate(5.5deg);
+  }
+  45% {
+    transform: rotate(-4.5deg);
+  }
+  70% {
+    transform: rotate(4deg);
+  }
+  88% {
+    transform: rotate(-5.5deg);
+  }
+}
+
+@keyframes rail-leaf-opens {
+  from {
+    transform: rotate(var(--shut)) scale(0);
+  }
+}
+
+@keyframes rail-count-comes {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes rail-wreath-stem {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+/* Both ends are given: from one alone, WebKit takes the short way round, against the stem. */
+@keyframes rail-wreath-bud {
+  from {
+    opacity: 0;
+    transform: translate(16px, 16px) rotate(150deg) translateY(-10px) rotate(92deg);
+  }
+  4% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(16px, 16px) rotate(468deg) translateY(-10px) rotate(92deg);
+  }
+}
+
+/* The stem and the bud on its end, at the same moments: how far the stem is still to come, and
+   where its end is by then. */
+@keyframes rail-sprig-stem {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  4% {
+    stroke-dashoffset: 0.86;
+  }
+  8% {
+    stroke-dashoffset: 0.792;
+  }
+  14% {
+    stroke-dashoffset: 0.621;
+  }
+  20% {
+    stroke-dashoffset: 0.498;
+  }
+  30% {
+    stroke-dashoffset: 0.33;
+  }
+  40% {
+    stroke-dashoffset: 0.203;
+  }
+  52% {
+    stroke-dashoffset: 0.096;
+  }
+  66% {
+    stroke-dashoffset: 0.027;
+  }
+  80%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rail-sprig-bud {
+  0% {
+    transform: translate(14.6px, 30.6px) rotate(0.4deg) scale(0);
+  }
+  4% {
+    transform: translate(14.35px, 27.75px) rotate(6.6deg) scale(0.43);
+  }
+  8% {
+    transform: translate(14.44px, 26.36px) rotate(9.7deg) scale(0.71);
+  }
+  14% {
+    transform: translate(15.09px, 22.92px) rotate(14.4deg) scale(0.88);
+  }
+  20% {
+    transform: translate(15.73px, 20.47px) rotate(14.7deg) scale(0.93);
+  }
+  30% {
+    transform: translate(16.45px, 17.11px) rotate(11.2deg) scale(0.98);
+  }
+  40% {
+    transform: translate(16.68px, 14.51px) rotate(6.4deg) scale(1);
+  }
+  52% {
+    transform: translate(16.56px, 12.33px) rotate(1.8deg) scale(1);
+  }
+  66% {
+    transform: translate(16.32px, 10.94px) rotate(-1.2deg) scale(1);
+  }
+  80%,
+  100% {
+    transform: translate(16.2px, 10.4px) rotate(-2.3deg) scale(1);
+  }
+}

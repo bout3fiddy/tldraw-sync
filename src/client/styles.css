@@ -2518,30 +2518,6 @@ button {
   height: 26px;
 }
 
-/* An agent at work, as on its name in the chat: a ring in its colour. The ring turns, slowly,
-   for a reader who has not asked for stillness. */
-.rail__ring {
-  position: absolute;
-  inset: 0;
-  width: 26px;
-  height: 26px;
-  fill: none;
-  stroke: var(--agent);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-}
-
-.rail__item[data-active='true'] .rail__ring {
-  stroke: var(--vellum);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .rail__ring {
-    stroke-dasharray: 75 25;
-    animation: chat-ring-turns 2.4s linear infinite;
-  }
-}
-
 /* Answers not yet read on this device: their count on an evergreen stone, as on Chat. */
 .rail__unread {
   display: grid;
@@ -2557,13 +2533,6 @@ button {
   font-weight: 700;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
-}
-
-.rail__ring + .rail__unread {
-  min-width: 17px;
-  height: 17px;
-  padding: 0;
-  font-size: 11px;
 }
 
 .rail__name,
