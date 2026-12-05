@@ -1,0 +1,5 @@
+/* A board opened from a file. The mouse plays its scripts and never draws, so it keeps the arrow
+   it has everywhere else rather than the pen's mark. */
+.board--demo .tl-container {
+  --tl-cursor: var(--tl-cursor-default) !important;
+}
