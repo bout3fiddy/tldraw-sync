@@ -118,5 +118,8 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 4096,
+
+    // The board's page, and the page of a board kept as a file, which needs no board server.
+    rollupOptions: { input: { index: 'index.html', demo: 'demo.html' } },
   },
 })
