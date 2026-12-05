@@ -128,7 +128,8 @@ function record_worded(record: unknown): unknown {
 }
 
 // What an agent may write plainly, put as the board keeps it: a stroke's points packed, and a
-// shape's words as rich text.
+// shape's words as rich text. An update that names no record is left as it came, for the
+// parse to refuse.
 function edit_packed(value: Record<string, unknown>): Record<string, unknown> {
   assert(typeof value === 'object' && value !== null, 'an edit is an object')
   const { adds, updates } = value
@@ -139,7 +140,8 @@ function edit_packed(value: Record<string, unknown>): Record<string, unknown> {
     ...(Array.isArray(updates) && {
       updates: updates.map((update: unknown) => {
         const u = update as { record?: unknown } | null
-        return u && typeof u === 'object' ? { ...u, record: kept(u.record) } : update
+        const named = u !== null && typeof u === 'object' && u.record !== undefined
+        return named ? { ...u, record: kept(u.record) } : update
       }),
     }),
   }

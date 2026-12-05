@@ -657,6 +657,32 @@ test('malformed page-authored controls cannot crash undo or leak document fields
   expect(await scene(native)).toEqual(broken)
 })
 
+// An agent wrote an update as the bare record, and the board's process stopped on it.
+test('an update without its record is refused, and the board stays up', async () => {
+  const native = await native_linked()
+  human(board_of(native))(stroke('shape:rough', rough_points))
+  const read = await scene(native)
+  const rough = read.records.find((r: SceneRecord) => r.id === 'shape:rough') as SceneRecord
+  const send = (update: unknown) =>
+    native.run(
+      request('native/edit', native.host, {
+        request_id: 'malformed-update',
+        base_sequence: read.base_sequence,
+        adds: [],
+        updates: [update],
+        deletes: [],
+      }),
+    )
+
+  for (const update of [rough, { base_hash: read.hashes['shape:rough'] }, null, 7]) {
+    expect((await send(update)).status).toBe(400)
+  }
+
+  expect(await scene(native)).toEqual(read)
+  const tidy = request('native/edit', native.host, await tidy_edit(native))
+  expect((await native.run(tidy)).status).toBe(200)
+})
+
 test('independent writers share CAS and Undo but not their edit replay keys', async () => {
   const native = await native_linked()
   const { session, registry } = native
