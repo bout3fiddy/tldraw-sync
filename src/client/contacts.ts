@@ -7,7 +7,7 @@
 //   - A contact ends on its lift, on a cancel, or when capture is lost with nothing pressed.
 //   - A new primary contact of a type ends every earlier contact of that type: a second
 //     "first finger" proves the first one's lift was lost.
-//   - Losing the window (blur, a hidden or unloading page) ends them all.
+//   - Losing the window (a blur of a page not framed, a hidden or unloading page) ends them all.
 //   - Each contact that began is reported ended exactly once, with why.
 //
 // `contacts_step` is the rule, as a pure function. `contacts_listen` feeds it the window's
@@ -213,7 +213,11 @@ function window_listen(): () => void {
     if (event.buttons === 0) feed({ kind: 'cancel', id: event.pointerId })
   })
   const reset = () => feed({ kind: 'reset' })
-  window.addEventListener('blur', reset, { signal: events.signal })
+
+  // A framed page loses the focus to the page around it while a press goes on, and its pointer
+  // events still come: Chrome moves the focus at a mouse move once a script's sandbox, a frame
+  // run apart, is in it. A lift lost there is ended by the next contact of its type.
+  if (window.parent === window) window.addEventListener('blur', reset, { signal: events.signal })
   window.addEventListener('pagehide', reset, options)
   document.addEventListener('visibilitychange', reset, options)
   return () => events.abort()

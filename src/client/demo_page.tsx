@@ -1,7 +1,7 @@
 // A board opened from a file, with no Mac (`demo_board.ts`): the iPad's own page without the
 // board behind it. The Pencil draws, a finger or the mouse plays the drawing's scripts, and
-// nothing drawn or moved is kept: a reload opens the file as it was. Framed in another page, the
-// board is a part of that page, and scrolling is the page's.
+// nothing drawn or moved is kept: a reload opens the file as it was. The wheel and a pinch move
+// and zoom the board, as on the board itself, framed or not.
 
 import './demo_page.css'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -144,33 +144,13 @@ function framed_tell(message: { kind: string } & Record<string, number | string>
   if (framed()) window.parent.postMessage({ source: 'tldraw-sync.demo', ...message }, '*')
 }
 
-// Framed, a wheel scrolls the page around the board, never the board, and a pinch zooms
-// neither. Escape is the page's too: it may be holding the board open.
+// Framed, Escape is the page's too: it may be holding the board open.
 function framed_install(): () => void {
   if (!framed()) return () => {}
 
-  const wheel = (event: WheelEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-
-    if (event.ctrlKey) return
-
-    framed_tell({ kind: 'wheel', dx: event.deltaX, dy: event.deltaY, mode: event.deltaMode })
-  }
-  const gesture = (event: Event) => {
-    event.preventDefault()
-    event.stopPropagation()
-  }
   const key = (event: KeyboardEvent) => {
     if (event.key === 'Escape') framed_tell({ kind: 'escape' })
   }
-  const gestures = ['gesturestart', 'gesturechange', 'gestureend']
-  window.addEventListener('wheel', wheel, { capture: true, passive: false })
-  for (const name of gestures) window.addEventListener(name, gesture, { capture: true })
   window.addEventListener('keydown', key)
-  return () => {
-    window.removeEventListener('wheel', wheel, { capture: true })
-    for (const name of gestures) window.removeEventListener(name, gesture, { capture: true })
-    window.removeEventListener('keydown', key)
-  }
+  return () => window.removeEventListener('keydown', key)
 }
