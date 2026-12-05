@@ -37,6 +37,7 @@ import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
+import { on_return } from './reconnect_watch'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -63,7 +64,11 @@ export function use_chat(session: string, linked: boolean, viewing: boolean): Ch
     const reader = chat_reader(session, linked, chat_set)
     wake.current = reader.run
     reader.run()
+
+    // A question asked before the page was out of sight may never be answered: it is let go.
+    const unreturned = on_return(reader.run)
     return () => {
+      unreturned()
       reader.stop()
       wake.current = () => undefined
     }

@@ -1,6 +1,7 @@
 // A page gets the board back by itself, whichever way the network fails it: nobody has to
 // reload. An attempt can hang, as one begun while an iPad's Wi-Fi dozes; a connection can open
-// and never be answered; and one held open can die without a word while the iPad sleeps.
+// and never be answered; and one held open can die without a word while the iPad sleeps, the
+// drawing's and the chat's alike.
 // Method: the pad reaches the board through a relay that can fail in each of these ways.
 
 import { expect, test, type Page } from '@playwright/test'
@@ -19,6 +20,7 @@ async function relay(port: number) {
   const state = { silent: false, held: 0, unanswered: 0, unheard: 0 }
   const open = new Set<net.Socket>()
   const dead = new WeakSet<net.Socket>()
+  const forgotten = new WeakSet<net.Socket>()
   const server = net.createServer((near) => {
     open.add(near)
     near.on('close', () => open.delete(near))
@@ -39,6 +41,8 @@ async function relay(port: number) {
         state.unanswered--
         opened_only = true
       }
+
+      if (forgotten.has(near)) return void near.resetAndDestroy()
 
       if (!dead.has(near)) far.write(bytes)
     })
@@ -61,6 +65,10 @@ async function relay(port: number) {
 
     // Every connection in hand stays open and carries nothing more, as when an iPad slept.
     deaden: () => open.forEach((socket) => dead.add(socket)),
+
+    // The same, but the other side is there and knows nothing of them: it says so to whoever
+    // sends something. A page that only waits for an answer is never told.
+    forget: () => open.forEach((socket) => void (dead.add(socket), forgotten.add(socket))),
     close: () => {
       open.forEach((socket) => socket.destroy())
       server.close()
@@ -180,6 +188,39 @@ test('a connection that died while the page was out of sight is made again on re
       // Back in sight, the page finds out at once, not at the library's next slow look.
       await sight_set(pad, true)
       await expect(pad.locator('.board-block')).toHaveCount(1, { timeout: 8_000 })
+      expect(loads).toBe(1)
+    } finally {
+      await profile.close()
+      way.close()
+    }
+  })
+})
+
+test('a question the chat was waiting on when the page went out of sight is asked again', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ bound, origin, session }) => {
+    const way = await relay(Number(new URL(origin).port))
+    const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+
+    try {
+      const pad = await profile.newPage()
+      let loads = 0
+      pad.on('load', () => loads++)
+      const asked = pad.waitForRequest((request) => request.url().includes('wait=1'))
+      await pad.goto(`${way.origin}/s/${session}/draw`)
+      await chat_open(pad)
+      await asked
+
+      await sight_set(pad, false)
+      way.forget()
+      const key = '00000000-0000-7000-8000-000000000001'
+      const words = 'Said while the iPad slept.'
+      const said = bound('say', '--idempotency-key', key, '--message', words)
+      expect(said.code).toBe('message_sent')
+
+      await sight_set(pad, true)
+      await expect(pad.getByText(words)).toBeVisible({ timeout: 8_000 })
       expect(loads).toBe(1)
     } finally {
       await profile.close()

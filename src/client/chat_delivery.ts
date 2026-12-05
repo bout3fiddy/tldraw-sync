@@ -16,6 +16,7 @@ import {
   type CropDraft,
 } from '../shared/chat_crop'
 import { page_generation, page_write } from './page_generation'
+import { signal_within } from './signal_within'
 import type { Editor, TLShapeId } from 'tldraw'
 import {
   selection_count_max,
@@ -532,10 +533,10 @@ export async function chat_fetch(
   gone?: AbortSignal,
 ): Promise<ChatResponse | 'denied' | null> {
   const after = since === null ? '' : `&since=${since}&wait=1`
-  const limit = AbortSignal.timeout(since === null ? request_timeout_ms : chat_held_timeout_ms)
+  const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
   const response = await fetch(`${whiteboard_path}chat?${board_query(session)}${after}`, {
     ...fetch_options(),
-    signal: gone ? AbortSignal.any([gone, limit]) : limit,
+    signal: gone ? signal_within(limit_ms, gone) : AbortSignal.timeout(limit_ms),
   })
 
   if (response.status === 403) return 'denied'

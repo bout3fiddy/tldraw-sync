@@ -24,6 +24,7 @@ import { whiteboard_path } from '../shared/whiteboard'
 import { lane_addressed } from './chat_lanes'
 import type { ChatProps } from './chat_pane'
 import { icon_close_small } from './icons'
+import { signal_within } from './signal_within'
 import { TalkBoard, VoiceBars } from './talk_board'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
 import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
@@ -306,7 +307,7 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
 
       for (let tries = 0; tries < view_tries_max && !stop.signal.aborted; tries += 1) {
         const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
-        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(view_timeout_ms)])
+        const signal = signal_within(view_timeout_ms, stop.signal)
         const response = await fetch(`${whiteboard_path}take/view?${query}`, { signal })
         const body: unknown = response.ok ? await response.json() : null
 
