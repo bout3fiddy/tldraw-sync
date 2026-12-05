@@ -1,6 +1,6 @@
 // A script that moves the view goes to a place as a comment in the chat does: the view glides
 // there, pulling back to travel, and a line of a block of code is scrolled into sight and washed
-// along. A whole place a script walks to is left unwashed.
+// along. A whole place a script walks to fills the screen, as a slide would, and is not washed.
 
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -73,11 +73,13 @@ test('a script glides the view to a place, and to a line of a block of code', as
     await tap_shape(ipad, scene, 'Script')
     await expect(stop(ipad)).toBeVisible()
 
-    // A whole place is gone to and not washed.
+    // A whole place is gone to and not washed, and something small fills the screen.
     await tap_shape(ipad, scene, 'Target')
     await expect.poll(() => whole(ipad, by_text(scene, 'Extra').id)).toBe(true)
     await camera_rested(ipad)
     await expect(ipad.locator('.place-wash')).toHaveCount(0)
+    const editor = await canvas_editor(ipad)
+    expect(await editor.evaluate((editor) => editor.getCamera().z)).toBeGreaterThan(1.5)
 
     // A line far off: the view pulls back to travel, then comes to the block scrolled to it.
     await near(ipad, scene)

@@ -100,18 +100,21 @@ export function place_box(editor: Editor, place: Place): Box | null {
   return place_find(editor, place)?.view ?? null
 }
 
-// Brings the view to a place and washes it. Says whether there was anything to go to. A script
-// that walks a drawing leaves whole places unwashed: the person chose where to go, and a line
-// alone still needs showing.
-export function place_go(editor: Editor, place: Place, whole_washed = true): boolean {
+// How a place is gone to: from a note in the chat, or as a script walks a drawing. A walk
+// fills the screen with the place, as a slide would, and leaves a whole place unwashed: the
+// person chose where to go, and only a line still needs showing.
+export type Going = 'note' | 'walk'
+
+// Brings the view to a place and washes it. Says whether there was anything to go to.
+export function place_go(editor: Editor, place: Place, going: Going = 'note'): boolean {
   const found = place_find(editor, place)
 
   if (found === null) return false
 
   assert(found.view.w >= 0 && found.view.h >= 0, 'a place has a size')
-  camera_fit(editor, found.view)
+  camera_fit(editor, found.view, going === 'walk')
 
-  if (found.band === null && !whole_washed) return true
+  if (found.band === null && going === 'walk') return true
 
   washes_count += 1
   wash.set({ box: found.band ?? found.view, line: found.band !== null, n: washes_count })

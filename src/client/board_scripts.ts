@@ -502,7 +502,7 @@ export class BoardScripts {
     } else if (request.kind === 'look') {
       const { ids, line } = request
 
-      if (ids.length > 0) place_go(editor, line === undefined ? { ids } : { ids, line }, false)
+      if (ids.length > 0) place_go(editor, line === undefined ? { ids } : { ids, line }, 'walk')
     } else if (request.kind === 'choose') {
       this.views.choose(editor, request.control, request.value)
     } else if (request.kind === 'tone') {
