@@ -87,11 +87,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
       <div className="corner">
         <StageFit following={following} editor={editor} />
         <StagePair key={session} session={session} />
-        <ChatButton
-          open={chat_open}
-          unread={talk.unread}
-          onToggle={() => chat_open_set(!chat_open)}
-        />
+        <ChatButton open={chat_open} {...talk} onToggle={() => chat_open_set(!chat_open)} />
       </div>
       <ChatDrawer role="stage" open={chat_open} onClose={() => chat_open_set(false)}>
         <PlaceGo.Provider value={go}>

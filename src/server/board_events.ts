@@ -494,6 +494,13 @@ export class BoardEvents {
     return () => void this.watchers.delete(wake)
   }
 
+  // An agent came or went. Who is listening is part of what a reader is shown, though the
+  // conversation itself has not changed, so a held reader is let go to see it.
+  listeners_changed(): void {
+    assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
+    this.changed()
+  }
+
   // Each watcher is told once and let go: a reader asks again with what it then knows.
   private changed(): void {
     assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')

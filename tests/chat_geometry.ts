@@ -55,7 +55,7 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   await page.screenshot({ path: screenshot })
   await input.fill('')
   await expect(add).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.locator('.chat__standing, .chat__caption')).toHaveCount(0)
+  await expect(page.locator('.chat__standing:not([data-present]), .chat__caption')).toHaveCount(0)
 }
 
 async function mouse_drag(page: Page, to_x: number) {

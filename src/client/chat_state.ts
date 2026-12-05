@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
-import type { AgentMessage, ChatItem } from '../shared/board_chat'
+import { listening_key } from '../shared/board_chat'
+import type { AgentMessage, ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_poll_interval_ms } from '../shared/constants'
 import {
   chat_fetch,
@@ -43,6 +44,10 @@ export type Chat = {
   readonly items: readonly ChatItem[] | null
   readonly messages: readonly AgentMessage[]
   readonly agents: readonly string[]
+
+  // The agents connected now. Read alongside the conversation, and told at once when one comes
+  // or goes, since the board lets a held question go then.
+  readonly listening: readonly string[]
   readonly answers_count: number
   readonly denied: boolean
   readonly refresh: () => void
@@ -85,6 +90,7 @@ const chat_unread: ChatShown = {
   items: null,
   messages: [],
   agents: [],
+  listening: [],
   answers_count: 0,
   denied: false,
 }
@@ -102,7 +108,8 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
 
   // Whether the board answered with something new, so the next question follows at once.
   const read = async (gone: AbortSignal): Promise<boolean> => {
-    const chat = window.document.hidden ? null : await ask(session, since, gone)
+    const here = shown === null ? undefined : listening_key(shown.listening)
+    const chat = window.document.hidden ? null : await ask(session, since, gone, here)
 
     if (stopped || chat === null) return false
 
@@ -113,18 +120,13 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
       return false
     }
 
-    const agents = chat.agents ?? []
+    const next = chat_news(shown, chat)
 
-    // Who is on the board can change while the conversation does not.
-    if (chat.items === null) {
-      const same = shown === null || shown.agents.join('\n') === agents.join('\n')
-      if (!same) show((shown = { ...shown!, agents }))
-      return false
-    }
+    if (next === null) return false
 
-    since = chat.changes_count
-    const { items, answers_count } = chat
-    show((shown = { items, messages: chat.messages ?? [], agents, answers_count, denied: false }))
+    if (chat.items !== null) since = chat.changes_count
+
+    show((shown = next))
     return true
   }
   const run = () => {
@@ -163,9 +165,29 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
 // Between questions, so a board that fails at once is not asked in a tight loop.
 const chat_poll_pause_ms = 50
 
-async function chat_read(session: string, since: number | null, gone: AbortSignal) {
+// What an answer changes on screen, or null for nothing. Who is on the board, and who of them is
+// connected, can change while the conversation does not: that is news too, and the board is
+// asked again at once, so a coming or going just after it is not missed.
+function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | null {
+  const agents = chat.agents ?? []
+  const { items, listening, answers_count } = chat
+
+  if (items !== null) {
+    const messages = chat.messages ?? []
+    return { items, messages, agents, listening, answers_count, denied: false }
+  }
+
+  if (shown === null) return null
+
+  const same = names_same(shown.agents, agents) && names_same(shown.listening, listening)
+  return same ? null : { ...shown, agents, listening }
+}
+
+const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
+
+async function chat_read(session: string, since: number | null, gone: AbortSignal, here?: string) {
   try {
-    return await chat_fetch(session, since, gone)
+    return await chat_fetch(session, since, gone, here)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
@@ -322,7 +344,18 @@ export function use_board_chat(props: BoardChatProps) {
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
-  return { chat, read_seq, reads, unread, lane, lane_set, composer, composer_props }
+  const present = agents_present(chat, linked, props.online)
+  return { chat, present, read_seq, reads, unread, lane, lane_set, composer, composer_props }
+}
+
+// Whether an agent is connected now to hear what is sent, or null until the board has said.
+// Without the Mac, or with no agent linked, none is.
+export function agents_present(chat: Chat, linked: boolean, online: boolean): boolean | null {
+  if (!online || !linked || chat.denied) return false
+
+  if (chat.items === null) return null
+
+  return chat.listening.length > 0
 }
 
 export type Composer = ReturnType<typeof use_composer>

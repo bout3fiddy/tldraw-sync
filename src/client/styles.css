@@ -376,6 +376,54 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* Whether an agent is connected, on the shoulder of the bubble: an evergreen dot while one is,
+   an empty ring once none is. It sits in a disc of the button's own colour, which cuts it out of
+   the bubble in whichever colour the button is. */
+.chat-toggle__icon {
+  display: inline-grid;
+  position: relative;
+  flex: none;
+  place-items: center;
+}
+
+.chat-toggle__presence {
+  --cut: var(--sheet);
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cut);
+}
+
+.chat-toggle__presence::after {
+  position: absolute;
+  inset: 2.5px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--green);
+  content: '';
+}
+
+.chat-toggle__presence[data-present='false']::after {
+  border: 1.5px solid var(--lead);
+  background: transparent;
+}
+
+.chat-toggle__button[aria-expanded='true'] .chat-toggle__presence {
+  --cut: var(--green);
+}
+
+.chat-toggle__button[aria-expanded='true'] .chat-toggle__presence::after {
+  border-color: var(--sheet);
+  background: var(--sheet);
+}
+
+.chat-toggle__button[aria-expanded='true'] .chat-toggle__presence[data-present='false']::after {
+  background: transparent;
+}
+
 /* The chat, over the right of the canvas. */
 .drawer {
   position: absolute;
@@ -1152,6 +1200,17 @@ button {
   border-radius: 50%;
 }
 
+/* An agent connected is the usual state, said quietly, by the dot the Chat button has. */
+.chat__standing[data-present='true'] {
+  color: var(--lead);
+  font-weight: 500;
+}
+
+.chat__standing[data-present='true']::before {
+  border-color: var(--green);
+  background: var(--green);
+}
+
 .chat__scroll {
   flex: 1 1 0;
   min-height: 0;
@@ -1912,6 +1971,46 @@ button {
 .chat__agent[aria-pressed='true'] {
   background: var(--moss);
   color: var(--green);
+}
+
+/* Whether the agent is connected: a dot by its creature, evergreen while it is. One that is
+   not keeps an empty ring there, and its chip fades. */
+.chat__agent[data-present] .chat__disc {
+  --cut: var(--blotter);
+  position: relative;
+}
+
+.chat__agent[aria-pressed='true'][data-present] .chat__disc {
+  --cut: var(--moss);
+}
+
+.chat__agent[data-present] .chat__disc::after {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--cut);
+  border-radius: 50%;
+  background: var(--green);
+  content: '';
+}
+
+.chat__agent[data-present='false'] {
+  color: var(--lead);
+}
+
+.chat__agent[data-present='false'] .chat__disc {
+  background: color-mix(in srgb, var(--agent) 40%, var(--cut));
+}
+
+.chat__agent[data-present='false'] .chat__disc::after {
+  background: radial-gradient(
+    circle closest-side,
+    var(--cut) calc(100% - 1.75px),
+    var(--lead) calc(100% - 1.25px)
+  );
 }
 
 /* The composer is a bone well. The caret says it is being typed in; reached by keys, it takes
@@ -2798,6 +2897,10 @@ button {
   .rail__options:hover,
   .rail__item:not([data-active='true']):hover {
     background: var(--wash);
+  }
+
+  .chat-toggle__button:not([aria-expanded='true']):hover .chat-toggle__presence {
+    --cut: color-mix(in srgb, var(--ink) 5%, var(--sheet));
   }
 
   .rail__new:not(:disabled):hover,

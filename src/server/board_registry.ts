@@ -149,9 +149,22 @@ export class BoardRegistry {
 
     this.listeners.set(id, notify)
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
+    assert(this.listening(session, member), 'a subscriber is listening')
+    this.listeners_told(session)
     return () => {
-      if (this.listeners.get(id) === notify) this.listeners.delete(id)
+      if (this.listeners.get(id) !== notify) return
+
+      this.listeners.delete(id)
+      assert(!this.listening(session, member), 'one that left is not listening')
+      this.listeners_told(session)
     }
+  }
+
+  // The board's readers see who is listening; one only in memory has readers to tell.
+  private listeners_told(session: string): void {
+    const board = this.boards.get(session)
+    assert(board === undefined || board.session === session, 'a board hears of its own only')
+    board?.events.listeners_changed()
   }
 
   requests_ready(session: string): void {
@@ -171,6 +184,8 @@ export class BoardRegistry {
     this.listeners.delete(id)
     notify?.(true)
     assert(!this.listeners.has(id), 'a displaced writer cannot subscribe during revocation')
+
+    if (notify) this.listeners_told(session)
   }
 
   listener_seen(id: string): void {

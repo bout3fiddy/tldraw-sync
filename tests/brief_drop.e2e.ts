@@ -16,7 +16,8 @@ test('a momentary drop shows no notice; a lost Mac does, until it is back', asyn
       const page = window as unknown as { noticed: number }
       page.noticed = 0
       new MutationObserver(() => {
-        if (document.querySelector('.chat__notice, .chat__standing')) page.noticed += 1
+        const shown = '.chat__notice, .chat__standing:not([data-present])'
+        if (document.querySelector(shown)) page.noticed += 1
       }).observe(document.body, { subtree: true, childList: true })
     })
 

@@ -374,7 +374,7 @@ test('Sends from the board link reach the agent; both screens show the drawing',
       await expect(retired_controls(page)).toHaveCount(0)
     }
 
-    await expect(chat_button(stage)).toHaveAccessibleName(/^Chat\W+2 new answers$/)
+    await expect(chat_button(stage)).toHaveAccessibleName(/^Chat\W+no agent connected\W+2 new answers$/)
     await geometry_stage(stage, info, 'native-stage')
     await geometry_ipad(ipad, info, 'native-portrait')
     await ipad.setViewportSize(ipad_landscape)

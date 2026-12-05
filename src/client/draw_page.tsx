@@ -223,11 +223,7 @@ function DrawChat({
   return (
     <PlaceGo.Provider value={go}>
       <div className="corner">
-        <ChatButton
-          open={chat.viewing}
-          unread={talk.unread}
-          onToggle={() => setOpen(!chat.viewing)}
-        />
+        <ChatButton open={chat.viewing} {...talk} onToggle={() => setOpen(!chat.viewing)} />
       </div>
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
         <ChatPane

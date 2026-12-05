@@ -531,8 +531,10 @@ export async function chat_fetch(
   session: string,
   since: number | null,
   gone?: AbortSignal,
+  here?: string,
 ): Promise<ChatResponse | 'denied' | null> {
-  const after = since === null ? '' : `&since=${since}&wait=1`
+  const known = here === undefined ? '' : `&here=${here}`
+  const after = since === null ? '' : `&since=${since}&wait=1${known}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
   const response = await fetch(`${whiteboard_path}chat?${board_query(session)}${after}`, {
     ...fetch_options(),
@@ -578,9 +580,16 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
     return null
   }
 
-  const agents = chat.agents
-  const named =
-    Array.isArray(agents) && agents.length <= agents_shown_max && agents.every(member_label_valid)
+  const names = (list: unknown): list is readonly string[] =>
+    Array.isArray(list) && list.length <= agents_shown_max && list.every(member_label_valid)
+  const { agents, listening } = chat
 
-  return agents === undefined || named ? (chat as ChatResponse) : null
+  if (agents !== undefined && !names(agents)) return null
+
+  // Only the board's own agents listen to it.
+  if (!names(listening) || !listening.every((name) => (agents ?? listening).includes(name))) {
+    return null
+  }
+
+  return chat as ChatResponse
 }

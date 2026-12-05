@@ -48,9 +48,18 @@ function chat_store(key: string, open: boolean): void {
   }
 }
 
-type ButtonProps = { open: boolean; unread: number; onToggle: () => void }
+type ButtonProps = {
+  open: boolean
+  unread: number
 
-export function ChatButton({ open, unread, onToggle }: ButtonProps) {
+  // Whether an agent is connected, or null until the board has said.
+  present: boolean | null
+  onToggle: () => void
+}
+
+// Whether an agent is there is a mark on the bubble, whether the chat is open or not: a filled
+// dot while one is connected, an empty ring once none is.
+export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
   return (
     <div className="chat-toggle">
       <button
@@ -60,8 +69,23 @@ export function ChatButton({ open, unread, onToggle }: ButtonProps) {
         aria-controls={chat_drawer_id}
         onClick={onToggle}
       >
-        {icon_chat}
+        <span className="chat-toggle__icon">
+          {icon_chat}
+          {present !== null && (
+            <span
+              className="chat-toggle__presence"
+              data-testid="chat-presence"
+              data-present={present}
+              aria-hidden="true"
+            />
+          )}
+        </span>
         <span>Chat</span>
+        {present !== null && (
+          <span className="visually-hidden">
+            , {present ? 'agent connected' : 'no agent connected'}
+          </span>
+        )}
         {unread > 0 && (
           <>
             <span className="chat-toggle__unread" data-testid="chat-unread" aria-hidden="true">

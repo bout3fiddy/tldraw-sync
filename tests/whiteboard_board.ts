@@ -195,6 +195,9 @@ export async function phases(settle: () => Promise<void>, list: readonly Phase[]
 
 // Chat opens from the top right. The drawer holds the attachment control, field and Send.
 export const chat_button = (page: Page) => page.getByRole('button', { name: /^Chat/ })
+
+// What stands in the way of chatting, at the head of the chat: not whether an agent is there.
+export const standing_trouble = (page: Page) => page.locator('.chat__standing:not([data-present])')
 export const field = (page: Page) => page.getByRole('textbox', { name: 'Message to agent' })
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
 
@@ -521,7 +524,11 @@ export async function open_link(
   expect(scanned.hash + scanned.search + scanned.username).toBe('')
   await ipad.goto(new URL(linked.stage_url).origin + scanned.pathname)
   await chat_open(ipad)
-  await expect(ipad.locator('.chat__standing')).toHaveCount(0)
+
+  // Nothing stands in the way, and no agent is connected yet: a host that polls is not.
+  await expect(standing_trouble(ipad)).toHaveCount(0)
+  await expect(ipad.locator('.chat__standing')).toHaveText('No agent connected')
+  await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+no agent connected$/)
   await expect(field(ipad)).toHaveAttribute('placeholder', /^Message the agent about /)
   await field(ipad).fill('Hello')
   await expect(send_button(ipad)).toBeEnabled()

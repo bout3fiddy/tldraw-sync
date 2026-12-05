@@ -17,7 +17,12 @@ import { crop_decode, pictures_deliverable, pictures_level, voice_decode } from 
 import type { VoiceRef } from '../shared/chat_voice'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
-import { chat_item, type ChatResponse } from '../shared/board_chat'
+import {
+  chat_item,
+  listening_key,
+  listening_key_pattern,
+  type ChatResponse,
+} from '../shared/board_chat'
 import { chat_wait_ms, document_hash_pattern } from '../shared/constants'
 import {
   delivery_text,
@@ -724,6 +729,7 @@ async function chat_held(
   read: () => Response | Promise<Response>,
 ): Promise<Response> {
   const since = url.searchParams.get('since')
+  const here = url.searchParams.get('here')
   const lookup = registry.find(session) === null ? null : registry.board(session)
 
   if (since === null || !/^\d{1,15}$/.test(since) || lookup?.kind !== 'board') return read()
@@ -731,6 +737,9 @@ async function chat_held(
   const { events } = lookup.board
 
   if (events.chat().changes_count !== Number(since)) return read()
+
+  // A reader that shows other agents connected than are is behind too.
+  if (here !== null && here !== listening_key(listening_names(registry, session))) return read()
 
   await new Promise<void>((resolve) => {
     // Whichever comes first ends the wait and lets go of the other two.
@@ -753,8 +762,11 @@ async function chat_held(
 // reader last saw: when nothing has changed since, the answer is that number alone.
 function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const since = url.searchParams.get('since')
+  const here = url.searchParams.get('here')
 
   if (since !== null && !/^\d{1,15}$/.test(since)) return invalid()
+
+  if (here !== null && !listening_key_pattern.test(here)) return invalid()
 
   const lookup = registry.board(session)
 
@@ -766,12 +778,15 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     .members(session)
     .slice(0, agents_shown_max)
     .map((member) => member.label)
+  const listening = listening_names(registry, session)
   const items = unchanged ? null : events.map(chat_item)
+  assert(listening.length <= agents.length, 'only the board’s own agents listen to it')
   const chat: ChatResponse = {
     session,
     changes_count,
     answers_count,
     items,
+    listening,
     ...(agents.length > 1 && { agents }),
     ...(!unchanged &&
       messages.length > 0 && {
@@ -786,6 +801,14 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   assert(lookup.board.session === session, 'a chat is read from its own board only')
   assert(items === null || items.length === events.length, 'every request is shown once')
   return json_no_store({ protocol: whiteboard_protocol, ...chat })
+}
+
+// The names of the board's agents that are listening now, in the order they joined.
+function listening_names(registry: BoardRegistry, session: string): string[] {
+  const members = registry.members(session).slice(0, agents_shown_max)
+  const names = members.filter((m) => registry.listening(session, m.id)).map((m) => m.label)
+  assert(names.length <= members.length, 'only the board’s own agents listen to it')
+  return names
 }
 
 async function say_route(

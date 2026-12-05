@@ -19,6 +19,7 @@ const webkit_journeys = [
   '**/board_script.e2e.ts',
   '**/board_pose.e2e.ts',
   '**/hung_reconnect.e2e.ts',
+  '**/agent_presence.e2e.ts',
 ]
 
 export default defineConfig({

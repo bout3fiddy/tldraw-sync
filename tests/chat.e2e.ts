@@ -36,6 +36,7 @@ import {
   surface,
   type Cli,
   type Linked,
+  standing_trouble,
 } from './whiteboard_board'
 
 // Disposable host bindings belong neither in traces nor in screenshots.
@@ -333,7 +334,7 @@ async function news({ ipad, bound }: Linked) {
   await expect(unread(ipad)).toHaveCount(0)
   ack(bound, second!.id, 'failed', '--message', 'I could not tell which box you meant.')
   await expect(unread(ipad)).toBeVisible()
-  await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+1 new answer$/)
+  await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+no agent connected\W+1 new answer$/)
   await ipad.reload()
   await expect(unread(ipad)).toBeVisible()
 
@@ -394,7 +395,7 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
 // agent answered, sends words alone, and renders the sketch for the agent while it does.
 async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await chat_open(stage)
-  await expect(stage.locator('.chat__standing')).toHaveCount(0)
+  await expect(standing_trouble(stage)).toHaveCount(0)
   await expect(answers(stage, 'Tidied: three boxes')).toBeVisible()
   await expect(mine(stage, 'Is the gateway the slow part?')).toBeVisible()
 
@@ -436,7 +437,7 @@ async function stranger_chats({ ipad, origin, session, bound }: Linked) {
     await stranger.goto(`${origin}/s/${session}/draw`)
     expect(new URL(stranger.url()).hash).toBe('')
     await chat_open(stranger)
-    await expect(stranger.locator('.chat__standing')).toHaveCount(0)
+    await expect(standing_trouble(stranger)).toHaveCount(0)
     await expect(mine(stranger, 'Tidy this up.')).toBeVisible()
     await expect(answers(stranger, 'Tidied: three boxes')).toBeVisible()
     await chat_send(stranger, 'From a browser that never paired.')

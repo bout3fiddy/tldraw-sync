@@ -7,8 +7,8 @@ import { expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
-import { chat_waiters_max } from '../shared/constants'
-import { chat_item } from '../shared/board_chat'
+import { chat_wait_ms, chat_waiters_max } from '../shared/constants'
+import { chat_item, listening_key } from '../shared/board_chat'
 import {
   retired_message,
   whiteboard_protocol,
@@ -105,6 +105,7 @@ test('standalone text changes only its board chat, not scene, history or deliver
     changes_count: chat.changes_count,
     answers_count: 1,
     items: null,
+    listening: ['Agent'],
   })
   expect(notices).toEqual([])
   expect((await poll()).events).toEqual([])
@@ -545,6 +546,81 @@ test('a held chat question is answered when the chat changes, and then forgotten
   await said(3, 'Three')
   await last
   expect(settled).toBe(true)
+})
+
+// Who is connected is part of what a reader is shown, though the conversation has not changed:
+// a held reader is let go the moment an agent comes, and again when it goes, however it goes.
+test('a held reader is told by name when an agent connects and when it goes', async () => {
+  const { session, pad, registry } = await linked()
+  const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
+  const first = await read('wait=1')
+  expect(first.listening).toEqual([])
+
+  // Held, and answered well before the wait runs out: only the coming or going let it go.
+  const told = async (change: () => void) => {
+    let settled = false
+    const held = read(`since=${first.changes_count}&wait=1`).then((chat) => {
+      settled = true
+      return chat
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(settled).toBe(false)
+    const began_ms = performance.now()
+    change()
+    const chat = await held
+    expect(performance.now() - began_ms).toBeLessThan(chat_wait_ms / 4)
+    expect(chat).toMatchObject({ changes_count: first.changes_count, items: null })
+    return chat
+  }
+  let leave = () => {}
+  expect((await told(() => (leave = registry.subscribe(session, () => {})!))).listening).toEqual([
+    'Agent',
+  ])
+
+  // A second agent is named too, and the first going leaves only the second.
+  const joined = registry.change_members(key, session, 'Second')
+
+  if (typeof joined === 'string' || !joined.member) throw Error('the second agent did not join')
+
+  const second = joined.member.id
+  await told(() => registry.subscribe(session, () => {}, second))
+  expect((await read('wait=1')).listening).toEqual(['Agent', 'Second'])
+  expect((await told(leave)).listening).toEqual(['Second'])
+
+  // One whose place on the board is taken away is gone with it.
+  const revision = registry.membership_revision(key, session)
+  const revoke = () => void registry.change_members(key, session, null, second, revision)
+  expect((await told(revoke)).listening).toEqual([])
+  registry.close()
+})
+
+// An agent can come or go after a reader's answer and before its next question. A reader sends
+// the key of whom it shows connected, and is answered at once when others are; when the same
+// are, it is held as before. A malformed key is refused.
+test('a held question from a reader behind on who is connected is answered at once', async () => {
+  const { session, pad, registry } = await linked()
+  const read = async (query: string) => (await (await pad(`chat?${query}`)).json()) as any
+  const { changes_count } = await read('wait=1')
+  const held = (names: string[]) => `since=${changes_count}&wait=1&here=${listening_key(names)}`
+  const leave = registry.subscribe(session, () => {})!
+
+  // Behind: shown nobody, while Agent listens.
+  const began_ms = performance.now()
+  expect((await read(held([]))).listening).toEqual(['Agent'])
+  expect(performance.now() - began_ms).toBeLessThan(chat_wait_ms / 4)
+
+  // Up to date: held until Agent goes.
+  let settled = false
+  const waiting = read(held(['Agent'])).then((chat) => {
+    settled = true
+    return chat
+  })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(settled).toBe(false)
+  leave()
+  expect((await waiting).listening).toEqual([])
+  expect((await pad(`chat?since=${changes_count}&wait=1&here=zz`)).status).toBe(400)
+  registry.close()
 })
 
 test('more readers than a board holds are answered at once, as a plain poll is', async () => {

@@ -39,6 +39,9 @@ export type ChatProps = {
   linked: boolean
   online: boolean
   chat: Chat
+
+  // Whether an agent is connected, or null until the board has said.
+  present: boolean | null
   read_seq: number | null
   reads: Reads
 
@@ -78,8 +81,8 @@ export function ChatPane(props: ChatProps) {
         <h2 className="visually-hidden">Chat for {props.title}</h2>
         {lane !== null && <Lanes {...props} lane={lane} unread={lanes_unread(all, props.reads)} />}
         {standing && (
-          <p className="chat__standing" role="status">
-            {standing}
+          <p className="chat__standing" role="status" data-present={standing.present}>
+            {standing.text}
           </p>
         )}
       </header>
@@ -101,10 +104,11 @@ export function ChatPane(props: ChatProps) {
 
 // The board's agents at the head of the chat, when there is more than one, each in its
 // colour. The filled one is the conversation on screen and the agent the field writes to;
-// another shows how many of its answers wait unseen, and turns its ring while it works.
+// another shows how many of its answers wait unseen, and turns its ring while it works. One
+// that is not connected is faded, with an empty ring by its creature.
 type LanesProps = ChatProps & { lane: string; unread: ReadonlyMap<string, number> }
 
-function Lanes({ chat, lane, lane_set, unread }: LanesProps) {
+function Lanes({ chat, present, lane, lane_set, unread }: LanesProps) {
   const at_work = new Set(
     (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
   )
@@ -113,16 +117,19 @@ function Lanes({ chat, lane, lane_set, unread }: LanesProps) {
     <div className="chat__lanes" role="group" aria-label="Conversation with" {...more}>
       {chat.agents.map((name) => {
         const count = name === lane ? 0 : (unread.get(name) ?? 0)
+        const here = present === null ? null : present && chat.listening.includes(name)
         const working = at_work.has(name) ? ', working' : ''
+        const away = here === false ? ', not connected' : ''
         const news = count > 0 ? `, ${count} new ${count === 1 ? 'answer' : 'answers'}` : ''
         return (
           <button
             key={name}
             type="button"
             className="chat__agent"
-            aria-label={name + working + news}
+            aria-label={name + working + away + news}
             aria-pressed={name === lane}
             data-working={at_work.has(name)}
+            data-present={here ?? undefined}
             style={agent_tint(name, chat.agents)}
             onClick={() => lane_set(name)}
           >
@@ -306,12 +313,28 @@ function use_keyboard_inset() {
   return root
 }
 
-function standing_text({ linked, online, chat, role }: ChatProps): string | null {
-  if (!online) return role === 'draw' ? 'Lost the Mac' : 'The board has stopped'
+// The line at the head of the chat: what stands in the way of chatting, or else whether an agent
+// is connected to hear it, which `present` marks. Where several agents have chips, the chips say
+// which are connected, and the line speaks only when none is.
+type Standing = { text: string; present?: boolean }
 
-  if (!linked || chat.denied) return 'No agent linked. Link one on the Mac to chat here.'
+function standing_text(props: ChatProps): Standing | null {
+  const { online, chat, present } = props
 
-  return null
+  if (!online) return { text: props.role === 'draw' ? 'Lost the Mac' : 'The board has stopped' }
+
+  if (!props.linked || chat.denied) {
+    return { text: 'No agent linked. Link one on the Mac to chat here.' }
+  }
+
+  if (present === null) return null
+
+  if (!present) return { text: 'No agent connected', present }
+
+  if (chat.agents.length > 1) return null
+
+  assert(chat.listening.length > 0, 'a connected agent has a name')
+  return { text: `${chat.listening[0]} connected`, present }
 }
 
 type EntryProps = ChatProps & { entry: Entry; before: Entry | undefined }

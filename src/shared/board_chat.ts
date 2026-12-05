@@ -97,6 +97,29 @@ export type ChatResponse = {
 
   // The agents' names, when a board has more than one to choose between.
   readonly agents?: readonly string[]
+
+  // The names of the agents connected now, listening for what is sent: none when every agent
+  // has gone, though their answers stay and what is sent waits for one.
+  readonly listening: readonly string[]
+}
+
+// A short key for the names of the agents listening, which a reader sends back with a question
+// it asks to be held. A board where others listen now answers at once instead, so a coming or
+// going between two questions is shown then, not when the wait runs out. FNV-1a, 32 bits: two
+// lists that share a key only leave a reader as late as a plain wait would.
+export const listening_key_pattern = /^[0-9a-f]{8}$/
+
+export function listening_key(names: readonly string[]): string {
+  assert(names.every((name) => !name.includes('\n')), 'no name holds the break that joins them')
+  let hash = 0x811c9dc5
+
+  for (const char of names.join('\n')) {
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0
+  }
+
+  const key = hash.toString(16).padStart(8, '0')
+  assert(listening_key_pattern.test(key), 'a key is eight hex digits')
+  return key
 }
 
 const count_max = 2 ** 48

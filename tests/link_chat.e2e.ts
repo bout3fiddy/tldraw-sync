@@ -14,6 +14,7 @@ import {
   mine,
   protocol,
   send_button,
+  standing_trouble,
   type Linked,
 } from './whiteboard_board'
 
@@ -43,7 +44,7 @@ async function choose(page: Page, id: string) {
 
 // Ready to send: no standing notice, nothing to scan, and Send waits only for words.
 async function ready(page: Page) {
-  await expect(page.locator('.chat__standing')).toHaveCount(0)
+  await expect(standing_trouble(page)).toHaveCount(0)
   await expect(field(page)).toBeEnabled()
   await field(page).fill('x')
   await expect(send_button(page)).toBeEnabled()
@@ -83,7 +84,7 @@ test('each board link chats on its own board, through a restart and on any host 
     await expect(field(ipad)).toHaveAttribute('placeholder', 'Reconnect to the Mac to chat here')
     const port = new URL(origin).port
     expect(board.cli('start', '--port', port, '--no-open').status).toBe('success')
-    await expect(ipad.locator('.chat__standing')).toHaveCount(0)
+    await expect(standing_trouble(ipad)).toHaveCount(0)
     await chat_send(ipad, 'After the Mac restarted')
     expect(b.poll().length).toBe(2)
 
