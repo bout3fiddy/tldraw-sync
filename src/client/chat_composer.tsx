@@ -102,14 +102,23 @@ export function ChatComposer(props: ChatProps) {
   )
 }
 
-// Enter sends what is held, first of these: a take from the canvas with the words under it,
-// a recording still open, which is ended and goes with the words, or the words alone.
+// Enter sends all that is held as one message: the takes from the canvas lead it, a recording
+// still open is ended and goes with it, and the words go under them.
 function enter_send(talk: TalkDrafted, voice: Voice, words_send: (() => void) | null): void {
-  if (talk.held !== null) return talk.send()
+  if (talk.held !== null) return talk_send(talk, voice)
 
   if (voice.open && !voice.blocked) return voice.send()
 
   words_send?.()
+}
+
+// Takes go with a recording still open: it is ended and kept first, so all goes as one.
+function talk_send(talk: TalkDrafted, voice: Voice): void {
+  if (talk.blocked) return
+
+  if (voice.open) return voice.kept_then(talk.send)
+
+  talk.send()
 }
 
 // On a board with several agents, a name finished in the field chooses that agent's
@@ -130,20 +139,21 @@ function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProp
 }
 
 // The controls after the field. The microphone is there while a recording is open, and
-// whenever one could be started: beside a picture, shapes or typed words, never beside a
-// recording already held or a message on its way. Send is there once there is something to
+// whenever one could be started: beside takes, a picture, shapes or typed words, never beside
+// a recording already held or a message on its way. Send is there once there is something to
 // go, and takes an open recording with everything else.
 type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean }
 
 function Last({ composer, voice, talk, ready }: LastProps) {
   const words = composer.text.trim() !== ''
   const taken = talk.held !== null
-  const going = !!voice.held || !!composer.pending || composer.busy || taken
+  const going = !!voice.held || !!composer.pending || composer.busy
   // The microphone stays beside words already typed: a message to one agent begins with its
   // name, and is spoken like any other.
   const speakable = voice.ability !== 'none' && (voice.open || !going)
-  const content = words || going || !!composer.selection || !!composer.crop || voice.open
-  const press = taken ? talk.send : voice.open ? voice.send : composer.send
+  const content =
+    words || going || taken || !!composer.selection || !!composer.crop || voice.open
+  const press = taken ? () => talk_send(talk, voice) : voice.open ? voice.send : composer.send
   const held_back = taken ? talk.blocked : voice.open ? voice.blocked : !ready
   return (
     <>
@@ -152,7 +162,7 @@ function Last({ composer, voice, talk, ready }: LastProps) {
         <button
           type="button"
           className="chat__send"
-          aria-label={voice.open ? 'Send recording' : 'Send'}
+          aria-label={voice.open && !taken ? 'Send recording' : 'Send'}
           disabled={held_back}
           onClick={press}
         >

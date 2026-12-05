@@ -204,7 +204,8 @@ async function takes_lost(session: string, held: readonly TalkHeld[]): Promise<n
 }
 
 // The takes held for this message, and sending them: a line for each, then any words typed,
-// as one message beside the field. Sent, the field is cleared and the board keeps the takes.
+// with all else the field holds, a recording and pictures among them, as one message. Sent,
+// the field is cleared and the board keeps the takes; refused, all of it is still held.
 export function use_talk_draft({ composer, composer_props, chat, lane }: ChatProps) {
   const take = useContext(TalkBoard)?.take ?? null
   const takes = useValue('talk held', () => take?.held.get() ?? [], [take])
@@ -231,12 +232,7 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
       return refusal_set(`Not sent: ${which} could not be read from the Mac. Discard it, or retry.`)
     }
 
-    const outcome = await composer.aside(text, undefined, () => undefined)
-
-    if (outcome.kind === 'refused') return refusal_set(`Not sent: ${outcome.message}`)
-
-    take.sent(ids)
-    composer.change('')
+    if (await composer.send_led(takes_text(ids))) take.sent(ids)
   }
   const held = takes.length === 0 ? null : takes
   return { take, held, blocked, send: () => void send(), caption: held && (refusal || null) }

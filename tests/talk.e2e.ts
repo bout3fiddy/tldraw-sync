@@ -503,3 +503,56 @@ test('a press shows at once, and several takes held are sent as one message', as
     }
   })
 })
+
+// A take and a voice message are one message, as the person tried: the microphone stays
+// beside the take that waits, and Send ends the recording still open and sends them together,
+// with the line typed under them.
+test('a take and a voice message beside it are sent as one message', async ({ browser }) => {
+  await board_linked(browser, async ({ root, file, ipad }) => {
+    const heard = listener(root, file)
+
+    try {
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      const cards = ipad.locator('.talk-draft').getByRole('group')
+      await ipad.waitForTimeout(3000)
+      const drawn = await take_quick(ipad, rail, { x: 150, y: 200 })
+      await expect(cards).toHaveCount(1)
+
+      const record = ipad.getByRole('button', { name: 'Record a voice message' })
+      await record.click()
+      await say(ipad, true)
+      await expect(ipad.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+      await field(ipad).fill('and this as well')
+      await expect(cards).toHaveCount(1)
+      await ipad.screenshot({ path: test.info().outputPath('take-and-voice.png') })
+      await send_button(ipad).click()
+      await say(ipad, false)
+
+      const sent = mine(ipad, 'and this as well')
+      await expect(sent).toHaveCount(1)
+      await expect(sent.getByRole('group')).toHaveCount(1)
+      await expect(sent).toContainText(/Voice 0:0[1-9]/)
+      await expect(cards).toHaveCount(0)
+      await expect(ipad.locator('.chat__take')).toHaveCount(0)
+      await expect(field(ipad)).toHaveValue('')
+      await expect(record).toBeVisible()
+      await ipad.screenshot({ path: test.info().outputPath('take-and-voice-sent.png') })
+
+      // The agent hears one request: the take's line and phrases, the recording, the words.
+      const event = JSON.parse(String((await heard.lines.next()).value))
+      expect(event.text.split('\n')).toEqual([
+        `Talked while sketching: take ${event.take.id}`,
+        '',
+        'and this as well',
+      ])
+      expect(event.take.phrases.flatMap((phrase: { ids: string[] }) => phrase.ids)).toEqual([
+        drawn,
+      ])
+      expect(event.voice.seconds).toBeGreaterThan(0)
+      expect(event.transcript).toMatch(/heard in \d+ bytes$/)
+    } finally {
+      await heard.stop()
+    }
+  })
+})

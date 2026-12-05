@@ -38,7 +38,7 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   const [trouble, trouble_set] = useState('')
   const [dead, dead_set] = useState(false)
   const recording = useRef<Recording | null>(null)
-  const finish = useRef<(send?: boolean) => void>(() => undefined)
+  const finish = useRef<(then?: () => void) => void>(() => undefined)
 
   // Counts the starts and the endings: a microphone that opens after its recording was
   // ended or thrown away finds the count moved on, and is closed.
@@ -52,13 +52,13 @@ function use_recorder({ composer, composer_props }: ChatProps) {
     return held
   }
 
-  // The recording is ended and becomes the composer's: sent at once when that was asked.
-  finish.current = (send = false) => {
+  // The recording is ended and becomes the composer's, and `then` follows, as a send does.
+  finish.current = (then) => {
     const held = ended()
 
-    if (held !== null) recording_keep(held, composer, send, trouble_set)
-    // Sent before the microphone had opened: the words go, with nothing recorded.
-    else if (send) composer.send()
+    if (held !== null) recording_keep(held, composer, then, trouble_set)
+    // Sent before the microphone had opened: the rest goes, with nothing recorded.
+    else then?.()
   }
   const start = async () => {
     const mine = (turn.current += 1)
@@ -91,7 +91,7 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   useEffect(() => discard, [])
   const said = trouble || (dead ? dead_text : null)
   const state = { phase, phase_set, seconds, said, trouble_set, recording }
-  return { ...state, start, discard, finish: (send: boolean) => finish.current(send) }
+  return { ...state, start, discard, finish: (then: () => void) => finish.current(then) }
 }
 
 export function use_voice(props: ChatProps) {
@@ -120,7 +120,9 @@ export function use_voice(props: ChatProps) {
   const controls = { ability, phase, open: phase !== 'idle', press, discard: recorder.discard }
   return {
     ...controls,
-    send: () => recorder.finish(true),
+    send: () => recorder.finish(composer.send),
+    // Ends the recording and keeps it with the message, then sends it as `send` would.
+    kept_then: (send: () => void) => recorder.finish(send),
     primed: primes ? prime_events : {},
     blocked,
     held: attached,
@@ -137,7 +139,7 @@ export function use_voice(props: ChatProps) {
 function recording_keep(
   held: Recording,
   composer: ChatProps['composer'],
-  send: boolean,
+  then: (() => void) | undefined,
   trouble_set: (text: string) => void,
 ) {
   held.finish().then(
@@ -145,7 +147,7 @@ function recording_keep(
       composer.voice_set(voice)
 
       // Where it cannot go now, it is held like any stopped recording.
-      if (send) composer.send()
+      then?.()
     },
     (error) => {
       if (!(error instanceof VoiceError)) throw error

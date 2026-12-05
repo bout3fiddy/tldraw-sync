@@ -373,6 +373,7 @@ function use_composer(props: ComposerProps) {
   const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
   const flight = { props, draft, keep, locked, field_sent, thumbs_kept, ...sets }
   const send = () => void composer_send(flight)
+  const send_led = (lead: string) => composer_send_led(flight, lead)
   const retry = () => void composer_retry(flight)
   const change = (text: string) => {
     if (locked.current || text.length > draft_typing_length_max) return
@@ -390,7 +391,7 @@ function use_composer(props: ComposerProps) {
     initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
-  const acts = { send, retry, change, aside, returned_set, thumbs, ...carried }
+  const acts = { send, send_led, retry, change, aside, returned_set, thumbs, ...carried }
   return { ...shown, readable, stored, busy, refusal, locals, returned, ...acts }
 }
 
@@ -527,24 +528,28 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
   )
 }
 
-// The words in the field, saved as a request before a byte is sent, then sent once.
-async function composer_send(flight: Flight) {
+// The words in the field, saved as a request before a byte is sent, then sent once. Lines made
+// elsewhere, such as the takes from the canvas, may lead the words, and go with all the field
+// holds. Says what came of it, or nothing where no request was made.
+async function composer_send(flight: Flight, lead?: string): Promise<Outcome | null> {
   const { props, draft, locked } = flight
   const { online, linked, session } = props
   const current = draft.current
 
-  if (locked.current || !online || !linked || current.pending !== null) return
+  if (locked.current || !online || !linked || current.pending !== null) return null
 
   let request: Send
 
   try {
     const { text, selection, crop, voice, crops } = current
-    const words = lane_addressed(text, props.chat.agents, props.lane)
+    const said = lead === undefined ? text : words_join(lead, text.trim())
+    const words = lane_addressed(said, props.chat.agents, props.lane)
     request = send_prepare(words, selection, crop, voice, crops)
   } catch (error) {
-    if (error instanceof SendError) return flight.refusal_set(error.message)
+    if (!(error instanceof SendError)) throw error
 
-    throw error
+    flight.refusal_set(error.message)
+    return null
   }
 
   // The request holds the pictures from here on: a device keeps one copy of each, not two.
@@ -557,13 +562,20 @@ async function composer_send(flight: Flight) {
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
-    return flight.refusal_set('This device cannot save the message. Nothing was sent.')
+    flight.refusal_set('This device cannot save the message. Nothing was sent.')
+    return null
   }
 
   flight.field_sent.current = current.text
   flight.keep(sending)
   void flight.thumbs_kept.keep(request.request_id, pictures_of(request))
-  await composer_fly(flight, request, true)
+  return composer_fly(flight, request, true)
+}
+
+// Whether the message led by these lines is the board's, or waits to be sent again.
+async function composer_send_led(flight: Flight, lead: string): Promise<boolean> {
+  const outcome = await composer_send(flight, lead)
+  return outcome !== null && outcome.ok !== false
 }
 
 async function composer_retry(flight: Flight) {
@@ -649,7 +661,9 @@ async function composer_aside(
 
 // One request in flight at a time. A second tap or key while it flies does nothing.
 async function composer_fly(flight: Flight, request: Send, from_field: boolean) {
-  composer_settle(flight, request, await composer_flown(flight, request), from_field)
+  const outcome = await composer_flown(flight, request)
+  composer_settle(flight, request, outcome, from_field)
+  return outcome
 }
 
 async function composer_flown(flight: Flight, request: Send): Promise<Outcome> {
