@@ -1,9 +1,10 @@
-// Bringing something into view on the one canvas. Only a person's explicit action moves the
-// draw page's camera: a new revision never does. The stage keeps the whole board in view by
-// itself (`stage_mount.ts`).
+// Bringing something into view on the one canvas, in one glide (`view_glide.ts`). Only a
+// person's explicit action moves the draw page's camera: a new revision never does. The stage
+// keeps the whole board in view by itself (`stage_mount.ts`).
 
-import { Box, type Editor } from 'tldraw'
+import { Box, Vec, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
+import { camera_glide } from './view_glide'
 
 // Total space kept clear around what is brought into view, across both sides of an axis: room
 // for the instruments at the edges.
@@ -11,7 +12,6 @@ export const fit_inset_px = 160
 
 // Something small is not blown up past its own size.
 const fit_zoom_max = 1
-const fit_duration_ms = 220
 
 // tldraw's own furthest zoom. A board can hold shapes far further apart than a screen shows
 // at that zoom, so a fit may go further out, never further than the fit itself needs.
@@ -34,9 +34,16 @@ export function camera_fit(editor: Editor, box: Box): void {
 
   if (zoom_needed < steps[0]!) editor.setCameraOptions({ zoomSteps: [zoom_needed, ...steps] })
 
-  editor.zoomToBounds(box, {
-    inset: fit_inset_px,
-    targetZoom: fit_zoom_max,
-    animation: { duration: fit_duration_ms },
-  })
+  // The camera tldraw's own fit would give, centred on the box: no nearer than the box's own
+  // size, and within the zoom steps, which now reach as far out as the fit needs.
+  const zooms = editor.getCameraOptions().zoomSteps
+  const base = editor.getBaseZoom()
+  const zoom = Math.min(
+    fit_zoom_max,
+    Math.max(zooms[0]! * base, Math.min(zooms.at(-1)! * base, zoom_needed)),
+  )
+  assert(zoom > 0, 'a fit sees something')
+  const x = -box.x + (viewport.w - box.w * zoom) / 2 / zoom
+  const y = -box.y + (viewport.h - box.h * zoom) / 2 / zoom
+  camera_glide(editor, new Vec(x, y, zoom))
 }

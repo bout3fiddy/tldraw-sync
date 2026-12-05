@@ -25,7 +25,7 @@ const board = Object.freeze({
   },
   hide: (ids) => send({ kind: 'hide', ids: [].concat(ids) }),
   show: (ids) => send({ kind: 'show', ids: [].concat(ids) }),
-  look: (ids) => send({ kind: 'look', ids: [].concat(ids) }),
+  look: (ids, line) => send({ kind: 'look', ids: [].concat(ids), line }),
   grab: (ids) => send({ kind: 'grab', ids: [].concat(ids) }),
   pose: (poses) => send({ kind: 'pose', poses: [].concat(poses) }),
   label: (id, text) => send({ kind: 'label', id, text: text == null ? null : String(text) }),

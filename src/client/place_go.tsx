@@ -100,14 +100,19 @@ export function place_box(editor: Editor, place: Place): Box | null {
   return place_find(editor, place)?.view ?? null
 }
 
-// Brings the view to a place and washes it. Says whether there was anything to go to.
-export function place_go(editor: Editor, place: Place): boolean {
+// Brings the view to a place and washes it. Says whether there was anything to go to. A script
+// that walks a drawing leaves whole places unwashed: the person chose where to go, and a line
+// alone still needs showing.
+export function place_go(editor: Editor, place: Place, whole_washed = true): boolean {
   const found = place_find(editor, place)
 
   if (found === null) return false
 
   assert(found.view.w >= 0 && found.view.h >= 0, 'a place has a size')
   camera_fit(editor, found.view)
+
+  if (found.band === null && !whole_washed) return true
+
   washes_count += 1
   wash.set({ box: found.band ?? found.view, line: found.band !== null, n: washes_count })
   return true

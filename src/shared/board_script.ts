@@ -18,7 +18,8 @@
 //   board.pose([{ id, x, y, rotation }]) where shapes are shown, on this screen only
 //   board.hide(ids)  board.show(ids)     on this screen only
 //   board.label(id, text)                words beside a shape, on this screen only; null clears
-//   board.look(ids)                      move this screen's view to these shapes
+//   board.look(ids, line)                glide this screen's view to these shapes, or to a
+//                                        line of the one block of code named
 //   board.choose(control, value)         set one of the drawing's view controls, on this screen
 //   board.edit({ update, remove, add })  change the shared drawing, as one step Undo takes back
 //   board.tone({ hz, at, for, gain, wave })  sound one pitch, on this screen only
@@ -128,7 +129,8 @@ export type Tone = {
 export type ScriptRequest =
   | { readonly kind: 'tone'; readonly tone: Tone }
   | { readonly kind: 'hush' | 'end' }
-  | { readonly kind: 'hide' | 'show' | 'look' | 'grab'; readonly ids: readonly string[] }
+  | { readonly kind: 'hide' | 'show' | 'grab'; readonly ids: readonly string[] }
+  | { readonly kind: 'look'; readonly ids: readonly string[]; readonly line?: number }
   | { readonly kind: 'pose'; readonly poses: readonly Pose[] }
   | { readonly kind: 'label'; readonly id: string; readonly text: string | null }
   | { readonly kind: 'choose'; readonly control: string; readonly value: string }
@@ -250,8 +252,15 @@ export function script_request_read(value: unknown): ScriptRequest | null {
 
   const { kind, ids, id, text, control, value: chosen, call, edit, message, poses } = sent
 
-  if (kind === 'hide' || kind === 'show' || kind === 'look' || kind === 'grab') {
+  if (kind === 'hide' || kind === 'show' || kind === 'grab') {
     return ids_valid(ids, script_ids_max) ? { kind, ids } : null
+  }
+
+  if (kind === 'look') {
+    const { line } = sent
+    const at = line === undefined || (Number.isSafeInteger(line) && within(line, 1, 1e7))
+    const read = ids_valid(ids, script_ids_max) && at
+    return !read ? null : line === undefined ? { kind, ids } : { kind, ids, line: line as number }
   }
 
   if (kind === 'pose') {
@@ -354,7 +363,14 @@ export const script_api: readonly Row[] = [
     names: ['label'],
     help: told('board.label(id, text)', 'words under a shape, on that screen only; null clears'),
   },
-  { names: ['look'], help: told('board.look(ids)', "move that screen's view to these shapes") },
+  {
+    names: ['look'],
+    help: told(
+      'board.look(ids, line)',
+      "glide that screen's view to these shapes; with a line, to",
+      'that line of the one block of code named, scrolled into sight',
+    ),
+  },
   {
     names: ['choose'],
     help: told('board.choose(control, value)', 'set a view control on that screen'),

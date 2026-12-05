@@ -82,6 +82,15 @@ test('only the requests a page knows are read from a script', () => {
     control: 'topic',
     value: 'tips',
   })
+  expect(script_request_read({ kind: 'look', ids: ['shape:a'] })).toEqual({
+    kind: 'look',
+    ids: ['shape:a'],
+  })
+  expect(script_request_read({ kind: 'look', ids: ['shape:a'], line: 120 })).toEqual({
+    kind: 'look',
+    ids: ['shape:a'],
+    line: 120,
+  })
   const edit = { kind: 'edit', call: 3, edit: { remove: ['shape:a'] } }
   expect(script_request_read(edit)).toMatchObject({ kind: 'edit', call: 3 })
   expect(script_request_read({ kind: 'failed', message: 7 })).toEqual({
@@ -95,6 +104,9 @@ test('only the requests a page knows are read from a script', () => {
     { kind: 'fetch', url: 'http://example.com' },
     { kind: 'hide', ids: 'shape:a' },
     { kind: 'look', ids: ['page:page'] },
+    { kind: 'look', ids: ['shape:a'], line: 0 },
+    { kind: 'look', ids: ['shape:a'], line: 2.5 },
+    { kind: 'look', ids: ['shape:a'], line: '12' },
     { kind: 'label', id: 'shape:a', text: 'x'.repeat(201) },
     { kind: 'choose', control: 'topic' },
     { kind: 'edit', call: 1.5, edit: { remove: ['shape:a'] } },

@@ -30,6 +30,7 @@ import {
   type ScriptRequest,
 } from '../shared/board_script'
 import type { Role } from '../shared/constants'
+import { place_go } from './place_go'
 import { ShapePoses } from './script_poses'
 import { Sandbox } from './script_sandbox'
 import { Tones } from './script_tones'
@@ -499,10 +500,9 @@ export class BoardScripts {
       if (request.text === null) run.labels.delete(request.id)
       else if (run.labels.size < labels_max) run.labels.set(request.id, request.text)
     } else if (request.kind === 'look') {
-      const seen = request.ids.filter((look) => editor.getShape(look as TLShapeId) !== undefined)
-      const box = seen.length > 0 ? editor.getShapesPageBounds(seen as TLShapeId[]) : null
+      const { ids, line } = request
 
-      if (box !== null) editor.zoomToBounds(box, { inset: 48, animation: { duration: 200 } })
+      if (ids.length > 0) place_go(editor, line === undefined ? { ids } : { ids, line }, false)
     } else if (request.kind === 'choose') {
       this.views.choose(editor, request.control, request.value)
     } else if (request.kind === 'tone') {

@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { canvas_editor } from './canvas_editor'
+import { camera_rested, canvas_editor } from './canvas_editor'
 import { board_linked, chat_button, chat_open, ipad_narrow } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -83,6 +83,7 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
       await place(page, 'Line 120 of the long file').click()
       await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts · 118–141 of 200')
       await expect.poll(async () => (await seen(page, block.shape)).part).toBeGreaterThan(0.99)
+      await camera_rested(page)
 
       // The wash lies along that one line: the third row of the window, inside the card.
       const band = page.locator(".place-wash[data-kind='line']")

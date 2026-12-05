@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import type { Editor } from 'tldraw'
 
 // Read the mounted editor context like React DevTools. Never expose an editor from production.
@@ -16,4 +16,16 @@ export function canvas_editor(page: Page) {
 
     throw new Error('Expected the canvas inside its editor provider.')
   })
+}
+
+// Going somewhere glides (`view_glide.ts`), so a place is measured once the camera rests.
+export async function camera_rested(page: Page) {
+  let was = ''
+  const rests = async () => {
+    const before = was
+    const camera = await (await canvas_editor(page)).evaluate((editor) => editor.getCamera())
+    was = [camera.x, camera.y, camera.z].map((n) => n.toFixed(3)).join()
+    return was === before
+  }
+  await expect.poll(rests, { intervals: [120] }).toBe(true)
 }
