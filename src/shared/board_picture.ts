@@ -38,6 +38,43 @@ export function picture_src(session: string, hash: string): string {
   return `${path_picture}?${board_query(session)}&hash=${hash}`
 }
 
+// A page is sent a picture no wider than the screen draws it. Given each picture whole, an
+// iPad decoded a board of screenshots into hundreds of megabytes, ran out of graphics memory,
+// and stopped painting the canvas, instruments and all, until a reload. The widths a copy is
+// made at are powers of two, so a page asks again only when the zoom doubles or halves, and
+// the board makes few copies of each picture.
+export const picture_copy_width_min = 64
+export const picture_copy_param = 'w'
+
+// The width of the copy to show a picture `width` pixels wide drawn over `drawn_px` of the
+// screen's own pixels: the narrowest that is no narrower than that. Null for the picture
+// itself, when no copy narrower than it would do.
+export function picture_copy_width(width: number, drawn_px: number): number | null {
+  assert(Number.isInteger(width) && width >= 1, 'a picture has a width')
+  assert(!Number.isNaN(drawn_px), 'a picture is drawn over some width')
+  const wanted = Math.max(picture_copy_width_min, Math.ceil(drawn_px))
+  const copy = 2 ** Math.ceil(Math.log2(wanted))
+  assert(copy >= wanted && copy >= picture_copy_width_min, 'a copy shows all that is drawn')
+  return copy < width ? copy : null
+}
+
+// Whether a board makes a copy `copy` pixels wide of a picture `width` pixels wide.
+export function picture_copy_proper(width: number, copy: number): boolean {
+  assert(Number.isInteger(width) && width >= 1, 'a picture has a width')
+  const min = picture_copy_width_min
+  assert(min > 0 && (min & (min - 1)) === 0, 'the narrowest copy is a power of two')
+  const power = Number.isInteger(copy) && copy > 0 && (copy & (copy - 1)) === 0
+  return power && copy >= min && copy < width
+}
+
+// Where a page fetches a picture to draw it `drawn_px` wide.
+export function picture_src_drawn(src: string, width: number, drawn_px: number): string {
+  assert(src.startsWith(`${path_picture}?`), 'a copy is of a picture the board keeps')
+  const copy = picture_copy_width(width, drawn_px)
+  assert(copy === null || picture_copy_proper(width, copy), 'a page asks for a copy a board makes')
+  return copy === null ? src : `${src}&${picture_copy_param}=${copy}`
+}
+
 export function picture_asset(session: string, picture: Picture) {
   assert(picture.width >= 1 && picture.height >= 1, 'a picture has a size')
   assert(picture.bytes >= 1 && picture.bytes <= picture_bytes_max, 'a picture is bounded')

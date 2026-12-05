@@ -14,6 +14,7 @@ delete process.env.TLDRAW_LICENSE
 
 const webkit_journeys = [
   '**/picture.e2e.ts',
+  '**/picture_copies.e2e.ts',
   '**/webkit_board.e2e.ts',
   '**/board_script.e2e.ts',
   '**/board_pose.e2e.ts',

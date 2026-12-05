@@ -1,6 +1,7 @@
 // The little this app needs to know about a PNG without decoding one: whether bytes begin as
 // a PNG does, how large the picture says it is, and a blank page for a canvas with nothing on
-// it. The board never decodes or redraws an image; a browser does all rendering.
+// it. The board decodes a picture only to send a page a narrower copy of it
+// (`server/png_scale.ts`); a browser does all rendering.
 
 import { assert } from './assert'
 

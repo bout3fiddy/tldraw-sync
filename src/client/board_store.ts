@@ -25,7 +25,7 @@ import { page_generation } from './page_generation'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
-import { path_picture } from '../shared/board_picture'
+import { path_picture, picture_src_drawn } from '../shared/board_picture'
 
 // The sync library's own connection. It is exported, though left out of the published types.
 type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>
@@ -68,13 +68,24 @@ export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQu
 // A picture is kept by the board before the canvas names it (see canvas_pictures.ts), so the
 // canvas library is never asked to store one. An asset is shown only from the board's own
 // address for pictures: a record that names any other place shows nothing.
+//
+// A picture is fetched no wider than it is drawn, in the screen's own pixels: the canvas says
+// how large it is drawn, and asks again when the zoom settles. Whole, a board of screenshots
+// cost an iPad hundreds of megabytes, and its canvas went blank. An export asks for the
+// picture itself.
 const asset_store: TLAssetStore = {
   upload: async () => {
     throw new Error('Images cannot be added to this board.')
   },
-  resolve: (asset) => {
+  resolve: (asset, context) => {
     const src = asset.props.src
-    return typeof src === 'string' && src.startsWith(`${path_picture}?`) ? src : null
+    const width = 'w' in asset.props ? asset.props.w : 0
+
+    if (typeof src !== 'string' || !src.startsWith(`${path_picture}?`)) return null
+
+    if (context.shouldResolveToOriginal || !(Number.isInteger(width) && width >= 1)) return src
+
+    return picture_src_drawn(src, width, width * context.screenScale * context.dpr)
   },
 }
 

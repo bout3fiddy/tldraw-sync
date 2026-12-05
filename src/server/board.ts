@@ -43,6 +43,7 @@ import {
   picture_asset_proper,
   picture_hash_of,
   picture_shape_problem,
+  type Picture,
 } from '../shared/board_picture'
 import { BoardEvents, type HandoffCut } from './board_events'
 import { BoardTakes } from './board_takes'
@@ -212,6 +213,14 @@ export class Board {
     assert(!this.closed, 'pictures are read only from an open board')
     assert(typeof hash === 'string', 'a picture is asked for by name')
     return this.pictures.read(hash)
+  }
+
+  // A kept picture's size, without reading it.
+  picture_info(hash: string): Picture | null {
+    assert(!this.closed, 'pictures are asked about only on an open board')
+    const picture = this.pictures.info(hash)
+    assert(picture === null || picture.hash === hash, 'a picture answers to its own name')
+    return picture
   }
 
   // Whether an image shape may name this picture: its file and its record are both here.

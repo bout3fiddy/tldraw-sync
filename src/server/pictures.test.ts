@@ -1,15 +1,23 @@
 // A board's pictures: what is kept, what is refused, and what the canvas may name.
 
 import { expect, test } from 'bun:test'
-import { png_make, red } from '../../tests/picture_file'
-import { picture_asset_id, pictures_count_max } from '../shared/board_picture'
+import { png_make, red, screen_quarters } from '../../tests/picture_file'
+import {
+  picture_asset_id,
+  picture_copy_width,
+  picture_src,
+  picture_src_drawn,
+  pictures_count_max,
+} from '../shared/board_picture'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
 import { BoardPictures, png_measure } from './board_pictures'
 import { BoardRegistry } from './board_registry'
+import { picture_get_route } from './http_picture'
 import { whiteboard_route } from './http_whiteboard'
+import { png_decode } from './png_scale'
 import { StorageError } from './storage'
 
 const key = '1'.repeat(64)
@@ -198,5 +206,56 @@ test('an unshown picture goes as the board opens; one Undo could restore stays',
   expect(board().picture_kept(first.hash)).toBe(true)
   expect(board().picture_kept(second.hash)).toBe(false)
   expect(board().picture_read(second.hash)).toBeNull()
+  close()
+})
+
+test('a page is sent a picture no wider than it draws it, at the widths of copies', () => {
+  // A copy is a power of two wide, no narrower than what is drawn, and narrower than the
+  // picture: otherwise the picture itself is sent.
+  expect(picture_copy_width(2880, 10)).toBe(64)
+  expect(picture_copy_width(2880, 257)).toBe(512)
+  expect(picture_copy_width(2880, 512)).toBe(512)
+  expect(picture_copy_width(2880, 2049)).toBeNull()
+  expect(picture_copy_width(60, 10)).toBeNull()
+  expect(picture_copy_width(2880, Number.POSITIVE_INFINITY)).toBeNull()
+  const src = picture_src('7592756392000006', 'a'.repeat(64))
+  expect(picture_src_drawn(src, 2880, 300)).toBe(`${src}&w=512`)
+  expect(picture_src_drawn(src, 2880, 3000)).toBe(src)
+})
+
+test('a picture is fetched whole or as a copy, and only at a width copies are', async () => {
+  const { run, board, close } = await linked()
+  const png = screen_quarters(1180, 820)
+  const { hash } = (await run('picture', { png: png.toString('base64') })).body
+  const session = board().session
+  const get = async (query: string) => {
+    const url = new URL(`http://127.0.0.1${picture_src(session, hash)}${query}`)
+    const answer = await picture_get_route(board(), url)
+    const bytes = new Uint8Array(await answer.arrayBuffer())
+    return { status: answer.status, headers: answer.headers, bytes }
+  }
+
+  const whole = await get('')
+  expect(whole.status).toBe(200)
+  expect(Buffer.from(whole.bytes)).toEqual(png)
+
+  const copy = await get('&w=256')
+  expect(copy.status).toBe(200)
+  expect(copy.headers.get('cache-control')).toContain('immutable')
+  expect(png_decode(copy.bytes)).toMatchObject({ width: 256, height: 178 })
+  expect(copy.bytes.byteLength).toBeLessThan(png.byteLength)
+  expect(Buffer.from((await get('&w=256')).bytes)).toEqual(Buffer.from(copy.bytes))
+
+  // Two asked for at once are made once, and both are the same copy.
+  const [one, two] = await Promise.all([get('&w=512'), get('&w=512')])
+  expect(Buffer.from(one.bytes)).toEqual(Buffer.from(two.bytes))
+
+  for (const width of ['32', '300', '2048', '4096', '-64', '64.0', '1e3', '', 'wide']) {
+    const refused = await get(`&w=${width}`)
+    expect({ width, status: refused.status }).toEqual({ width, status: 400 })
+  }
+
+  const elsewhere = new URL(`http://127.0.0.1${picture_src(session, 'b'.repeat(64))}&w=64`)
+  expect((await picture_get_route(board(), elsewhere)).status).toBe(404)
   close()
 })
