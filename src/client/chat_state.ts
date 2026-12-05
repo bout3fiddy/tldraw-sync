@@ -79,6 +79,7 @@ export function use_chat(session: string, linked: boolean, viewing: boolean): Ch
 }
 
 type ChatShown = Omit<Chat, 'refresh'>
+type Show = (chat: ChatShown) => void
 
 const chat_unread: ChatShown = {
   items: null,
@@ -88,7 +89,7 @@ const chat_unread: ChatShown = {
   denied: false,
 }
 
-function chat_reader(session: string, linked: boolean, show: (chat: ChatShown) => void) {
+export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
   let stopped = false
   let timer = 0
   let since: number | null = null
@@ -101,7 +102,7 @@ function chat_reader(session: string, linked: boolean, show: (chat: ChatShown) =
 
   // Whether the board answered with something new, so the next question follows at once.
   const read = async (gone: AbortSignal): Promise<boolean> => {
-    const chat = window.document.hidden ? null : await chat_read(session, since, gone)
+    const chat = window.document.hidden ? null : await ask(session, since, gone)
 
     if (stopped || chat === null) return false
 
@@ -140,7 +141,8 @@ function chat_reader(session: string, linked: boolean, show: (chat: ChatShown) =
     void read(gone.signal).then((news) => {
       flying = null
 
-      if (stopped || !linked) return
+      // A board with no agent is read once, but a read that was ended to ask again is not it.
+      if (stopped || (!linked && !again)) return
 
       // A board that held the question, or had news, is asked again at once. One that
       // answered at once with nothing new, or did not answer, is asked at the plain interval.
