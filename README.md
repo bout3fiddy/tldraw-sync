@@ -1,6 +1,6 @@
 # tldraw-sync
 
-Draw on an iPad. Your coding agent, over on the Mac, draws back.
+A shared tldraw canvas between an iPad and a local coding agent on your Mac.
 
 <img
   src="docs/images/talk.gif"
@@ -10,17 +10,14 @@ Draw on an iPad. Your coding agent, over on the Mac, draws back.
   the circled part, and draws the flow beside it with a new green step: Send a new one."
 />
 
-Hold the pen, talk and sketch. Say "but what if this link has expired?" while you circle the
-envelope, and the agent knows which envelope. It marks the part you mean, then draws its answer
-next to yours.
+Sketch and talk on the iPad while your coding agent works from your Mac. Because strokes and speech
+are synced, you can circle part of a diagram, ask a question about it, and the agent knows which
+shapes you're referring to. It marks the referenced area and draws its response on the same canvas.
 
-I sketch on an iPad with an Apple Pencil while I work with a coding agent on my Mac. This is the
-board we share.
+Both you and the agent edit the same board—you can erase its shapes, ask it to clean up yours, or
+hit Undo to revert an entire agent edit in one step.
 
-It's one drawing, and you both have your hands on it. Rub out an agent's box with your eraser or ask
-it to straighten your wobbly one. If you don't like what it did, tap Undo and its whole edit is gone.
-
-## Ask "what if" and get something to play with
+## Interactive diagrams
 
 <img
   src="docs/images/alerts.gif"
@@ -29,13 +26,10 @@ it to straighten your wobbly one. If you don't like what it did, tap Undo and it
   closes, and the pile shrinks until nobody is waiting."
 />
 
-Twice the alerts? Drag the knob and watch the pile grow. Let the AI close a few more of them and it
-melts away.
+Agents can attach small scripts to standard shapes on the board to create interactive models and
+sliders. Tap a diagram to run it; tap the empty canvas to stop it.
 
-That's a drawing on the board, made of the same boxes and arrows as the rest. Touch it and it runs.
-Tap the empty paper and it stops.
-
-## Use the app before there is one
+## Clickable prototypes
 
 <img
   src="docs/images/room.gif"
@@ -43,12 +37,12 @@ Tap the empty paper and it stops.
   Pencil circles the Done button and draws an arrow up to where it should go."
 />
 
-Have your agent draw the screens, then tap through them. The button's in the wrong place? Circle it,
-draw an arrow to where it should go, and send that. Nobody has built a thing yet, so it's a cheap
-moment to change your mind.
+Have an agent draw interactive UI screens so you can tap through flows before writing application
+code. To request layout changes, circle an element, draw an arrow to where it should move, and send
+the edit.
 
-It doesn't have to be work, either. Pick a flat by dragging what matters to you, or push a full
-Tuesday around until the week fits.
+This also works for general interactive tools—like ranking apartments with weighted sliders or
+rearranging a weekly schedule.
 
 <p align="center">
   <img
@@ -65,7 +59,7 @@ Tuesday around until the week fits.
   />
 </p>
 
-## "Where does our code do that?"
+## Code references
 
 <img
   src="docs/images/code.gif"
@@ -74,14 +68,14 @@ Tuesday around until the week fits.
   it to that step in the flowchart."
 />
 
-Ask, and the file can land on the board next to your sketch. Press a note in the answer and you're
-at the line it's about. Press the next one and you're back at your own drawing, at the box where it
-happens.
+Ask where something happens in your codebase and the agent can place the relevant file on the board
+next to your diagram. Clicking annotations in the agent's reply jumps directly to the referenced
+line of code or the corresponding shape in your sketch.
 
-It works the other way round too. Select something, attach it to your message, and the agent gets
-those shapes themselves, not a screenshot to squint at.
+Selecting shapes and attaching them to a chat message sends the actual shape data to the agent
+rather than a screenshot.
 
-## Bring more than one
+## Multiple agents and boards
 
 <img
   src="docs/images/agents.png"
@@ -90,11 +84,11 @@ those shapes themselves, not a screenshot to squint at.
   times, it sent five emails'."
 />
 
-Ask one agent to build it and another to break it. Each has its own badge and its own conversation,
-and what they have to say sits on the part of the drawing it's about.
+You can connect multiple agents to the same board (e.g., one to build and one to review/test). Each
+gets its own badge, chat thread, and pinned notes on the canvas.
 
-Keep a board for everything you've got going. A little plant comes up next to the ones where an
-agent is at work.
+Manage multiple boards from the sidebar; an indicator shows which boards currently have an active
+agent running.
 
 <p align="center">
   <img
@@ -105,50 +99,7 @@ agent is at work.
   />
 </p>
 
-<sub>These are the real app on made-up boards, filmed in a browser at iPad size. The Pencil and the
-fingertip are painted on, the voice is a Mac's, and the agent's part was prepared, so yours will
-need longer to think.</sub>
-
-## Try it
-
-You need a Mac with [Bun](https://bun.sh), and an iPad with an Apple Pencil on the same Wi-Fi.
-
-```sh
-git clone https://github.com/bout3fiddy/tldraw-sync.git
-cd tldraw-sync
-bun install
-bun link
-tldraw-sync start
-```
-
-The board opens in your browser and a QR code prints in the terminal. Scan it with the iPad camera
-and draw. Your strokes show up on the Mac.
-
-Then tell your coding agent:
-
-> Run `tldraw-sync --help`, link yourself to a board and listen for me there.
-
-That's the whole manual. The help is written for agents and they work out the rest. Any agent that
-can run commands on your Mac can join, and how well it draws is up to the one you bring.
-
-Talking takes a little more, because an iPad only lets a secure page use its microphone. You'll need
-[Tailscale](https://tailscale.com) to give the board an https address, a
-[tldraw licence key](https://tldraw.dev) of your own, and a speech-to-text program on the Mac. Your
-agent can help you set those up.
-
-## Before you trust it
-
-- The board runs on your Mac and calls no AI model itself. What you say to your agent goes wherever
-  your agent sends things.
-- A message carries what you put in it: your words, your voice, the shapes and pictures you attach. A
-  linked agent is able to read and change the whole drawing, and is told to do that only when you
-  ask. That is an instruction, not a lock.
-- A drawing that moves runs a small script an agent wrote. It does nothing until you touch it, and
-  then it runs in a sandbox with no network.
-- There is no password, and unless you put https in front of it the board speaks plain HTTP. Anyone
-  who can reach its address can draw on it and talk to your agent, so keep it on a network you trust
-  and don't open its port to the internet.
-- Your drawings, chats and the keys that control a board live in the `data` folder of your clone.
-  Keep that folder, and any file your agent saves when it links, to yourself.
+<sub>Note: Demos were recorded in a browser at iPad resolution with overlaid Pencil/touch indicators,
+macOS TTS, and pre-recorded agent responses. Real agent turns will take longer.</sub>
 
 The canvas is [tldraw](https://tldraw.dev). The small notice in its corner is theirs.
