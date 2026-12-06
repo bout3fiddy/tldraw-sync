@@ -343,16 +343,22 @@ function split_letters(title) {
   const text = title.textContent
   title.setAttribute('aria-label', text)
   title.textContent = ''
+  // Each word is kept whole, so a narrow screen breaks the title between words.
   let n = 0
-  for (const character of text) {
-    if (character === ' ') { title.append(' '); continue }
-    const span = document.createElement('span')
-    span.className = 'ch'
-    span.setAttribute('aria-hidden', 'true')
-    span.style.setProperty('--i', n++)
-    span.textContent = character
-    title.append(span)
-  }
+  text.split(' ').forEach((part, index) => {
+    if (index > 0) title.append(' ')
+    const word = document.createElement('span')
+    word.className = 'whole'
+    word.setAttribute('aria-hidden', 'true')
+    for (const character of part) {
+      const span = document.createElement('span')
+      span.className = 'ch'
+      span.style.setProperty('--i', n++)
+      span.textContent = character
+      word.append(span)
+    }
+    title.append(word)
+  })
 }
 split_letters($('.start__title'))
 
@@ -662,14 +668,14 @@ $$('.story').forEach((button) => {
   button.addEventListener('click', () => { sound.wake(); open_story(button) })
   button.addEventListener('pointerenter', () => { if (sound.ready()) voices.tick() })
 })
-$('#viewer-close').addEventListener('click', close_story)
 $('#viewer-again').addEventListener('click', () => {
   viewer_video.currentTime = 0
   viewer_video.play().catch(() => {})
   if (sound.ready()) voices.pop(880)
 })
 viewer.addEventListener('cancel', (event) => { event.preventDefault(); close_story() })
-viewer.addEventListener('click', (event) => { if (event.target === viewer) close_story() })
+// A tap anywhere but the recording and its button closes it.
+viewer.addEventListener('click', (event) => { if (!event.target.closest('.viewer__frame, button')) close_story() })
 
 // Live boards: each card plays a recording of its board being played with. The real board
 // (`demo.html`) is fetched when a pointer first comes to the card, or when it is opened, one at a
@@ -758,7 +764,7 @@ function live_open(live) {
   ], { duration: reduce ? 0 : flight.ms, easing: flight.easing })
   setTimeout(() => live.classList.remove('flying'), reduce ? 0 : flight.ms * 0.45)
   if (sound.ready()) { voices.fwip(); voices.pop(660, 0.16) }
-  $('.live__close', live).focus({ preventScroll: true })
+  view.focus({ preventScroll: true })
 }
 
 async function live_close() {
@@ -793,8 +799,8 @@ $$('.live').forEach((live) => {
   hit.addEventListener('click', () => { sound.wake(); live_open(live) })
   hit.addEventListener('pointerenter', () => { lives.want(live); if (sound.ready()) voices.tick() })
   hit.addEventListener('focus', () => lives.want(live))
-  $('.live__close', live).addEventListener('click', live_close)
-  $('.live__view', live).addEventListener('click', (event) => { if (event.target === event.currentTarget) live_close() })
+  // A tap anywhere but the board closes it.
+  $('.live__view', live).addEventListener('click', (event) => { if (!event.target.closest('.live__frame')) live_close() })
 })
 addEventListener('keydown', (event) => { if (event.key === 'Escape' && lives.open) live_close() })
 
