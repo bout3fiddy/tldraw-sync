@@ -1,0 +1,8 @@
+// tldraw-sync.com: the landing page in site/, with the page that opens its boards (demo.html and
+// its assets, from the app's build) beside it, served by Cloudflare as files.
+// `bun run build:site` makes the folder; `bunx wrangler dev` serves it here.
+{
+  "name": "tldraw-sync",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist-site" },
+}

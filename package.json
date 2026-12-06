@@ -9,6 +9,7 @@
   "scripts": {
     "start": "bun src/cli/main.ts serve",
     "build": "vite build",
+    "build:site": "vite build && rm -rf dist-site && cp -R site dist-site && cp -R dist/demo.html dist/assets dist-site/ && find dist-site/assets -name '*.br' -delete -o -name '*.gz' -delete",
     "test": "bun test",
     "test:browser": "bun run build && playwright test",
     "simulate": "NODE_ENV=test bun src/simulation/main.ts",

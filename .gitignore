@@ -3,6 +3,10 @@ node_modules/
 
 # Build output
 dist/
+dist-site/
+
+# Wrangler's local state
+.wrangler/
 
 # Environment
 .env
