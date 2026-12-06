@@ -26,6 +26,7 @@ import {
   path_projects,
   path_projects_rename,
   path_projects_delete,
+  path_projects_move,
 } from '../shared/constants'
 
 export type SessionsState = {
@@ -225,7 +226,9 @@ function project_valid(value: unknown): value is BoardProject {
     typeof project.name === 'string' &&
     typeof project.created_at_ms === 'number' &&
     Array.isArray(project.boards) &&
-    project.boards.every((board) => typeof board === 'string' && board_id_pattern.test(board))
+    project.boards.every((board) => typeof board === 'string' && board_id_pattern.test(board)) &&
+    (project.parent === undefined ||
+      (typeof project.parent === 'string' && project_id_pattern.test(project.parent)))
   )
 }
 
@@ -302,9 +305,22 @@ export async function session_delete(session: BoardSession): Promise<boolean> {
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === session.id
 }
 
-// A project as the board now has it, or null when the change was not confirmed.
-export async function project_create(name: string): Promise<BoardProject | null> {
-  return project_answer(await post(path_projects, { name }))
+// A project as the board now has it, or null when the change was not confirmed. A project is
+// made at the top, or in `parent`.
+export async function project_create(
+  name: string,
+  parent: string | null = null,
+): Promise<BoardProject | null> {
+  return project_answer(await post(path_projects, parent === null ? { name } : { name, parent }))
+}
+
+// Files the project in `to`, or at the top, given that it is in `from`.
+export async function project_move(
+  project: string,
+  to: string | null,
+  from: string | null,
+): Promise<BoardProject | null> {
+  return project_answer(await post(path_projects_move, { project, to, from }))
 }
 
 export async function project_rename(id: string, name: string): Promise<BoardProject | null> {

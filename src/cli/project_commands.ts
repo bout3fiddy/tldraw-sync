@@ -1,6 +1,6 @@
-// The project commands: list the projects, make one, and file a board in one or in none. A
-// project is a name over some boards. It changes nothing about a board: the same id, address
-// and binding before and after a move.
+// The project commands: list the projects, make one at the top or in another, move one, and
+// file a board in one or in none. A project is a name over some boards and projects. It changes
+// nothing about a board: the same id, address and binding before and after a move.
 
 import { generation_headers } from '../shared/generation'
 import { assert } from '../shared/assert'
@@ -9,10 +9,17 @@ import {
   project_boards,
   project_id_pattern,
   project_of,
+  project_path,
+  projects_ordered,
   type BoardProject,
 } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { path_projects, path_sessions, path_sessions_move } from '../shared/constants'
+import {
+  path_projects,
+  path_projects_move,
+  path_sessions,
+  path_sessions_move,
+} from '../shared/constants'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
 import { not_running, session_unknown, type Options } from './commands'
@@ -34,11 +41,16 @@ export async function project_list(): Promise<Outcome> {
   if ('kind' in listed) return listed
 
   const { sessions, projects } = listed
+
+  // A project inside another sits in two spaces from it, and its boards two more.
+  const human = projects_ordered(projects).flatMap((project) => {
+    const indent = '  '.repeat(project_path(projects, project.id).length)
+    const line = (session: BoardSession) =>
+      `${indent}  ${session.id.padEnd(16)}  ${board_label(session)}`
+    const boards = project_boards(project, sessions).map(line)
+    return [`${indent}${project.id}  ${project.name}`, ...boards]
+  })
   const line = (session: BoardSession) => `    ${session.id.padEnd(16)}  ${board_label(session)}`
-  const human = projects.flatMap((project) => [
-    `  ${project.id}  ${project.name}`,
-    ...project_boards(project, sessions).map(line),
-  ])
   const loose = boards_loose(projects, sessions, listed.arranged ?? [])
 
   if (loose.length > 0) human.push('  In no project', ...loose.map(line))
@@ -62,8 +74,12 @@ export async function project_create(options: Options): Promise<Outcome> {
 
   if (found.kind !== 'running') return not_running(found)
 
+  if (options.in !== undefined && !project_id_pattern.test(options.in)) {
+    return usage('--in takes a project id from project-list: 16 hex digits.', 'project-create')
+  }
+
   const { port, generation } = found.status
-  const body = JSON.stringify({ name: options.name })
+  const body = JSON.stringify({ name: options.name, parent: options.in ?? null })
   const answer = await api_request(port, path_projects, body, generation_headers(generation))
 
   if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
@@ -115,6 +131,39 @@ export async function session_move(options: Options): Promise<Outcome> {
     session: options.session,
     project,
   })
+}
+
+// Moves --project into --in, or to the top with --top. Where it is now is read first and sent
+// with the move, so a move made on an old list is refused, not applied.
+export async function project_move(options: Options): Promise<Outcome> {
+  const to = options.in ?? null
+  const id = options.project
+
+  if (id === undefined || (to === null) === (options.top !== true)) {
+    return usage('Name the project with --project <id>, and --in <id> or --top.', 'project-move')
+  }
+
+  if (!project_id_pattern.test(id) || (to !== null && !project_id_pattern.test(to))) {
+    return usage('--project and --in take ids from project-list: 16 hex digits.', 'project-move')
+  }
+
+  const listed = await list_read()
+
+  if ('kind' in listed) return listed
+
+  const from = listed.projects.find((project) => project.id === id)?.parent ?? null
+  const body = JSON.stringify({ project: id, to, from })
+  const headers = generation_headers(listed.generation)
+  const answer = await api_request(listed.port, path_projects_move, body, headers)
+
+  if (answer.kind === 'unreachable') return not_running({ kind: 'not_running' })
+
+  if (answer.status !== 200) return refused(answer.body, answer.status)
+
+  const project = answer.body.project as BoardProject
+  assert((project.parent ?? null) === to, 'the project is where it was sent')
+  const where = to === null ? 'the top' : `${to}`
+  return success('project_moved', `Moved ${project.name} (${id}) to ${where}.`, id, { project })
 }
 
 async function list_read(): Promise<Listed | Outcome> {

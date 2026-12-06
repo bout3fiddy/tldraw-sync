@@ -30,9 +30,14 @@ import {
   type BoardSession,
 } from '../shared/board_session'
 import {
+  project_height,
   project_id_pattern,
   project_of,
+  project_path,
+  project_placed,
   projects_consistent,
+  projects_removed,
+  projects_within,
   arranged_consistent,
   boards_rearranged,
   type BoardProject,
@@ -42,6 +47,7 @@ import {
   board_projects_count_max,
   board_sessions_count_max,
   boards_open_count_max,
+  project_depth_max,
 } from '../shared/constants'
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
@@ -79,6 +85,10 @@ export type ProjectResult =
   | { kind: 'full' }
   | { kind: 'not_found' }
   | { kind: 'stale' }
+  | { kind: 'too_deep' }
+
+// A project moved into itself, or into a project inside it, is `inside`.
+export type ProjectMoveResult = ProjectResult | { kind: 'inside' }
 export type MoveResult =
   | { kind: 'moved'; project: BoardProject | null }
   | { kind: 'not_found' }
@@ -95,6 +105,10 @@ const interrupted_format = 'tldraw-sync.sessions.v6'
 // either refuses the file instead of writing it back without them. With neither the file is
 // exactly what it was before.
 const projects_format = 'tldraw-sync.sessions.v9'
+
+// Projects inside projects: a project in another names it as its `parent`. A registry with
+// none is written in the projects format, byte for byte as before.
+const nested_format = 'tldraw-sync.sessions.v10'
 
 // The first projects format: a project kept one board on top and listed the rest newest
 // first. It is read into the order it showed, and never written.
@@ -700,8 +714,16 @@ export class BoardRegistry {
     return this.filed.find((project) => project.id === id) ?? null
   }
 
-  project_create(name: string): ProjectResult {
+  // Makes a project at the top, or in `parent`.
+  project_create(name: string, parent: string | null = null): ProjectResult {
     assert(board_name_clean(name, board_name_length_max) === name, 'a project name is clean')
+    assert(parent === null || project_id_pattern.test(parent), 'a parent is a project or none')
+
+    if (parent !== null && this.project_find(parent) === null) return { kind: 'not_found' }
+
+    if (parent !== null && project_path(this.filed, parent).length >= project_depth_max) {
+      return { kind: 'too_deep' }
+    }
 
     if (this.filed.length === board_projects_count_max) return { kind: 'full' }
 
@@ -710,6 +732,7 @@ export class BoardRegistry {
       id,
       name,
       created_at_ms: this.environment.time.now_ms(),
+      ...(parent === null ? {} : { parent }),
       boards: [],
     }
     assert(project.boards.length === 0, 'a new project is empty')
@@ -760,8 +783,36 @@ export class BoardRegistry {
     return 'ordered'
   }
 
-  // Sets the project's boards loose. No project operation deletes a board. `name` is the name
-  // the caller saw: a project renamed since is not the one they meant.
+  // Files a project in `to`, or at the top when `to` is null, with all it holds. `from` is where
+  // the caller saw it. A project never goes inside itself, nor deeper than the bound.
+  project_move(id: string, to: string | null, from: string | null): ProjectMoveResult {
+    assert(project_id_pattern.test(id), 'a moved project has a valid id')
+    assert(to === null || project_id_pattern.test(to), 'a destination is a project or none')
+    const previous = this.project_find(id)
+
+    if (previous === null || (to !== null && this.project_find(to) === null)) {
+      return { kind: 'not_found' }
+    }
+
+    if ((previous.parent ?? null) !== from) return { kind: 'stale' }
+
+    if (to !== null && projects_within(this.filed, id).has(to)) return { kind: 'inside' }
+
+    const above = to === null ? 0 : project_path(this.filed, to).length
+
+    if (above + project_height(this.filed, id) > project_depth_max) return { kind: 'too_deep' }
+
+    const project = project_placed(previous, to ?? undefined)
+
+    if (from !== to) this.project_replace(project)
+
+    assert((this.project_find(id)?.parent ?? null) === to, 'the project is where it was sent')
+    return { kind: 'project', project: this.project_find(id)! }
+  }
+
+  // Hands what the project holds, its boards and its projects, to the project it is in, or sets
+  // them at the top and loose when it is at the top. No project operation deletes a board.
+  // `name` is the name the caller saw: a project renamed since is not the one they meant.
   project_remove(id: string, name: string | null): 'removed' | 'not_found' | 'stale' {
     const previous = this.project_find(id)
 
@@ -770,7 +821,7 @@ export class BoardRegistry {
     if (name !== null && previous.name !== name) return 'stale'
 
     const boards_before = this.sessions.length
-    this.commit_projects(this.filed.filter((project) => project.id !== id))
+    this.commit_projects(projects_removed(this.filed, id))
     assert(this.project_find(id) === null, 'a deleted project is not listed')
     assert(this.sessions.length === boards_before, 'deleting a project deletes no board')
     return 'removed'
@@ -1157,11 +1208,12 @@ export function registry_encode(state: RegistryState): Uint8Array {
   const arranged = state.arranged ?? []
   assert(projects.length <= board_projects_count_max, 'projects are bounded')
   assert(arranged.length <= state.sessions.length, 'an order names listed boards')
+  const nested = projects.some((project) => project.parent !== undefined)
   const filing =
     projects.length + arranged.length === 0
       ? { format: base }
       : {
-          format: projects_format,
+          format: nested ? nested_format : projects_format,
           base,
           projects,
           ...(arranged.length > 0 ? { arranged } : {}),
@@ -1202,7 +1254,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
     throw new StorageError(`${file_name} is damaged: it is not JSON`)
   }
 
-  const { json, filed, kept } = format_read(parsed as Record<string, unknown> | null)
+  const { json, filed, kept, nested } = format_read(parsed as Record<string, unknown> | null)
   const known =
     json?.format === members_format ||
     json?.format === interrupted_format ||
@@ -1248,7 +1300,7 @@ export function registry_read(bytes: Uint8Array): RegistryState {
   if (!managed && json!.rosters !== undefined) throw new StorageError('Unexpected membership data.')
 
   const rosters = managed ? rosters_read(json!.rosters, ids, owners) : undefined
-  const filing = filed ? filing_read(json!, sessions, kept) : {}
+  const filing = filed ? filing_read(json!, sessions, kept, nested) : {}
   return { sessions, owners, pending, allocation, generation, terms, rosters, ...filing }
 }
 
@@ -1256,7 +1308,8 @@ export function registry_read(bytes: Uint8Array): RegistryState {
 // older formats never carried projects: finding them there is damage, not data.
 function format_read(outer: Record<string, unknown> | null) {
   const kept = outer?.format === kept_format
-  const filed = kept || outer?.format === projects_format
+  const nested = outer?.format === nested_format
+  const filed = kept || nested || outer?.format === projects_format
   const stray = outer?.projects !== undefined || outer?.base !== undefined
 
   if ((!filed && (stray || outer?.arranged !== undefined)) || (kept && 'arranged' in outer!)) {
@@ -1264,7 +1317,7 @@ function format_read(outer: Record<string, unknown> | null) {
   }
 
   assert(!filed || outer !== null, 'a filed registry is an object')
-  return { json: filed ? { ...outer, format: outer.base } : outer, filed, kept }
+  return { json: filed ? { ...outer, format: outer.base } : outer, filed, kept, nested }
 }
 
 // The projects and the loose order of a filed registry. One with neither is not filed.
@@ -1272,6 +1325,7 @@ function filing_read(
   json: Record<string, unknown>,
   sessions: readonly BoardSession[],
   kept: boolean,
+  nested: boolean,
 ): { projects: BoardProject[]; arranged: string[] } {
   const { projects: input, arranged = [] } = json
   const ids = new Set(sessions.map((session) => session.id))
@@ -1280,7 +1334,7 @@ function filing_read(
     throw new StorageError(`${file_name} is damaged: unknown project count`)
   }
 
-  const projects = input.map((value) => project_read(value, sessions, kept))
+  const projects = input.map((value) => project_read(value, sessions, kept, nested))
   const ordered =
     Array.isArray(arranged) && arranged.every((id): id is string => typeof id === 'string')
 
@@ -1299,14 +1353,18 @@ function filing_read(
 
 // A project from the first format lists its boards as that format showed them: the kept one,
 // then newest first.
+// Only the nested format names a project's parent.
 function project_read(
   value: unknown,
   sessions: readonly BoardSession[],
   old: boolean,
+  nested: boolean,
 ): BoardProject {
   const json = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
-  const { id, name, created_at_ms, boards } = json
+  const { id, name, created_at_ms, boards, parent } = json
   const kept = old ? json.kept : null
+  const placed = nested && 'parent' in json
+  const keys = (old ? 5 : 4) + (placed ? 1 : 0)
   const valid =
     typeof id === 'string' &&
     project_id_pattern.test(id) &&
@@ -1318,7 +1376,8 @@ function project_read(
     boards.length <= board_sessions_count_max &&
     boards.every((board) => typeof board === 'string' && board_id_pattern.test(board)) &&
     (kept === null || (typeof kept === 'string' && boards.includes(kept))) &&
-    Object.keys(json).length === (old ? 5 : 4)
+    (!placed || (typeof parent === 'string' && project_id_pattern.test(parent))) &&
+    Object.keys(json).length === keys
 
   if (!valid) throw new StorageError(`${file_name} is damaged: a project is malformed`)
 
@@ -1326,7 +1385,8 @@ function project_read(
   assert(Array.isArray(boards), 'a valid project lists its boards')
   const listed: string[] = old ? boards_as_kept(boards, kept as string | null, sessions) : boards
   assert(listed.length === boards.length, 'a read project keeps every board')
-  return { id, name, created_at_ms: created_at_ms as number, boards: listed }
+  const at = placed ? { parent: parent as string } : {}
+  return { id, name, created_at_ms: created_at_ms as number, ...at, boards: listed }
 }
 
 // A project's boards as the first format showed them: the kept one, then newest first.

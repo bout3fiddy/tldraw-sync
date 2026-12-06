@@ -23,6 +23,7 @@ const webkit_journeys = [
   '**/site.e2e.ts',
   '**/agent_ask.e2e.ts',
   '**/field_hint.e2e.ts',
+  '**/projects_nested.e2e.ts',
 ]
 
 export default defineConfig({

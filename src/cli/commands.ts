@@ -41,6 +41,10 @@ export type Options = BoardFlags & {
   // The project a new board is filed in, or a board is moved to; --loose moves it to none.
   readonly project?: string
   readonly loose?: boolean
+
+  // The project a new project is made in, or a project is moved into; --top moves it to the top.
+  readonly in?: string
+  readonly top?: boolean
   // Whether a person is reading: only then is the QR code worth printing.
   readonly terminal: boolean
 }

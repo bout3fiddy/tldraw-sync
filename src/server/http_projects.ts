@@ -1,6 +1,7 @@
-// The project routes: make a project, rename it, keep one of its boards on top, delete it,
-// and move a board into or out of one. Bodies are untrusted JSON, bounded like every other
-// body. A change names what its caller last saw, and is refused when that is no longer so.
+// The project routes: make a project, at the top or in another, rename it, order its boards,
+// move it into another or to the top, delete it, and move a board into or out of one. Bodies are
+// untrusted JSON, bounded like every other body. A change names what its caller last saw, and is
+// refused when that is no longer so.
 
 import { origin_own } from './http_origin'
 import { assert } from '../shared/assert'
@@ -10,8 +11,10 @@ import {
   board_name_length_max,
   board_projects_count_max,
   board_sessions_count_max,
+  project_depth_max,
   path_projects,
   path_projects_delete,
+  path_projects_move,
   path_sessions_order,
   path_projects_rename,
   path_sessions_move,
@@ -25,6 +28,7 @@ export const project_paths: readonly string[] = [
   path_projects_rename,
   path_sessions_order,
   path_projects_delete,
+  path_projects_move,
   path_sessions_move,
 ]
 
@@ -35,6 +39,8 @@ const unknown_board = () =>
   json_error(404, 'unknown_session', 'No board has that session id. List the boards.')
 const moved_on = () =>
   json_error(409, 'project_changed', 'That changed since it was listed. List the boards again.')
+const too_deep = () =>
+  json_error(409, 'too_deep', `Projects go ${project_depth_max} deep at most.`)
 
 export async function projects_route(request: Request, registry: BoardRegistry): Promise<Response> {
   const pathname = new URL(request.url).pathname
@@ -77,15 +83,27 @@ export async function projects_route(request: Request, registry: BoardRegistry):
 
   if (pathname === path_projects_rename) return rename(id, fields, registry)
 
+  if (pathname === path_projects_move) return project_move(id, fields, registry)
+
   return remove(id, fields, registry)
 }
 
+// `{"name": "...", "parent": id | null}`, the parent left out for a project at the top.
 function create(fields: Record<string, unknown>, registry: BoardRegistry): Response {
   const name = board_name_clean(fields.name, board_name_length_max)
+  const parent = fields.parent ?? null
 
   if (name === null) return json_error(400, 'invalid_name', name_problem)
 
-  const result = registry.project_create(name)
+  if (!place_valid(parent)) {
+    return json_error(400, 'malformed_project', 'Name the parent with its id, or null.')
+  }
+
+  const result = registry.project_create(name, parent)
+
+  if (result.kind === 'not_found') return unknown_project()
+
+  if (result.kind === 'too_deep') return too_deep()
 
   if (result.kind !== 'project') {
     const message = `There are ${board_projects_count_max} projects already, the most there can be.`
@@ -93,6 +111,7 @@ function create(fields: Record<string, unknown>, registry: BoardRegistry): Respo
   }
 
   assert(result.project.boards.length === 0, 'a new project holds no board')
+  assert((result.project.parent ?? null) === parent, 'the new project is where it was asked')
   assert(result.project.name === name, 'the new project has the name asked for')
   return json_no_store({ project: result.project })
 }
@@ -157,6 +176,37 @@ function remove(id: string, fields: Record<string, unknown>, registry: BoardRegi
   assert(registry.list().length === boards_before, 'deleting a project deletes no board')
   assert(registry.project_find(id) === null, 'the deleted project is not listed')
   return json_no_store({ deleted: id })
+}
+
+// `{"project": id, "to": id | null, "from": id | null}`: file the project, with all it holds,
+// in `to` or at the top, given that it is now in `from`.
+function project_move(
+  id: string,
+  fields: Record<string, unknown>,
+  registry: BoardRegistry,
+): Response {
+  assert(project_id_pattern.test(id), 'the project is named by its id')
+  const { to, from } = fields
+
+  if (!place_valid(to) || !place_valid(from)) {
+    return json_error(400, 'malformed_project', 'Name to and from with an id, or null.')
+  }
+
+  const result = registry.project_move(id, to, from)
+
+  if (result.kind === 'not_found') return unknown_project()
+
+  if (result.kind === 'stale') return moved_on()
+
+  if (result.kind === 'too_deep') return too_deep()
+
+  if (result.kind === 'inside') {
+    return json_error(409, 'project_inside', 'A project cannot go inside itself.')
+  }
+
+  assert(result.kind === 'project', 'a move is made or refused')
+  assert((result.project.parent ?? null) === to, 'the project is where it was sent')
+  return json_no_store({ project: result.project })
 }
 
 // `{"session": id, "project": id | null, "from": id | null}`: file the board in `project`,

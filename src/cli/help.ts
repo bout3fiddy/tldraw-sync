@@ -7,6 +7,7 @@ import {
 } from '../shared/board_script'
 import {
   board_name_length_max,
+  project_depth_max,
   native_view_controls_bytes_max,
   port_default,
 } from '../shared/constants'
@@ -42,6 +43,7 @@ export const commands = [
   'session-move',
   'project-list',
   'project-create',
+  'project-move',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
@@ -196,7 +198,8 @@ Usage: tldraw-sync <command> [options]
   session-rename  Name a board
   session-move    File a board in a project, or in none
   project-list    List projects and the boards in each
-  project-create  Create a project: a name over some boards
+  project-create  Create a project: a name over some boards and projects
+  project-move    Move a project into another, or to the top
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake   Route requests to a named private local receiver
@@ -269,12 +272,19 @@ File the board in a project, or in none with --loose. A board is in one project 
 Only where it is listed changes: its id, addresses, chat and bindings stay as they are.
 A move made on an old list is refused with project_changed; run project-list and try again.`,
   'project-list': `Usage: tldraw-sync project-list [--json | --quiet]
-List each project with its boards, then the boards in no project. A project is a name over
-some boards and grants nothing. JSON gives projects (id, name, boards, kept) and loose ids.`,
-  'project-create': `Usage: tldraw-sync project-create --name <name> [--json | --quiet]
-Create an empty project. Its name is plain text on one line, at most
-${board_name_length_max} characters.
+List each project with the projects inside it and its boards, then the boards in no project.
+A project is a name over some boards and grants nothing. JSON gives projects (id, name,
+boards, and parent for one inside another) and loose ids.`,
+  'project-create': `Usage: tldraw-sync project-create --name <name> [--in <id>] [--json | --quiet]
+Create an empty project, at the top or inside the project --in names. Its name is plain text
+on one line, at most ${board_name_length_max} characters. Projects go ${project_depth_max} deep at
+most.
 File boards in it with session-move, or make them there with session-create --project.`,
+  'project-move': `Usage: tldraw-sync project-move --project <id> (--in <id> | --top) [--json]
+Move the project, with all it holds, into the project --in names, or to the top with --top.
+A project never goes inside itself; that is refused with project_inside, and a move deeper
+than ${project_depth_max} with too_deep. A move made on an old list is refused with
+project_changed.`,
   'session-rename': `Usage: tldraw-sync session-rename --session <id> --name <name> [--json]
 Give the board a plain text name on one line, at most ${board_name_length_max} characters.`,
   'whiteboard-crop': `Usage:

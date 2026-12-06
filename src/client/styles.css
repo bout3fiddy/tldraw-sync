@@ -2934,19 +2934,33 @@ button.chat__asked-head {
 }
 
 .rail__project-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  min-height: var(--control);
+  padding: 0 0 0 6px;
+  border: 0;
+  border-radius: calc(14px * var(--turn));
+  corner-shape: var(--corner);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The project's name is its own link: touched, the list stands in it. */
+.rail__project-open {
+  -webkit-touch-callout: default;
   display: flex;
   flex: 1;
   align-items: center;
   gap: 6px;
   min-width: 0;
   min-height: var(--control);
-  padding: 0 8px;
-  border: 0;
+  padding: 0 8px 0 2px;
   border-radius: calc(14px * var(--turn));
   corner-shape: var(--corner);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
 }
 
 .rail__project-caret {
@@ -2989,6 +3003,27 @@ button.chat__asked-head {
 
 .rail__project .rail__problem {
   padding: 0 0 6px 28px;
+}
+
+/* A project inside another sits in from its heading, as that project's boards do, and its
+   name is set a step smaller. */
+.rail__project .rail__project {
+  margin-bottom: 0;
+  padding-left: 20px;
+}
+
+.rail__project .rail__project .rail__project-name {
+  font-size: 1.1875rem;
+}
+
+/* Standing in a project, the arrow before its name goes up a level; the name keeps the place
+   the title had. */
+.rail__header[data-stood='true'] {
+  padding-left: 0;
+}
+
+.rail__up {
+  margin-right: -4px;
 }
 
 .rail__loose {

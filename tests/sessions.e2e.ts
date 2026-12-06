@@ -293,7 +293,8 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await field.fill('Tempo')
   await field.press('Enter')
   const tempo = list.getByRole('region', { name: 'Tempo' })
-  const fold = tempo.getByRole('button', { name: /^Tempo/ })
+  const fold = tempo.getByRole('button', { name: 'Fold Tempo' })
+  const boards_in = (region: typeof tempo) => region.getByRole('list').getByRole('link')
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
 
   // A board made under the heading is filed there, and its title says so.
@@ -302,7 +303,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Tempo')
   const inside = board_id_of(page)
   await rail_open(page)
-  await expect(tempo.getByRole('link')).toHaveCount(1)
+  await expect(boards_in(tempo)).toHaveCount(1)
 
   // Filing a board changes where it is listed and nothing else; the list stays open.
   const actions = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
@@ -313,27 +314,27 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await expect(list.getByRole('menuitem', { name: 'Tempo', exact: true })).toBeFocused()
   await list.getByRole('menuitem', { name: 'Tempo', exact: true }).click()
   await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
-  await expect(tempo.getByRole('link').first()).toContainText('Loose sketch')
+  await expect(boards_in(tempo).first()).toContainText('Loose sketch')
   await expect(list.getByRole('heading', { name: 'In no project' })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('rail-project.png') })
   await rearrange(page, origin, [loose, inside])
 
-  // The heading only folds its boards away: it is not a board and opens nothing.
+  // The caret only folds its boards away: it is not a board and opens nothing.
   await fold.click()
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
-  await expect(tempo.getByRole('link')).toHaveCount(0)
+  await expect(boards_in(tempo)).toHaveCount(0)
   await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
   await fold.click()
 
   await page.reload()
   await rail_open(page)
-  await expect(tempo.getByRole('link')).toHaveCount(2)
+  await expect(boards_in(tempo)).toHaveCount(2)
   await actions('Loose sketch').click()
   await page.screenshot({ path: test.info().outputPath('rail-menu.png') })
   await list.getByRole('menuitem', { name: 'Move', exact: true }).click()
   await page.screenshot({ path: test.info().outputPath('rail-move.png') })
   await list.getByRole('menuitem', { name: 'No project' }).click()
-  await expect(tempo.getByRole('link')).toHaveCount(1)
+  await expect(boards_in(tempo)).toHaveCount(1)
 
   // Deleting the project leaves every board in the list, at its own address.
   await list.getByRole('button', { name: 'Actions for project Tempo' }).click()
@@ -354,7 +355,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
 // board; a press let go at once, or dragged without holding, is a click or a scroll as before.
 async function rearrange(page: Page, origin: string, [first, second]: [string, string]) {
   const tempo = rail(page).getByRole('region', { name: 'Tempo' })
-  const links = tempo.getByRole('link')
+  const links = tempo.getByRole('list').getByRole('link')
   const boards = async () =>
     (await (await page.request.get(`${origin}/api/sessions`)).json()).projects[0].boards
   const from = (await links.nth(0).boundingBox())!

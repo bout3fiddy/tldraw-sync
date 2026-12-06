@@ -11,11 +11,12 @@ import {
   board_stage_path,
   type BoardSession,
 } from '../shared/board_session'
-import { project_of } from '../shared/board_project'
+import { boards_within, project_of } from '../shared/board_project'
 import type { Role } from '../shared/constants'
-import { use_sessions } from './board_sessions'
+import { use_sessions, type SessionsState } from './board_sessions'
 import { DrawPage } from './draw_page'
 import { Notice } from './notice'
+import { use_stand } from './rail_stand'
 import { SessionShell } from './session_rail'
 import { StagePage } from './stage_page'
 
@@ -45,7 +46,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
     [board, role],
   )
 
-  const active = board ?? sessions.list?.[0]?.id ?? null
+  const { standing, stand_set, active } = use_place(role, board, sessions)
   const session = sessions.list?.find((candidate) => candidate.id === active) ?? null
 
   // A page which actually had this board open returns to its role's default address. A
@@ -79,11 +80,31 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
       active={active}
       title={session === null ? null : board_label(session)}
       project={project}
+      stand={standing}
+      onStand={stand_set}
       onChoose={choose}
     >
       {board_content(role, active, session, sessions.list === null, sessions.failed)}
     </SessionShell>
   )
+}
+
+// Where the list stands, and the board on screen. Where the list stood as the page opened picks
+// the board at the role's own address; going up or into a project later moves the list, never
+// the board on screen.
+function use_place(role: Role, board: string | null, sessions: SessionsState) {
+  const [stand, stand_set] = use_stand(role)
+  const [opened_in] = useState(stand)
+  const standing = sessions.projects.some((one) => one.id === stand) ? stand : null
+  return { standing, stand_set, active: board_shown(board, sessions, opened_in) }
+}
+
+// The board the address names. At the role's own address, where the list stood as the page
+// opened names it: the first board in that project, or the first board of all.
+function board_shown(board: string | null, sessions: SessionsState, opened_in: string | null) {
+  const listed = sessions.projects.some((one) => one.id === opened_in)
+  const first = listed && opened_in !== null ? boards_within(sessions.projects, opened_in) : []
+  return board ?? first[0] ?? sessions.list?.[0]?.id ?? null
 }
 
 function board_content(

@@ -11,7 +11,7 @@ import { listen_main } from './whiteboard_listen'
 import { whiteboard } from './whiteboard_commands'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
-import { project_create, project_list, session_move } from './project_commands'
+import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import { tailnet_discovery } from '../server/tailnet'
@@ -116,7 +116,13 @@ const options_by_command = {
     loose: { type: 'boolean' },
   },
   'project-list': options_common,
-  'project-create': { ...options_common, name: { type: 'string' } },
+  'project-create': { ...options_common, name: { type: 'string' }, in: { type: 'string' } },
+  'project-move': {
+    ...options_common,
+    project: { type: 'string' },
+    in: { type: 'string' },
+    top: { type: 'boolean' },
+  },
   'session-rename': { ...options_common, ...option_session, name: { type: 'string' } },
 } as const
 
@@ -220,6 +226,7 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     ...(values.stream === true && { stream: true }),
     ...(values['dry-run'] === true && { dry_run: true }),
     ...(values.loose === true && { loose: true }),
+    ...(values.top === true && { top: true }),
     out: typeof values.out === 'string' ? values.out : null,
     terminal: process.stdout.isTTY === true && values.json !== true && values.quiet !== true,
     file: typeof values.file === 'string' ? values.file : null,
@@ -250,6 +257,8 @@ function command_run(command: Command, options: Options): Promise<Outcome> {
   if (command === 'project-list') return project_list()
 
   if (command === 'project-create') return project_create(options)
+
+  if (command === 'project-move') return project_move(options)
 
   if (command === 'stop') return stop()
 

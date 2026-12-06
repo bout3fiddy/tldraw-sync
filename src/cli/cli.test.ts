@@ -397,6 +397,34 @@ test('a project files boards without changing them, and survives a restart', asy
   expect((await run('project-list')).projects).toMatchObject([{ id: tempo, boards: [loose.id] }])
 }, 60_000)
 
+test('a project goes inside another and back to the top, never inside itself', async () => {
+  const { run } = await daemon()
+  const work = (await run('project-create', '--name', 'Work')).project.id
+  const tempo = (await run('project-create', '--name', 'Tempo', '--in', work)).project
+  expect(tempo).toMatchObject({ name: 'Tempo', parent: work })
+  const inside = (await run('session-create', '--name', 'FastBridge', '--project', tempo.id))
+  expect((await run('project-list')).projects).toMatchObject([
+    { id: work, boards: [] },
+    { id: tempo.id, parent: work, boards: [inside.session.id] },
+  ])
+
+  const into_itself = ['--project', work, '--in', tempo.id]
+  expect((await run('project-move', ...into_itself)).code).toBe('project_inside')
+  expect(await run('project-move', '--project', tempo.id, '--top')).toMatchObject({
+    code: 'project_moved',
+    project: { id: tempo.id },
+  })
+  expect((await run('project-list')).projects[1].parent).toBeUndefined()
+  expect(await run('project-move', '--project', work, '--in', tempo.id)).toMatchObject({
+    project: { id: work, parent: tempo.id },
+  })
+  expect((await run('project-move', '--project', work)).code).toBe('usage_error')
+  const unknown = ['--project', work, '--in', 'f'.repeat(16)]
+  expect((await run('project-move', ...unknown)).code).toBe('unknown_project')
+  const nowhere = ['--name', 'X', '--in', 'f'.repeat(16)]
+  expect((await run('project-create', ...nowhere)).code).toBe('unknown_project')
+}, 60_000)
+
 test('inspect accepts an exact id or local stage, never a label or arbitrary URL', async () => {
   const { run, port } = await daemon()
   const first = await run('session-create', '--name', 'Notes')

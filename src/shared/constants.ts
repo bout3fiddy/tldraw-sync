@@ -29,6 +29,7 @@ export const path_projects = '/api/projects'
 export const path_projects_rename = '/api/projects/rename'
 export const path_sessions_order = '/api/sessions/order'
 export const path_projects_delete = '/api/projects/delete'
+export const path_projects_move = '/api/projects/move'
 
 // The response header that names the document an image shows.
 export const header_document_hash = 'x-document-hash'
@@ -49,6 +50,9 @@ export const board_name_length_max = 80
 
 // Projects are few: a name over some of the boards above.
 export const board_projects_count_max = 32
+
+// How deep projects go inside projects: a project at the top is at depth 1.
+export const project_depth_max = 4
 
 // A title an agent proposes on the first cleanup of an untitled board: a few words.
 export const board_title_length_max = 60
