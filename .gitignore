@@ -40,12 +40,16 @@ bun.lockb
 
 # Claude Code local files
 .claude/*.local.*
+.claude/worktrees/
 
 # Git
 *.gitbundle
 *.bundle
 
-docs/
+# Documents stay local; only the README's recordings are shared
+docs/*
+!docs/images/
+
 # Saved board
 data/
 
