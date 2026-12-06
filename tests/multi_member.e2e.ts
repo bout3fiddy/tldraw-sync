@@ -138,7 +138,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await chat_open(ipad)
       await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
       await open('Agent')
-      await expect(field).toHaveAttribute('placeholder', /^Message Agent about /)
+      await expect(field).toHaveAttribute('placeholder', 'Message')
       await expect(names).toHaveCount(0)
 
       // The chips lie in one row at the head, over the messages and clear of the field.
@@ -176,7 +176,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await field.press('Enter')
       await expect(field).toHaveValue('')
       await open('Second')
-      await expect(field).toHaveAttribute('placeholder', /^Message Second about /)
+      await expect(field).toHaveAttribute('placeholder', 'Message')
       await ipad.screenshot({ path: test.info().outputPath('lane.png') })
 
       // Each agent has its own colour, the same on its chip and over its answers.

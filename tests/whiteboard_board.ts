@@ -529,7 +529,7 @@ export async function open_link(
   await expect(standing_trouble(ipad)).toHaveCount(0)
   await expect(ipad.locator('.chat__standing')).toHaveText('No agent connected')
   await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+no agent connected$/)
-  await expect(field(ipad)).toHaveAttribute('placeholder', /^Message the agent about /)
+  await expect(field(ipad)).toHaveAttribute('placeholder', 'Message')
   await field(ipad).fill('Hello')
   await expect(send_button(ipad)).toBeEnabled()
   await ipad.reload()

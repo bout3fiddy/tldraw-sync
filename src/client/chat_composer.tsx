@@ -350,14 +350,18 @@ function use_picture_drop(attachment: Attachment) {
   return { over, paste, events }
 }
 
-function field_hint({ title, linked, composer, online, lane }: ChatProps): string {
+// The field's hint holds none of the person's own words: no agent's name and no board's title.
+// The iPad's keyboard reads a field's hint for what it is for, and a hint naming an agent called
+// Phone, or a board called Contacts, has it offer the person's own phone numbers or addresses
+// over the field, whatever autocomplete says. The chip at the head says whom it goes to.
+function field_hint({ linked, composer, online }: ChatProps): string {
   if (!online) return 'Reconnect to the Mac to chat here'
 
   if (!linked) return 'Link an agent on the Mac to chat here'
 
   if (!composer.readable) return 'Cannot read this board’s draft. Check the chat.'
 
-  return `Message ${lane ?? 'the agent'} about ${title}`
+  return 'Message'
 }
 
 function caption_text({ composer, linked }: ChatProps): string | null {
