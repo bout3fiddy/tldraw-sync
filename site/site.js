@@ -37,13 +37,16 @@ if (CSS.supports('animation-timing-function', 'linear(0, 1)')) {
 html.style.setProperty('--sheet-ms', springs.sheet.ms + 'ms')
 
 // Sounds, made in the browser. A browser lets a page play sound only after a click or a key.
+// `loud`, when the person asks for sound: an iPhone then plays it as it plays a video's, with its
+// ringer switched to silent too; otherwise the page's sound gives way to the switch and to music.
 const sound = {
   context: null,
   out: null,
   noise: null,
   on: true,
   last: new Map(),
-  wake() {
+  wake(loud = false) {
+    if (loud && navigator.audioSession) navigator.audioSession.type = 'playback'
     if (!this.context) {
       const Context = window.AudioContext || window.webkitAudioContext
       if (!Context) return
@@ -60,7 +63,8 @@ const sound = {
       const data = this.noise.getChannelData(0)
       for (let n = 0; n < length; n++) data[n] = Math.random() * 2 - 1
     }
-    if (this.context.state === 'suspended') this.context.resume()
+    // Suspended until a press, or interrupted by a call.
+    if (this.context.state !== 'running') this.context.resume()
   },
   ready() {
     return this.on && this.context && this.context.state === 'running'
@@ -269,7 +273,7 @@ function run_cues() {
 
 function start() {
   if (phase !== 'ready') return
-  sound.wake()
+  sound.wake(true)
   phase = 'playing'
   play_button.classList.add('gone')
   video.currentTime = 0
@@ -496,12 +500,13 @@ $$('[data-copy]').forEach((button) => button.addEventListener('click', async () 
   if (sound.ready()) voices.bloops()
 }))
 $$('.button').forEach((button) => button.addEventListener('pointerenter', () => { if (sound.ready()) voices.tick() }))
-addEventListener('pointerdown', () => sound.wake(), { once: true })
+// A press anywhere lets sound start: a mouse's as it goes down, a finger's as it lifts.
+for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => sound.wake())
 
 const mute = $('#mute')
 mute.addEventListener('click', () => {
-  sound.wake()
   const on = mute.getAttribute('aria-pressed') !== 'true'
+  sound.wake(on)
   sound.set(on)
   mute.setAttribute('aria-pressed', String(on))
   if (on && sound.ready()) voices.pop(880)
