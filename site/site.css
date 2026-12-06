@@ -530,7 +530,11 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .round svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
 
 /* live boards: each card shows a real board; a click on it opens the board larger, to play */
-.live { position: relative }
+/* --w is the open board's width, known while closed too: a board is laid out at the size it is
+   shown open, and only scaled down on its card, where it is hidden. Laid out at the iPad's 1180 by
+   820 and scaled down to a phone's width, WebKit drew it at the full size, 320 MB of graphics
+   memory for one board on a phone at 3x, and a phone's canvas went blank. */
+.live { position: relative; --w: min(90vw, calc((100dvh - 190px) * 1180 / 820), 1560px); --open-pad: 12px }
 .live::before { content: ''; display: block; aspect-ratio: 1180 / 820 }
 .live__view:not(:popover-open) {
   position: absolute;
@@ -550,8 +554,16 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .cards--two .live__box { border-radius: 20px }
 .live__poster, .live__screen { position: absolute; left: 0; top: 0; display: block; border: 0 }
 .live__poster { width: 100%; height: 100% }
-.live__screen { width: 1180px; height: 820px; transform: scale(var(--s, .3)); transform-origin: 0 0; opacity: 0; transition: opacity 420ms ease }
-.live.open.ready .live__screen { opacity: 1 }
+.live__screen {
+  width: calc(var(--w) - 2 * var(--open-pad));
+  height: calc((var(--w) - 2 * var(--open-pad)) * 820 / 1180);
+  transform: scale(var(--s, .3));
+  transform-origin: 0 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 420ms ease, visibility 420ms;
+}
+.live.open.ready .live__screen { opacity: 1; visibility: visible }
 .live__loop { object-fit: cover }
 .live__foot { display: none }
 .live.open { box-shadow: none; background: #26231E0A }
@@ -570,7 +582,6 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .works__more { margin: 24px 0 -24px; color: var(--green); font: 700 40px/48px Caveat, cursive; rotate: -2deg; align-self: center }
 
 .live__view:popover-open {
-  --w: min(90vw, calc((100dvh - 190px) * 1180 / 820), 1560px);
   position: fixed;
   inset: 0;
   width: 100%;
@@ -589,7 +600,7 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .live__view:popover-open::backdrop { animation: fade 320ms ease both }
 .live.closing .live__view::backdrop { animation: fade 300ms ease reverse both }
 .live__view:popover-open .live__stack { display: flex; flex-direction: column; gap: 16px; width: var(--w) }
-.live__view:popover-open .live__frame { padding: 12px; border-radius: 30px; background: var(--card); box-shadow: #26231E29 0 0 6px, #26231E33 0 34px 80px }
+.live__view:popover-open .live__frame { padding: var(--open-pad); border-radius: 30px; background: var(--card); box-shadow: #26231E29 0 0 6px, #26231E33 0 34px 80px }
 .live__view:popover-open .live__box { border-radius: 20px }
 .live__view:focus { outline: none }
 .live__view:popover-open .live__foot {

@@ -29,8 +29,10 @@ import { Surface } from './surface'
 import { pen_ink_set } from './tool_strip'
 import { view_render_expect, view_render_install } from './view_render_batches'
 
-// Room left around the drawing when it is first fitted to the page.
+// Room left around the drawing when it is fitted to the page: 40 px on the iPad's 1180, and as
+// much of a narrower page, so a board shown smaller looks as the iPad shows it.
 const fit_margin_px = 40
+const fit_margin_width_px = 1180
 
 export function DemoPage({ name }: { name: string }) {
   const [opened, opened_set] = useState<TLStore | 'failed' | null>(null)
@@ -109,32 +111,49 @@ function demo_mount(editor: Editor, views: NativeViewChoice): () => void {
     native_ink_scope_install(editor, views),
     removal_repaint_install(editor),
     framed_install(),
+    demo_fit_follow(editor),
   ]
-  demo_fit(editor)
   framed_tell({ kind: 'ready' })
   return () => {
     for (const stop of stops.reverse()) stop()
   }
 }
 
-// The whole drawing, as large as the page holds it.
-function demo_fit(editor: Editor): void {
+// The drawing is fitted to the page, and fitted again as the page changes size until the board
+// is moved: a landing page lays a framed board out at the size it shows it, which a turned phone
+// or a resized window changes.
+function demo_fit_follow(editor: Editor): () => void {
+  let fitted = demo_fit(editor)
+  const resize = () => {
+    const camera = editor.getCamera()
+    const kept =
+      fitted !== null && camera.x === fitted.x && camera.y === fitted.y && camera.z === fitted.z
+    if (kept) fitted = demo_fit(editor)
+  }
+  window.addEventListener('resize', resize)
+  return () => window.removeEventListener('resize', resize)
+}
+
+// The whole drawing, as large as the page holds it, and the camera that shows it so.
+function demo_fit(editor: Editor): { x: number; y: number; z: number } | null {
   const box = editor.getCurrentPageBounds()
 
-  if (box === undefined) return
+  if (box === undefined) return null
 
   editor.updateViewportScreenBounds(editor.getContainer())
   const view = editor.getViewportScreenBounds()
+  const margin = fit_margin_px * Math.min(1, view.w / fit_margin_width_px)
   const zoom = Math.min(
-    (view.w - 2 * fit_margin_px) / Math.max(1, box.w),
-    (view.h - 2 * fit_margin_px) / Math.max(1, box.h),
+    (view.w - 2 * margin) / Math.max(1, box.w),
+    (view.h - 2 * margin) / Math.max(1, box.h),
   )
 
-  if (!(zoom > 0)) return
+  if (!(zoom > 0)) return null
 
   const x = -box.x + (view.w / zoom - box.w) / 2
   const y = -box.y + (view.h / zoom - box.h) / 2
   editor.setCamera({ x, y, z: zoom }, { immediate: true, force: true })
+  return { ...editor.getCamera() }
 }
 
 const framed = () => window.parent !== window
