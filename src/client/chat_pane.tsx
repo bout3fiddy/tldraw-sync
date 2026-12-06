@@ -30,6 +30,8 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { WorkDone, WorkLine } from './chat_work'
+import { AgentsCrew, AgentsStart, QuestionCard } from './chat_agents'
+import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
 
@@ -51,6 +53,12 @@ export type ChatProps = {
   composer: Composer
   composer_props: Parameters<typeof composer_ready>[1]
   onOpenCanvas: () => void
+
+  // Stops a request not yet answered.
+  stop: (id: string) => void
+
+  // Starts, ends and answers the board's agents. Without it the chat offers none of that.
+  actions?: AgentActions
 }
 
 const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -74,21 +82,21 @@ export function ChatPane(props: ChatProps) {
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
   const follow = use_follow(entries.length * 100_000 + growth, lane, last?.type === 'answer')
   const root = use_keyboard_inset()
-  const standing = standing_text(props)
 
   return (
     <div className="chat" ref={root}>
-      <header className="chat__head">
-        <h2 className="visually-hidden">Chat for {props.title}</h2>
-        {lane !== null && <Lanes {...props} lane={lane} unread={lanes_unread(all, props.reads)} />}
-        {standing && (
-          <p className="chat__standing" role="status" data-present={standing.present}>
-            {standing.text}
-          </p>
-        )}
-      </header>
+      <ChatHead {...props} all={all} history={entries.length > 0} />
       <div className="chat__scroll" ref={follow.scroller}>
-        {chat.items !== null && entries.length === 0 && <ChatEmpty role={props.role} />}
+        {startable_here(props) && entries.length === 0 && (
+          <AgentsStart
+            startable={chat.startable}
+            starting={chat.starting}
+            actions={props.actions!}
+          />
+        )}
+        {chat.items !== null && entries.length === 0 && !startable_here(props) && (
+          <ChatEmpty role={props.role} />
+        )}
         <div className="chat__lane">
           <ol className="chat__log" role="log" aria-label="Messages">
             {entries.map((entry, index) => (
@@ -100,6 +108,52 @@ export function ChatPane(props: ChatProps) {
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
       <ChatComposer {...props} />
     </div>
+  )
+}
+
+type HeadProps = ChatProps & { all: readonly Entry[]; history: boolean }
+
+// Who is here, and the say over them: the crew's buttons beside the agents, and where none is,
+// a start. On an empty chat the start stands in its middle instead.
+function ChatHead({ all, history, ...props }: HeadProps) {
+  const { chat, lane } = props
+  const standing = standing_text(props)
+  const who = (
+    <>
+      {lane !== null && <Lanes {...props} lane={lane} unread={lanes_unread(all, props.reads)} />}
+      {standing && (
+        <p className="chat__standing" role="status" data-present={standing.present}>
+          {standing.text}
+        </p>
+      )}
+    </>
+  )
+
+  return (
+    <header className="chat__head">
+      <h2 className="visually-hidden">Chat for {props.title}</h2>
+      {props.actions && chat.crew.length > 0 ? (
+        <AgentsCrew
+          agent={lane ?? chat.crew[0]!}
+          agents={chat.crew}
+          startable={chat.startable}
+          starting={chat.starting}
+          actions={props.actions}
+        >
+          {who}
+        </AgentsCrew>
+      ) : (
+        who
+      )}
+      {startable_here(props) && history && (
+        <AgentsStart
+          startable={chat.startable}
+          starting={chat.starting}
+          actions={props.actions!}
+          compact
+        />
+      )}
+    </header>
   )
 }
 
@@ -319,10 +373,19 @@ function use_keyboard_inset() {
 // which are connected, and the line speaks only when none is.
 type Standing = { text: string; present?: boolean }
 
+// Where no agent is and one set up on the Mac can be started, the chat offers to start it.
+function startable_here({ actions, chat, online }: ChatProps): boolean {
+  const none = chat.denied || (chat.items !== null && chat.crew.length === 0)
+  const offered = chat.startable.length > 0 || chat.starting !== null
+  return actions !== undefined && online && none && offered
+}
+
 function standing_text(props: ChatProps): Standing | null {
   const { online, chat, present } = props
 
   if (!online) return { text: props.role === 'draw' ? 'Lost the Mac' : 'The board has stopped' }
+
+  if (startable_here(props)) return null
 
   if (!props.linked || chat.denied) {
     return { text: 'No agent linked. Link one on the Mac to chat here.' }
@@ -359,6 +422,8 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
           answer={entry}
           agents={props.chat.agents}
           onOpenCanvas={props.onOpenCanvas}
+          stop={props.stop}
+          {...(props.actions && { actions: props.actions })}
         />
       )}
     </>
@@ -481,10 +546,22 @@ function SketchSent({ mine }: { mine: Mine }) {
 
 const no_steps: readonly never[] = []
 
-type AnswerProps = { answer: Answer; agents: readonly string[]; onOpenCanvas: () => void }
+type AnswerProps = {
+  answer: Answer
+  agents: readonly string[]
+  onOpenCanvas: () => void
+  stop: (id: string) => void
+  actions?: AgentActions
+}
 
-function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
+function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerProps) {
+  const request = answer.request
+  const question = answer.question
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
+  // While it waits on what it asked, the line says so, over its last step.
+  const waiting = question !== undefined && question.chosen === undefined
+  const status = waiting ? 'Waiting for you' : answer.status
+
   return (
     <li
       className="chat__answer"
@@ -516,13 +593,22 @@ function AnswerMessage({ answer, agents, onOpenCanvas }: AnswerProps) {
               {answer.author ?? 'Agent'}
             </>
           }
+          {...(request !== undefined && { stop: () => stop(request) })}
         >
-          <p className="chat__status" role="status" aria-label={answer.status ?? 'Thinking'}>
-            <Typed text={answer.status ?? ''} />
+          <p className="chat__status" role="status" aria-label={status ?? 'Thinking'}>
+            <Typed text={status ?? ''} />
           </p>
         </WorkLine>
       ) : (
         <AnswerText text={answer.text} />
+      )}
+      {question && request !== undefined && actions && (
+        <QuestionCard
+          question={question}
+          author={answer.author ?? 'Agent'}
+          agents={agents}
+          choose={(choice) => actions.choose(request, question.key, choice)}
+        />
       )}
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">

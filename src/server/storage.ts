@@ -46,6 +46,7 @@ export const file_names = [
   'whiteboard.key',
   'takeover.key',
   'browser.pairings',
+  'devices.registry',
 ] as const
 export type FileName = (typeof file_names)[number]
 
@@ -83,6 +84,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'events.state': event_journal_bytes_max,
   'native.generation': 36,
   'browser.pairings': 8192,
+  'devices.registry': 8192,
   'sessions.registry': registry_size_bytes_max,
   'wake.registry': 8192,
   'native.journal': 24 * 1024 * 1024 + header_size_bytes_max,
@@ -324,6 +326,8 @@ export function session_storage(root: string) {
         'wake.registry.tmp',
         'browser.pairings',
         'browser.pairings.tmp',
+        'devices.registry',
+        'devices.registry.tmp',
         ...board_file_names,
         ...board_file_names.map((name) => `${name}.tmp`),
       ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),

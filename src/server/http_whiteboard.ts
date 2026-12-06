@@ -40,6 +40,7 @@ import {
   retired_message,
   whiteboard_path,
   whiteboard_protocol,
+  question_valid,
   type BoardEvent,
 } from '../shared/whiteboard'
 import { wake_route } from './http_wake'
@@ -54,6 +55,13 @@ import { native_edit_route, native_revert_route, native_scene_route } from './ht
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 import { picture_route } from '../shared/board_picture'
 import { picture_put_route } from './http_picture'
+import {
+  agent_end_route,
+  agent_start_route,
+  agents_offer,
+  agents_power,
+  unpaired,
+} from './http_agents'
 import {
   take_host_actions,
   take_host_route,
@@ -94,9 +102,9 @@ export const denied = async (request: Request) => {
   await body_discard(request)
   return json_error(403, 'not_authorized', 'Not authorized for this board.')
 }
-const unlinked = async (request: Request) => {
+const unlinked = async (request: Request, offer: Record<string, unknown> = {}) => {
   await body_discard(request)
-  return json_error(403, 'not_linked', 'No agent is linked to this board.')
+  return json_error(403, 'not_linked', 'No agent is linked to this board.', offer)
 }
 const upgrade = () =>
   json_error(409, 'upgrade_required', `Upgrade the host and use protocol ${whiteboard_protocol}.`)
@@ -120,7 +128,7 @@ export async function whiteboard_route(
 
   if (origin !== null && !origin_own(origin, url)) return denied(request)
 
-  const scoped = { request, url, registry, session, key, owner, action }
+  const scoped = { request, url, registry, session, key, owner, action, local }
 
   const visited = visitor_route(scoped)
 
@@ -263,6 +271,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   if (action === 'ask') return ask_hosted(scoped, current, member)
 
+  if (action === 'question') return question_route(scoped, current, member.id)
+
   if (action === 'wake' && wake && request.method === 'POST') {
     if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
       return denied(request)
@@ -337,6 +347,7 @@ type ScopedRequest = {
   key: string
   owner: string | null
   action: string
+  local?: boolean
 }
 
 // What anyone who can open the board's link may do, from an iPad or the Mac stage: send a
@@ -350,12 +361,17 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const notifying = posting && (crop || action === 'event/v2' || action === 'event')
   const reading = action === 'chat' && request.method === 'GET'
   const reverting = action === native_route_revert && request.method === 'POST'
+  const stopping = posting && (action === 'event/stop' || action === 'event/choose')
 
   const taking = take_page_actions.some((known) => known === action)
+  const agenting = posting && (action === 'agent/start' || action === 'agent/end')
 
-  if (!notifying && !reading && !reverting && !taking) return null
+  if (!notifying && !reading && !reverting && !taking && !stopping && !agenting) return null
 
   if (url.searchParams.get('session') !== session) return denied(request)
+
+  // Starting an agent and ending one are the person's, from the Mac or a device paired with it.
+  if (agenting) return agent_route(visit)
 
   // A take is the page's own: it is kept whether or not an agent is linked to hear it.
   if (taking) {
@@ -370,7 +386,7 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const read = () => {
     if (registry.managed(session)) return chat_route(url, registry, session)
 
-    if (!registry.members(session).length) return unlinked(request)
+    if (!registry.members(session).length) return unlinked(request, agents_offer(registry, session))
 
     return chat_route(url, registry, session)
   }
@@ -379,17 +395,27 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
     return chat_held(request, url, registry, session, read)
   }
 
-  if (reading && registry.managed(session)) return chat_route(url, registry, session)
+  if (reading) return read()
 
   if (!registry.members(session).length) return unlinked(request)
 
   assert(registry.find(session) !== null, 'only a listed board is visited')
 
   // Rechecked after each await: a board unlinked meanwhile takes nothing more.
-  if (reading) return chat_route(url, registry, session)
-
   const term = registry.membership_revision(visit.key, session)
   const current = () => registry.membership_revision(visit.key, session) === term
+
+  if (stopping) {
+    const choosing = action === 'event/choose'
+
+    // Allowing what an agent asks to do is the person's, as starting one is: anyone who can
+    // open the board may stop its work, but not let it act.
+    if (choosing && !agents_power(request, visit.local === true)) {
+      return body_discard(request).then(unpaired)
+    }
+
+    return (choosing ? choose_route : stop_route)(request, registry, session, current)
+  }
 
   if (notifying && crop) return crop_submit_route(request, registry, session, current, action)
 
@@ -500,6 +526,136 @@ async function event_route(
   assert(registry.members(session).length > 0, 'a Send is queued only on a linked board')
   assert(lookup.board.session === session, 'attachment lookup stays on the addressed board')
   return event_submit(body.value as Record<string, unknown> | null, lookup.board, registry)
+}
+
+// The person stops one of the board's requests that is not yet answered: see `BoardEvents.stop`.
+async function stop_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  const value = body.value as Record<string, unknown> | null
+
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== 1 ||
+    typeof value.id !== 'string' ||
+    !/^[0-9a-f-]{36}$/.test(value.id)
+  ) {
+    return invalid()
+  }
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+
+  const result = lookup.board.event_stop(value.id)
+  assert(result === 'missing' || result === 'ended' || result.id === value.id, 'stops the named')
+
+  if (result === 'missing') return json_error(404, 'unknown_event', 'No such request here.')
+
+  if (result === 'ended') return json_error(409, 'already_ended', 'That request has ended.')
+
+  assert(result.state === 'failed' && result.stopped === true, 'a stopped request has ended')
+  return json_no_store({ status: 'success', code: 'stopped', id: result.id })
+}
+
+function agent_route({ request, registry, session, key, action, local }: ScopedRequest) {
+  assert(action === 'agent/start' || action === 'agent/end', 'only agent routes come here')
+  assert(request.method === 'POST', 'an agent is started or ended by a POST')
+  return action === 'agent/start'
+    ? agent_start_route(request, registry, session, local === true)
+    : agent_end_route(request, registry, session, key, local === true)
+}
+
+// The agent holding a request asks the person something on it: see `BoardEvents.question`.
+async function question_route(scoped: ScopedRequest, current: () => boolean, member: string) {
+  const { request, registry, session } = scoped
+
+  if (request.method !== 'POST') return json_error(405, 'method', 'Ask a question with POST.')
+
+  const lane = registry.managed(session) ? member : 'initial'
+  const body = await body_read(request, 4096)
+
+  if (!body.ok) return body.response
+
+  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
+
+  const { event, ...asked } = (body.value ?? {}) as Record<string, unknown>
+  const shell = asked.shell === true ? { shell: true as const } : {}
+  const question = { ...asked, ...shell }
+
+  if (asked.shell === false) delete question.shell
+
+  if (typeof event !== 'string' || !question_valid(question) || question.chosen !== undefined) {
+    return invalid()
+  }
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const result = lookup.board.events.question(event, lane, question)
+
+  if (result === 'missing') return json_error(404, 'unknown_event', 'No such request in hand.')
+
+  if (result === 'transition') {
+    return json_error(409, 'invalid_transition', 'That request has ended.')
+  }
+
+  assert(result.question?.key === question.key, 'the request holds the question asked')
+  assert(!event_state_terminal(result.state), 'a question is asked on an open request')
+  return json_no_store({ status: 'success', code: 'asked', event, key: question.key })
+}
+
+// The person answers an agent's question with one of its choices: see `BoardEvents.choose`.
+async function choose_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  const value = (body.value ?? {}) as Record<string, unknown>
+  const { id, key, choice } = value
+
+  if (
+    Object.keys(value).length !== 3 ||
+    typeof id !== 'string' ||
+    !/^[0-9a-f-]{36}$/.test(id) ||
+    typeof key !== 'string' ||
+    !Number.isSafeInteger(choice)
+  ) {
+    return invalid()
+  }
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+
+  const result = lookup.board.events.choose(id, key, choice as number)
+
+  if (result === 'missing') return json_error(404, 'unknown_question', 'No such question here.')
+
+  if (result === 'transition') return json_error(409, 'already_chosen', 'That was answered.')
+
+  assert(result.question?.chosen === choice, 'the request holds the choice made')
+  assert(!event_state_terminal(result.state), 'a choice is made on an open request')
+  return json_no_store({ status: 'success', code: 'chosen', id, choice })
 }
 
 // One enlarged body at a time across every visiting board. Legacy sends keep their 16 KiB cap.
@@ -796,6 +952,8 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     items,
     listening,
     ...(agents.length > 1 && { agents }),
+    ...(agents.length > 0 && { crew: agents }),
+    ...agents_offer(registry, session),
     ...(asked.length > 0 && { asked: asked.map(asked_item) }),
     ...(!unchanged &&
       messages.length > 0 && {

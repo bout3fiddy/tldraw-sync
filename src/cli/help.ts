@@ -66,6 +66,9 @@ export const commands = [
   'whiteboard-edit',
   'whiteboard-picture',
   'whiteboard-show',
+  'agent-host',
+  'install',
+  'pair',
 ] as const
 export type Command = (typeof commands)[number]
 
@@ -224,6 +227,11 @@ Linked whiteboards (one board per host binding):
   whiteboard-edit   Apply one reversible edit
   whiteboard-picture Give the board a PNG to show on the canvas
   whiteboard-show   Put a range of a file on the canvas as a block of text
+
+Agents a board starts (set up once on the Mac):
+  install     Set up the agents a board can start, and pair your iPad
+  pair        Let a device start, end and allow agents from a board
+  agent-host  Run one agent for one board; Start on a board runs it
 
 ${request_workflow}
 
@@ -508,6 +516,25 @@ Report terminal failures; do not silently retry them.
 Transient failures retry indefinitely with capped, jittered backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
+  'agent-host': `Usage: tldraw-sync agent-host --session <board-id> [--agent <name>]
+Run one agent for one board until it is ended there. The board starts this when the person
+presses Start; run it yourself to start one from the Mac. It starts the agent named in
+~/.config/tldraw-sync/agents.toml (the first, without --agent) in its folder, lets it choose its
+name, joins the board under that name and passes requests in and steps and answers out. Stop on
+the board interrupts the agent; End leaves the board and ends the agent. Logs go to the board's
+data folder, under agents/.`,
+  install: `Usage: tldraw-sync install [--permissions ask|auto|never-ask] [--folder <path>]
+Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agents.toml once
+(an existing one is kept; edit it to change an agent): Claude, working in --folder (your home
+without it). Permissions: "ask" (the default) shows Allow and Deny on the board before the
+agent acts; "auto" lets Claude decide what is safe; "never-ask" acts without asking. On Apple
+silicon with uv, recordings are heard on the Mac by one ear every agent shares (tools/hear.py):
+it loads its speech models once, so a new agent hears at once. Then it pairs your iPad, as
+pair does.`,
+  pair: `Usage: tldraw-sync pair
+Pair one of your devices with this Mac, so it can start, end and allow agents from a board.
+Prints a QR code and an address good for one device for ten minutes; scan it or open it there.
+Anyone who can open a board can still read it, draw and talk to its agents without pairing.`,
   'whiteboard-next': `Usage: tldraw-sync whiteboard-next --spool <dir>
 Print the oldest request that whiteboard-listen --spool <dir> has kept, as its one JSON line,
 and exit 0. With nothing kept, wait for one. This is the waiter for a runtime that is woken

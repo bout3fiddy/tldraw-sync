@@ -106,6 +106,7 @@ test('standalone text changes only its board chat, not scene, history or deliver
     answers_count: 1,
     items: null,
     listening: ['Agent'],
+    crew: ['Agent'],
   })
   expect(notices).toEqual([])
   expect((await poll()).events).toEqual([])
@@ -637,4 +638,129 @@ test('more readers than a board holds are answered at once, as a plain poll is',
   await said(1, 'One')
   const told = await Promise.all(held)
   expect(told.every((chat) => chat.items.length === 1)).toBe(true)
+})
+
+test('a stopped request ends at once with its steps, and its agent is told', async () => {
+  const { env, pad, host, poll, board, registry, session } = await linked()
+  const words = { kind: 'sketch_notify', request_id: request_id(7), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Run the tests' })).json()
+  const ack = (state: string, message?: string) => host('ack', { event: id, state, message })
+  const stop = (body: object) => pad('event/stop', body)
+  expect((await poll()).events).toMatchObject([{ id }])
+  expect((await ack('received')).status).toBe(200)
+  expect((await ack('working', 'Running bun test')).status).toBe(200)
+  const before = await (await pad('chat')).json()
+
+  // Refused without change: no id, an id that is no id, more than an id, an unknown request.
+  const journal = env.disk_board(session).read('events.state')
+
+  for (const body of [{}, { id: 'x' }, { id, also: 1 }]) expect((await stop(body)).status).toBe(400)
+
+  expect((await stop({ id: request_id(9).replace('7aaa', '0000') })).status).toBe(404)
+  expect(env.disk_board(session).read('events.state')).toEqual(journal)
+
+  // Stopped, it has ended with its step kept, and it is no answer: the count stays.
+  expect(await (await stop({ id })).json()).toEqual({ status: 'success', code: 'stopped', id })
+  const [item] = (await (await pad('chat')).json()).items
+  expect(item).toMatchObject({ id, state: 'failed', stopped: true, reply: 'Stopped.' })
+  expect(item.steps.map((step: { text: string }) => step.text)).toEqual(['Running bun test'])
+  expect((await (await pad('chat')).json()).answers_count).toBe(before.answers_count)
+
+  // The agent's next word about it is refused, so it knows; stopping again is refused too.
+  expect((await ack('working', 'Still running')).status).toBe(409)
+  expect((await ack('updated', 'All green')).status).toBe(409)
+  expect((await stop({ id })).status).toBe(409)
+  expect(board.events.latest()).toMatchObject({ state: 'failed', stopped: true })
+
+  // It is kept as it is when the journal is read again.
+  registry.close()
+  const reopened = BoardEvents.open(env.disk_board(session))
+  expect(reopened.latest()).toMatchObject({ id, stopped: true, message: 'Stopped.' })
+})
+
+test('a request not yet taken can be stopped, and an answered one cannot', async () => {
+  const { pad, host, poll, registry } = await linked()
+  const send = async (n: number) =>
+    (
+      await (
+        await pad('event/v2', {
+          kind: 'sketch_notify',
+          request_id: request_id(n),
+          include_sketch: false,
+          text: `Request ${n}`,
+        })
+      ).json()
+    ).id as string
+  const waiting = await send(1)
+  const answered = await send(2)
+  await poll()
+
+  for (const state of ['received', 'working']) await host('ack', { event: answered, state })
+
+  await host('ack', { event: answered, state: 'updated', message: 'Done.' })
+  expect((await pad('event/stop', { id: waiting })).status).toBe(200)
+  expect((await pad('event/stop', { id: answered })).status).toBe(409)
+  const items = (await (await pad('chat')).json()).items
+  expect(items.find((item: { id: string }) => item.id === waiting)).not.toHaveProperty('steps')
+  expect(items.find((item: { id: string }) => item.id === answered)).toMatchObject({
+    state: 'updated',
+    reply: 'Done.',
+  })
+  registry.close()
+})
+
+test('an agent asks before it acts; the choice is kept once, until the answer', async () => {
+  const { pad, host, poll, registry, session } = await linked()
+  const words = { kind: 'sketch_notify', request_id: request_id(8), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Clean the build' })).json()
+  const question_key = '0190a0b0-0000-4000-8000-000000000001'
+  const question = {
+    key: question_key,
+    text: 'wants to run',
+    detail: 'rm -rf build',
+    shell: true,
+    folder: 'tldraw-sync',
+    choices: ['Deny', 'Allow'],
+  }
+  const ask = (body: object) => host('question', { event: id, ...body })
+  const address = `event/choose?session=${session}`
+  const choose = (choice: number, asked = question_key, mac = true) =>
+    whiteboard_route(
+      request(address, null, { id, key: asked, choice }),
+      registry,
+      session,
+      key,
+      mac,
+    )
+
+  // Only on a request in hand, and only a question the page can show.
+  expect((await ask(question)).status).toBe(404)
+  await poll()
+  await host('ack', { event: id, state: 'received' })
+  expect((await ask({ ...question, choices: ['Allow'] })).status).toBe(400)
+  expect((await ask({ ...question, chosen: 1 })).status).toBe(400)
+  expect((await ask(question)).status).toBe(200)
+  const [shown] = (await (await pad('chat')).json()).items
+  expect(shown.question).toEqual(question)
+
+  // Only the person's own devices allow it: a page elsewhere may not.
+  const elsewhere = await choose(1, question_key, false)
+  expect(elsewhere.status).toBe(403)
+  expect((await elsewhere.json()).code).toBe('unpaired')
+
+  // Chosen once: the same choice again is the same, another is refused, as is a wrong key.
+  expect((await choose(1, '0190a0b0-0000-4000-8000-000000000009')).status).toBe(404)
+  expect((await choose(2)).status).toBe(409)
+  expect((await choose(1)).status).toBe(200)
+  expect((await choose(1)).status).toBe(200)
+  expect((await choose(0)).status).toBe(409)
+  const [chosen] = (await (await pad('chat')).json()).items
+  expect(chosen.question.chosen).toBe(1)
+
+  // The answer ends the request, and its question goes with the work.
+  await host('ack', { event: id, state: 'updated', message: 'Cleaned.' })
+  const [answered] = (await (await pad('chat')).json()).items
+  expect(answered).not.toHaveProperty('question')
+  expect((await choose(1)).status).toBe(404)
+  registry.close()
 })

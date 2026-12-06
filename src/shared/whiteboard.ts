@@ -46,6 +46,12 @@ export type BoardEvent = {
   // Journal only. Missing on older requests, which may already have reached a host.
   unpolled?: true
   interrupted?: true
+
+  // The person stopped it before it was answered. Its message is then `stopped_message`.
+  stopped?: true
+
+  // What the agent asks the person before it goes on, while the request is open.
+  question?: Question
   message?: string
 
   // The answer as far as it is written, while the agent is still writing it.
@@ -112,6 +118,57 @@ export const events_count_max = 64
 
 // A status line while the agent works. An answer is bounded by `reply_text_valid` instead.
 export const message_length_max = 280
+
+// A question an agent puts to the person on a request it holds, with the choices to answer it:
+// most often whether it may run a command. The person's choice is kept with it by its index.
+export type Question = {
+  key: string
+  text: string
+  detail?: string
+  shell?: true
+  folder?: string
+  choices: string[]
+  chosen?: number
+}
+
+export const question_choices_max = 4
+const question_detail_max = 2000
+const words_short = (value: unknown, max: number) =>
+  typeof value === 'string' &&
+  value.trim() !== '' &&
+  [...value].length <= max &&
+  request_text_valid(value)
+
+const choice_valid = (chosen: unknown, count: number) =>
+  Number.isSafeInteger(chosen) && (chosen as number) >= 0 && (chosen as number) < count
+
+export function question_valid(value: unknown): value is Question {
+  assert(question_choices_max >= 2, 'a question offers a choice')
+  const q = value as Record<string, unknown> | null
+
+  if (!q || typeof q !== 'object' || Array.isArray(q)) return false
+
+  const known = ['key', 'text', 'detail', 'shell', 'folder', 'choices', 'chosen']
+  const choices = q.choices
+  return (
+    Object.keys(q).every((key) => known.includes(key)) &&
+    typeof q.key === 'string' &&
+    /^[0-9a-f-]{36}$/.test(q.key) &&
+    words_short(q.text, 80) &&
+    (q.detail === undefined || words_short(q.detail, question_detail_max)) &&
+    (q.shell === undefined || (q.shell === true && q.detail !== undefined)) &&
+    (q.folder === undefined || words_short(q.folder, 80)) &&
+    Array.isArray(choices) &&
+    choices.length >= 2 &&
+    choices.length <= question_choices_max &&
+    choices.every((choice) => words_short(choice, 24)) &&
+    new Set(choices).size === choices.length &&
+    (q.chosen === undefined || choice_valid(q.chosen, choices.length))
+  )
+}
+
+// What a stopped request says where its answer would be.
+export const stopped_message = 'Stopped.'
 
 // What a retired request is told when it is closed without being run.
 export const retired_message = 'Interpret was retired. Send again and say what you want.'

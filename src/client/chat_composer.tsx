@@ -354,8 +354,10 @@ function use_picture_drop(attachment: Attachment) {
 // The iPad's keyboard reads a field's hint for what it is for, and a hint naming an agent called
 // Phone, or a board called Contacts, has it offer the person's own phone numbers or addresses
 // over the field, whatever autocomplete says. The chip at the head says whom it goes to.
-function field_hint({ linked, composer, online }: ChatProps): string {
+function field_hint({ linked, composer, online, chat, actions }: ChatProps): string {
   if (!online) return 'Reconnect to the Mac to chat here'
+
+  if (!linked && actions && chat.startable.length > 0) return 'Start an agent to chat here'
 
   if (!linked) return 'Link an agent on the Mac to chat here'
 

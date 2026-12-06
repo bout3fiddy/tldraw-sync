@@ -524,6 +524,73 @@ function receipt_checked(value: unknown, send: Send): Receipt {
   return { id: e.id, state: e.state!, created_at_ms: e.created_at_ms!, sketch_hash: e.sketch_hash }
 }
 
+// The token this device was paired with, which lets it start, end and allow agents.
+export const device_key = 'tldraw-sync.device'
+const device_header = 'x-board-device'
+
+function device_token(): string | null {
+  try {
+    return window.localStorage.getItem(device_key)
+  } catch {
+    return null
+  }
+}
+
+// One of the person's own actions on the board's agents. 'unpaired' when this device must be
+// paired with the Mac first; false when the board refused for another reason.
+async function agents_post(session: string, action: string, body: object) {
+  const token = device_token()
+  const response = await page_write(`${whiteboard_path}${action}?${board_query(session)}`, {
+    ...fetch_options(),
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', ...(token && { [device_header]: token }) },
+  })
+
+  if (response.ok) return true
+
+  const refusal = await response.json().catch(() => null)
+  return refusal?.code === 'unpaired' ? ('unpaired' as const) : false
+}
+
+export const agent_start = (session: string, agent: string) =>
+  agents_post(session, 'agent/start', { agent })
+
+export const agent_end = (session: string, agent: string) =>
+  agents_post(session, 'agent/end', { agent })
+
+export const question_choose = (session: string, id: string, key: string, choice: number) =>
+  agents_post(session, 'event/choose', { id, key, choice })
+
+// Pairs this device with the Mac, with the code the Mac showed. True once it is paired.
+export async function device_pair(code: string): Promise<boolean> {
+  const response = await fetch('/api/devices/pair', {
+    ...fetch_options(),
+    method: 'POST',
+    body: JSON.stringify({ code }),
+    headers: { 'content-type': 'application/json' },
+  })
+  const answer = response.ok ? await response.json().catch(() => null) : null
+
+  if (typeof answer?.token !== 'string' || !/^[0-9a-f]{64}$/.test(answer.token)) return false
+
+  window.localStorage.setItem(device_key, answer.token)
+  return true
+}
+
+// The person stops a request not yet answered. The chat that follows shows it stopped; false
+// when the board refused, because the request had ended meanwhile or the board was unlinked.
+export async function event_stop(session: string, id: string): Promise<boolean> {
+  assert(/^[0-9a-f-]{36}$/.test(id), 'a request is named by its id')
+  const response = await page_write(`${whiteboard_path}event/stop?${board_query(session)}`, {
+    ...fetch_options(),
+    method: 'POST',
+    body: JSON.stringify({ id }),
+    headers: { 'content-type': 'application/json' },
+  })
+  return response.ok
+}
+
 // The board's chat. `since` is the change count last seen: an answer with no items means
 // nothing changed. 'denied' means the board has no linked agent to chat with.
 // With `since`, the board is asked to hold the question until the chat changes: an answer
@@ -533,7 +600,7 @@ export async function chat_fetch(
   since: number | null,
   gone?: AbortSignal,
   here?: string,
-): Promise<ChatResponse | 'denied' | null> {
+): Promise<ChatResponse | Denied | null> {
   const known = here === undefined ? '' : `&here=${here}`
   const after = since === null ? '' : `&since=${since}&wait=1${known}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
@@ -542,7 +609,11 @@ export async function chat_fetch(
     signal: gone ? signal_within(limit_ms, gone) : AbortSignal.timeout(limit_ms),
   })
 
-  if (response.status === 403) return 'denied'
+  if (response.status === 403) {
+    const refusal = await response.json().catch(() => null)
+    const offer = offer_checked(refusal ?? {})
+    return { denied: true, startable: offer?.startable ?? [], starting: offer?.starting ?? null }
+  }
 
   if (!response.ok) return null
 
@@ -551,6 +622,30 @@ export async function chat_fetch(
   if (text.length > chat_size_bytes_max) return null
 
   return chat_checked(JSON.parse(text), session)
+}
+
+// A board with no agent to chat with, and the agents the person could start there.
+export type Denied = { denied: true; startable: readonly string[]; starting: string | null }
+
+const agent_names_max = 8
+
+function offer_checked(value: { startable?: unknown; starting?: unknown }) {
+  const { startable, starting } = value
+
+  if (
+    (startable !== undefined &&
+      (!Array.isArray(startable) ||
+        startable.length > agent_names_max ||
+        !startable.every(member_label_valid))) ||
+    (starting !== undefined && !member_label_valid(starting))
+  ) {
+    return null
+  }
+
+  return {
+    startable: (startable ?? []) as readonly string[],
+    starting: (starting ?? null) as string | null,
+  }
 }
 
 function chat_checked(value: unknown, session: string): ChatResponse | null {
@@ -602,6 +697,10 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
   if (!names(listening) || !listening.every((name) => (agents ?? listening).includes(name))) {
     return null
   }
+
+  if (offer_checked(chat) === null) return null
+
+  if (chat.crew !== undefined && !names(chat.crew)) return null
 
   return chat as ChatResponse
 }

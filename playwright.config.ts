@@ -22,6 +22,7 @@ const webkit_journeys = [
   '**/agent_presence.e2e.ts',
   '**/site.e2e.ts',
   '**/agent_ask.e2e.ts',
+  '**/agent_host.e2e.ts',
   '**/field_hint.e2e.ts',
   '**/projects_nested.e2e.ts',
 ]

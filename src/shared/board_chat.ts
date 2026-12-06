@@ -10,6 +10,8 @@ import { assert } from './assert'
 import { document_hash_pattern } from './constants'
 import {
   event_kinds_stored,
+  question_valid,
+  type Question,
   event_state_terminal,
   event_states,
   message_length_max,
@@ -68,6 +70,12 @@ export type ChatItem = {
   readonly created_at_ms: number
   readonly state: EventState
 
+  // The person stopped it: it ended as asked, not in trouble.
+  readonly stopped?: true
+
+  // What the agent asks the person before it goes on, while the request is open.
+  readonly question?: Question
+
   // A status line while the agent works; the agent's answer once the request has ended.
   readonly status: string | null
   readonly reply: string | null
@@ -118,6 +126,13 @@ export type ChatResponse = {
   // The names of the agents connected now, listening for what is sent: none when every agent
   // has gone, though their answers stay and what is sent waits for one.
   readonly listening: readonly string[]
+
+  // The agents the person can start on this board, set up on the Mac, and the one starting.
+  readonly startable?: readonly string[]
+  readonly starting?: string
+
+  // Every agent of the board by name, even one alone: the ones the person can end.
+  readonly crew?: readonly string[]
 }
 
 // A short key for the names of the agents listening, which a reader sends back with a question
@@ -166,6 +181,8 @@ export function chat_item(event: BoardEvent): ChatItem {
     shapes_count: sketch ? (event.shapes_count ?? null) : null,
     created_at_ms: event.created_at_ms,
     state: event.state,
+    ...(event.stopped && { stopped: true }),
+    ...(!terminal && event.question && { question: event.question }),
     status: event.interrupted
       ? 'Interrupted by handoff'
       : terminal
@@ -274,6 +291,9 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     nullable(item.shapes_count, count_valid(0)) &&
     count_valid(0)(item.created_at_ms) &&
     event_states.includes(item.state as EventState) &&
+    (item.stopped === undefined || (item.stopped === true && item.state === 'failed')) &&
+    (item.question === undefined ||
+      (!event_state_terminal(item.state as EventState) && question_valid(item.question))) &&
     (status === null || (typeof status === 'string' && status.length <= message_length_max)) &&
     (reply === null ||
       (typeof reply === 'string' &&

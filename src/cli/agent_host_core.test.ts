@@ -1,0 +1,145 @@
+// The host between a board and Claude Code, driven with Claude's own lines as it prints them
+// over stream-json with --replay-user-messages: a message is echoed when a turn takes it in.
+
+import { expect, test } from 'bun:test'
+import {
+  answer_text,
+  carried_message,
+  HostCore,
+  name_from,
+  step_text,
+  stopped_along_message,
+  type HostAction,
+} from './agent_host_core'
+
+const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`
+
+function host() {
+  let count = 0
+  const core = new HostCore(() => `00000000-0000-4000-8000-${String(++count).padStart(12, '0')}`)
+  const written = (actions: HostAction[]) =>
+    actions.flatMap((action) => (action.kind === 'write' ? [JSON.parse(action.line)] : []))
+  const acks = (actions: HostAction[]) => actions.filter((action) => action.kind === 'ack')
+  core.claude({ type: 'result', subtype: 'success', result: 'Wren' })
+  return { core, written, acks }
+}
+
+const replay = (uuid: string) => ({ type: 'user', isReplay: true, uuid })
+const tool = (name: string, input: object) => ({
+  type: 'assistant',
+  message: { content: [{ type: 'tool_use', name, input }] },
+})
+const result = (words: string, subtype = 'success') => ({ type: 'result', subtype, result: words })
+
+test('the agent names itself before it joins, and a name that cannot be shown is none', () => {
+  const core = new HostCore(() => id(1))
+  const [write] = core.begin(['Pip', 'Moss'], 'Mechanics')
+  expect(write!.kind).toBe('write')
+  const said = JSON.parse((write as { line: string }).line).message.content[0].text
+  expect(said).toContain('"Mechanics"')
+  expect(said).toContain('Already on it: Pip, Moss.')
+  expect(core.claude(result('**Fennel**'))).toEqual([{ kind: 'named', name: 'Fennel' }])
+  expect(name_from('wren.')).toBe('Wren')
+  expect(name_from('Claude')).toBeNull()
+  expect(name_from('')).toBeNull()
+  expect(HostCore.name_fallback(['Fennel'])).toBe('Wren')
+})
+
+test('a request is taken, worked in steps and answered, each by its own id', () => {
+  const { core, written, acks } = host()
+  const sent = core.request({ id: id(1), state: 'queued', text: 'Run the tests' })
+  expect(acks(sent)).toEqual([{ kind: 'ack', id: id(1), state: 'received' }])
+  const [message] = written(sent)
+  expect(message.message.content[0].text).toContain('Run the tests')
+  expect(core.request({ id: id(1), state: 'received', text: 'Run the tests' })).toEqual([])
+
+  expect(core.claude(replay(message.uuid))).toEqual([{ kind: 'ack', id: id(1), state: 'working' }])
+  const step = tool('Bash', { command: 'bun test', description: 'Run the unit tests' })
+  expect(core.claude(step)).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Run the unit tests' },
+  ])
+  expect(core.claude(step)).toEqual([])
+  expect(core.claude(result('All 12 pass.'))).toEqual([
+    { kind: 'ack', id: id(1), state: 'updated', message: 'All 12 pass.' },
+  ])
+  expect(core.holding()).toEqual([])
+})
+
+test('a message mid-turn steers it: the turn answers the newest, and the first says so', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Fix the lanes' }))
+  core.claude(replay(first.uuid))
+  const [second] = written(core.request({ id: id(2), state: 'queued', text: 'Only on the iPad' }))
+  expect(core.claude(replay(second.uuid))).toEqual([{ kind: 'ack', id: id(2), state: 'working' }])
+  expect(core.claude(tool('Read', { file_path: '/a/b/lanes.ts' }))).toEqual([
+    { kind: 'ack', id: id(2), state: 'working', message: 'Reading lanes.ts' },
+  ])
+  expect(core.claude(result('Fixed, iPad only.'))).toEqual([
+    { kind: 'ack', id: id(1), state: 'updated', message: carried_message },
+    { kind: 'ack', id: id(2), state: 'updated', message: 'Fixed, iPad only.' },
+  ])
+})
+
+test('Stop interrupts the turn once; the stopped request is not answered, the rest say why', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))
+  const [second] = written(core.request({ id: id(2), state: 'queued', text: 'B' }))
+  core.claude(replay(first.uuid))
+  core.claude(replay(second.uuid))
+  const [interrupt] = written(core.stop(id(2)))
+  expect(interrupt).toMatchObject({ type: 'control_request', request: { subtype: 'interrupt' } })
+  expect(core.stop(id(1))).toEqual([])
+  core.stop(id(1))
+  expect(core.claude(result('', 'error_during_execution'))).toEqual([])
+
+  const [third] = written(core.request({ id: id(3), state: 'queued', text: 'C' }))
+  core.claude(replay(third.uuid))
+  const [fourth] = written(core.request({ id: id(4), state: 'queued', text: 'D' }))
+  core.claude(replay(fourth.uuid))
+  expect(written(core.stop(id(4)))).toHaveLength(1)
+  expect(core.claude(result('', 'error_during_execution'))).toEqual([
+    { kind: 'ack', id: id(3), state: 'failed', message: stopped_along_message },
+  ])
+})
+
+test('a request stopped before Claude took it is interrupted as soon as it is taken', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))
+  expect(core.stop(id(1))).toEqual([])
+  expect(written(core.claude(replay(first.uuid)))[0].request.subtype).toBe('interrupt')
+  expect(core.claude(result('', 'error_during_execution'))).toEqual([])
+  expect(core.stop(id(9))).toEqual([])
+})
+
+test('a question before acting is the person’s to answer, and the answer goes back once', () => {
+  const { core, written } = host()
+  const input = { command: 'rm -rf build', description: 'Remove the build' }
+  const asked = core.claude({
+    type: 'control_request',
+    request_id: 'r1',
+    request: { subtype: 'can_use_tool', tool_name: 'Bash', input },
+  })
+  expect(asked).toEqual([{ kind: 'ask', key: expect.any(String), tool: 'Bash', input }])
+  const key = (asked[0] as { key: string }).key
+  const [deny] = written(core.answer(key, false))
+  expect(deny.response).toMatchObject({ request_id: 'r1', response: { behavior: 'deny' } })
+  expect(core.answer(key, true)).toEqual([])
+
+  const again = core.claude({
+    type: 'control_request',
+    request_id: 'r2',
+    request: { subtype: 'can_use_tool', tool_name: 'Bash', input },
+  })
+  const [allow] = written(core.answer((again[0] as { key: string }).key, true))
+  expect(allow.response.response).toEqual({ behavior: 'allow', updatedInput: input })
+})
+
+test('steps and answers fit what the board takes', () => {
+  expect(step_text('Bash', { command: 'bun test\nmore' })).toBe('Running bun test')
+  expect(step_text('TodoWrite', {})).toBeNull()
+  expect(step_text('mcp__paper__get_screenshot', {})).toBe('Using paper get_screenshot')
+  expect([...step_text('Grep', { pattern: 'x'.repeat(500) })!]).toHaveLength(280)
+  expect(answer_text('', false)).toBe('Done.')
+  expect(answer_text('a\x00b\r\nc', false)).toBe('ab\nc')
+  expect([...answer_text('🌱'.repeat(5000), false)]).toHaveLength(4000)
+})

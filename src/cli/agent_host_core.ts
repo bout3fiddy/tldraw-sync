@@ -1,0 +1,465 @@
+// What the host does between a board and the Claude Code it runs, with no clock, process or
+// network of its own: each thing that happens goes in, and what to do about it comes out. The
+// person's requests are handed to Claude as they come, even mid-turn, so a second message
+// steers the work in hand; Claude's steps become the request's work line; its last words are
+// the answer. A request the person stops ends the turn it is in.
+
+import { assert } from '../shared/assert'
+import { member_label_valid } from '../shared/board_member'
+import { message_length_max, reply_text_valid, text_code_points_max } from '../shared/whiteboard'
+
+export type HostAction =
+  | { kind: 'write'; line: string }
+  | {
+      kind: 'ack'
+      id: string
+      state: 'received' | 'working' | 'updated' | 'failed'
+      message?: string
+    }
+  | { kind: 'named'; name: string }
+  | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
+
+// A request as the listener prints it: only what the host reads of it.
+export type HostRequest = {
+  id: string
+  state: string
+  text?: string
+  transcript?: string
+  include_sketch?: boolean
+  crop?: unknown
+  voice?: unknown
+  selection?: unknown
+  asked_by?: string
+}
+
+// Said under a request whose turn went on with the person's next message.
+export const carried_message = 'Carried on with your next message; the answer is under it.'
+
+// Said of a request in a turn that the person stopped from a later one.
+export const stopped_along_message = 'Stopped, with the message after it.'
+
+const naming_uuid = '00000000-0000-4000-8000-000000000000'
+const brief_steps_max = 12
+const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']
+
+export class HostCore {
+  // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
+  private readonly sent = new Map<string, string>()
+
+  // Taken into the turn now running, in the order they were taken.
+  private turn: string[] = []
+  private readonly stopped = new Set<string>()
+  private readonly said = new Map<string, string>()
+
+  // What the person asked of each request held, and the latest steps taken: the desk's brief.
+  private readonly wants = new Map<string, string>()
+  private steps: string[] = []
+  private naming = false
+  private interrupting = false
+  private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
+
+  constructor(private readonly uuid: () => string) {}
+
+  // Before it joins, the agent chooses what it is called on the board.
+  begin(taken: readonly string[], board: string | null): HostAction[] {
+    assert(!this.naming && this.sent.size === 0, 'naming comes first')
+    this.naming = true
+    const others = taken.length > 0 ? ` Already on it: ${taken.join(', ')}.` : ''
+    const place = board === null ? 'a shared whiteboard' : `the whiteboard "${board}"`
+    const text = [
+      `You are joining ${place} as an agent the people there talk to.${others}`,
+      'Choose a name for yourself to be shown on the board: one short, memorable word, letters',
+      'only, not Claude and not a name already there. Reply with the name alone.',
+    ].join(' ')
+    return [{ kind: 'write', line: user_line(naming_uuid, text) }]
+  }
+
+  // The name is settled, given or not: a late reply to the naming is no answer to anyone.
+  naming_done(): void {
+    this.naming = false
+  }
+
+  // A name for when the agent gave none that can be shown.
+  static name_fallback(taken: readonly string[]): string {
+    const name = names_fallback.find((candidate) => !taken.includes(candidate)) ?? 'Agent'
+    assert(member_label_valid(name), 'a fallback name can be shown')
+    return name
+  }
+
+  request(request: HostRequest): HostAction[] {
+    assert(!this.naming, 'requests come once the agent has joined')
+    const known = [...this.sent.values(), ...this.turn].includes(request.id)
+
+    if (known || this.stopped.has(request.id)) return []
+
+    const uuid = this.uuid()
+    this.sent.set(uuid, request.id)
+    this.wants.set(request.id, request.transcript ?? request.text ?? '(a drawing)')
+    const actions: HostAction[] = []
+
+    if (request.state === 'queued') actions.push({ kind: 'ack', id: request.id, state: 'received' })
+
+    actions.push({ kind: 'write', line: user_line(uuid, request_words(request)) })
+    return actions
+  }
+
+  // Each line Claude prints, parsed.
+  claude(message: Record<string, unknown>): HostAction[] {
+    const type = message.type
+
+    if (type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
+      return this.taken(message.uuid)
+    }
+
+    if (type === 'assistant') return this.stepped(message)
+
+    if (type === 'result') return this.ended(message)
+
+    if (type === 'control_request') return this.asked(message)
+
+    return []
+  }
+
+  // The person stopped a request on the board. The board has ended it already.
+  stop(id: string): HostAction[] {
+    const waiting = [...this.sent.values()].includes(id)
+
+    if (!waiting && !this.turn.includes(id)) return []
+
+    this.stopped.add(id)
+
+    if (waiting || this.interrupting) return []
+
+    this.interrupting = true
+    return [interrupt(this.uuid())]
+  }
+
+  // The person answered a question Claude asked before acting.
+  answer(key: string, allow: boolean): HostAction[] {
+    const ask = this.asks.get(key)
+
+    if (ask === undefined) return []
+
+    this.asks.delete(key)
+    const response = allow
+      ? { behavior: 'allow', updatedInput: ask.input }
+      : { behavior: 'deny', message: 'The person said no on the board.' }
+    const line = JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: ask.request_id, response },
+    })
+    return [{ kind: 'write', line }]
+  }
+
+  holding(): readonly string[] {
+    return [...this.sent.values(), ...this.turn]
+  }
+
+  // Whether Claude has work in hand, so a new message would wait for a step to end.
+  busy(): boolean {
+    return this.sent.size > 0 || this.turn.length > 0
+  }
+
+  // What the agent is doing now, in a few lines: the requests in hand and the latest steps.
+  brief(): string {
+    const asked = this.holding().map((id) => `- "${this.wants.get(id) ?? ''}"`)
+    const steps = this.steps.map((step) => `- ${step}`)
+    return [
+      asked.length > 0 ? `Working on:\n${asked.join('\n')}` : 'Not working on anything.',
+      steps.length > 0 ? `Latest steps, oldest first:\n${steps.join('\n')}` : '',
+    ]
+      .filter((part) => part !== '')
+      .join('\n')
+  }
+
+  private taken(uuid: string): HostAction[] {
+    const id = this.sent.get(uuid)
+
+    if (id === undefined) return []
+
+    this.sent.delete(uuid)
+    this.turn.push(id)
+
+    if (this.stopped.has(id)) {
+      if (this.interrupting) return []
+
+      this.interrupting = true
+      return [interrupt(this.uuid())]
+    }
+
+    return [{ kind: 'ack', id, state: 'working' }]
+  }
+
+  private stepped(message: Record<string, unknown>): HostAction[] {
+    const id = this.turn.filter((held) => !this.stopped.has(held)).at(-1)
+
+    if (id === undefined || this.naming) return []
+
+    const content = (message.message as { content?: unknown } | undefined)?.content
+    const blocks = Array.isArray(content) ? content : []
+    const actions: HostAction[] = []
+
+    for (const block of blocks) {
+      if (!block || typeof block !== 'object' || block.type !== 'tool_use') continue
+
+      const step = step_text(String(block.name), (block.input ?? {}) as Record<string, unknown>)
+
+      if (step === null || step === this.said.get(id)) continue
+
+      this.said.set(id, step)
+      this.steps = [...this.steps, step].slice(-brief_steps_max)
+      actions.push({ kind: 'ack', id, state: 'working', message: step })
+    }
+
+    return actions
+  }
+
+  private ended(message: Record<string, unknown>): HostAction[] {
+    const words = typeof message.result === 'string' ? message.result : ''
+
+    if (this.naming) {
+      this.naming = false
+      return [{ kind: 'named', name: name_from(words) ?? '' }]
+    }
+
+    const turn = this.turn
+    const interrupted = this.interrupting
+    this.turn = []
+    this.interrupting = false
+    const open = turn.filter((id) => !this.stopped.has(id))
+
+    for (const id of turn) {
+      this.said.delete(id)
+      this.stopped.delete(id)
+      this.wants.delete(id)
+    }
+
+    if (open.length === 0) return []
+
+    if (interrupted) {
+      return open.map((id) => ({
+        kind: 'ack',
+        id,
+        state: 'failed',
+        message: stopped_along_message,
+      }))
+    }
+
+    const failed = message.is_error === true || message.subtype !== 'success'
+    const answer = answer_text(words, failed)
+    const last = open.at(-1)!
+    return [
+      ...open
+        .slice(0, -1)
+        .map((id): HostAction => ({ kind: 'ack', id, state: 'updated', message: carried_message })),
+      { kind: 'ack', id: last, state: failed ? 'failed' : 'updated', message: answer },
+    ]
+  }
+
+  private asked(message: Record<string, unknown>): HostAction[] {
+    const request = message.request as Record<string, unknown> | undefined
+    const request_id = message.request_id
+
+    if (request?.subtype !== 'can_use_tool' || typeof request_id !== 'string') return []
+
+    const key = this.uuid()
+    const input = (request.input ?? {}) as Record<string, unknown>
+    this.asks.set(key, { request_id, input })
+    return [{ kind: 'ask', key, tool: String(request.tool_name), input }]
+  }
+}
+
+const interrupt = (request_id: string): HostAction => ({
+  kind: 'write',
+  line: JSON.stringify({ type: 'control_request', request_id, request: { subtype: 'interrupt' } }),
+})
+
+function user_line(uuid: string, text: string): string {
+  return JSON.stringify({
+    type: 'user',
+    uuid,
+    session_id: '',
+    parent_tool_use_id: null,
+    message: { role: 'user', content: [{ type: 'text', text }] },
+  })
+}
+
+// What Claude is told of a request: the person's words, and what came with them, each with the
+// line the listener printed so it can fetch a picture or a recording by the request's id.
+export function request_words(request: HostRequest): string {
+  const words = request.transcript ?? request.text
+  const from = request.asked_by === undefined ? 'The person' : `${request.asked_by}, an agent,`
+  const parts = [`${from} says on the board (request ${request.id}):`]
+  parts.push(words === undefined || words === '' ? '(no words)' : words)
+  const carried: string[] = []
+
+  if (request.voice !== undefined) {
+    carried.push(request.transcript === undefined ? 'a recording, not yet heard' : 'a recording')
+  }
+
+  if (request.crop !== undefined) carried.push('pictures')
+
+  if (request.selection !== undefined) carried.push('a selection of shapes')
+  else if (request.include_sketch !== false && request.crop === undefined)
+    carried.push('the sketch')
+
+  if (carried.length > 0) {
+    parts.push(`It came with ${carried.join(', ')}. The request as the board sent it:`)
+    parts.push(JSON.stringify(request))
+  }
+
+  return parts.join('\n\n')
+}
+
+const basename = (file: unknown) => (typeof file === 'string' ? file.split('/').pop() : '')
+
+// One line of what Claude is doing, from the tool it is using, or null when it says nothing.
+export function step_text(tool: string, input: Record<string, unknown>): string | null {
+  const said = (() => {
+    switch (tool) {
+      case 'Bash':
+        return typeof input.description === 'string' && input.description !== ''
+          ? input.description
+          : `Running ${String(input.command ?? '').split('\n')[0]}`
+      case 'Read':
+        return `Reading ${basename(input.file_path)}`
+      case 'Edit':
+      case 'MultiEdit':
+      case 'Write':
+      case 'NotebookEdit':
+        return `Editing ${basename(input.file_path ?? input.notebook_path)}`
+      case 'Grep':
+      case 'Glob':
+        return `Searching for ${String(input.pattern ?? '')}`
+      case 'WebFetch':
+        return `Reading ${
+          String(input.url ?? '')
+            .replace(/^https?:\/\//u, '')
+            .split('/')[0]
+        }`
+      case 'WebSearch':
+        return `Searching the web for ${String(input.query ?? '')}`
+      case 'Task':
+      case 'Agent':
+        return `Asking a helper: ${String(input.description ?? '')}`
+      case 'TodoWrite':
+      case 'ToolSearch':
+        return null
+      default:
+        return `Using ${tool.replace(/^mcp__/u, '').replace(/__/gu, ' ')}`
+    }
+  })()
+
+  if (said === null) return null
+
+  const line = said.replace(/\s+/gu, ' ').trim()
+  const points = [...line]
+  return points.length <= message_length_max ? line : `${points.slice(0, 279).join('')}…`
+}
+
+// The answer as the board takes it: no control characters, and at most its length.
+export function answer_text(words: string, failed: boolean): string {
+  const clean = words
+    .replace(/\r\n?/gu, '\n')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '')
+    .trim()
+  const said = clean === '' ? (failed ? 'Claude stopped without an answer.' : 'Done.') : clean
+  const points = [...said]
+  let answer =
+    points.length <= text_code_points_max
+      ? said
+      : `${points.slice(0, text_code_points_max - 1).join('')}…`
+
+  while (!reply_text_valid(answer)) answer = `${[...answer].slice(0, -200).join('')}…`
+
+  assert(reply_text_valid(answer), 'an answer the board takes')
+  return answer
+}
+
+// The first word of the reply, when it can be shown on the board as a name.
+export function name_from(words: string): string | null {
+  const word = words
+    .trim()
+    .split(/\s+/u)[0]
+    ?.replace(/[^A-Za-z]/gu, '')
+  const name = word === undefined || word === '' ? null : word[0]!.toUpperCase() + word.slice(1)
+
+  if (name === null || name.length > 24 || name === 'Claude' || !member_label_valid(name)) {
+    return null
+  }
+
+  return name
+}
+
+export type DeskAction =
+  | { kind: 'write'; line: string }
+  | { kind: 'answer'; id: string; text: string }
+  | { kind: 'pass'; request: HostRequest }
+
+const desk_answer = /^\s*ANSWER:\s*/u
+
+// The desk: a small fast model beside Claude, for while Claude is busy. It is handed each message
+// that comes then, with a brief of the work in hand, and either answers it at once, under the
+// same name, or passes it on to Claude, which reads it when its current step ends. One message
+// at a time; the rest wait in order.
+export class DeskCore {
+  private readonly waiting: { request: HostRequest; brief: string }[] = []
+  private current: HostRequest | null = null
+
+  constructor(
+    private readonly uuid: () => string,
+    private readonly name: string,
+  ) {}
+
+  ask(request: HostRequest, brief: string): DeskAction[] {
+    if (request.transcript === undefined && request.text === undefined) {
+      return [{ kind: 'pass', request }]
+    }
+
+    this.waiting.push({ request, brief })
+    return this.current === null ? this.next() : []
+  }
+
+  result(message: Record<string, unknown>): DeskAction[] {
+    if (message.type !== 'result' || this.current === null) return []
+
+    const request = this.current
+    this.current = null
+    const words = typeof message.result === 'string' ? message.result : ''
+    const answered = message.subtype === 'success' && desk_answer.test(words)
+    const told: DeskAction = answered
+      ? { kind: 'answer', id: request.id, text: answer_text(words.replace(desk_answer, ''), false) }
+      : { kind: 'pass', request }
+    return [told, ...this.next()]
+  }
+
+  // The desk has gone: everything it held goes on to Claude.
+  gone(): DeskAction[] {
+    const held = [...(this.current ? [this.current] : []), ...this.waiting.map((w) => w.request)]
+    this.current = null
+    this.waiting.length = 0
+    return held.map((request) => ({ kind: 'pass', request }))
+  }
+
+  private next(): DeskAction[] {
+    const first = this.waiting.shift()
+
+    if (first === undefined) return []
+
+    this.current = first.request
+    const words = first.request.transcript ?? first.request.text ?? ''
+    const text = [
+      `The person says to ${this.name} on the board: ${words}`,
+      '',
+      `What ${this.name} is doing now:`,
+      first.brief,
+      '',
+      'Answer it yourself only if it is a quick question you can answer well now: what',
+      `${this.name} is doing or how far along it is, where something is in the code (you may`,
+      'look), or a short fact. Then reply with ANSWER: and the answer, in a few plain sentences,',
+      `as the person will read it. Anything else, such as new work, a change to what ${this.name}`,
+      'is doing, or a question that needs more than a quick look, reply PASS alone.',
+    ].join('\n')
+    return [{ kind: 'write', line: user_line(this.uuid(), text) }]
+  }
+}

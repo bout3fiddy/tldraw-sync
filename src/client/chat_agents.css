@@ -1,0 +1,256 @@
+/* Start, end and answer the board's agents: the parts of the Paper design "Agents from the chat:
+   start, stop, end", in the chat's own tokens. */
+
+.chat__start {
+  display: grid;
+  gap: 14px;
+  place-self: center;
+  justify-items: center;
+  max-width: 20rem;
+  margin: auto;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.chat__start-list {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+
+.chat__start-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 22px 0 7px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--sheet);
+  font: 600 16px / 20px var(--type);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__start-button .chat__disc {
+  background: var(--sheet);
+  color: var(--green);
+}
+
+.chat__start-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.chat__start-note {
+  margin: 0;
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* One starting: its chip, its ring turning, until it joins under the name it chose. */
+.chat__agent--joining {
+  cursor: default;
+}
+
+.chat__crew {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat__crew-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--blotter);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__crew-button[aria-expanded='true'] {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.chat__sheet {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 16px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.chat__sheet > p {
+  margin: 0;
+}
+
+.chat__sheet .chat__sheet-title {
+  color: var(--ink);
+  font: 400 1.375rem / 1.75rem var(--serif);
+}
+
+.chat__sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.chat__sheet-keep,
+.chat__sheet-end,
+.chat__question-yes {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--round);
+  font: 600 15px / 20px var(--type);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__sheet-keep {
+  background: var(--blotter);
+  color: var(--ink);
+}
+
+.chat__sheet-end {
+  background: var(--rose);
+  color: var(--sheet);
+}
+
+.chat__question-yes {
+  background: var(--green);
+  color: var(--sheet);
+}
+
+.chat__sheet-keep:disabled,
+.chat__question-yes:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* What an agent asks before it acts: who and what, the command set as code, where, then the
+   choices, the one that lets it go on last. */
+.chat__question {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 16px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+}
+
+.chat__question-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.chat__question-detail {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--blotter);
+  color: var(--ink);
+  font: 400 0.9375rem / 1.375rem var(--type-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat__question-detail > code {
+  font: inherit;
+}
+
+.chat__question-folder,
+.chat__question-chosen {
+  margin: 0;
+  color: var(--lead);
+  font-size: 14px;
+}
+
+.chat__shell-program {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.chat__shell-name {
+  color: #946a1e;
+}
+
+.chat__shell-flag {
+  color: #6e3f5c;
+}
+
+.chat__shell-string {
+  color: #9a4a2a;
+}
+
+.chat__shell-operator {
+  color: var(--lead);
+}
+
+/* Who is here, and at the row's end the crew's buttons. */
+.chat__head-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat__head-who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat__head-row .chat__crew {
+  flex: none;
+  margin-top: 0;
+}
+
+/* Start, at the head of a chat that has history: one line, out of the way of what was said. */
+.chat__start--head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  place-self: stretch;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  text-align: start;
+}
+
+.chat__start--head .chat__start-list {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.chat__start--head .chat__start-button {
+  min-height: 40px;
+  padding: 0 16px 0 5px;
+  font-size: 15px;
+}

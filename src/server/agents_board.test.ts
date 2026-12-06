@@ -1,0 +1,174 @@
+// Starting, ending and answering agents from a board, at the routes a page uses: who may (the
+// Mac, or a device paired with it), what the page is told while one starts, and what is kept.
+// Method: drive `whiteboard_route` on a simulated registry, with the host's launch recorded.
+
+import { expect, test } from 'bun:test'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { VirtualTime } from '../simulation/virtual_time'
+import { agents_parse, type AgentConfig } from './agents_config'
+import { BoardRegistry } from './board_registry'
+import { Devices, device_code_ms } from './devices'
+import { agents_serve, device_code_route, device_pair_route } from './http_agents'
+import { whiteboard_route } from './http_whiteboard'
+
+const key = '2'.repeat(64)
+const claude: AgentConfig = { name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' }
+
+function post(action: string, session: string, body: object, headers: Record<string, string> = {}) {
+  const text = JSON.stringify(body)
+  return new Request(`http://mac.local/api/whiteboard/${action}?session=${session}`, {
+    method: 'POST',
+    body: text,
+    headers: {
+      'content-type': 'application/json',
+      'content-length': `${Buffer.byteLength(text)}`,
+      ...headers,
+    },
+  })
+}
+
+async function board() {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const registry = BoardRegistry.open(env)
+  const created = registry.create('Agents')
+
+  if (created.kind !== 'created') throw Error('expected a board')
+
+  const session = created.session.id
+  const launched: string[] = []
+  let ended = () => {}
+  const devices = Devices.open(new SimulatedDisk())
+  const launch = (board: string, agent: string) => {
+    launched.push(`${board}:${agent}`)
+    return { ended: new Promise<void>((resolve) => (ended = resolve)) }
+  }
+  let later_ms = 0
+  const now_ms = () => time.now_ms() + later_ms
+  const advance = (ms: number) => (later_ms += ms)
+  agents_serve(devices, launch, () => [claude], now_ms)
+  const route = (request: Request, local: boolean) =>
+    whiteboard_route(request, registry, session, key, local)
+  const chat = async () =>
+    (
+      await route(new Request(`http://mac.local/api/whiteboard/chat?session=${session}`), false)
+    ).json()
+  return { now_ms, advance, registry, session, launched, devices, route, chat, end: () => ended() }
+}
+
+test('the Mac starts an agent where none is; the page says it starts until it joins', async () => {
+  const { registry, session, launched, route, chat } = await board()
+  expect(await chat()).toMatchObject({ code: 'not_linked', startable: ['Claude'] })
+
+  // From another device, unpaired, nothing starts; an unknown agent is no agent.
+  const unpaired = await route(post('agent/start', session, { agent: 'Claude' }), false)
+  expect(unpaired.status).toBe(403)
+  expect((await unpaired.json()).code).toBe('unpaired')
+  expect((await route(post('agent/start', session, { agent: 'Codex' }), true)).status).toBe(404)
+  expect(launched).toEqual([])
+
+  expect((await route(post('agent/start', session, { agent: 'Claude' }), true)).status).toBe(200)
+  expect(launched).toEqual([`${session}:Claude`])
+  expect(await chat()).toMatchObject({ starting: 'Claude' })
+
+  // One start at a time: a second press while it starts starts nothing more.
+  expect((await route(post('agent/start', session, { agent: 'Claude' }), true)).status).toBe(409)
+  expect(launched).toHaveLength(1)
+
+  // It joins under the name it chose, and the page sees that agent, no longer starting.
+  expect(typeof registry.change_members(key, session, 'Quill')).toBe('object')
+  const joined = await chat()
+  expect(joined.crew).toEqual(['Quill'])
+  expect(joined).not.toHaveProperty('starting')
+  registry.close()
+})
+
+test('a start whose host ends, or that takes too long, is no longer shown', async () => {
+  const { advance, registry, session, route, chat, end } = await board()
+  await route(post('agent/start', session, { agent: 'Claude' }), true)
+  end()
+  await Bun.sleep(0)
+  expect(await chat()).not.toHaveProperty('starting')
+
+  await route(post('agent/start', session, { agent: 'Claude' }), true)
+  expect(await chat()).toMatchObject({ starting: 'Claude' })
+  advance(121_000)
+  expect(await chat()).not.toHaveProperty('starting')
+  registry.close()
+})
+
+test('a paired device may end an agent; the agent leaves and what it said stays', async () => {
+  const { now_ms, advance, registry, session, devices, route, chat } = await board()
+  expect(typeof registry.change_members(key, session, 'Quill')).toBe('object')
+
+  // A code from the Mac pairs one device once, within its minutes.
+  const code = devices.code(now_ms())
+  expect(devices.pair(code.replace(/.$/, code.endsWith('0') ? '1' : '0'), now_ms())).toBeNull()
+  const token = devices.pair(code, now_ms())!
+  expect(token).toMatch(/^[0-9a-f]{64}$/)
+  expect(devices.pair(code, now_ms())).toBeNull()
+  const late = devices.code(now_ms())
+  advance(device_code_ms)
+  expect(devices.pair(late, now_ms())).toBeNull()
+
+  const ending = (headers = {}) =>
+    route(post('agent/end', session, { agent: 'Quill' }, headers), false)
+  expect((await ending({ 'x-board-device': 'f'.repeat(64) })).status).toBe(403)
+  expect(registry.members(session).map((m) => m.label)).toEqual(['Quill'])
+  expect((await ending({ 'x-board-device': token })).status).toBe(200)
+  expect(registry.members(session)).toEqual([])
+  expect(await chat()).toMatchObject({ startable: ['Claude'] })
+  expect((await ending({ 'x-board-device': token })).status).toBe(404)
+  registry.close()
+})
+
+test('device codes come only from the Mac with its key; pairing spends the code', async () => {
+  await board()
+  expect(device_code_route(false, true).status).toBe(403)
+  expect(device_code_route(true, false).status).toBe(403)
+  const { code } = await device_code_route(true, true).json()
+  const pair = (body: object) => {
+    const text = JSON.stringify(body)
+    const headers = { 'content-type': 'application/json', 'content-length': `${text.length}` }
+    const url = 'http://mac.local/api/devices/pair'
+    return device_pair_route(new Request(url, { method: 'POST', body: text, headers }))
+  }
+  expect((await pair({ code: 'nope' })).status).toBe(403)
+  const { token } = await (await pair({ code })).json()
+  expect(token).toMatch(/^[0-9a-f]{64}$/)
+  expect((await pair({ code })).status).toBe(403)
+})
+
+test('the paired devices are kept across a restart, and only their digests are', () => {
+  const disk = new SimulatedDisk()
+  const devices = Devices.open(disk)
+  const token = devices.pair(devices.code(0), 0)!
+  const kept = new TextDecoder().decode(disk.read('devices.registry')!)
+  expect(kept).not.toContain(token)
+  expect(Devices.open(disk).paired(token)).toBe(true)
+  expect(Devices.open(disk).paired('0'.repeat(64))).toBe(false)
+})
+
+test('the agents file names each agent, its command, how it asks and where it works', () => {
+  expect(agents_parse('')).toEqual([])
+  expect(
+    agents_parse(
+      '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "/w"\ndesk = "haiku"',
+    ),
+  ).toEqual([
+    { name: 'Claude', start: 'claude', permissions: 'never-ask', folder: '/w', desk: 'haiku' },
+  ])
+  expect(agents_parse('[Claude]\nstart = "claude"')).toEqual([
+    { name: 'Claude', start: 'claude', permissions: 'ask', folder: '~' },
+  ])
+  for (const bad of [
+    '[Claude]\npermissions = "ask"',
+    '[Claude]\nstart = "claude"\npermissions = "sometimes"',
+    '[Claude]\nstart = "claude"\nfolder = "relative"',
+    '["-x"]\nstart = "claude"',
+    'not toml [',
+  ]) {
+    expect(agents_parse(bad)).toHaveProperty('error')
+  }
+})

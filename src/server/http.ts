@@ -46,6 +46,8 @@ import { png_signed, png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, json_error, lookup_error } from './http_body'
+import { authorized } from './whiteboard_keys'
+import { device_code_route, device_pair_route } from './http_agents'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
 import {
@@ -316,15 +318,7 @@ function route(
 
   // Offline cutover restarts the daemon: no admitted request or socket spans generations.
   // Compare before lookup (opening a cold board persists its restart clock).
-  if (stale_generation(request, url, options.registry.generation)) {
-    return body_discard(request).then(() =>
-      json_error(
-        412,
-        'generation_changed',
-        'Reload the board or refresh its host binding before writing.',
-      ),
-    )
-  }
+  if (stale_generation(request, url, options.registry.generation)) return generation_moved(request)
 
   if (registry_paths.includes(pathname)) {
     return sessions_route(request, options.registry).catch((error) => {
@@ -333,6 +327,8 @@ function route(
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
     })
   }
+
+  if (pathname.startsWith('/api/devices/')) return devices_route(request, url, server, options)
 
   if (pathname.startsWith('/api/') || pathname === path_sync) {
     const target = url.searchParams.get('session')
@@ -532,6 +528,39 @@ async function board_pairing(
   if (options.hostname !== '0.0.0.0' && options.hostname !== address) return json_no_store(local)
 
   return json_no_store({ ...pairing_option(address, port, page), local })
+}
+
+const generation_moved = (request: Request) =>
+  body_discard(request).then(() =>
+    json_error(
+      412,
+      'generation_changed',
+      'Reload the board or refresh its host binding before writing.',
+    ),
+  )
+
+// Pairing one of the person's devices with this Mac: a code from the Mac's command line,
+// traded by the device for the token it keeps.
+function devices_route(
+  request: Request,
+  url: URL,
+  server: Server<SocketData>,
+  options: ServerOptions,
+): Route {
+  assert(url.pathname.startsWith('/api/devices/'), 'only device routes come here')
+
+  if (request.method === 'POST' && url.pathname === '/api/devices/pair') {
+    return device_pair_route(request)
+  }
+
+  const local = loopback_request(url, server, request)
+  const key = options.machine_key
+  const mac = key !== undefined && authorized(request, key)
+  const coding = request.method === 'POST' && url.pathname === '/api/devices/code'
+  assert(!mac || key !== undefined, 'only the machine key proves the Mac')
+  return body_discard(request).then(() =>
+    coding ? device_code_route(local, mac) : json_error(404, 'unknown_route', 'No such route.'),
+  )
 }
 
 function loopback_request(url: URL, server: Server<SocketData>, request: Request): boolean {

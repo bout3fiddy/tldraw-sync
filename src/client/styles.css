@@ -1677,6 +1677,40 @@ button {
   touch-action: manipulation;
 }
 
+/* Stop sits at the end of the line: a white round with the evergreen square that ends a step. */
+.chat__work-stop {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-right: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__work-stop > span {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--green);
+}
+
+.chat__work-stop:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.chat__work-stop:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
 /* The line names its agent itself, so the heading above it steps aside. */
 .chat__answer:has(> .chat__work) > .chat__from {
   display: none;

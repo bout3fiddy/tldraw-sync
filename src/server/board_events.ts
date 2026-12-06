@@ -23,6 +23,9 @@ import {
   work_steps_added,
   work_steps_valid,
   retired_message,
+  stopped_message,
+  question_valid,
+  type Question,
   type EventRequest,
   type EventKind,
   type EventState,
@@ -79,6 +82,8 @@ const event_keys = new Set([
   'answered_at_ms',
   'unpolled',
   'interrupted',
+  'stopped',
+  'question',
   'claim',
   'asked',
 ])
@@ -751,7 +756,7 @@ export class BoardEvents {
 
     if (prior.state === 'working' && !terminal(state) && state !== 'working') return 'transition'
 
-    const { message: _, unpolled: _unpolled, draft: _draft, ...rest } = prior
+    const { message: _, unpolled: _unpolled, draft: _draft, question, ...rest } = prior
     const ending = terminal(state)
 
     // More of the answer says nothing new about the work: its status line stays.
@@ -767,6 +772,7 @@ export class BoardEvents {
       ...(said === undefined ? {} : { message: said }),
       ...(written === undefined ? {} : { draft: written }),
       ...(heard === undefined ? {} : { heard }),
+      ...(question !== undefined && !ending && { question }),
       ...(ending ? { answer_seq: answers_count } : {}),
       ...(ending && answered !== undefined
         ? { revision_answered: answered.revision, answered_at_ms: answered.now_ms }
@@ -778,6 +784,74 @@ export class BoardEvents {
     assert(updated.sketch_hash === prior.sketch_hash, 'the source does not move on receipt')
     this.commit(next, this.counts.retired_through_ms, answers_count)
     assert(this.events.includes(updated), 'the acknowledgement is durable')
+    return updated
+  }
+
+  // The person stops a request that is not yet answered. It ends at once, with the steps it
+  // had taken, and whoever holds it learns so: its next telling is refused, and a watcher of
+  // the chat sees it end. It is not news, so it takes no place in the count of answers.
+  stop(id: string, now_ms: number): BoardEvent | 'missing' | 'ended' {
+    assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a stop happens at a time')
+    const prior = this.events.find((event) => event.id === id)
+
+    if (!prior || prior.asked !== undefined) return 'missing'
+
+    if (terminal(prior.state)) return 'ended'
+
+    const { message: _, unpolled: _unpolled, draft: _draft, question: _question, ...rest } = prior
+    const stopped: BoardEvent = {
+      ...rest,
+      state: 'failed',
+      stopped: true,
+      message: stopped_message,
+      answered_at_ms: now_ms,
+    }
+    assert(event_valid(stopped), 'a stopped request is replayable')
+    const next = this.events.map((item) => (item === prior ? stopped : item))
+    assert(next.length === this.events.length, 'stopping never removes a request')
+    this.commit(next)
+    assert(this.events.includes(stopped), 'the stop is durable')
+    return stopped
+  }
+
+  // The agent holding an open request asks the person something on it, in place of any question
+  // before. Asked again the same, it stays as it is.
+  question(id: string, member: string, asked: Question): BoardEvent | 'missing' | 'transition' {
+    assert(question_valid(asked) && asked.chosen === undefined, 'a question is asked unanswered')
+    const prior = this.events.find((event) => event.id === id)
+
+    if (!prior || lane(prior) !== member) return 'missing'
+
+    if (prior.state !== 'received' && prior.state !== 'working') return 'transition'
+
+    if (prior.question?.key === asked.key) return prior
+
+    const updated: BoardEvent = { ...prior, question: asked }
+    assert(event_valid(updated), 'a question is replayable')
+    this.commit(this.events.map((item) => (item === prior ? updated : item)))
+    assert(this.events.includes(updated), 'the question is durable')
+    return updated
+  }
+
+  // The person answers the open question on a request with one of its choices, once.
+  choose(id: string, key: string, choice: number): BoardEvent | 'missing' | 'transition' {
+    const prior = this.events.find((event) => event.id === id)
+
+    if (!prior || prior.question?.key !== key) return 'missing'
+
+    if (prior.question.chosen !== undefined) {
+      return prior.question.chosen === choice ? prior : 'transition'
+    }
+
+    if (!Number.isSafeInteger(choice) || choice < 0 || choice >= prior.question.choices.length) {
+      return 'transition'
+    }
+
+    const updated: BoardEvent = { ...prior, question: { ...prior.question, chosen: choice } }
+    assert(event_valid(updated), 'an answered question is replayable')
+    assert(updated.state === prior.state, 'an answer to a question does not end the request')
+    this.commit(this.events.map((item) => (item === prior ? updated : item)))
+    assert(this.events.includes(updated), 'the choice is durable')
     return updated
   }
 
@@ -1042,6 +1116,8 @@ function event_valid(value: unknown): value is BoardEvent {
         e.answer_seq === undefined &&
         e.answered_at_ms === undefined &&
         e.revision_answered === undefined)) &&
+    stopped_valid(e) &&
+    (e.question === undefined || (!terminal(e.state) && question_valid(e.question))) &&
     (e.heard === undefined || (!!e.voice && request_text_valid(e.heard) && e.heard.length > 0)) &&
     (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
@@ -1084,6 +1160,20 @@ function event_valid(value: unknown): value is BoardEvent {
     (e.answer_seq === undefined || terminal(e.state)) &&
     (e.answered_at_ms === undefined || terminal(e.state)) &&
     (e.revision_answered === undefined || terminal(e.state))
+  )
+}
+
+// Stopped by the person: ended, by no handoff, with the stop's words and no answer counted.
+function stopped_valid(e: BoardEvent): boolean {
+  assert(stopped_message.length <= message_length_max, 'a stop is said in a status line')
+  return (
+    e.stopped === undefined ||
+    (e.stopped === true &&
+      e.state === 'failed' &&
+      e.interrupted === undefined &&
+      e.message === stopped_message &&
+      e.answer_seq === undefined &&
+      e.draft === undefined)
   )
 }
 

@@ -8,6 +8,8 @@ import { assert } from '../shared/assert'
 import { fetch_drawing, serve, start, status, stop, type Options } from './commands'
 import { next_main } from './listen_spool'
 import { listen_main } from './whiteboard_listen'
+import { agent_host_main } from './agent_host'
+import { install_main, pair_main } from './install'
 import { whiteboard } from './whiteboard_commands'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
@@ -151,7 +153,19 @@ async function main(argv: readonly string[]): Promise<number> {
     return outcome_print(usage_error(`Unknown command "${name}".`, 'tldraw-sync --help'), mode)
   }
 
+  // Each command explains itself, whatever else is on its line.
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(help_commands[command])
+    return 0
+  }
+
   if (command === 'whiteboard-listen') return listen_main(rest)
+
+  if (command === 'agent-host') return agent_host_main(rest)
+
+  if (command === 'install') return install_main(rest)
+
+  if (command === 'pair') return pair_main()
 
   if (command === 'whiteboard-next') return next_main(rest, help_commands[command])
 
@@ -173,7 +187,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
 type Parsed = { options: Options; help: boolean } | { outcome: Outcome }
 
-type Parsable = Exclude<Command, 'whiteboard-listen' | 'whiteboard-next'>
+type Unparsed = 'whiteboard-listen' | 'whiteboard-next' | 'agent-host' | 'install' | 'pair'
+type Parsable = Exclude<Command, Unparsed>
 
 function arguments_parse(command: Parsable, rest: string[]): Parsed {
   const help_command = `tldraw-sync ${command} --help`

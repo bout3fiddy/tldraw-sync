@@ -12,6 +12,7 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
+import { device_pair } from './chat_delivery'
 import './styles.css'
 
 const root = document.getElementById('root')
@@ -30,7 +31,23 @@ const native =
 
 if (native) {
   pairing_retired()
+  device_paired()
   window.addEventListener('hashchange', pairing_retired)
+  window.addEventListener('hashchange', device_paired)
+}
+
+// An address from `tldraw-sync pair` carries a one-time code: it pairs this device with the
+// Mac, so it can start, end and allow agents. The code is taken out of the address at once.
+function device_paired(): void {
+  const code = /^#device=([0-9a-f]{32})$/.exec(location.hash)?.[1]
+
+  if (code === undefined) return
+
+  history.replaceState(history.state, '', location.pathname + location.search)
+  void device_pair(code).then(
+    (paired) => document.documentElement.setAttribute('data-device', paired ? 'paired' : 'refused'),
+    () => document.documentElement.setAttribute('data-device', 'refused'),
+  )
 }
 
 document.documentElement.dataset.role = page.role

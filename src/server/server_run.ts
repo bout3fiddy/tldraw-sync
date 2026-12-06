@@ -15,6 +15,8 @@ import { BoardWake } from './board_wake'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
+import { Devices } from './devices'
+import { agents_serve } from './http_agents'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
 import { machine_key, takeover_key } from './whiteboard_keys'
@@ -73,6 +75,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
       id_create: board_id_random,
     })
     key = machine_key(disk)
+    agents_serve(Devices.open(disk))
     wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
     wake.recover()

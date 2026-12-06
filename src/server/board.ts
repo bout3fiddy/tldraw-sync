@@ -500,6 +500,14 @@ export class Board {
     return result
   }
 
+  // The person stops a request: see `BoardEvents.stop`.
+  event_stop(id: string) {
+    assert(!this.closed, 'board is open')
+    const result = this.events.stop(id, this.environment.time.now_ms())
+    assert(typeof result === 'string' || result.id === id, 'a stop names its request')
+    return result
+  }
+
   private save_schedule(): void {
     if (this.closed || this.room.getCurrentDocumentClock() === this.clock_saved) return
 

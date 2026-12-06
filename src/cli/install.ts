@@ -1,0 +1,125 @@
+// `tldraw-sync install`: what this person wants of agents started from a board, written once
+// to their own config. An existing file is kept as it is: it is theirs to edit.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+import {
+  agents_config_path,
+  agents_default,
+  agents_read,
+  permissions_modes,
+  type Permissions,
+} from '../server/agents_config'
+import { data_directory, repo_root } from './board_process'
+import { api_request, board_find } from './board_client'
+import { machine_headers } from './whiteboard_scope'
+import { pairing_device, pairing_terminal } from '../server/pairing'
+import { path_pairing } from '../shared/constants'
+import { header_board_stage } from '../shared/whiteboard'
+
+const say = (line: string) => process.stdout.write(`${line}\n`)
+
+export async function install_main(args: string[]): Promise<number> {
+  let values
+
+  try {
+    values = parseArgs({
+      args,
+      options: { permissions: { type: 'string' }, folder: { type: 'string' } },
+    }).values
+  } catch {
+    values = { permissions: 'none' }
+  }
+
+  const permissions = (values.permissions ?? 'ask') as Permissions
+
+  if (!permissions_modes.includes(permissions)) {
+    process.stderr.write(`usage_error: --permissions is one of ${permissions_modes.join(', ')}\n`)
+    return 2
+  }
+
+  const folder = values.folder ?? os.homedir()
+  const shown = folder.startsWith(os.homedir()) ? `~${folder.slice(os.homedir().length)}` : folder
+  const file = agents_config_path()
+
+  if (fs.existsSync(file)) {
+    say(`Kept ${file}: it is yours to edit.`)
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    const hearer = transcriber()
+    const text =
+      agents_default(permissions, shown) +
+      (hearer === null ? '' : `transcriber = ${JSON.stringify(hearer)}\n`)
+    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
+    say(`Wrote ${file}.`)
+  }
+
+  const agents = agents_read(file)
+
+  if (!Array.isArray(agents)) {
+    process.stderr.write(`agents_config: ${agents.error}\n`)
+    return 1
+  }
+
+  for (const agent of agents) {
+    const program = agent.start.split(/\s+/u)[0]!
+    const found = Bun.which(program) !== null
+    say(
+      `  ${agent.name}: ${agent.start}, ${agent.permissions}, in ${agent.folder}` +
+        (found ? '' : `  (no ${program} on PATH)`),
+    )
+  }
+
+  say('Start one from any board: press Start in its chat.')
+  say('')
+  return pair_main()
+}
+
+// Recordings are heard on this Mac when it can: Apple silicon with uv for mlx-whisper.
+function transcriber(): string | null {
+  const program = path.join(repo_root, 'tools', 'hear.py')
+
+  if (os.platform() !== 'darwin' || os.arch() !== 'arm64' || Bun.which('uvx') === null) return null
+
+  return fs.existsSync(program) ? program : null
+}
+
+// `tldraw-sync pair`: a one-time code for one of the person's devices, as an address to open
+// there. Opened within ten minutes, it lets that device start, end and allow agents.
+export async function pair_main(): Promise<number> {
+  const found = await board_find(data_directory())
+
+  if (found.kind !== 'running') {
+    process.stderr.write('not_running: start the board first: tldraw-sync start\n')
+    return 1
+  }
+
+  const answer = await api_request(found.status.port, '/api/devices/code', '{}', machine_headers())
+  const code = answer.kind === 'answer' && answer.status === 200 ? answer.body.code : null
+
+  if (typeof code !== 'string') {
+    process.stderr.write('pair_refused: the board did not give a code; restart it and try again\n')
+    return 1
+  }
+
+  // The address the Mac's own stage shows first: where the iPad opens its boards.
+  const home = found.status.session
+  const shown = await api_request(
+    found.status.port,
+    home === null ? path_pairing : `${path_pairing}?session=${home}`,
+    null,
+    { [header_board_stage]: 'browser-qr' },
+  )
+  const urls = [shown.kind === 'answer' ? shown.body.url : null, found.status.draw_url]
+  const draw = urls.find(
+    (url): url is string => typeof url === 'string' && /^https?:\/\//.test(url),
+  )!
+  const pairing = pairing_device(draw, code)
+  say('Scan with the iPad camera, or open this address on it, within ten minutes:')
+  say('')
+  say(pairing_terminal(pairing))
+  say(pairing.url)
+  return 0
+}

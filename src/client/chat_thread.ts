@@ -12,6 +12,7 @@ import {
   type EventState,
   type WorkStep,
 } from '../shared/whiteboard'
+import type { Question } from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
 import { lane_of } from './chat_lanes'
 
@@ -82,6 +83,12 @@ export type Answer = {
   readonly writing?: true
   readonly status?: string
   readonly at_work?: boolean
+
+  // The request being answered, which the person may stop while it is.
+  readonly request?: string
+
+  // What the agent asks the person before it goes on.
+  readonly question?: Question
 
   // What the agent said it was doing, in order: read while it works, and after.
   readonly steps?: readonly WorkStep[]
@@ -233,7 +240,9 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     sketch_hash: item.sketch_hash,
     shapes_count: item.shapes_count,
     at_ms: item.created_at_ms,
-    state: item.state,
+
+    // Stopped, it ended as asked: its mark says done, not trouble.
+    state: item.stopped ? 'updated' : item.state,
     local: false,
     detail: retired ? item.reply : item.state === 'failed' ? item.status : null,
   }
@@ -281,6 +290,8 @@ function answer_begun(item: ChatItem, lane: string | null): Answer {
     ...(status !== '' && { status }),
     ...(item.steps && { steps: item.steps }),
     at_work: item.state === 'working',
+    request: item.id,
+    ...(item.question && { question: item.question }),
     at_ms: item.created_at_ms,
     failed: false,
     canvas_revision: null,

@@ -2,7 +2,7 @@
 // this device has seen, and the draft with its one request in flight. Any page with the board's
 // link reads and sends. Each belongs to one board: another board's page starts with its own.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
 import { listening_key } from '../shared/board_chat'
@@ -14,12 +14,17 @@ import {
   draft_length_max,
   draft_load,
   draft_save,
+  agent_end,
+  agent_start,
+  event_stop,
+  question_choose,
   pictures_added,
   pictures_fields,
   pictures_of,
   send_event,
   send_prepare,
   SendError,
+  type Denied,
   type Draft,
   type DraftStores,
   type Outcome,
@@ -53,6 +58,13 @@ export type Chat = {
   readonly listening: readonly string[]
   readonly answers_count: number
   readonly denied: boolean
+
+  // The agents the person could start here, set up on the Mac, and the one starting.
+  readonly startable: readonly string[]
+  readonly starting: string | null
+
+  // Every agent of the board, even one alone.
+  readonly crew: readonly string[]
   readonly refresh: () => void
 }
 
@@ -96,6 +108,9 @@ const chat_unread: ChatShown = {
   listening: [],
   answers_count: 0,
   denied: false,
+  startable: [],
+  starting: null,
+  crew: [],
 }
 
 export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
@@ -108,6 +123,7 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
   // the board may be holding, and asks again.
   let flying: AbortController | null = null
   let again = false
+  let starting = false
 
   // Whether the board answered with something new, so the next question follows at once.
   const read = async (gone: AbortSignal): Promise<boolean> => {
@@ -116,12 +132,15 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
 
     if (stopped || chat === null) return false
 
-    if (chat === 'denied') {
-      since = null
-      shown = null
-      show({ ...chat_unread, denied: true })
+    // While an agent starts, the board is asked again, at the plain interval, until it joins.
+    starting = 'denied' in chat && chat.starting !== null
+
+    if ('denied' in chat) {
+      since = shown = null
+      show(chat_denied(chat))
       return false
     }
+
 
     const next = chat_news(shown, chat)
 
@@ -146,8 +165,8 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
     void read(gone.signal).then((news) => {
       flying = null
 
-      // A board with no agent is read once, but a read that was ended to ask again is not it.
-      if (stopped || (!linked && !again)) return
+      // A board with no agent is read once, unless asked again or while an agent starts.
+      if (stopped || (!linked && !again && !starting)) return
 
       // A board that held the question, or had news, is asked again at once. One that
       // answered at once with nothing new, or did not answer, is asked at the plain interval.
@@ -165,6 +184,13 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
   return { run, stop }
 }
 
+const chat_denied = ({ startable, starting }: Denied): ChatShown => ({
+  ...chat_unread,
+  denied: true,
+  startable,
+  starting,
+})
+
 // Between questions, so a board that fails at once is not asked in a tight loop.
 const chat_poll_pause_ms = 50
 
@@ -174,17 +200,26 @@ const chat_poll_pause_ms = 50
 function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | null {
   const agents = chat.agents ?? []
   const { items, listening, answers_count } = chat
+  const startable = chat.startable ?? []
+  const starting = chat.starting ?? null
+  const crew = chat.crew ?? []
 
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    return { items, messages, asked, agents, listening, answers_count, denied: false }
+    const offer = { startable, starting, crew }
+    return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
   if (shown === null) return null
 
-  const same = names_same(shown.agents, agents) && names_same(shown.listening, listening)
-  return same ? null : { ...shown, agents, listening }
+  const same =
+    names_same(shown.agents, agents) &&
+    names_same(shown.listening, listening) &&
+    names_same(shown.startable, startable) &&
+    names_same(shown.crew, crew) &&
+    shown.starting === starting
+  return same ? null : { ...shown, agents, listening, startable, starting, crew }
 }
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
@@ -349,7 +384,50 @@ export function use_board_chat(props: BoardChatProps) {
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
   const present = agents_present(chat, linked, props.online)
-  return { chat, present, read_seq, reads, unread, lane, lane_set, composer, composer_props }
+  const refresh = chat.refresh
+  const stop = useCallback(
+    (id: string) => void event_stop(session, id).then(refresh, refresh),
+    [session, refresh],
+  )
+  const agents = use_agent_actions(session, refresh)
+  return {
+    chat,
+    present,
+    read_seq,
+    reads,
+    unread,
+    lane,
+    lane_set,
+    composer,
+    composer_props,
+    stop,
+    actions: agents,
+  }
+}
+
+// What the person does to the board's agents: start one, end one, answer one's question. Each
+// says how it went, for the place it was pressed: done, refused, or this device not paired.
+export type AgentActions = {
+  start: (agent: string) => Promise<AgentOutcome>
+  end: (agent: string) => Promise<AgentOutcome>
+  choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>
+}
+
+export type AgentOutcome = 'done' | 'refused' | 'unpaired'
+
+function use_agent_actions(session: string, refresh: () => void): AgentActions {
+  return useMemo(() => {
+    const told = async (sent: Promise<boolean | 'unpaired'>): Promise<AgentOutcome> => {
+      const outcome = await sent.catch(() => false as const)
+      refresh()
+      return outcome === 'unpaired' ? 'unpaired' : outcome ? 'done' : 'refused'
+    }
+    return {
+      start: (agent) => told(agent_start(session, agent)),
+      end: (agent) => told(agent_end(session, agent)),
+      choose: (id, key, choice) => told(question_choose(session, id, key, choice)),
+    }
+  }, [session, refresh])
 }
 
 // Whether an agent is connected now to hear what is sent, or null until the board has said.

@@ -1,0 +1,156 @@
+// The whole life of an agent started from the iPad: a board with no agent offers to start the
+// one set up on the Mac; an iPad not yet paired is told to pair, and pairs from the address
+// `tldraw-sync pair` prints; the agent joins under the name it chose; a message is worked in
+// steps and answered; a long step is stopped from its line; a command is allowed from the
+// question it asks first, its parts coloured; and the agent is ended from its chip, after
+// asking, leaving the board as it was. Claude here is a stand-in that speaks its stream-json
+// (fake_claude.ts), so the journey is the same every time.
+//
+// Run: bun run build && npx playwright test tests/agent_host.e2e.ts
+
+import { expect, test, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import {
+  action_ms,
+  answers,
+  chat_open,
+  command,
+  field,
+  ipad_portrait,
+  mine,
+  navigation_ms,
+  send_button,
+  start_disposable,
+} from './whiteboard_board'
+
+test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
+
+const joined_ms = 20_000
+
+// An address of this Mac that is not loopback, as the iPad reaches it over the network.
+function lan_address(): string | null {
+  const all = Object.values(os.networkInterfaces()).flat()
+  return all.find((item) => item?.family === 'IPv4' && !item.internal)?.address ?? null
+}
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+}
+
+test('an agent is started, worked, stopped, asked, allowed and ended from the iPad', async ({
+  browser,
+}) => {
+  const address = lan_address()
+  test.skip(address === null, 'the iPad needs a network address of this Mac')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-host-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const fake = path.resolve('tests/fake_claude.ts')
+  const agents = [
+    '[Claude]',
+    `start = "${process.env.BUN ?? 'bun'} ${fake}"`,
+    'permissions = "ask"',
+    `folder = "${root}"`,
+    '',
+  ].join('\n')
+  fs.writeFileSync(path.join(config, 'agents.toml'), agents)
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+  const ipad = await context.newPage()
+
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Agents')
+    const session = String(created.session.id)
+    const port = new URL(String(created.stage_url)).port
+    const origin = `http://${address}:${port}`
+    await ipad.goto(`${origin}/s/${session}/draw`)
+    await chat_open(ipad)
+
+    // No agent yet: the chat offers the one set up on the Mac.
+    const start = ipad.getByRole('button', { name: 'Start Claude' })
+    await expect(ipad.getByText('No agent here yet.')).toBeVisible()
+    await expect(start).toBeVisible()
+    await shot(ipad, '1-no-agent')
+
+    // An iPad not paired with the Mac is told how to pair, and nothing starts.
+    await start.click()
+    await expect(ipad.getByText(/Pair this iPad first/)).toBeVisible()
+    await shot(ipad, '2-pair-first')
+    const paired = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', 'pair'], {
+      env: { ...process.env, BOARD_DATA_DIR: root },
+      encoding: 'utf8',
+    })
+    expect(paired.status).toBe(0)
+    const code = /#device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
+    expect(code).toBeDefined()
+    await ipad.goto(`${origin}/s/${session}/draw#device=${code}`)
+    await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
+    expect(new URL(ipad.url()).hash).toBe('')
+    await chat_open(ipad)
+
+    // Paired, Start starts it: it joins under the name it chose.
+    await ipad.getByRole('button', { name: 'Start Claude' }).click()
+    const end_button = ipad.getByRole('button', { name: 'End Pip' })
+    await expect(end_button).toBeVisible({ timeout: joined_ms })
+    await expect(ipad.locator('.chat__standing')).toHaveText('Pip connected', {
+      timeout: joined_ms,
+    })
+    await shot(ipad, '3-joined')
+
+    // A message is worked in steps and answered.
+    await field(ipad).fill('hello there')
+    await send_button(ipad).click()
+    await expect(answers(ipad, /You said: hello there/)).toBeVisible({ timeout: joined_ms })
+    await expect(ipad.getByRole('button', { name: /^Show 1 step/ })).toBeVisible()
+    await shot(ipad, '4-answered')
+
+    // A long step is stopped from its line, at once, and the request says so.
+    await field(ipad).fill('slow: take your time')
+    await send_button(ipad).click()
+    const stop = ipad.getByRole('button', { name: 'Stop', exact: true })
+    await expect(ipad.locator('.chat__work')).toContainText('Wait for the slow thing')
+    await shot(ipad, '5-working')
+    await stop.click()
+    await expect(stop).toHaveCount(0)
+    await expect(answers(ipad, 'Stopped.')).toBeVisible()
+    await shot(ipad, '6-stopped')
+
+    // Before it runs a command it asks, the command set as code in its parts.
+    await field(ipad).fill('ask: run the lane tests')
+    await send_button(ipad).click()
+    const card = ipad.getByRole('group', { name: 'Pip wants to run' })
+    await expect(card).toBeVisible({ timeout: joined_ms })
+    await expect(card.locator('.chat__shell-program')).toHaveText('bun')
+    await expect(card.locator('.chat__shell-name')).toHaveText('test:browser')
+    await expect(card.locator('.chat__shell-flag')).toHaveText('--grep')
+    await expect(card.locator('.chat__shell-string')).toHaveText('"lanes"')
+    await shot(ipad, '7-asks')
+    await card.getByRole('button', { name: 'Allow' }).click()
+    await expect(answers(ipad, /Allowed, and the lane tests pass/)).toBeVisible({
+      timeout: joined_ms,
+    })
+    await shot(ipad, '8-allowed')
+
+    // Ended from its chip, after asking: it leaves, what it said stays, and Start is back.
+    await end_button.click()
+    await expect(ipad.getByRole('group', { name: 'End Pip?' })).toBeVisible()
+    await shot(ipad, '9-end-asks')
+    await ipad.getByRole('button', { name: 'End Pip', exact: true }).last().click()
+    await expect(ipad.getByRole('button', { name: 'Start Claude' })).toBeVisible({
+      timeout: joined_ms,
+    })
+    await expect(mine(ipad, 'hello there')).toBeVisible()
+    await shot(ipad, '10-ended')
+    const members = command(root, 'whiteboard-members', '--session', session)
+    expect(members.members).toEqual([])
+  } finally {
+    await context.close()
+    command(root, 'stop')
+    delete process.env.XDG_CONFIG_HOME
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

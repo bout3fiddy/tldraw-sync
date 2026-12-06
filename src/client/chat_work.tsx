@@ -92,35 +92,70 @@ type LineProps = {
   // Who is working: the agent's disc and name, which head the line in place of a heading.
   who: ReactNode
   children: ReactNode
+
+  // Stops the request, from the end of the line. Without it the line has no Stop.
+  stop?: () => void
 }
 
-// While the agent works: its line with the count beside it, or the list when opened.
-export function WorkLine({ steps, time_of, who, children }: LineProps) {
+// While the agent works: its line with the count beside it, or the list when opened. A line
+// that can be stopped is shown as a line from the first moment, before any step is told.
+export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
   const [open, open_set] = useState(false)
   const now_ms = use_now(steps.length > 0)
   const silent = work_silence(steps, now_ms)
 
-  if (steps.length === 0) return <>{children}</>
+  if (steps.length === 0 && stop === undefined) return <>{children}</>
 
-  if (open) return <Steps steps={steps} time_of={time_of} live close={() => open_set(false)} />
+  if (open && steps.length > 0) {
+    return <Steps steps={steps} time_of={time_of} live close={() => open_set(false)} />
+  }
 
   return (
     <>
-      <div className="chat__work" data-quiet={silent !== null} onClick={() => open_set(true)}>
+      <div
+        className="chat__work"
+        data-quiet={silent !== null}
+        onClick={() => steps.length > 0 && open_set(true)}
+      >
         <span className="chat__work-who">{who}</span>
         {children}
-        <button
-          type="button"
-          className="chat__work-count"
-          aria-expanded="false"
-          aria-label={`Show ${counted(steps)}`}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {counted(steps)} {icon_fold}
-        </button>
+        {steps.length > 0 && (
+          <button
+            type="button"
+            className="chat__work-count"
+            aria-expanded="false"
+            aria-label={`Show ${counted(steps)}`}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            {counted(steps)} {icon_fold}
+          </button>
+        )}
+        {stop !== undefined && <StopButton stop={stop} />}
       </div>
       {silent !== null && <p className="chat__quiet">No word for {silent} min</p>}
     </>
+  )
+}
+
+// Ends the step being taken and the request with it. Pressed once, it waits for the board.
+function StopButton({ stop }: { stop: () => void }) {
+  const [pressed, pressed_set] = useState(false)
+  return (
+    <button
+      type="button"
+      className="chat__work-stop"
+      aria-label="Stop"
+      aria-busy={pressed}
+      disabled={pressed}
+      onClick={(event) => {
+        event.stopPropagation()
+        pressed_set(true)
+        stop()
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <span aria-hidden="true" />
+    </button>
   )
 }
 
