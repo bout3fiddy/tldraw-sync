@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tldraw-sync</title>
+<link rel="icon" href="media/leaf.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Figtree:wght@400;600;700;800;900&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="intro">
+
+<svg class="thread" id="thread" aria-hidden="true">
+  <path id="thread-path" pathLength="1"/>
+  <g id="pencil">
+    <path d="M0 0 L-7 -22 L-3 -26 L3 -26 L7 -22 Z" fill="#FFFEFB" stroke="#26231E" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M-7 -22 L7 -22" stroke="#26231E" stroke-width="2.4"/>
+    <path d="M0 0 L-2.4 -7.5 L2.4 -7.5 Z" fill="#2F5D46"/>
+  </g>
+</svg>
+
+<div class="intro-grid" aria-hidden="true"></div>
+
+<div class="page">
+
+  <nav class="nav" data-hero>
+    <a class="brand" href="#top" id="top">
+      <svg class="leaf" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <path d="M13 23 C13 15, 6 13, 4 5 C12 5, 16 10, 13 23 Z" fill="#2F5D46"/>
+        <path d="M13 23 C14 16, 19 13, 23 9 C23 16, 18 21, 13 23 Z" fill="#7D9A86"/>
+      </svg>
+      tldraw-sync
+    </a>
+    <div class="nav__links">
+      <a class="button button--light button--small" href="#examples">Examples</a>
+      <a class="button button--green button--small" href="https://github.com/bout3fiddy/tldraw-sync">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero" id="hero">
+    <h1 class="hero__title">
+      <span class="ringed"><span class="word" data-hero>Doodle-driven</span>
+        <svg class="ring" viewBox="0 0 720 230" preserveAspectRatio="none" aria-hidden="true">
+          <path pathLength="1" d="M64 124 C40 58, 200 20, 360 22 C522 24, 690 54, 682 114 C674 178, 508 208, 336 206 C164 204, 30 182, 40 118 C48 68, 150 40, 252 32"/>
+        </svg>
+      </span><br>
+      <span class="word" data-hero>development<span class="bob">.</span></span>
+    </h1>
+    <div class="hero__row">
+      <p class="hero__lede" data-hero>Talk while you sketch. Your agent draws back.</p>
+    </div>
+  </header>
+
+  <section class="pinned" aria-label="The board, as the iPad draws it">
+    <div class="sheet" id="sheet">
+      <div class="sheet__paper">
+        <video id="opening" src="media/opening-drawn.mp4" poster="media/opening-blank.webp" muted playsinline preload="auto"></video>
+      </div>
+    </div>
+    <button class="play" id="play" type="button" aria-label="Play the opening, with sound">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <path class="play__ring" d="M60 8 C92 6, 114 30, 112 62 C110 94, 86 114, 56 112 C26 110, 6 88, 8 58 C10 28, 34 10, 66 9"/>
+        <path class="play__tri" d="M50 40 L84 60 L50 80 Z"/>
+      </svg>
+      <span class="play__note" aria-hidden="true">sound on ♪</span>
+    </button>
+  </section>
+
+  <section class="how" aria-labelledby="how-title">
+    <h2 class="heading" id="how-title" data-in data-sound="pop">How it works</h2>
+    <div class="how__row">
+      <div class="step" data-in data-sound="draw" style="--d: 0ms">
+        <svg class="step__art art-sketch" viewBox="0 0 220 170" aria-hidden="true">
+          <path class="ink" pathLength="1" d="M22 14 C70 10, 150 11, 198 15 C204 60, 203 120, 199 156 C150 160, 70 159, 21 155 C17 110, 18 55, 22 14 Z"/>
+          <path class="green thick" pathLength="1" d="M56 70 C70 52, 92 54, 96 74 C100 94, 124 96, 138 78" style="--pd: 240ms"/>
+          <g class="wiggle-pencil"><path class="ink" pathLength="1" d="M150 118 L178 90 L186 98 L158 126 L146 130 Z" style="--pd: 480ms"/></g>
+          <path class="green" pathLength="1" d="M120 40 C130 34, 140 34, 148 40" style="--pd: 720ms"/>
+        </svg>
+        <h3 class="step__title write">1. you sketch and talk</h3>
+        <p class="step__text">On the iPad, with the Pencil or a finger. What you say is kept with what you drew while saying it.</p>
+      </div>
+      <svg class="how__arrow" viewBox="0 0 120 60" aria-hidden="true" data-in data-sound="whistle" style="--d: 260ms">
+        <path pathLength="1" d="M6 34 C40 18, 76 20, 108 30 M108 30 L88 14 M108 30 L90 48"/>
+      </svg>
+      <div class="step" data-in data-sound="draw" style="--d: 420ms">
+        <svg class="step__art art-board" viewBox="0 0 220 170" aria-hidden="true">
+          <path class="ink" pathLength="1" d="M18 22 C70 17, 150 18, 202 23 C206 70, 205 112, 201 150 C150 154, 72 154, 17 149 C13 106, 14 62, 18 22 Z"/>
+          <path class="ink faint" pathLength="1" d="M18 62 C80 60, 150 60, 202 63 M18 104 C80 102, 150 102, 202 105 M80 22 C78 70, 78 110, 81 150 M142 22 C140 70, 140 110, 143 150" style="--pd: 240ms"/>
+          <path class="green thick breathe" pathLength="1" d="M92 74 C92 60, 130 60, 130 76 C130 92, 92 94, 92 78" style="--pd: 480ms"/>
+        </svg>
+        <h3 class="step__title write">2. the board keeps both</h3>
+        <p class="step__text">It lives on your Mac. Your agent reads the shapes you meant, not a screenshot of them.</p>
+      </div>
+      <svg class="how__arrow" viewBox="0 0 120 60" aria-hidden="true" data-in data-sound="whistle" style="--d: 680ms">
+        <path pathLength="1" d="M6 30 C40 42, 76 40, 108 28 M108 28 L86 16 M108 28 L92 46"/>
+      </svg>
+      <div class="step" data-in data-sound="draw" style="--d: 840ms">
+        <svg class="step__art art-laptop" viewBox="0 0 220 170" aria-hidden="true">
+          <path class="ink" pathLength="1" d="M40 22 C90 18, 140 18, 182 22 C185 60, 185 96, 182 124 C140 127, 90 127, 39 124 C36 92, 36 58, 40 22 Z"/>
+          <path class="ink" pathLength="1" d="M14 140 C80 136, 150 136, 208 140 L196 154 C150 157, 72 157, 26 154 Z" style="--pd: 240ms"/>
+          <path class="green thick" pathLength="1" d="M60 54 L76 66 L60 78" style="--pd: 480ms"/>
+          <path class="green thick blink" pathLength="1" d="M86 82 C100 81, 112 81, 124 82" style="--pd: 720ms"/>
+        </svg>
+        <h3 class="step__title write">3. your agent draws back</h3>
+        <p class="step__text">The agent you already use, in your terminal. It marks what you meant, draws beside it, and Undo takes it back.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="works" id="examples" aria-labelledby="works-title">
+    <h2 class="heading heading--two" id="works-title" data-in data-sound="pop">It draws back.<br><span class="green-text">And the drawings work.</span></h2>
+    <div class="cards cards--three">
+      <figure class="card" data-in data-sound="land" style="--r: -1.8deg; --d: 0ms">
+        <div class="card__paper live" data-board="alerts"><div class="live__view" popover="manual" role="dialog" aria-label="drag it, it runs"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/alerts.mp4" poster="media/boards/alerts.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: drag it, it runs" data-src="demo.html?board=alerts" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: drag it, it runs"></button></div>
+        <figcaption><span class="card__title">drag it, it runs</span><span class="card__text">An agent gives a drawing a small script. Tap it to run, tap the paper to stop.</span></figcaption>
+      </figure>
+      <figure class="card card--low" data-in data-sound="land" style="--r: 1.4deg; --d: 160ms">
+        <div class="card__paper live" data-board="proto"><div class="live__view" popover="manual" role="dialog" aria-label="tap through, circle what’s off"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/proto.mp4" poster="media/boards/proto.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: tap through, circle what’s off" data-src="demo.html?board=proto" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: tap through, circle what’s off"></button></div>
+        <figcaption><span class="card__title">tap through, circle what’s off</span><span class="card__text">Try a screen before it’s built. Draw an arrow to where the button belongs.</span></figcaption>
+      </figure>
+      <figure class="card card--mid" data-in data-sound="land" style="--r: -1deg; --d: 320ms">
+        <div class="card__paper live" data-board="code"><div class="live__view" popover="manual" role="dialog" aria-label="jump to the line"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/code.mp4" poster="media/boards/code.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: jump to the line" data-src="demo.html?board=code" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: jump to the line"></button></div>
+        <figcaption><span class="card__title">jump to the line</span><span class="card__text">The file sits beside your diagram, and each note in the answer goes to its line.</span></figcaption>
+      </figure>
+    </div>
+    <div class="cards cards--two">
+      <figure class="card" data-in data-sound="land" style="--r: 1.2deg; --d: 0ms">
+        <div class="card__paper live" data-board="choose"><div class="live__view" popover="manual" role="dialog" aria-label="which flat? slide what matters"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/choose.mp4" poster="media/boards/choose.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: which flat? slide what matters" data-src="demo.html?board=choose" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: which flat? slide what matters"></button></div>
+        <figcaption><span class="card__title">which flat? slide what matters</span></figcaption>
+      </figure>
+      <figure class="card card--lower" data-in data-sound="land" style="--r: -1.4deg; --d: 200ms">
+        <div class="card__paper live" data-board="week"><div class="live__view" popover="manual" role="dialog" aria-label="drag the week until Friday has room"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/week.mp4" poster="media/boards/week.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: drag the week until Friday has room" data-src="demo.html?board=week" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: drag the week until Friday has room"></button></div>
+        <figcaption><span class="card__title">drag the week until Friday has room</span></figcaption>
+      </figure>
+    </div>
+    <p class="works__more" data-in data-sound="pop">and it writes music, and gives talks <span class="bob">↓</span></p>
+    <div class="cards cards--two">
+      <figure class="card" data-in data-sound="land" style="--r: -1.2deg; --d: 0ms">
+        <div class="card__paper live" data-board="music"><div class="live__view" popover="manual" role="dialog" aria-label="write a tune, then press play"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/music.mp4" poster="media/boards/music.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: write a tune, then press play" data-src="demo.html?board=music" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: write a tune, then press play"></button></div>
+        <figcaption><span class="card__title">write a tune, then press play</span><span class="card__text">Seeds on a stave. Drag one up or down to change its note, tap one to hear it sing, and a bird hops along as it plays.</span></figcaption>
+      </figure>
+      <figure class="card card--lower" data-in data-sound="land" style="--r: 1.5deg; --d: 200ms">
+        <div class="card__paper live" data-board="slides"><div class="live__view" popover="manual" role="dialog" aria-label="present from the board"><div class="live__stack"><div class="live__frame"><div class="live__box"><video class="live__poster live__loop" src="media/boards/slides.mp4" poster="media/boards/slides.webp" width="1416" height="984" muted playsinline loop preload="none" aria-hidden="true"></video><iframe class="live__screen" title="A board you can play: present from the board" data-src="demo.html?board=slides" width="1180" height="820"></iframe></div></div><div class="live__foot"><div class="live__words"><p class="live__title"></p><p class="live__text"></p></div><button class="round live__close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div></div></div><button class="live__hit" type="button" aria-label="Open the board: present from the board"></button></div>
+        <figcaption><span class="card__title">present from the board</span><span class="card__text">A talk laid out on the board. Press Present, and each tap glides to the next slide.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="agents" aria-labelledby="agents-title">
+    <div class="agents__side">
+      <h2 class="heading" id="agents-title" data-in data-sound="pop">Bring a few agents.</h2>
+      <p class="agents__text" data-in style="--d: 120ms">As many as you like, each with its own job, badge, thread and notes pinned to the drawing.
+        <svg class="underline" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M4 12 C80 4, 180 4, 296 10"/></svg>
+      </p>
+      <figure class="plant" data-in data-sound="sprout" style="--d: 260ms">
+        <button class="plant__open story" type="button" data-story="plant" data-offset="1.557" data-crop="0 0 0.2373 0.3659" aria-label="Open the story: a plant grows where an agent is at work"><video muted playsinline loop preload="none" poster="media/stories/plant-card.webp" width="560" height="600" aria-hidden="true"><source src="media/stories/plant-card.mp4" type="video/mp4"></video><span class="story__open" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="14,4 20,4 20,10"/><line x1="20" y1="4" x2="13" y2="11"/><polyline points="10,20 4,20 4,14"/><line x1="4" y1="20" x2="11" y2="13"/></svg></span></button>
+        <figcaption class="card__title">a plant grows where an agent is at work</figcaption>
+      </figure>
+    </div>
+    <figure class="card card--big" data-in data-sound="land" style="--r: 1.2deg; --d: 140ms">
+      <button class="card__paper story" type="button" data-story="agents" aria-label="Open the story: two agents on one board, each with its own notes"><video muted playsinline loop preload="none" poster="media/stories/agents-card.webp" width="1560" height="1084" aria-hidden="true"><source src="media/stories/agents-card.mp4" type="video/mp4"></video><span class="story__open" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="14,4 20,4 20,10"/><line x1="20" y1="4" x2="13" y2="11"/><polyline points="10,20 4,20 4,14"/><line x1="4" y1="20" x2="11" y2="13"/></svg></span></button>
+    </figure>
+  </section>
+
+  <section class="start" aria-labelledby="start-title">
+    <p class="start__turn" data-in data-sound="pop">your turn <span class="bob">↓</span></p>
+    <h2 class="start__title" id="start-title" data-in data-sound="tada">Start drawing.</h2>
+    <p class="start__text" data-in style="--d: 200ms">Open source, and it runs on your Mac. The iPad opens the board, and your agent joins from the terminal.</p>
+    <div class="actions" data-in data-sound="bloops" style="--d: 360ms">
+      <button class="button button--light button--big command" type="button" data-copy="tldraw-sync start"><span class="mono">$ tldraw-sync start</span><span class="copied" aria-live="polite"></span></button>
+      <a class="button button--green button--big" href="https://github.com/bout3fiddy/tldraw-sync">Get it on GitHub</a>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <a class="footer__mark" href="#top" aria-label="tldraw-sync, back to the top" data-in data-sound="sprout">
+      <svg class="footer__leaf" viewBox="0 0 26 26" aria-hidden="true">
+        <path d="M13 23 C13 15, 6 13, 4 5 C12 5, 16 10, 13 23 Z" fill="#2F5D46"/>
+        <path d="M13 23 C14 16, 19 13, 23 9 C23 16, 18 21, 13 23 Z" fill="#7D9A86"/>
+      </svg>
+      <span class="footer__word">tldraw-sync</span>
+      <svg class="footer__squiggle" viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M4 14 C 30 4, 52 22, 80 12 S 126 4, 152 13 S 200 22, 228 11 S 276 6, 296 12"/></svg>
+    </a>
+  </footer>
+</div>
+
+<dialog class="viewer" id="viewer" aria-labelledby="viewer-title">
+  <div class="viewer__stack">
+    <div class="viewer__frame" id="viewer-frame">
+      <div class="viewer__screen" id="viewer-screen">
+        <video id="viewer-video" muted playsinline loop preload="none" aria-hidden="true"></video>
+        <canvas id="viewer-still" aria-hidden="true"></canvas>
+      </div>
+    </div>
+    <div class="viewer__foot" id="viewer-foot">
+      <svg class="viewer__line" viewBox="0 0 1000 20" preserveAspectRatio="none" aria-hidden="true"><path id="viewer-line" pathLength="1" d="M4 12 C 160 4, 330 18, 500 10 S 830 4, 996 11"/></svg>
+      <div class="viewer__words">
+        <h2 class="viewer__title" id="viewer-title"></h2>
+        <p class="viewer__text" id="viewer-text"></p>
+      </div>
+      <div class="viewer__buttons">
+        <button class="round" id="viewer-again" type="button" aria-label="Play again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12 A7 7 0 1 0 8 6.3 M8 2.5 V6.6 H12.1"/></svg></button>
+        <button class="round" id="viewer-close" type="button" aria-label="Close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<button class="mute" id="mute" type="button" aria-label="Sound" aria-pressed="true">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 9.5 H8 L13 5.5 V18.5 L8 14.5 H4 Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+    <path class="mute__waves" d="M16.5 9 C17.8 10.4, 17.8 13.6, 16.5 15 M19 6.8 C21.6 9.6, 21.6 14.4, 19 17.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    <path class="mute__cross" d="M16.5 9.5 L21 14.5 M21 9.5 L16.5 14.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>
+</button>
+
+<script src="site.js" type="module"></script>
+</body>
+</html>
