@@ -1,5 +1,7 @@
 // Talk while sketching, on the canvas. Held, the pen listens (`tool_strip.tsx`), and its cell
-// of the rail grows where it is: bars that move with the voice, then the time, pause and stop.
+// of the rail grows where it is: bars that move with the voice, then pause and stop. It shows
+// no clock: only speech is kept, a phrase at a time, so time spent quiet or only drawing is no
+// recording's.
 // The words rest along the foot of the canvas as they are heard, and the Pencil writes
 // straight through them: nothing here but the rail's own buttons ever takes a press. While a
 // phrase is being said its words and the strokes drawn for it are evergreen together, which is
@@ -8,7 +10,6 @@
 import './talk.css'
 import { createContext, useLayoutEffect, useRef } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
-import { voice_length } from '../shared/chat_voice'
 import type { Phrase } from '../shared/take'
 import { outline_path, outlines_of } from './talk_shapes'
 import { talk_phrases, type TalkTake } from './talk_take'
@@ -51,25 +52,24 @@ function solid(shape: 'pause' | 'go' | 'stop') {
   )
 }
 
+// What the cell is called, for a reader that cannot see the bars. It is gone with the take.
+const running_names = {
+  idle: 'Stopped',
+  starting: 'Starting',
+  running: 'Talking',
+  paused: 'Paused',
+} as const
+
 // What the pen's cell holds besides the pen while a take runs. It is there with the press.
-// Until the microphone has opened the bars are dots, the time stands at nothing and there is
-// nothing to pause; Stop lets the take go.
+// Until the microphone has opened the bars are dots and there is nothing to pause; Stop lets
+// the take go.
 export function TalkRunning({ take }: { take: TalkTake }) {
   const phase = useValue('talk phase', () => take.phase.get(), [take])
-  const clock = useValue('talk clock', () => take.clock.get(), [take])
+  const level = useValue('talk level', () => take.clock.get().level, [take])
   const paused = phase === 'paused'
-  const time = phase === 'starting' ? '0:00' : voice_length(clock.seconds)
-  const said = paused ? `Paused at ${time}` : `Talking ${time}`
   return (
-    <div className="strip__talk" role="group" aria-label="Talk while sketching">
-      <VoiceBars level={clock.level} quiet={phase !== 'running'} />
-      <span
-        className="strip__talk-time"
-        role="timer"
-        aria-label={phase === 'starting' ? 'Starting' : said}
-      >
-        {time}
-      </span>
+    <div className="strip__talk" role="group" aria-label={running_names[phase]}>
+      <VoiceBars level={level} quiet={phase !== 'running'} />
       <button
         type="button"
         className="strip__button strip__talk-go"

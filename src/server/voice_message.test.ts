@@ -2,7 +2,7 @@
 // kept across a restart, and let go when the request is answered.
 
 import { expect, test } from 'bun:test'
-import { voice_bytes_max, voice_length, voice_ref_valid } from '../shared/chat_voice'
+import { voice_bytes_max, voice_ref_valid } from '../shared/chat_voice'
 import { chat_item } from '../shared/board_chat'
 import { request_frame, request_line } from '../shared/request_stream'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -125,10 +125,5 @@ test('only a bounded recording of this board, in a known container, is taken', a
   const spoken = { session, type: 'audio/mp4', seconds: 61, audio: mp4.toString('base64') }
   expect(voice_decode(spoken, session)?.ref.type).toBe('audio/mp4')
   expect((await visit('event/voice', { ...body, voice: spoken, text: 'and this' })).ok).toBe(true)
-  expect([voice_length(0.4), voice_length(61), voice_length(119.6)]).toEqual([
-    '0:01',
-    '1:01',
-    '2:00',
-  ])
   registry.close()
 })

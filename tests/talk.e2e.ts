@@ -109,7 +109,12 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       // that is not a second press: the pen stays held.
       await talk_hold(ipad, rail)
       await microphone_wake(ipad)
-      await expect(rail.getByRole('timer', { name: /^Talking 0:0\d$/ })).toBeVisible()
+      const talking = rail.locator('.strip__talk')
+      await expect(talking).toHaveAccessibleName('Talking')
+
+      // It shows no clock: only what is said is kept, a phrase at a time, so time spent quiet
+      // or only drawing is no recording's.
+      await expect(talking).toHaveText('')
       await expect(pen).toHaveAttribute('aria-pressed', 'true')
       expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 1 })
       await expect(strip).toHaveCount(0)
@@ -159,7 +164,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       // The rail has grown longer and no wider, and lies clear of everything drawn.
       const grown = (await rail.boundingBox())!
       expect(grown).toMatchObject({ x: rest.x, y: rest.y, width: rest.width })
-      expect(grown.height).toBe(rest.height + 128)
+      expect(grown.height).toBe(rest.height + 104)
       expect(await pen.boundingBox()).toEqual(pen_rest)
       expect(grown.x + grown.width).toBeLessThan(300)
       expect(grown.y + grown.height).toBeLessThan(words.y)
@@ -169,31 +174,29 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
 
       // Paused, nothing is heard and what is drawn belongs to no phrase.
       await rail.getByRole('button', { name: 'Pause talking' }).click()
-      const paused = rail.getByRole('timer', { name: /^Paused at 0:\d\d$/ })
-      await expect(paused).toBeVisible()
-      const stood = await paused.textContent()
+      await expect(talking).toHaveAccessibleName('Paused')
+      await expect(talking).toHaveText('')
       await stroke(ipad, { x: 300, y: 600 }, { x: 40, y: 10 })
       await expect.poll(async () => (await shape_ids(ipad)).length).toBe(before.length + 4)
       await expect(green(ipad)).toHaveCount(0)
       await ipad.waitForTimeout(1200)
-      expect(await paused.textContent()).toBe(stood)
       await expect(rows.nth(1)).toHaveText(/^phrase 2 heard in \d+ bytes$/)
       await ipad.screenshot({ path: test.info().outputPath('paused.png') })
       await say(ipad, false)
       await ipad.waitForTimeout(300)
       await rail.getByRole('button', { name: 'Carry on talking' }).click()
-      await expect(rail.getByRole('timer', { name: /^Talking 0:\d\d$/ })).toBeVisible()
+      await expect(talking).toHaveAccessibleName('Talking')
 
       // Stopped, the take is one draft in the chat: each phrase beside its own strokes.
       await rail.getByRole('button', { name: 'Stop talking' }).click()
-      await expect(rail.getByRole('timer')).toHaveCount(0)
+      await expect(talking).toHaveCount(0)
       expect((await microphone_state(ipad)).live).toBe(0)
       expect(await rail.boundingBox()).toEqual(rest)
       await expect(strip).toHaveCount(0)
       const draft = ipad.locator('.talk-draft').getByRole('group', {
         name: 'Talked while sketching',
       })
-      await expect(draft).toContainText(/^Talked while sketching0:\d\d/)
+      await expect(draft.locator('.talk-card__name')).toHaveText('Talked while sketching')
       await expect(draft.locator('li')).toHaveCount(2)
       await expect(draft.locator('li').nth(0)).toHaveText(/^phrase 1 heard in \d+ bytes$/)
       await expect(draft.locator('li').nth(1)).toHaveText(/^phrase 2 heard in \d+ bytes$/)
@@ -264,7 +267,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
 async function take_quick(ipad: Page, rail: Locator, from: { x: number; y: number }) {
   const before = await shape_ids(ipad)
   await talk_hold(ipad, rail)
-  await expect(rail.getByRole('timer', { name: /^Talking/ })).toBeVisible()
+  await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
   await say(ipad, true)
   await stroke(ipad, from, { x: 30, y: 12 })
   await ipad.waitForTimeout(700)
@@ -289,7 +292,7 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
     await microphone_fake(ipad)
     await talk_hold(ipad, rail)
     await microphone_wake(ipad)
-    await expect(rail.getByRole('timer', { name: /^Talking/ })).toBeVisible()
+    await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
 
     // A breath before drawing does not part the words from what is then drawn.
     await say(ipad, true)
@@ -364,25 +367,25 @@ test('a press shows at once, and several takes held are sent as one message', as
       await microphone_slow(ipad, 1500)
       const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
       const pen = pen_of(rail)
-      const timer = rail.getByRole('timer')
+      const talking = rail.locator('.strip__talk')
       const stop = rail.getByRole('button', { name: 'Stop talking' })
       const cards = ipad.locator('.talk-draft').getByRole('group')
       await ipad.waitForTimeout(3000)
 
-      // The cell is grown with the press, while the microphone is still opening: the time
-      // stands at nothing, there is nothing to pause, and Stop is there.
+      // The cell is grown with the press, while the microphone is still opening: there is
+      // nothing to pause, and Stop is there.
       const grown_ms = await press_to_shown(ipad, '.strip__talk', () => talk_hold(ipad, rail))
       console.log(`the pen's cell grown ${Math.round(grown_ms)} ms after the finger came down`)
       expect(grown_ms).toBeLessThan(hold_ms + 100)
       await microphone_wake(ipad)
-      await expect(rail.getByRole('timer', { name: 'Starting' })).toHaveText('0:00')
+      await expect(talking).toHaveAccessibleName('Starting')
       await expect(rail.getByRole('button', { name: 'Pause talking' })).toBeDisabled()
       await ipad.screenshot({ path: test.info().outputPath('starting.png') })
       expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
 
       // Stopped while it opens: the cell folds, and the microphone that arrives is closed.
       await stop.tap()
-      await expect(timer).toHaveCount(0)
+      await expect(talking).toHaveCount(0)
       await ipad.waitForTimeout(1800)
       expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
       await expect(cards).toHaveCount(0)
@@ -392,19 +395,19 @@ test('a press shows at once, and several takes held are sent as one message', as
       await finger_hold(ipad, pen, hold_ms - 90)
       await finger_hold(ipad, pen, hold_ms - 90, 'touchCancel')
       await ipad.waitForTimeout(1800)
-      await expect(timer).toHaveCount(0)
+      await expect(talking).toHaveCount(0)
       expect((await microphone_state(ipad)).live).toBe(0)
       const { asked } = await microphone_state(ipad)
 
       // A stroke drawn while the microphone opens belongs to the first phrase.
       const before = await shape_ids(ipad)
       await talk_hold(ipad, rail)
-      await expect(rail.getByRole('timer', { name: 'Starting' })).toBeVisible()
+      await expect(talking).toHaveAccessibleName('Starting')
       await stroke(ipad, { x: 150, y: 200 }, { x: 40, y: 20 })
       const [early] = (await shape_ids(ipad)).filter((id) => !before.includes(id))
-      await expect(rail.getByRole('timer', { name: 'Starting' })).toBeVisible()
+      await expect(talking).toHaveAccessibleName('Starting')
       await expect(green(ipad)).toHaveCount(1)
-      await expect(rail.getByRole('timer', { name: /^Talking 0:0\d$/ })).toBeVisible()
+      await expect(talking).toHaveAccessibleName('Talking')
       expect(await microphone_state(ipad)).toEqual({ live: 1, asked: asked + 1 })
       await say(ipad, true)
       await expect(ipad.getByRole('log').locator('.talk-strip__row')).toContainText('phrase 1')
@@ -435,14 +438,14 @@ test('a press shows at once, and several takes held are sent as one message', as
       expect(said.x).toBeGreaterThan(0)
       expect(said.x + said.width).toBeLessThan(chat.x)
       expect(said.y).toBeGreaterThan(name.y + name.height)
-      await expect(timer).toHaveCount(0)
+      await expect(talking).toHaveCount(0)
       expect(await microphone_state(ipad)).toEqual(before_full)
 
       // The newest is open and the others are a row each, with how they begin. Pressed, a row
       // opens and the open one folds.
       await expect(cards.locator('li')).toHaveCount(1)
       await expect(cards.nth(3).locator('li')).toHaveText(/^phrase 1 heard in \d+ bytes$/)
-      await expect(cards.nth(0)).toHaveText(/^Take 10:\d\dphrase 1 heard in \d+ bytes$/)
+      await expect(cards.nth(0)).toHaveText(/^Take 1phrase 1 heard in \d+ bytes$/)
       await ipad.screenshot({ path: test.info().outputPath('several.png') })
       await cards.nth(0).getByRole('button', { name: 'Show take 1 of 4' }).click()
       await expect(cards.nth(0).locator('li')).toHaveCount(1)
@@ -486,17 +489,17 @@ test('a press shows at once, and several takes held are sent as one message', as
       await sketch_open(ipad)
       const low = await pen.boundingBox()
       await talk_hold(ipad, rail)
-      await expect(timer).toHaveAccessibleName(/^Talking/)
+      await expect(talking).toHaveAccessibleName('Talking')
       expect(await pen.boundingBox()).toEqual(low)
       await stop.tap()
-      await expect(timer).toHaveCount(0)
+      await expect(talking).toHaveCount(0)
       await ipad.setViewportSize(tall)
 
       // The board's menu starts a take too, for hands that cannot hold, and takes up the pen.
       await pen.tap()
       await expect(pen).toHaveAttribute('aria-pressed', 'false')
       await board_menu(ipad, 'Talk while sketching')
-      await expect(timer).toHaveAccessibleName(/^Talking/)
+      await expect(talking).toHaveAccessibleName('Talking')
       await expect(pen).toHaveAttribute('aria-pressed', 'true')
     } finally {
       await heard.stop()
@@ -522,7 +525,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       const record = ipad.getByRole('button', { name: 'Record a voice message' })
       await record.click()
       await say(ipad, true)
-      await expect(ipad.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+      await expect(ipad.getByRole('group', { name: 'Recording', exact: true })).toBeVisible()
       await field(ipad).fill('and this as well')
       await expect(cards).toHaveCount(1)
       await ipad.screenshot({ path: test.info().outputPath('take-and-voice.png') })
@@ -532,7 +535,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       const sent = mine(ipad, 'and this as well')
       await expect(sent).toHaveCount(1)
       await expect(sent.getByRole('group')).toHaveCount(1)
-      await expect(sent).toContainText(/Voice 0:0[1-9]/)
+      await expect(sent.locator('.chat__said')).toHaveText('Voice')
       await expect(cards).toHaveCount(0)
       await expect(ipad.locator('.chat__take')).toHaveCount(0)
       await expect(field(ipad)).toHaveValue('')

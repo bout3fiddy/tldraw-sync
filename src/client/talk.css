@@ -59,33 +59,24 @@
   opacity: 0.5;
 }
 
-/* The bars start four pixels into the pen's own square, so the stone is 172px in all. */
+/* The bars start four pixels into the pen's own square, so the stone is 148px in all. */
 .strip__talk {
   display: flex;
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
   width: 44px;
-  height: 128px;
+  height: 104px;
   /* Cut at its foot as it grows, and not at its top, which the bars stand above. */
   clip-path: inset(-8px 0 0);
 }
 
 .strip__talk > svg {
   flex: none;
-  margin-top: -5px;
+  margin: -5px 0 7px;
   stroke: currentColor;
   stroke-linecap: round;
   stroke-width: 2.2;
-}
-
-.strip__talk-time {
-  flex: none;
-  margin: 8px 0 7px;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 16px;
 }
 
 /* A control is pressed on its whole 44px and seen as a 36px stone, so the two stand apart. */
@@ -125,7 +116,7 @@
    moved would put Pause under the finger as it lifts. On the lowest canvases Undo and Redo hang
    off the foot of the screen until the take stops. */
 .strip:has(.strip__pen:not([data-phase='idle'])) {
-  margin-bottom: -128px;
+  margin-bottom: -104px;
 }
 
 @media (prefers-reduced-motion: no-preference) {

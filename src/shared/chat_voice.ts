@@ -115,10 +115,3 @@ export const voice_ref_valid = (value: unknown, session?: string): value is Voic
     /^[a-f0-9]{64}$/.test(v.sha256)
   )
 }
-
-// A length as people read one: 0:07, 1:32.
-export function voice_length(seconds: number): string {
-  assert(Number.isFinite(seconds) && seconds >= 0, 'a recording has a length')
-  const whole = Math.max(1, Math.round(seconds))
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
-}

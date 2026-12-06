@@ -2207,9 +2207,7 @@ button {
   box-shadow: var(--lift-low);
 }
 
-.chat__composer:has(.chat__take[data-paused='false'])
-  .chat__voice[data-open='true'],
-.chat__take[data-paused='false'] .chat__voice-time {
+.chat__composer:has(.chat__take[data-paused='false']) .chat__voice[data-open='true'] {
   color: var(--rose);
 }
 
@@ -2272,22 +2270,10 @@ button {
   background: var(--ink);
 }
 
-.chat__take[data-paused='true'] .chat__voice-time {
-  color: var(--lead);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .chat__wave em {
     animation: chat-line-breathes 1.6s ease-in-out infinite;
   }
-}
-
-.chat__voice-time {
-  flex: none;
-  padding: 0 8px 0 12px;
-  color: var(--ink);
-  font: 400 16px / 24px var(--type);
-  font-variant-numeric: tabular-nums;
 }
 
 /* What was said, held above the field. */
@@ -2363,8 +2349,8 @@ button {
   white-space: nowrap;
 }
 
-/* In the thread the strip is the same one, smaller, beside its length. Where the bubble is
-   narrow the strip gives way, cut at its end; the length is always whole. */
+/* In the thread the strip is the same one, smaller. Where the bubble is narrow the strip gives
+   way, cut at its end. A recording kept without its strip is named instead. */
 .chat__said {
   align-self: stretch;
   justify-content: space-between;

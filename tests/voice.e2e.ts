@@ -12,6 +12,7 @@ import {
   board_linked,
   chat_open,
   field,
+  messages,
   mine,
   read_event,
   send_button,
@@ -42,11 +43,14 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await record.click()
     await expect(pause).toBeVisible()
 
-    // A row opens above the field and moves with the voice; the field and Send stay.
-    await expect(ipad.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+    // A row opens above the field and moves with the voice; the field and Send stay. It shows
+    // no clock: the wave is the recording.
+    const row = ipad.locator('.chat__take:not(.chat__take--picture)')
+    await expect(row).toHaveAccessibleName('Recording')
     await expect(field(ipad)).toBeVisible()
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
+    await expect(row).toHaveText('')
 
     // Discarded, nothing is kept and the composer is as it was.
     await ipad.getByRole('button', { name: 'Discard recording' }).click()
@@ -67,17 +71,15 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await expect(pause).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('recording.png') })
 
-    // Paused, the time and the wave stand still; gone on with, it is the same recording.
+    // Paused, the wave stands still; gone on with, it is the same recording.
     await ipad.waitForTimeout(1200)
     await pause.click()
-    const paused = ipad.getByRole('timer', { name: /^Recording paused at 0:0[1-9]$/ })
-    await expect(paused).toHaveText(/^Paused · 0:0[1-9]$/)
+    await expect(row).toHaveAccessibleName('Recording paused')
+    await expect(row).toHaveText('')
     const bars = ipad.locator('.chat__wave[data-live="true"] i')
-    const stood = await paused.textContent()
     const drawn = await loud.count()
     await field(ipad).fill('and one typed line')
     await ipad.waitForTimeout(1500)
-    expect(await paused.textContent()).toBe(stood)
     expect(await loud.count()).toBe(drawn)
     await expect(bars).not.toHaveCount(0)
     await ipad.screenshot({ path: test.info().outputPath('paused.png') })
@@ -101,23 +103,24 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
 
     // Send takes the picture, the recording and the words as one message.
     await ipad.getByRole('button', { name: 'Send recording' }).click()
-    const sent = mine(ipad, /Voice 0:0[2-9]/)
-    await expect(sent).toContainText('and one typed line')
+    const sent = mine(ipad, 'and one typed line')
     await expect(sent.getByRole('img', { name: 'Picture' })).toBeVisible()
     await expect(sent.locator('.chat__wave i')).not.toHaveCount(0)
+    await expect(sent.locator('.chat__said')).toHaveText('Voice')
+    await expect(sent.locator('.chat__said .visually-hidden')).toHaveText('Voice')
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
 
-    // On a narrow screen the wave gives way and the length stays whole, inside the bubble.
+    // On a narrow screen the wave gives way, inside the bubble.
     const wide = ipad.viewportSize()!
     await ipad.setViewportSize({ width: 320, height: wide.height })
     const edges = await sent.evaluate((bubble) => {
       const slip = bubble.querySelector('.chat__slip')!.getBoundingClientRect()
-      const length = bubble.querySelector('.chat__length')!.getBoundingClientRect()
-      return { slip: slip.right, length: length.right, tall: length.height }
+      const wave = bubble.querySelector('.chat__said .chat__wave')!.getBoundingClientRect()
+      return { slip: slip.right, wave: wave.right, tall: wave.height }
     })
-    expect(edges.length).toBeLessThanOrEqual(edges.slip - 8)
+    expect(edges.wave).toBeLessThanOrEqual(edges.slip - 8)
     expect(edges.tall).toBeLessThan(30)
     await ipad.screenshot({ path: test.info().outputPath('sent-narrow.png') })
     await ipad.setViewportSize(wide)
@@ -166,7 +169,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await ipad.waitForTimeout(1200)
     await ipad.screenshot({ path: test.info().outputPath('recording-send.png') })
     await ipad.getByRole('button', { name: 'Send recording' }).click()
-    await expect(mine(ipad, /Voice 0:0[1-9]/)).toHaveCount(2)
+    await expect(messages(ipad).locator('.chat__mine .chat__said')).toHaveCount(2)
     expect(await said()).toBe('auto')
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
@@ -223,16 +226,16 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await microphone_fake(ipad)
     await microphone_slow(ipad, 1500)
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
-    const row = ipad.getByRole('group', { name: 'Recording' })
+    const row = ipad.locator('.chat__take:not(.chat__take--picture)')
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
 
-    // The row is there with the press: nothing moves and no time runs while it opens.
+    // The row is there with the press: nothing moves while it opens.
     const shown_ms = await press_to_shown(ipad, '.chat__take', () => record.click())
     console.log(`recording row ${Math.round(shown_ms)} ms after the press`)
     expect(shown_ms).toBeLessThan(100)
     await microphone_wake(ipad)
     await say(ipad, true)
-    await expect(row.getByRole('timer', { name: 'Starting to record' })).toHaveText('0:00')
+    await expect(row).toHaveAccessibleName('Starting to record')
     await expect(loud).toHaveCount(0)
     expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
 
@@ -267,8 +270,8 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await ipad.mouse.up()
     await ipad.waitForTimeout(700)
     await record.click()
-    await expect(row.getByRole('timer', { name: 'Starting to record' })).toBeVisible()
-    await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+    await expect(row).toHaveAccessibleName('Starting to record')
+    await expect(row).toHaveAccessibleName('Recording')
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
     expect(await session()).toBe('play-and-record')
@@ -291,7 +294,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
     // A finger lifts, and only then is it a click: the recording still takes the microphone
     // the finger asked for, and no other.
     await finger_hold(ipad, record, 60)
-    await expect(row.getByRole('timer', { name: /^Recording 0:0[1-9]$/ })).toBeVisible()
+    await expect(row).toHaveAccessibleName('Recording')
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)

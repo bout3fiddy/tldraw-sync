@@ -3,12 +3,13 @@
 // are, so a picture can be attached and words typed while speaking. The same button pauses
 // the recording and goes on with it: every part is one recording. Send takes it with
 // whatever else is held, as one message, and the row's own cross lets only the recording go.
+// No clock is shown, recording or after: the wave is the recording.
 // The microphone is shown where this page can record, and where it could over a secure
 // link, to say so; elsewhere Send stays alone.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AssertionError } from '../shared/assert'
-import { voice_length, voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
+import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
 import { icon_close_small, icon_microphone, icon_pause } from './icons'
 import {
@@ -30,11 +31,10 @@ const insecure_text = 'Voice needs a secure link. Open this board over https, or
 type Phase = 'idle' | 'starting' | 'recording' | 'paused'
 
 // One recording at a time, from the press that starts it to the end that keeps it or
-// throws it away. The row opens with the press: its clock runs and its bars move once the
-// microphone has opened and sound is being recorded.
+// throws it away. The row opens with the press: its bars move once the microphone has opened
+// and sound is being recorded.
 function use_recorder({ composer, composer_props }: ChatProps) {
   const [phase, phase_set] = useState<Phase>('idle')
-  const [seconds, seconds_set] = useState(0)
   const [trouble, trouble_set] = useState('')
   const [dead, dead_set] = useState(false)
   const recording = useRef<Recording | null>(null)
@@ -62,7 +62,6 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   }
   const start = async () => {
     const mine = (turn.current += 1)
-    seconds_set(0)
     phase_set('starting')
     trouble_set('')
 
@@ -84,13 +83,10 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   }
   const discard = () => ended()?.cancel()
 
-  use_elapsed(phase !== 'idle', () => {
-    seconds_set(recording.current?.seconds() ?? 0)
-    dead_set(recording.current?.dead() ?? false)
-  })
+  use_watched(phase !== 'idle', () => dead_set(recording.current?.dead() ?? false))
   useEffect(() => discard, [])
   const said = trouble || (dead ? dead_text : null)
-  const state = { phase, phase_set, seconds, said, trouble_set, recording }
+  const state = { phase, phase_set, said, trouble_set, recording }
   return { ...state, start, discard, finish: (then: () => void) => finish.current(then) }
 }
 
@@ -128,7 +124,6 @@ export function use_voice(props: ChatProps) {
     held: attached,
     sending: composer.busy || !!composer.pending,
     remove: () => composer.voice_set(undefined),
-    said: phase === 'starting' ? '0:00' : voice_length(recorder.seconds),
     levels: () => recording.current?.levels ?? no_levels,
     pauses: () => recording.current?.pauses ?? no_levels,
     caption: recorder.said,
@@ -157,8 +152,8 @@ function recording_keep(
   )
 }
 
-// The time said so far, read from the recording while its row is open.
-function use_elapsed(running: boolean, read: () => void) {
+// Whether the microphone gives sound, read from the recording while its row is open.
+function use_watched(running: boolean, read: () => void) {
   const latest = useRef(read)
   latest.current = read
   useEffect(() => {
@@ -256,15 +251,13 @@ export function VoiceTake({ voice }: { voice: Voice }) {
 
   if (!voice.held) return null
 
-  const length = voice_length(voice.held.seconds)
   return (
-    <div className="chat__take" role="group" aria-label={`Voice message ${length}`}>
+    <div className="chat__take" role="group" aria-label="Voice message">
       <Wave peaks={voice.held.peaks ?? flat} />
-      <span className="chat__voice-time">{length}</span>
       <button
         type="button"
         className="chat__voice chat__voice--quiet"
-        aria-label={`Remove voice message ${length}`}
+        aria-label="Remove voice message"
         disabled={voice.sending}
         onClick={voice.remove}
       >
@@ -274,17 +267,23 @@ export function VoiceTake({ voice }: { voice: Voice }) {
   )
 }
 
+const live_names = {
+  idle: 'Recording',
+  starting: 'Starting to record',
+  recording: 'Recording',
+  paused: 'Recording paused',
+} as const
+
 function VoiceLive({ voice }: { voice: Voice }) {
   const paused = voice.phase === 'paused'
-  const starting = voice.phase === 'starting'
-  const said = paused ? `Recording paused at ${voice.said}` : `Recording ${voice.said}`
-  const name = starting ? 'Starting to record' : said
   return (
-    <div className="chat__take" role="group" aria-label="Recording" data-paused={paused}>
+    <div
+      className="chat__take"
+      role="group"
+      aria-label={live_names[voice.phase]}
+      data-paused={paused}
+    >
       <LiveWave voice={voice} />
-      <span className="chat__voice-time" role="timer" aria-label={name}>
-        {paused ? `Paused · ${voice.said}` : voice.said}
-      </span>
       <button
         type="button"
         className="chat__voice chat__voice--quiet"

@@ -10,7 +10,6 @@
 
 import type { Thumbs } from './picture_thumbs'
 import { Wave } from './chat_voice'
-import { voice_length } from '../shared/chat_voice'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
@@ -392,7 +391,7 @@ function MineMessage({ mine, composer, composer_props, chat, lane }: ChatProps &
         {mine.voiced !== undefined && (
           <span className="chat__sketch chat__said">
             {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
-            <span className="chat__length">Voice {voice_length(mine.voiced)}</span>
+            <span className={mine.voiced_peaks ? 'visually-hidden' : 'chat__length'}>Voice</span>
           </span>
         )}
         {(mine.heard !== undefined || mine.hearing) && (

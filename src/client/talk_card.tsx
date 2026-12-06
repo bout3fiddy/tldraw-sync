@@ -1,4 +1,4 @@
-// A take in the chat. Stopped, it waits above the field as a draft: its length, and each
+// A take in the chat. Stopped, it waits above the field as a draft: each
 // phrase beside a small picture of exactly the strokes drawn with it. A few takes wait there
 // together, in the order they were made, each with a cross that throws that one away. One is
 // open, the newest unless another is pressed, and the rest are a row each. Send takes them all
@@ -11,7 +11,6 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
-import { voice_length } from '../shared/chat_voice'
 import {
   take_view_valid,
   take_words,
@@ -90,7 +89,6 @@ type TakePlace = { readonly index: number; readonly count: number }
 
 type CardProps = {
   phrases: readonly Phrase[]
-  length_ms: number
   editor: Editor | null
   place: TakePlace
   onDiscard?: () => void
@@ -161,12 +159,12 @@ function TalkPhrases({ phrases, editor }: Pick<CardProps, 'phrases' | 'editor'>)
 }
 
 function TalkCard(props: CardProps) {
-  const { phrases, length_ms, editor, onDiscard, note, place, unfold } = props
+  const { phrases, editor, onDiscard, note, place, unfold } = props
   const folded = unfold !== undefined
   const name = (
     <span className="talk-card__name">
       <b>{place.count === 1 ? 'Talked while sketching' : `Take ${place.index + 1}`}</b>
-      {note ?? voice_length(length_ms / 1000)}
+      {note}
     </span>
   )
   return (
@@ -250,7 +248,6 @@ function HeldCard({ take, held, place, unfold }: HeldProps) {
   return (
     <TalkCard
       phrases={phrases}
-      length_ms={held.length_ms}
       editor={editor}
       place={place}
       onDiscard={() => take.discard(held.id)}
@@ -330,7 +327,6 @@ function SlipCard({ id, place }: { id: string; place: TakePlace }) {
   return (
     <TalkCard
       phrases={view ? view.phrases : []}
-      length_ms={view ? view.length_ms : 0}
       editor={board?.editor ?? null}
       note={note}
       place={place}
