@@ -3,6 +3,7 @@
 // question and the answer. The asked agent's conversation shows none of it.
 
 import { expect, test } from '@playwright/test'
+import fs from 'node:fs'
 import path from 'node:path'
 import { board_linked, chat_open, lanes, messages } from './whiteboard_board'
 
@@ -39,11 +40,18 @@ test('what one agent asked another shows in the asker’s conversation and opens
     const ack = (state: string, ...rest: string[]) =>
       cli('whiteboard-ack', '--binding', second, '--event', asked.event, '--state', state, ...rest)
     expect(ack('received').code).toBe('acknowledged')
-    expect(ack('updated', '--message', '48. At 64 the name runs into the lede.').code).toBe(
-      'acknowledged',
-    )
+
+    // A long answer, written as agents write: bold, code and a numbered list.
+    const findings = Array.from({ length: 12 }, (_, i) => `${i + 1}. Finding ${i + 1} of the page.`)
+    const answer = [
+      '**48** on a phone. At `64` the name runs into the lede.',
+      ...findings,
+    ].join('\n')
+    const said = path.join(root, 'answer.md')
+    fs.writeFileSync(said, answer)
+    expect(ack('updated', '--message-file', said).code).toBe('acknowledged')
     const read = cli('whiteboard-ask', '--binding', file, '--event', asked.event)
-    expect(read).toMatchObject({ code: 'asked_answered', answer: expect.stringContaining('48.') })
+    expect(read).toMatchObject({ code: 'asked_answered', answer })
 
     // Folded to who asked whom; touched, it opens into the question and the answer.
     const head = line.getByRole('button', { name: /Agent asked Second/ })
@@ -53,11 +61,34 @@ test('what one agent asked another shows in the asker’s conversation and opens
     await ipad.screenshot({ path: info.outputPath('asked-folded.png') })
     await head.click()
     await expect(head).toHaveAttribute('aria-expanded', 'true')
-    await expect(line.locator('.chat__asked-said li')).toHaveCount(2)
+    await expect(line.locator('.chat__asked-said > li')).toHaveCount(2)
     await expect(line).toContainText(question)
-    await expect(line).toContainText('At 64 the name runs into the lede.')
+
+    // The answer is set as answers are: no marks of its markdown are left in the words.
+    const window = line.getByRole('region', { name: 'Second’s answer' })
+    await expect(window.locator('strong')).toHaveText('48')
+    await expect(window.locator('code')).toHaveText('64')
+    await expect(window.locator('ol > li')).toHaveCount(12)
+    await expect(window).not.toContainText('**')
+
+    // A few lines tall, it scrolls on its own to the rest, and fades while there is more.
+    const sizes = () =>
+      window.evaluate((e) => ({ shown: e.clientHeight, whole: e.scrollHeight, top: e.scrollTop }))
+    const before = await sizes()
+    expect(before.shown).toBeLessThanOrEqual(180)
+    expect(before.whole).toBeGreaterThan(before.shown * 1.5)
+    await expect(window).toHaveAttribute('data-more', 'true')
     await ipad.screenshot({ path: info.outputPath('asked-open.png') })
+    await window.evaluate((e) => e.scrollTo({ top: e.scrollHeight }))
+    await expect.poll(async () => (await sizes()).top).toBeGreaterThan(0)
+    await expect(window).toHaveAttribute('data-more', 'false')
+    await ipad.screenshot({ path: info.outputPath('asked-scrolled.png') })
+
+    // A touch anywhere on the open line closes it: on the answer as on the question.
+    await window.locator('ol > li').nth(3).click()
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
     await head.click()
+    await line.locator('.chat__asked-said > li').first().click()
     await expect(head).toHaveAttribute('aria-expanded', 'false')
 
     // Second's conversation shows none of it, and none of it is an answer to the person.

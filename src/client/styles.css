@@ -1875,6 +1875,50 @@ button.chat__asked-head {
   font-weight: 600;
 }
 
+/* The open line closes at a touch anywhere on it. */
+.chat__asked-said {
+  cursor: pointer;
+}
+
+.chat__asked-reply {
+  display: grid;
+  flex: 1 1 0;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The answer, set as answers are but at the line's size, in a window a few lines tall that
+   scrolls on its own; while there is more below, its foot fades. */
+.chat__asked-answer {
+  max-height: 10.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 6px;
+}
+
+.chat__asked-answer[data-more='true'] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent);
+}
+
+.chat__asked-answer .chat-text {
+  gap: 8px;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.chat__asked-answer .chat-text__paragraph[data-lead='true'] {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: 0;
+}
+
+.chat__asked-answer .chat-text__heading {
+  padding-top: 4px;
+  font-size: 15px;
+  line-height: 22px;
+}
+
 /* What was heard is set aslant under its recording; typed words follow below. */
 .chat__heard {
   min-height: 22px;
