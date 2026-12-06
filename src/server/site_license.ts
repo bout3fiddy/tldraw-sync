@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { license_bind, license_from_env } from './canvas_license'
+import { license_bind, license_clean, license_from_env } from './canvas_license'
 
 type Env = Record<string, string | undefined>
 
@@ -37,8 +37,8 @@ export function site_license_why(env: Env): string {
 }
 
 function site_license_fault(value: string): string {
-  const key = value.trim()
-  assert(key.length <= value.length, 'a trimmed key is never longer')
+  const key = license_clean(value)
+  assert(key.length <= value.length, 'a cleaned key is never longer')
 
   if (key === '') return 'is empty'
 
@@ -47,7 +47,15 @@ function site_license_fault(value: string): string {
   if (/\s/.test(key)) return `has a space or a line break inside (${key.length} characters)`
   if (key.length > 4096) return `is ${key.length} characters, longer than a key`
 
-  return `has a character other than A-Z a-z 0-9 + / = _ . - (${key.length} characters)`
+  // Each character no key has, by its number alone: enough to tell a pasted dash or an
+  // unusual space from the rest, and nothing of the key itself.
+  const odd = [...new Set([...key].filter((character) => !/[A-Za-z0-9+/=_.-]/.test(character)))]
+  const points = odd.map((character) => {
+    const point = character.codePointAt(0) ?? 0
+    assert(point > 0, 'a character has a number')
+    return 'U+' + point.toString(16).toUpperCase().padStart(4, '0')
+  })
+  return `has ${points.join(' ')}, which no key has (${key.length} characters)`
 }
 
 if (import.meta.main) {
