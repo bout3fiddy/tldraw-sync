@@ -5,7 +5,7 @@
 
 import { assert } from '../shared/assert'
 import { status_focus } from '../shared/agent_marks'
-import type { AgentMessage, ChatItem } from '../shared/board_chat'
+import type { AgentMessage, AskedItem, ChatItem } from '../shared/board_chat'
 import {
   event_kind_retired,
   event_state_terminal,
@@ -87,7 +87,22 @@ export type Answer = {
   readonly steps?: readonly WorkStep[]
 }
 
-export type Entry = Mine | Answer
+// One agent asking another, in the asker's conversation: who asked whom, the words, and the
+// answer once it came, with when each was said. It is never news: the asker's own answer is.
+export type Asked = {
+  readonly type: 'asked'
+  readonly key: string
+  readonly lane: string | null
+  readonly by: string
+  readonly to: string
+  readonly text: string
+  readonly reply: string | null
+  readonly failed: boolean
+  readonly at_ms: number
+  readonly answered_ms: number | null
+}
+
+export type Entry = Mine | Answer | Asked
 
 const receipt_labels: Record<ReceiptState, string> = {
   sending: 'Sending',
@@ -116,6 +131,7 @@ export function thread_entries(
   read_seq: number | null,
   messages: readonly AgentMessage[] = [],
   agents: readonly string[] = [],
+  asked: readonly AskedItem[] = [],
 ): Entry[] {
   const ordered: { order: number; entry: Entry }[] = []
 
@@ -157,6 +173,11 @@ export function thread_entries(
     })
   }
 
+  // After the request the asker was answering, and before the asker's answer to it.
+  for (const item of asked) {
+    ordered.push({ order: item.prior_answers * 2 + 1, entry: asked_of(item, agents) })
+  }
+
   const entries = ordered.sort((a, b) => a.order - b.order).map(({ entry }) => entry)
 
   for (const local of locals) {
@@ -168,9 +189,27 @@ export function thread_entries(
     if (!known && !shown) entries.push(mine_local(local, lane))
   }
 
-  assert(entries.length <= 2 * items.length + messages.length + locals.length, 'one row per send')
+  const rows = 2 * items.length + messages.length + asked.length + locals.length
+  assert(entries.length <= rows, 'one row per send')
   assert(new Set(entries.map((entry) => entry.key)).size === entries.length, 'keys are unique')
   return entries
+}
+
+function asked_of(item: AskedItem, agents: readonly string[]): Asked {
+  const ended = event_state_terminal(item.state)
+  assert(item.reply === null || ended, 'an answer comes only at the end')
+  return {
+    type: 'asked',
+    key: item.id,
+    lane: lane_of(agents, item.by, null),
+    by: item.by,
+    to: item.to,
+    text: item.text,
+    reply: item.reply,
+    failed: item.state === 'failed',
+    at_ms: item.created_at_ms,
+    answered_ms: ended ? (item.answered_at_ms ?? item.created_at_ms) : null,
+  }
 }
 
 function mine_of(item: ChatItem, lane: string | null): Mine {

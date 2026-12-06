@@ -30,6 +30,7 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { WorkDone, WorkLine } from './chat_work'
+import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
 
 export type ChatProps = {
@@ -64,7 +65,8 @@ const day_of = (ms: number) => day_format.format(ms)
 export function ChatPane(props: ChatProps) {
   const { chat, composer, lane } = props
   const items = chat.items ?? []
-  const all = thread_entries(items, composer.locals, props.read_seq, chat.messages, chat.agents)
+  const { messages, agents, asked } = chat
+  const all = thread_entries(items, composer.locals, props.read_seq, messages, agents, asked)
   const entries = lane_entries(all, lane, props.reads)
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
@@ -350,6 +352,8 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
       )}
       {entry.type === 'mine' ? (
         <MineMessage mine={entry} {...props} />
+      ) : entry.type === 'asked' ? (
+        <AskedLine asked={entry} agents={props.chat.agents} time_of={time_of} />
       ) : (
         <AnswerMessage
           answer={entry}

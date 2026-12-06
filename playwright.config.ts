@@ -21,6 +21,7 @@ const webkit_journeys = [
   '**/hung_reconnect.e2e.ts',
   '**/agent_presence.e2e.ts',
   '**/site_live.e2e.ts',
+  '**/agent_ask.e2e.ts',
 ]
 
 export default defineConfig({

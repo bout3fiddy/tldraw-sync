@@ -9,10 +9,12 @@ import {
   event_kinds_stored,
   event_pictures,
   event_request_complete,
+  asked_hops_max,
   event_state_terminal,
   event_states,
   events_count_max,
   message_length_max,
+  type Asked,
   type BoardEvent,
   reply_text_valid,
   request_id_pattern,
@@ -78,6 +80,7 @@ const event_keys = new Set([
   'unpolled',
   'interrupted',
   'claim',
+  'asked',
 ])
 
 type StoredMessage = AgentMessage & { key: string }
@@ -141,8 +144,11 @@ export class BoardEvents {
     this.attending = attending
   }
 
-  // Whether this agent may take the request: it names no agent of the board, or names this one.
+  // Whether this agent may take the request: one agent asked of another is that one's alone;
+  // the person's names no agent of the board, or names this one.
   private open_to(event: BoardEvent, member: string): boolean {
+    if (event.asked) return event.asked.to.id === member
+
     const labels = this.staff.map((m) => m.label)
     const named = addressed_to(event.text, labels)
     assert(named === null || labels.includes(named), 'a request names a current agent')
@@ -233,9 +239,18 @@ export class BoardEvents {
       return !terminal(event.state) && holder !== null && !live.has(holder)
     }
 
-    if (!this.events.some(orphan)) return
+    // Asked of an agent that has gone, a request nobody else may take ends now, and says so.
+    const unanswerable = (event: BoardEvent) =>
+      event.unpolled === true && event.asked !== undefined && !live.has(event.asked.to.id)
+
+    if (!this.events.some((event) => orphan(event) || unanswerable(event))) return
 
     const next = this.events.map((event): BoardEvent => {
+      if (unanswerable(event)) {
+        const { unpolled: _, ...rest } = event
+        return { ...rest, state: 'failed', message: `${event.asked!.to.label} left the board.` }
+      }
+
       if (!orphan(event)) return event
 
       const { message: _, ...rest } = event
@@ -243,11 +258,15 @@ export class BoardEvents {
     })
     assert(next.every(event_valid), 'revocation retains replayable receipts')
     assert(
-      next.every((e, i) => orphan(this.events[i]!) || e === this.events[i]),
+      next.every((e, i) => {
+        const before = this.events[i]!
+        return orphan(before) || unanswerable(before) || e === before
+      }),
       'revocation cannot change a sibling’s receipt',
     )
     this.commit(next)
     assert(!this.events.some(orphan), 'only current members can have outstanding work')
+    assert(!this.events.some(unanswerable), 'nothing waits on an agent that has gone')
   }
 
   // One picture of a request, for the member it was delivered to, until it is answered.
@@ -310,7 +329,7 @@ export class BoardEvents {
   // that is not there. A poll says nothing of who else is there: a busy one takes its own.
   eligible(member?: string, listening = false): BoardEvent[] {
     if (member === undefined) {
-      return this.outstanding().filter((e) => e.unpolled || lane(e) === 'initial')
+      return this.outstanding().filter((e) => !e.asked && (e.unpolled || lane(e) === 'initial'))
     }
 
     const held = this.outstanding(member)
@@ -327,7 +346,7 @@ export class BoardEvents {
     for (const event of this.events) {
       if (!event.unpolled || terminal(event.state) || !this.open_to(event, member)) continue
 
-      const named = addressed_to(event.text, labels) !== null
+      const named = event.asked !== undefined || addressed_to(event.text, labels) !== null
       const unburdened = held.length + taken.length === 0
 
       if (named || unburdened || (listening && !spare)) taken.push(event)
@@ -595,6 +614,7 @@ export class BoardEvents {
     id: string,
     request: EventRequest = {},
     context: EventContext | null = null,
+    asked?: Asked,
   ) {
     assert(!this.events.some((item) => item.id === id), 'event ids are unique')
     assert(event_request_complete(request), 'words alone were checked at the door')
@@ -618,10 +638,13 @@ export class BoardEvents {
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
     }
 
-    const event = event_create({ kind, hash, now_ms, id, request, context })
+    const event = event_create({ kind, hash, now_ms, id, request, context, asked })
 
     // Shared chat orders every answer globally. Preserve legacy grouping on unmanaged boards.
-    if (context?.shared || this.log.messages.length) event.prior_answers = this.counts.answers_count
+    // What one agent asks another is placed among the answers too.
+    if (asked || context?.shared || this.log.messages.length) {
+      event.prior_answers = this.counts.answers_count
+    }
 
     assert(event_valid(event), 'new events are replayable')
     const images = new Map(this.images)
@@ -649,6 +672,39 @@ export class BoardEvents {
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     assert(lane(event) === null && !event.claim, 'Send persists an unclaimed question')
+    return event
+  }
+
+  // One agent asks another, in words alone. A retry with the same key gets the same receipt.
+  // The request is one more hop than the most any request the asker holds has come: a request
+  // past `asked_hops_max` is refused, so agents cannot keep asking one another round.
+  ask(asked: Omit<Asked, 'hops'>, hash: string, now_ms: number, id: string, request: EventRequest) {
+    assert(asked.by.id !== asked.to.id, 'an agent asks another agent')
+    assert(request.include_sketch === false && !!request.text, 'an agent asks in words alone')
+    const replay = this.replay('sketch_notify', hash, request)
+
+    if (replay !== null) {
+      if (typeof replay === 'string') return replay
+
+      const same = replay.asked?.by.id === asked.by.id && replay.asked.to.id === asked.to.id
+      return same ? replay : 'conflict'
+    }
+
+    const held = this.outstanding(asked.by.id).map((event) => event.asked?.hops ?? 0)
+    const hops = 1 + Math.max(0, ...held)
+
+    if (hops > asked_hops_max) return 'too_deep'
+
+    const event = this.queue('sketch_notify', hash, now_ms, id, request, null, { ...asked, hops })
+    assert(typeof event === 'string' || event.asked?.hops === hops, 'the request keeps its hops')
+    return event
+  }
+
+  // A request an agent asked, as that agent may read it back: its state, and its answer once
+  // it has one. Another agent's request reads as missing.
+  asked_by(id: string, member: string): BoardEvent | null {
+    const event = this.events.find((e) => e.id === id && e.asked?.by.id === member) ?? null
+    assert(event === null || event.asked !== undefined, 'only an asked request is read back')
     return event
   }
 
@@ -789,6 +845,7 @@ export class BoardEvents {
 }
 
 type Creation = {
+  asked?: Asked
   kind: EventKind
   hash: string
   now_ms: number
@@ -798,7 +855,7 @@ type Creation = {
 }
 
 // A new request as it is saved. Words alone record no shape count: no sketch went with them.
-function event_create({ kind, hash, now_ms, id, request, context }: Creation): BoardEvent {
+function event_create({ kind, hash, now_ms, id, request, context, asked }: Creation): BoardEvent {
   const sketch = request.include_sketch !== false
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
@@ -821,6 +878,7 @@ function event_create({ kind, hash, now_ms, id, request, context }: Creation): B
     ...(sketch && context?.shapes_count !== undefined
       ? { shapes_count: context.shapes_count }
       : {}),
+    ...(asked && { asked }),
   }
   assert(event.include_sketch !== false || event.shapes_count === undefined, 'no sketch, no count')
   assert(event.text === request.text, 'the words are kept exactly')
@@ -970,6 +1028,7 @@ function event_valid(value: unknown): value is BoardEvent {
   return (
     !!e &&
     (e.claim === undefined || member_valid(e.claim)) &&
+    (e.asked === undefined || asked_valid(e.asked, e)) &&
     Object.keys(e).every((key) => event_keys.has(key)) &&
     typeof e.id === 'string' &&
     /^[0-9a-f-]{36}$/.test(e.id) &&
@@ -1025,6 +1084,24 @@ function event_valid(value: unknown): value is BoardEvent {
     (e.answer_seq === undefined || terminal(e.state)) &&
     (e.answered_at_ms === undefined || terminal(e.state)) &&
     (e.revision_answered === undefined || terminal(e.state))
+  )
+}
+
+// One agent's request of another: two agents of the board, in words alone, within the hops.
+function asked_valid(asked: Asked, event: BoardEvent): boolean {
+  return (
+    member_valid(asked.by) &&
+    member_valid(asked.to) &&
+    asked.by.id !== asked.to.id &&
+    Object.keys(asked).length === 3 &&
+    Number.isSafeInteger(asked.hops) &&
+    asked.hops >= 1 &&
+    asked.hops <= asked_hops_max &&
+    event.include_sketch === false &&
+    event.text !== undefined &&
+    !event.crop &&
+    !event.voice &&
+    !event.selection
   )
 }
 

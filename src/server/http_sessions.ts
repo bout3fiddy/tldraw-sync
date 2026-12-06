@@ -48,7 +48,8 @@ function boards_news(registry: BoardRegistry): Record<string, BoardNews> {
 
     const { events, messages } = board.events.chat()
     const members = registry.members(id).slice(0, agents_shown_max)
-    const said = board_news(events, messages, members.map((member) => member.label))
+    const persons = events.filter((event) => event.asked === undefined)
+    const said = board_news(persons, messages, members.map((member) => member.label))
     assert(board.session === id, 'news is read from its own board only')
 
     if (said.length > 0) news[id] = said

@@ -1,3 +1,4 @@
+import { member_label_valid } from './board_member'
 import { selection_bytes_max, selection_delivery_valid } from './chat_selection'
 import { assert } from './assert'
 import { document_hash_pattern } from './constants'
@@ -52,6 +53,9 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     voice: event.voice,
     selection: event.selection,
     selected_shapes: event.selected_shapes,
+
+    // Asked by another agent of the board, by its name: the answer goes back to it.
+    asked_by: event.asked?.by.label,
   })
   assert(Buffer.byteLength(frame) <= stream_frame_bytes_max, 'one journal request fits a frame')
   return frame
@@ -73,7 +77,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
   if (!value || typeof value !== 'object') return null
 
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
-  const { include_sketch, sketch_hash, selection, selected_shapes } = value
+  const { include_sketch, sketch_hash, selection, selected_shapes, asked_by } = value
 
   if (!selection_delivery_valid(selection, selected_shapes, include_sketch, binding.session)) {
     return null
@@ -95,7 +99,8 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
     !event_request_complete(value) ||
     (value.crop && value.crop.session !== session) ||
-    (value.voice && value.voice.session !== session)
+    (value.voice && value.voice.session !== session) ||
+    (asked_by !== undefined && !member_label_valid(asked_by))
   )
     return null
 
@@ -106,25 +111,24 @@ export function request_line(frame: unknown, binding: Binding): string | null {
   )
     return null
 
-  return (
-    JSON.stringify({
-      protocol,
-      session,
-      owner,
-      id,
-      kind,
-      created_at_ms,
-      state,
-      request_id,
-      text,
-      include_sketch,
-      sketch_hash,
-      crop: value.crop,
-      crops: value.crops,
-      pictures_count: value.crops ? 1 + value.crops.length : undefined,
-      voice: value.voice,
-      selection,
-      selected_shapes,
-    }) + '\n'
-  )
+  return `${JSON.stringify({
+    protocol,
+    session,
+    owner,
+    id,
+    kind,
+    created_at_ms,
+    state,
+    request_id,
+    text,
+    include_sketch,
+    sketch_hash,
+    crop: value.crop,
+    crops: value.crops,
+    pictures_count: value.crops ? 1 + value.crops.length : undefined,
+    voice: value.voice,
+    selection,
+    selected_shapes,
+    asked_by,
+  })}\n`
 }

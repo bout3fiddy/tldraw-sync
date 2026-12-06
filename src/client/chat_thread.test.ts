@@ -3,9 +3,9 @@
 // the thread from board items and local requests as a page would, at each step.
 
 import { expect, test } from 'bun:test'
-import type { ChatItem } from '../shared/board_chat'
+import type { AskedItem, ChatItem } from '../shared/board_chat'
 import type { Send } from './chat_delivery'
-import { unread_total } from './chat_lanes'
+import { lane_entries, unread_total } from './chat_lanes'
 import { thread_entries, thread_working, type Local } from './chat_thread'
 
 const item = (n: number, change: Partial<ChatItem> = {}): ChatItem => ({
@@ -184,4 +184,35 @@ test('a recording is heard once, and its words stay under it', () => {
   expect((unheard as { hearing?: true }).hearing).toBeUndefined()
   const done = item(1, { ...heard, state: 'updated', reply: 'Moved.', answer_seq: 1 })
   expect(thread_entries([done], [], 0)[0]).toMatchObject({ heard: 'move the door' })
+})
+
+// One agent asking another is shown in the asker's conversation only, after the request it
+// was answering and before its answer to it, and is never news: the asker's answer is.
+test('what one agent asked another sits in the asker’s lane before its answer, never news', () => {
+  const agents = ['Code', 'Builder']
+  const code = { id: 'm-aaaaaaaaaaaaaaaa-1', label: 'Code' }
+  const request = item(1, { claim: code, prior_answers: 0, state: 'updated', reply: 'Set to 48.' })
+  const answered = { ...request, answer_seq: 2, answered_at_ms: 4000 }
+  const asked: AskedItem = {
+    id: '00000009-0000-4000-8000-000000000000',
+    by: 'Code',
+    to: 'Builder',
+    text: 'Is the gap 48 or 64?',
+    state: 'updated',
+    reply: '48 on a phone.',
+    created_at_ms: 2000,
+    answered_at_ms: 3000,
+    prior_answers: 0,
+  }
+  const entries = thread_entries([answered], [], 0, [], agents, [asked])
+  expect(entries.map((entry) => entry.type)).toEqual(['mine', 'asked', 'answer'])
+  expect(entries[1]).toMatchObject({ lane: 'Code', by: 'Code', to: 'Builder', answered_ms: 3000 })
+  const reads = { all: 0, lanes: {} }
+  expect(lane_entries(entries, 'Builder', reads).some((e) => e.type === 'asked')).toBe(false)
+  expect(unread_total(entries, reads)).toBe(1)
+
+  // Still waiting: no answer and no time for one.
+  const waiting = { ...asked, state: 'received' as const, reply: null, answered_at_ms: null }
+  const open = thread_entries([answered], [], 0, [], agents, [waiting])
+  expect(open[1]).toMatchObject({ type: 'asked', reply: null, answered_ms: null })
 })

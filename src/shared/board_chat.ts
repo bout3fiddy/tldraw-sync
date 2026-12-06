@@ -4,7 +4,7 @@
 
 import { voice_peaks_valid } from './chat_voice'
 import { pictures_count_max } from './chat_crop'
-import { member_valid, type BoardMember } from './board_member'
+import { member_label_valid, member_valid, type BoardMember } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
 import { document_hash_pattern } from './constants'
@@ -88,12 +88,29 @@ export type ChatItem = {
   readonly canvas_revision: number | null
 }
 
+// A request one agent asked another, as the asker's conversation shows it: who asked whom,
+// the words asked, and the answer once it came. It is never the person's: no receipt, no news.
+export type AskedItem = {
+  readonly id: string
+  readonly by: string
+  readonly to: string
+  readonly text: string
+  readonly state: EventState
+  readonly reply: string | null
+  readonly created_at_ms: number
+  readonly answered_at_ms: number | null
+  readonly prior_answers: number
+}
+
 export type ChatResponse = {
   readonly session: string
   readonly changes_count: number
   readonly answers_count: number
   readonly messages?: readonly AgentMessage[]
   readonly items: readonly ChatItem[] | null
+
+  // What the agents asked one another, beside the person's requests, never among them.
+  readonly asked?: readonly AskedItem[]
 
   // The agents' names, when a board has more than one to choose between.
   readonly agents?: readonly string[]
@@ -165,6 +182,51 @@ export function chat_item(event: BoardEvent): ChatItem {
   assert(item.include_sketch || item.sketch_hash === null, 'words alone name no sketch')
   assert(chat_item_valid(item), 'the board serves only what a reader accepts')
   return item
+}
+
+export function asked_item(event: BoardEvent): AskedItem {
+  assert(event.asked !== undefined && event.text !== undefined, 'only an agent asks in words')
+  const terminal = event_state_terminal(event.state)
+  const item: AskedItem = {
+    id: event.id,
+    by: event.asked.by.label,
+    to: event.asked.to.label,
+    text: event.text,
+    state: event.state,
+    reply: terminal ? (event.message ?? null) : null,
+    created_at_ms: event.created_at_ms,
+    answered_at_ms: event.answered_at_ms ?? null,
+    prior_answers: event.prior_answers ?? 0,
+  }
+  assert(asked_item_valid(item), 'the board serves only what a reader accepts')
+  assert(item.reply === null || terminal, 'an answer is shown only once it is given')
+  return item
+}
+
+// Read by the page from the network: every field is checked before it is shown.
+export function asked_item_valid(value: unknown): value is AskedItem {
+  const item = value as Record<string, unknown> | null
+
+  if (!item || typeof item !== 'object') return false
+
+  const reply = item.reply
+  return (
+    typeof item.id === 'string' &&
+    /^[0-9a-f-]{36}$/.test(item.id) &&
+    member_label_valid(item.by) &&
+    member_label_valid(item.to) &&
+    item.by !== item.to &&
+    request_text_valid(item.text) &&
+    item.text !== '' &&
+    event_states.includes(item.state as EventState) &&
+    (reply === null ||
+      (event_state_terminal(item.state as EventState) &&
+        typeof reply === 'string' &&
+        (reply.length <= message_length_max || reply_text_valid(reply)))) &&
+    count_valid(0)(item.created_at_ms) &&
+    nullable(item.answered_at_ms, count_valid(0)) &&
+    count_valid(0)(item.prior_answers)
+  )
 }
 
 const nullable = <T>(value: unknown, check: (value: unknown) => value is T): value is T | null =>

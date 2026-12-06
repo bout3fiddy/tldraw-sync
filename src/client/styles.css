@@ -1753,6 +1753,128 @@ button {
   color: var(--ink);
 }
 
+/* One agent asking another: a block of moss in the asker's conversation, headed by both discs
+   and who asked whom. Waiting, it holds the question; answered, it folds to a pill that opens
+   into the question and the answer, each with its time. */
+.chat__asked {
+  display: grid;
+  gap: 2px;
+  padding: 7px 14px 7px 7px;
+  border-radius: 20px;
+  background: var(--moss);
+}
+
+.chat__asked[data-state='answered'],
+.chat__asked[data-state='failed'] {
+  border-radius: var(--round);
+}
+
+.chat__asked[data-open='true'] {
+  padding-bottom: 12px;
+  border-radius: 20px;
+}
+
+.chat__asked-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 600 15px / 20px var(--type);
+  text-align: left;
+}
+
+button.chat__asked-head {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__asked-pair {
+  display: inline-flex;
+  flex: none;
+}
+
+.chat__asked-pair > span + span {
+  margin-left: -8px;
+}
+
+.chat__asked-pair > span + span .chat__disc {
+  box-shadow: 0 0 0 2px var(--moss);
+}
+
+.chat__asked-who {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat__asked-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--lead);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.chat__asked-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--agent);
+}
+
+.chat__asked-caret {
+  display: inline-grid;
+  place-items: center;
+}
+
+.chat__asked-head[aria-expanded='true'] .chat__asked-caret {
+  transform: rotate(180deg);
+}
+
+.chat__asked-text {
+  margin: 0 0 2px 54px;
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.chat__asked-said {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0 7px;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__asked-said li {
+  display: flex;
+  gap: 12px;
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.chat__asked-said time {
+  flex: none;
+  width: 44px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__asked-said b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* What was heard is set aslant under its recording; typed words follow below. */
 .chat__heard {
   min-height: 22px;

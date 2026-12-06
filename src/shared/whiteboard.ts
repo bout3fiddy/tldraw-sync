@@ -73,7 +73,17 @@ export type BoardEvent = {
   prior_answers?: number
   answer_seq?: number
   answered_at_ms?: number
+
+  // A request one agent asked another: only `to` takes it, and its answer goes back to `by`.
+  // It stays out of the person's chat. `hops` counts the agents' requests that led to it.
+  asked?: Asked
 }
+
+export type Asked = { readonly by: BoardMember; readonly to: BoardMember; readonly hops: number }
+
+// How long a chain of agents asking agents may grow: a fourth request in a row is refused, so
+// two agents can never ask each other round for ever.
+export const asked_hops_max = 3
 
 export const request_size_bytes_max = 16 * 1024
 export const request_id_pattern = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/

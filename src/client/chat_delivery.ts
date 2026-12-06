@@ -30,6 +30,7 @@ import { assert } from '../shared/assert'
 import {
   agent_message_valid,
   agent_messages_max,
+  asked_item_valid,
   chat_item_valid,
   type ChatResponse,
 } from '../shared/board_chat'
@@ -579,6 +580,17 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
   if (messages && new Set(messages.map((message) => message.answer_seq)).size !== messages.length) {
     return null
   }
+
+  const asked = chat.asked
+
+  if (
+    asked !== undefined &&
+    (items === null ||
+      !Array.isArray(asked) ||
+      asked.length > events_count_max ||
+      !asked.every(asked_item_valid))
+  )
+    return null
 
   const names = (list: unknown): list is readonly string[] =>
     Array.isArray(list) && list.length <= agents_shown_max && list.every(member_label_valid)

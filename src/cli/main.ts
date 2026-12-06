@@ -61,6 +61,15 @@ const options_by_command = {
     'message-file': string_option,
     'idempotency-key': string_option,
   },
+  'whiteboard-ask': {
+    ...bound,
+    to: string_option,
+    message: string_option,
+    'message-file': string_option,
+    'idempotency-key': string_option,
+    event: string_option,
+    wait: string_option,
+  },
   'whiteboard-crop': {
     ...bound,
     out: string_option,

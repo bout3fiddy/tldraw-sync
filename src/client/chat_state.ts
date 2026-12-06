@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
 import { listening_key } from '../shared/board_chat'
-import type { AgentMessage, ChatItem, ChatResponse } from '../shared/board_chat'
+import type { AgentMessage, AskedItem, ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_poll_interval_ms } from '../shared/constants'
 import {
   chat_fetch,
@@ -43,6 +43,9 @@ import { on_return } from './reconnect_watch'
 export type Chat = {
   readonly items: readonly ChatItem[] | null
   readonly messages: readonly AgentMessage[]
+
+  // What the agents asked one another, shown in the asker's conversation.
+  readonly asked?: readonly AskedItem[]
   readonly agents: readonly string[]
 
   // The agents connected now. Read alongside the conversation, and told at once when one comes
@@ -174,7 +177,8 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
 
   if (items !== null) {
     const messages = chat.messages ?? []
-    return { items, messages, agents, listening, answers_count, denied: false }
+    const asked = chat.asked ?? []
+    return { items, messages, asked, agents, listening, answers_count, denied: false }
   }
 
   if (shown === null) return null

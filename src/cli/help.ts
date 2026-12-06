@@ -58,6 +58,7 @@ export const commands = [
   'whiteboard-listen',
   'whiteboard-next',
   'whiteboard-say',
+  'whiteboard-ask',
   'whiteboard-ack',
   'whiteboard-scene',
   'whiteboard-edit',
@@ -214,6 +215,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-listen Stay attached to a board and read requests as JSON Lines
   whiteboard-next   Print one request from a listener's --spool, then exit
   whiteboard-say    Send standalone text to this board's chat, without a user request
+  whiteboard-ask    Ask another agent of this board, and read back its answer
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
@@ -521,6 +523,19 @@ Generate a key once with bun -e 'console.log(Bun.randomUUIDv7())' and save it be
 If confirmation is lost, retry with the same binding, key and exact text. Never generate a new key
 for a retry. An expired or conflicting key is not a confirmation; check the chat before acting.
 Use whiteboard-ack, not say, to answer a particular request.`,
+  'whiteboard-ask': `Usage: tldraw-sync whiteboard-ask --binding <file> --to <agent>
+    --message <text> --idempotency-key <uuidv7> [--wait <seconds>] --json
+       tldraw-sync whiteboard-ask --binding <file> --event <id> [--wait <seconds>] --json
+Ask another agent of this board, named as the board names it. The request waits for that agent
+alone, as the person's requests do: poll and listen hand it over with asked_by, the asker's name,
+and it is answered with whiteboard-ack. The person sees it in the asker's conversation, folded to
+who asked whom. Instead of --message, --message-file <path> gives the words in a UTF-8 file.
+JSON reports the request's event id. With --wait the command returns once the answer has come,
+or after that many seconds (at most 600): asked_answered carries the answer, asked_waiting says
+it has not come yet. Read it back later with --event and the id.
+A request asked while answering another agent's is one more in a row; after 3 in a row the board
+refuses with too_deep, so answer from what you have. An agent can't ask itself.
+Generate the key once and keep it: a retry with the same key and words gets the same request.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text> | --message-file <path>]
     [--at <shape ids>] --json

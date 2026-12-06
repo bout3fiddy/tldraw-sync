@@ -150,10 +150,18 @@ const show_argv = (binding: string[]) => {
   return argv('whiteboard-show', ...binding, ...range, '--json')
 }
 
+// Ask another agent of the board, and wait a while for its answer.
+const ask_argv = (binding: string[]) => {
+  const words = ['--to', '<agent>', '--message', '<question>']
+  const once = ['--idempotency-key', '<saved-uuidv7>', '--wait', '<seconds>']
+  return argv('whiteboard-ask', ...binding, ...words, ...once, '--json')
+}
+
 // Substitute whole arguments. Board content is never executable.
 export function directives(file = '<private-file>') {
   const binding = ['--binding', file]
   const ack = ['--event', '<event-id>', ...binding, '--state']
+  const reply = ['--message', '<reply>', '--json']
   const workflow = {
     version: 2,
     default_listener: 'stream',
@@ -194,14 +202,7 @@ export function directives(file = '<private-file>') {
       received: argv('whiteboard-ack', ...ack, 'received', '--json'),
       working: argv('whiteboard-ack', ...ack, 'working', '--json'),
       working_at: working_at(ack),
-      answer: argv(
-        'whiteboard-ack',
-        ...ack,
-        '<updated-or-failed>',
-        '--message',
-        '<reply>',
-        '--json',
-      ),
+      answer: argv('whiteboard-ack', ...ack, '<updated-or-failed>', ...reply),
       say: argv(
         'whiteboard-say',
         ...binding,
@@ -211,6 +212,7 @@ export function directives(file = '<private-file>') {
         '<saved-uuidv7>',
         '--json',
       ),
+      ask: ask_argv(binding),
       crop: crop_argv(binding),
       voice: argv('whiteboard-voice', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       scene: argv('whiteboard-scene', ...binding, '--json'),

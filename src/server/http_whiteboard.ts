@@ -18,6 +18,7 @@ import type { VoiceRef } from '../shared/chat_voice'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import {
+  asked_item,
   chat_item,
   listening_key,
   listening_key_pattern,
@@ -82,6 +83,7 @@ export function event_public(event: BoardEvent) {
     ...(event.crops && { crops: event.crops }),
     ...(event.voice && { voice: event.voice }),
     ...(event.selection && { selection: event.selection }),
+    ...(event.asked && { asked_by: event.asked.by.label }),
   }
   assert(!('message' in shown) && !('answer_seq' in shown), 'a host sees only the request')
   assert(shown.text === text, 'the words reach the host exactly')
@@ -258,6 +260,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     const author = registry.managed(session) ? member : undefined
     return say_route(request, registry, session, current, author)
   }
+
+  if (action === 'ask') return ask_hosted(scoped, current, member)
 
   if (action === 'wake' && wake && request.method === 'POST') {
     if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
@@ -779,7 +783,11 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     .slice(0, agents_shown_max)
     .map((member) => member.label)
   const listening = listening_names(registry, session)
-  const items = unchanged ? null : events.map(chat_item)
+  // What agents asked one another is kept apart: it is shown in the asker's conversation, and
+  // is never one of the person's requests.
+  const shown = events.filter((event) => event.asked === undefined)
+  const asked = unchanged ? [] : events.filter((event) => event.asked !== undefined)
+  const items = unchanged ? null : shown.map(chat_item)
   assert(listening.length <= agents.length, 'only the board’s own agents listen to it')
   const chat: ChatResponse = {
     session,
@@ -788,6 +796,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     items,
     listening,
     ...(agents.length > 1 && { agents }),
+    ...(asked.length > 0 && { asked: asked.map(asked_item) }),
     ...(!unchanged &&
       messages.length > 0 && {
         messages: messages.map(({ text, created_at_ms, answer_seq, author }) => ({
@@ -799,7 +808,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
       }),
   }
   assert(lookup.board.session === session, 'a chat is read from its own board only')
-  assert(items === null || items.length === events.length, 'every request is shown once')
+  assert(items === null || items.length === shown.length, 'every request is shown once')
   return json_no_store({ protocol: whiteboard_protocol, ...chat })
 }
 
@@ -850,6 +859,104 @@ async function say_route(
 
   assert(sent.key === value.key && sent.text === value.message, 'receipt matches durable words')
   return json_no_store({ session, key: sent.key, answer_seq: sent.answer_seq })
+}
+
+// POST asks another agent; GET with `event` reads back what this agent asked.
+function ask_hosted(scoped: ScopedRequest, current: () => boolean, member: BoardMember) {
+  const { request, registry, session, url } = scoped
+
+  if (request.method === 'GET') return asked_route(scoped, member.id)
+
+  if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
+
+  assert(scoped.action === 'ask', 'only an ask reaches here')
+  return ask_route(request, registry, session, current, member)
+}
+
+// One agent asks another agent of the same board, named by its label. The request waits for
+// that agent alone, as the person's requests do, and stays out of the person's chat.
+async function ask_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+  member: BoardMember,
+) {
+  const body = await body_read(request, request_size_bytes_max)
+
+  if (!body.ok) return body.response
+
+  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
+
+  const value = body.value as { key?: unknown; to?: unknown; message?: unknown } | null
+
+  if (
+    !value ||
+    typeof value.key !== 'string' ||
+    !request_id_pattern.test(value.key) ||
+    typeof value.to !== 'string' ||
+    !reply_text_valid(value.message) ||
+    Object.keys(value).length !== 3
+  )
+    return invalid()
+
+  const to = registry.members(session).find((m) => m.label === value.to)
+
+  if (!to || to.id === member.id) {
+    return json_error(404, 'unknown_agent', 'Name another agent of this board.')
+  }
+
+  assert(to.label === value.to && to.id !== member.id, 'the agent named is another of the board')
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  assert(lookup.board.session === session, 'an agent asks on its own board')
+  const asked = lookup.board.ask(member, to, value.key, value.message)
+
+  if (asked === 'too_deep') {
+    return json_error(409, asked, 'Too many agents asked in a row. Answer from what you have.')
+  }
+
+  if (asked === 'clock') return json_error(400, 'check_clock', 'Check the date on the Mac.')
+
+  if (asked === 'expired') return json_error(409, asked, 'Expired key. Ask again with a new key.')
+
+  if (asked === 'conflict') return json_error(409, asked, 'Key already used for another request.')
+
+  if (asked === 'full') return json_error(409, 'events_full', 'The agent queue is full.')
+
+  assert(typeof asked !== 'string', `an agent's request is refused only as above: ${asked}`)
+
+  if (asked.unpolled) registry.requests_ready(session)
+
+  assert(asked.asked?.by.id === member.id, 'the receipt names its asker')
+  return json_no_store({ session, event: asked.id, to: to.label, state: asked.state })
+}
+
+// A request this agent asked, read back: its state, and its answer once it has one.
+function asked_route({ registry, session, url }: ScopedRequest, member: string) {
+  if (url.searchParams.get('session') !== session) return invalid()
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const event = lookup.board.events.asked_by(url.searchParams.get('event') ?? '', member)
+
+  if (event === null) return json_error(404, 'unknown_event', 'No such request asked by you.')
+
+  const ended = event_state_terminal(event.state)
+  assert(event.asked?.by.id === member, 'an agent reads back only what it asked')
+  assert(!ended || event.unpolled === undefined, 'an ended request was taken or closed')
+  return json_no_store({
+    session,
+    event: event.id,
+    to: event.asked.to.label,
+    state: event.state,
+    ...(event.message !== undefined && { [ended ? 'answer' : 'status']: event.message }),
+  })
 }
 
 async function ack_route(
