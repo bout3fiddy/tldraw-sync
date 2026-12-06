@@ -6,12 +6,20 @@
 // No clock is shown, recording or after: the wave is the recording.
 // The microphone is shown where this page can record, and where it could over a secure
 // link, to say so; elsewhere Send stays alone.
+// On a page that sketches the microphone is the pen's (`talk_take.ts`): it starts the page's
+// take, pauses it and goes on with it, and the row moves with the take's sound, whichever of
+// the two began it. What is said here is tied to what is drawn meanwhile, and the chat writes
+// it along (`talk_card.tsx`). Send ends the take and sends it with all else held. A page with
+// no take, the Mac's, records a voice message of its own.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useValue } from 'tldraw'
 import { AssertionError } from '../shared/assert'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
 import { icon_close_small, icon_microphone, icon_pause } from './icons'
+import { TalkBoard, type TalkBoardValue } from './talk_board'
+import { talk_start } from './tool_strip'
 import {
   dead_text,
   levels_per_second,
@@ -90,7 +98,85 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   return { ...state, start, discard, finish: (then: () => void) => finish.current(then) }
 }
 
+const voice_names = {
+  idle: 'Record a voice message',
+  starting: 'Record a voice message',
+  recording: 'Pause recording',
+  paused: 'Continue recording',
+} as const
+
+const live_names = {
+  idle: 'Recording',
+  starting: 'Starting to record',
+  recording: 'Recording',
+  paused: 'Recording paused',
+} as const
+
+type Names = { readonly button: Record<Phase, string>; readonly row: Record<Phase, string> }
+
+// The pen's microphone is named for talking while sketching, as the rail's cell is.
+const pen_names: Names = {
+  button: {
+    idle: 'Talk while sketching',
+    starting: 'Talk while sketching',
+    recording: 'Pause talking',
+    paused: 'Carry on talking',
+  },
+  row: { idle: 'Talking', starting: 'Starting to talk', recording: 'Talking', paused: 'Paused' },
+}
+
+const pen_phases = {
+  idle: 'idle',
+  starting: 'starting',
+  running: 'recording',
+  paused: 'paused',
+} as const
+
+// The microphone of a page that sketches: the take's controls, as the row and the button read
+// them, and the pen taken up as its hold would. Null on a page with no take.
+function use_pen(board: TalkBoardValue | null) {
+  const take = board?.take ?? null
+  const editor = board?.editor ?? null
+  const talk = useValue('talk phase', () => take?.phase.get() ?? 'idle', [take])
+
+  if (take === null || editor === null) return null
+
+  const press = () => {
+    if (talk === 'idle') talk_start(editor, take)
+    else if (talk === 'running') take.pause()
+    else if (talk === 'paused') take.resume()
+  }
+  return {
+    phase: pen_phases[talk],
+    names: pen_names,
+    open: talk !== 'idle',
+    press,
+    discard: null,
+    send: take.stop,
+    // Ends the take, which then waits with the others, and sends them as `send` would.
+    kept_then: (send: () => void) => {
+      take.stop()
+      send()
+    },
+    primes: { ...prime_events, onPointerDown: take.prime },
+    levels: take.levels,
+    pauses: take.pauses,
+  }
+}
+
 export function use_voice(props: ChatProps) {
+  const pen = use_pen(useContext(TalkBoard))
+  const voice = use_recording(props)
+
+  if (pen === null) return voice
+
+  const { primes, ...controls } = pen
+  const press = voice.ability === 'insecure' ? voice.press : pen.press
+  const primed = voice.ability === 'ready' && !pen.open && !voice.blocked ? primes : {}
+  return { ...voice, ...controls, press, primed }
+}
+
+function use_recording(props: ChatProps) {
   const { composer, composer_props } = props
   const ability = useMemo(voice_ability, [])
   useEffect(() => void microphone_permission_read(), [])
@@ -113,7 +199,9 @@ export function use_voice(props: ChatProps) {
 
   // The microphone is asked for as a press that will start a recording comes down.
   const primes = ability === 'ready' && phase === 'idle' && !attached && !blocked
-  const controls = { ability, phase, open: phase !== 'idle', press, discard: recorder.discard }
+  const names: Names = { button: voice_names, row: live_names }
+  const open = phase !== 'idle'
+  const controls = { ability, phase, names, open, press, discard: recorder.discard }
   return {
     ...controls,
     send: () => recorder.finish(composer.send),
@@ -164,12 +252,7 @@ function use_watched(running: boolean, read: () => void) {
   }, [running])
 }
 
-const voice_names = {
-  idle: 'Record a voice message',
-  starting: 'Record a voice message',
-  recording: 'Pause recording',
-  paused: 'Continue recording',
-} as const
+
 
 // One button: it starts a recording, pauses it, and goes on with it.
 export function VoiceButton({ voice }: { voice: Voice }) {
@@ -177,7 +260,7 @@ export function VoiceButton({ voice }: { voice: Voice }) {
     <button
       type="button"
       className="chat__voice"
-      aria-label={voice_names[voice.phase]}
+      aria-label={voice.names.button[voice.phase]}
       data-open={voice.open}
       disabled={voice.blocked || voice.phase === 'starting'}
       onClick={voice.press}
@@ -267,12 +350,7 @@ export function VoiceTake({ voice }: { voice: Voice }) {
   )
 }
 
-const live_names = {
-  idle: 'Recording',
-  starting: 'Starting to record',
-  recording: 'Recording',
-  paused: 'Recording paused',
-} as const
+
 
 function VoiceLive({ voice }: { voice: Voice }) {
   const paused = voice.phase === 'paused'
@@ -280,18 +358,20 @@ function VoiceLive({ voice }: { voice: Voice }) {
     <div
       className="chat__take"
       role="group"
-      aria-label={live_names[voice.phase]}
+      aria-label={voice.names.row[voice.phase]}
       data-paused={paused}
     >
       <LiveWave voice={voice} />
-      <button
-        type="button"
-        className="chat__voice chat__voice--quiet"
-        aria-label="Discard recording"
-        onClick={voice.discard}
-      >
-        {icon_close_small}
-      </button>
+      {voice.discard !== null && (
+        <button
+          type="button"
+          className="chat__voice chat__voice--quiet"
+          aria-label="Discard recording"
+          onClick={voice.discard}
+        >
+          {icon_close_small}
+        </button>
+      )}
     </div>
   )
 }

@@ -33,7 +33,7 @@ import { view_render_expect, view_render_install } from './view_render_batches'
 import { camera_fit } from './surface_fit'
 import { view_keep_install } from './view_keep'
 import { pen_ink_set, talk_start, ToolStrip } from './tool_strip'
-import { TalkBoard, TalkMarks, TalkStrip } from './talk_board'
+import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
 import { UndoLog } from './undo_log'
@@ -57,7 +57,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
   const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
   const mount = use_draw_mount(session, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
-  const talk_board = useMemo(() => ({ session, editor, take }), [session, editor, take])
+  const talk_board = use_talk_board(session, editor, take, chat_open)
   const fit_pending_set = use_fit_pending(chat_open, editor)
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
@@ -107,6 +107,12 @@ export function DrawPage({ session, title }: { session: string; title: string })
     </main>
   )
   return <TalkBoard.Provider value={talk_board}>{page}</TalkBoard.Provider>
+}
+
+// What the chat and the canvas are told of this board, the same until one of these changes.
+function use_talk_board(...board: [string, Editor | null, TalkTake, boolean]): TalkBoardValue {
+  const [session, editor, take, chat_open] = board
+  return useMemo(() => ({ session, editor, take, chat_open }), board)
 }
 
 // The drawing is fitted once the chat has closed over it, not while it still covers the page.

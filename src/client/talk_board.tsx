@@ -3,9 +3,11 @@
 // no clock: only speech is kept, a phrase at a time, so time spent quiet or only drawing is no
 // recording's.
 // Words said with something drawn go on a thread from its ink (`talk_threads.tsx`); words said
-// with nothing drawn rest along the foot of the canvas as they are heard. The Pencil writes
-// straight through both: nothing here but the rail's own buttons ever takes a press. While a
-// phrase is being said its words and the strokes drawn for it are evergreen together.
+// with nothing drawn hang from the Chat button as they are heard, for they go with the chat's
+// message. With the chat open they are written there instead, with the rest of the take
+// (`talk_card.tsx`). The Pencil writes straight through both: nothing here but the rail's own
+// buttons ever takes a press. While a phrase is being said its words and the strokes drawn for
+// it are evergreen together.
 
 import './talk.css'
 import { createContext, useContext, useLayoutEffect, useRef } from 'react'
@@ -20,6 +22,7 @@ export type TalkBoardValue = {
   readonly session: string
   readonly editor: Editor | null
   readonly take: TalkTake | null
+  readonly chat_open: boolean
 }
 export const TalkBoard = createContext<TalkBoardValue | null>(null)
 
@@ -149,7 +152,7 @@ export function now_row(take: TalkTake): Row | null {
 }
 
 // Only what was said with nothing drawn that this screen shows: the rest is on its thread.
-function strip_rows(take: TalkTake, editor: Editor | null): Row[] {
+export function strip_rows(take: TalkTake, editor: Editor | null): Row[] {
   const drawn = (ids: readonly string[]) => editor !== null && on_canvas(editor, ids)
   const said = take.said.get()
   const phrases = talk_phrases(said, take.view_now())
@@ -195,12 +198,13 @@ function use_room_kept(n: number) {
 }
 
 export function TalkStrip({ take }: { take: TalkTake }) {
-  const editor = useContext(TalkBoard)?.editor ?? null
+  const board = useContext(TalkBoard)
+  const editor = board?.editor ?? null
   const open = useValue('talk open', () => take.phase.get() !== 'idle', [take])
   const rows = useValue('talk rows', () => strip_rows(take, editor), [take, editor])
   const card = use_room_kept(rows.at(-1)?.n ?? 0)
 
-  if (!open || rows.length === 0) return null
+  if (!open || rows.length === 0 || board?.chat_open) return null
 
   return (
     <div

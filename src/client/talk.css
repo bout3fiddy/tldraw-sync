@@ -141,16 +141,16 @@
   }
 }
 
-/* The words, along the foot of the canvas: only the room they need, as far from the canvas's
-   left and bottom edges as the rail and the title are from theirs. The whole card lets every
-   press through: the Pencil writes on the paper under it. At most three lines: one of the
-   phrase before, two of the phrase being said, newest words kept in sight. */
+/* The words said with nothing drawn, hung from the Chat button by a thread, for they go with
+   the chat's message: only the room they need, as far from the canvas's right edge as the
+   button is. The whole card lets every press through: the Pencil writes on the paper under
+   it. At most three lines: one of the phrase before, two of the phrase being said, newest
+   words kept in sight. */
 .talk-strip {
-  /* The canvas maker's mark stands at the foot on the right, and stays in sight. */
-  --words: min(760px, 100% - 2 * var(--edge) - 96px);
+  --words: min(360px, 100% - 2 * var(--edge));
   position: absolute;
-  bottom: calc(env(safe-area-inset-bottom) + var(--edge));
-  left: calc(env(safe-area-inset-left) + var(--edge));
+  top: calc(env(safe-area-inset-top) + var(--edge) + var(--control) + 2 * var(--frame) + 28px);
+  right: calc(env(safe-area-inset-right) + var(--edge));
   z-index: 390;
   display: grid;
   box-sizing: border-box;
@@ -169,12 +169,15 @@
   line-height: 1.625rem;
 }
 
-/* On a low canvas the grown rail reaches this far down, and the words stand beside it. */
-@media (max-height: 740px) {
-  .talk-strip {
-    --words: min(760px, 100% - 2 * var(--edge) - 164px);
-    left: calc(env(safe-area-inset-left) + var(--edge) + 68px);
-  }
+/* The thread, from the middle of the Chat button down to the words. */
+.talk-strip::before {
+  position: absolute;
+  right: 52px;
+  bottom: 100%;
+  width: 1.5px;
+  height: 28px;
+  background: var(--green);
+  content: '';
 }
 
 .talk-strip__row {
@@ -506,4 +509,9 @@
 
 .chat__slip .talk-card + .chat__words {
   padding-top: 0;
+}
+
+/* The phrase being said, in the card of the take being recorded: evergreen, as on the canvas. */
+.talk-card__phrases li[data-now='true'] .talk-card__words {
+  color: var(--green);
 }

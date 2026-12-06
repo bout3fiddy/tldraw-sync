@@ -64,7 +64,8 @@ export function ChatComposer(props: ChatProps) {
     event.preventDefault()
     enter_send(talk, voice, ready ? composer.send : null)
   }
-  const field = { captioned: !!caption, taken: talk.held !== null, onKeyDown: send_key }
+  const taken = talk.held !== null || talk.live
+  const field = { captioned: !!caption, taken, onKeyDown: send_key }
 
   return (
     <div className="chat__foot">
@@ -103,9 +104,10 @@ export function ChatComposer(props: ChatProps) {
 }
 
 // Enter sends all that is held as one message: the takes from the canvas lead it, a recording
-// still open is ended and goes with it, and the words go under them.
+// still open, or the take being recorded, is ended and goes with it, and the words go under
+// them.
 function enter_send(talk: TalkDrafted, voice: Voice, words_send: (() => void) | null): void {
-  if (talk.held !== null) return talk_send(talk, voice)
+  if (talk.held !== null || talk.live) return talk_send(talk, voice)
 
   if (voice.open && !voice.blocked) return voice.send()
 
@@ -146,7 +148,7 @@ type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean }
 
 function Last({ composer, voice, talk, ready }: LastProps) {
   const words = composer.text.trim() !== ''
-  const taken = talk.held !== null
+  const taken = talk.held !== null || talk.live
   const going = !!voice.held || !!composer.pending || composer.busy
   // The microphone stays beside words already typed: a message to one agent begins with its
   // name, and is spoken like any other.

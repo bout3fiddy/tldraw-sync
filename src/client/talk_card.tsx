@@ -1,13 +1,15 @@
-// A take in the chat. Stopped, it waits above the field as a draft: each
-// phrase beside a small picture of exactly the strokes drawn with it. A few takes wait there
-// together, in the order they were made, each with a cross that throws that one away. One is
-// open, the newest unless another is pressed, and the rest are a row each. Send takes them all
-// with any line typed under them, as one message. Sent, they read the same in the thread, on
-// every screen of the board: the message names its takes (`shared/take.ts`) and each card is
-// read from the board.
+// A take in the chat. While it is being recorded with the chat open, the chat writes along: a
+// card above the field gains a row for each phrase as it is said, with the strokes drawn for
+// it, or a voice where nothing was, and the phrase being said in green. Stopped, it waits there
+// as a draft: each phrase beside a small picture of exactly the strokes drawn with it. A few
+// takes wait there together, in the order they were made, each with a cross that throws that
+// one away. One is open, the newest unless another is pressed, and the rest are a row each.
+// Send takes them all with any line typed under them, as one message. Sent, they read the same
+// in the thread, on every screen of the board: the message names its takes (`shared/take.ts`)
+// and each card is read from the board.
 
 import './talk.css'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -94,6 +96,9 @@ type CardProps = {
   onDiscard?: () => void
   note?: string
 
+  // Given for the take being recorded: the number of the phrase being said.
+  now?: number
+
   // Given for a folded take: opens it.
   unfold?: () => void
 }
@@ -128,9 +133,11 @@ function TalkFold({ phrases, editor, name, unfold, place }: FoldProps) {
 
 type FoldProps = Pick<CardProps, 'phrases' | 'editor' | 'unfold' | 'place'> & { name: ReactNode }
 
-function TalkPhrases({ phrases, editor }: Pick<CardProps, 'phrases' | 'editor'>) {
+function TalkPhrases({ phrases, editor, now }: Pick<CardProps, 'phrases' | 'editor' | 'now'>) {
   const [all, all_set] = useState(false)
-  const shown = all ? phrases : phrases.slice(0, shown_first)
+
+  // The take being recorded shows every phrase: the draft scrolls to the newest.
+  const shown = all || now !== undefined ? phrases : phrases.slice(0, shown_first)
 
   if (shown.length === 0) return null
 
@@ -140,7 +147,7 @@ function TalkPhrases({ phrases, editor }: Pick<CardProps, 'phrases' | 'editor'>)
         {shown.map((phrase) => {
           const said = phrase_said(phrase)
           return (
-            <li key={phrase.n}>
+            <li key={phrase.n} data-now={phrase.n === now}>
               <TalkThumb phrase={phrase} editor={editor} />
               <span className="talk-card__words" data-quiet={said.quiet}>
                 {said.words}
@@ -149,7 +156,7 @@ function TalkPhrases({ phrases, editor }: Pick<CardProps, 'phrases' | 'editor'>)
           )
         })}
       </ol>
-      {!all && phrases.length > shown_first && (
+      {shown.length < phrases.length && (
         <button type="button" className="talk-card__all" onClick={() => all_set(true)}>
           Show all {phrases.length}
         </button>
@@ -159,11 +166,12 @@ function TalkPhrases({ phrases, editor }: Pick<CardProps, 'phrases' | 'editor'>)
 }
 
 function TalkCard(props: CardProps) {
-  const { phrases, editor, onDiscard, note, place, unfold } = props
+  const { phrases, editor, onDiscard, note, place, unfold, now } = props
   const folded = unfold !== undefined
+  const talked = now === undefined ? 'Talked while sketching' : 'Talking while sketching'
   const name = (
     <span className="talk-card__name">
-      <b>{place.count === 1 ? 'Talked while sketching' : `Take ${place.index + 1}`}</b>
+      <b>{place.count === 1 ? talked : `Take ${place.index + 1}`}</b>
       {note}
     </span>
   )
@@ -171,7 +179,7 @@ function TalkCard(props: CardProps) {
     <div
       className="talk-card"
       role="group"
-      aria-label={`Talked while sketching${place_words(place)}`}
+      aria-label={`${talked}${place_words(place)}`}
       data-folded={folded}
     >
       <div className={folded ? 'talk-card__row' : 'talk-card__head'}>
@@ -187,7 +195,7 @@ function TalkCard(props: CardProps) {
           </button>
         )}
       </div>
-      {!folded && <TalkPhrases phrases={phrases} editor={editor} />}
+      {!folded && <TalkPhrases phrases={phrases} editor={editor} now={now} />}
     </div>
   )
 }
@@ -207,6 +215,7 @@ async function takes_lost(session: string, held: readonly TalkHeld[]): Promise<n
 export function use_talk_draft({ composer, composer_props, chat, lane }: ChatProps) {
   const take = useContext(TalkBoard)?.take ?? null
   const takes = useValue('talk held', () => take?.held.get() ?? [], [take])
+  const live = useValue('talk live', () => (take?.phase.get() ?? 'idle') !== 'idle', [take])
   const [refusal, refusal_set] = useState('')
   const [sending, sending_set] = useState(false)
   const blocked =
@@ -215,7 +224,10 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
     composer.busy ||
     !!composer.pending ||
     sending
+  // Read as it is sent: a take stopped by the same press is among them.
   const send = async () => {
+    const takes = take?.held.get() ?? []
+
     if (take === null || takes.length === 0 || blocked) return
 
     const ids = takes.map((held) => held.id)
@@ -233,7 +245,8 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
     if (await composer.send_led(takes_text(ids))) take.sent(ids)
   }
   const held = takes.length === 0 ? null : takes
-  return { take, held, blocked, send: () => void send(), caption: held && (refusal || null) }
+  const caption = held !== null || live ? refusal || null : null
+  return { take, held, live, blocked, send: () => void send(), caption }
 }
 
 type HeldProps = { take: TalkTake; held: TalkHeld; place: TakePlace; unfold?: () => void }
@@ -256,8 +269,42 @@ function HeldCard({ take, held, place, unfold }: HeldProps) {
   )
 }
 
+// The take being recorded, as it is said: every phrase so far, the one being said with what is
+// drawn for it now, even before it has words.
+function live_phrases(take: TalkTake): Phrase[] {
+  const said = take.said.get()
+  const phrases = talk_phrases(said, take.view_now())
+  const now = said.length + 1
+  const pending = take.pending.get()
+  const current = phrases[now - 1]
+
+  if (current !== undefined) {
+    const ids = pending.length > 0 ? pending : current.ids
+    return [...phrases.slice(0, now - 1), { ...current, ids }]
+  }
+
+  if (pending.length === 0) return phrases
+
+  return [...phrases, { n: now, start_ms: 0, end_ms: 0, ids: pending, state: 'open' }]
+}
+
+type LiveProps = { take: TalkTake; place: TakePlace; well: RefObject<HTMLDivElement | null> }
+
+function LiveCard({ take, place, well }: LiveProps) {
+  const editor = useContext(TalkBoard)?.editor ?? null
+  const phrases = useValue('talk live phrases', () => live_phrases(take), [take])
+  const now = useValue('talk now n', () => take.said.get().length + 1, [take])
+  const count = phrases.length
+
+  // The newest phrase is in sight as it is added.
+  useEffect(() => {
+    well.current?.scrollTo({ top: well.current.scrollHeight })
+  }, [count, well])
+  return <TalkCard phrases={phrases} editor={editor} place={place} now={now} />
+}
+
 export function TalkDraft({ talk }: { talk: TalkDrafted }) {
-  const { take, held } = talk
+  const { take, held, live } = talk
   const well = useRef<HTMLDivElement>(null)
   const [pressed, pressed_set] = useState<string | null>(null)
   const newest = held?.at(-1)?.id ?? null
@@ -268,20 +315,25 @@ export function TalkDraft({ talk }: { talk: TalkDrafted }) {
     well.current?.scrollTo({ top: well.current.scrollHeight })
   }, [newest])
 
-  if (take === null || held === null) return null
+  if (take === null || (held === null && !live)) return null
 
-  const open = held.some((one) => one.id === pressed) ? pressed : newest
+  const waiting = held ?? []
+  const count = waiting.length + (live ? 1 : 0)
+
+  // While a take is being recorded it is the open one, unless a waiting one is pressed.
+  const open = waiting.some((one) => one.id === pressed) ? pressed : live ? null : newest
   return (
     <div ref={well} className="talk-draft" onKeyDown={(event) => event.stopPropagation()}>
-      {held.map((one, index) => (
+      {waiting.map((one, index) => (
         <HeldCard
           key={one.id}
           take={take}
           held={one}
-          place={{ index, count: held.length }}
+          place={{ index, count }}
           unfold={one.id === open ? undefined : () => pressed_set(one.id)}
         />
       ))}
+      {live && <LiveCard take={take} place={{ index: waiting.length, count }} well={well} />}
     </div>
   )
 }

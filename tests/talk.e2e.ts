@@ -26,6 +26,7 @@ import { board_menu } from './one_canvas'
 import {
   answers,
   board_linked,
+  chat_open,
   field,
   mine,
   send_button,
@@ -433,7 +434,8 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       await say(ipad, false)
       await expect(said_before).toHaveText(/^phrase 4 heard in \d+ bytes$/)
 
-      // A tap on the paper lets go: words said with nothing drawn rest at the foot again.
+      // A tap on the paper lets go: words said with nothing drawn hang from the Chat button
+      // again, for they go with the chat's message.
       await finger_tap(ipad, { x: 450, y: 640 })
       await expect(now).toHaveCount(0)
       await expect(green(ipad)).toHaveCount(0)
@@ -443,8 +445,14 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       await expect(strip.locator('.talk-strip__row')).toHaveText(/^phrase 5 heard in \d+ bytes$/)
       expect(await shape_ids(ipad)).toEqual(drawn)
 
-      // A finger on those words gives nothing to what is drawn under them.
       const words = (await strip.boundingBox())!
+      const chat = (await ipad.locator('.chat-toggle').boundingBox())!
+      expect(Math.abs(words.x + words.width - (chat.x + chat.width))).toBeLessThan(2)
+      expect(words.y - (chat.y + chat.height)).toBeGreaterThan(20)
+      expect(words.y - (chat.y + chat.height)).toBeLessThan(36)
+      await ipad.screenshot({ path: test.info().outputPath('hung.png') })
+
+      // A finger on those words gives nothing to what is drawn under them.
       const middle = words.y + words.height / 2
       await rail.getByRole('button', { name: 'Pause talking' }).click()
       await stroke(ipad, { x: words.x + 20, y: middle }, { x: 40, y: 0 })
@@ -618,53 +626,91 @@ test('a press shows at once, and several takes held are sent as one message', as
   })
 })
 
-// A take and a voice message are one message, as the person tried: the microphone stays
-// beside the take that waits, and Send ends the recording still open and sends them together,
-// with the line typed under them.
-test('a take and a voice message beside it are sent as one message', async ({ browser }) => {
+// The chat's microphone is the pen's, as the person chose: pressed with the chat open, it starts
+// the take the pen's hold starts, the chat writes it along as it is said, and Send ends it and
+// sends it with the line typed under it, as one message. Words said with nothing drawn are
+// written there, and not hung from the Chat button that the open chat covers.
+test('the chat’s microphone is the pen’s, and the open chat writes along', async ({ browser }) => {
   await board_linked(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
       await microphone_fake(ipad)
       const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
-      const cards = ipad.locator('.talk-draft').getByRole('group')
+      const talking = rail.locator('.strip__talk')
+      const chat = ipad.getByRole('complementary', { name: 'Chat' })
+      const live = chat.getByRole('group', { name: 'Talking while sketching' })
+      const rows = live.locator('li')
+      const row = chat.locator('.chat__take:not(.chat__take--picture)')
+      const mic = chat.getByRole('button', { name: 'Talk while sketching' })
       await ipad.waitForTimeout(3000)
-      const drawn = await take_quick(ipad, rail, { x: 150, y: 200 })
-      await expect(cards).toHaveCount(1)
+      await chat_open(ipad)
 
-      const record = ipad.getByRole('button', { name: 'Record a voice message' })
-      await record.click()
+      // A finger lifts, and only then is it a click: the take has the microphone the finger
+      // asked for, and no other. The rail and the chat show the one recording.
+      await finger_hold(ipad, mic, 60)
+      await microphone_wake(ipad)
+      await expect(talking).toHaveAccessibleName('Talking')
+      await expect(row).toHaveAccessibleName('Talking')
+      expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 1 })
+      await expect(live.locator('.talk-card__name')).toHaveText('Talking while sketching')
+
+      // Said with a stroke: its row comes with the stroke, green while it is being said.
+      const before = await shape_ids(ipad)
       await say(ipad, true)
-      await expect(ipad.getByRole('group', { name: 'Recording', exact: true })).toBeVisible()
-      await field(ipad).fill('and this as well')
-      await expect(cards).toHaveCount(1)
-      await ipad.screenshot({ path: test.info().outputPath('take-and-voice.png') })
-      await send_button(ipad).click()
+      await stroke(ipad, { x: 150, y: 200 }, { x: 40, y: 20 })
+      const [drawn] = (await shape_ids(ipad)).filter((id) => !before.includes(id))
+      await expect(rows).toHaveCount(1)
+      await expect(rows.first()).toHaveAttribute('data-now', 'true')
+      await expect(rows.first()).toContainText('phrase 1 so far')
+      await expect(rows.first().locator('svg path')).toHaveCount(1)
+      const ink = await green(ipad).evaluate((path) => getComputedStyle(path).stroke)
+      await expect(rows.first().locator('.talk-card__words')).toHaveCSS('color', ink)
       await say(ipad, false)
+      await expect(rows.first()).toHaveText(/^phrase 1 heard in \d+ bytes$/)
+      await expect(rows.first()).toHaveAttribute('data-now', 'false')
 
+      // Said with nothing drawn: a voice in place of strokes, here and nowhere on the canvas.
+      await say(ipad, true)
+      await expect(rows).toHaveCount(2)
+      await expect(rows.nth(1)).toContainText('phrase 2 so far')
+      await expect(rows.nth(1).locator('svg')).toHaveAttribute('width', '20')
+      await expect(ipad.getByRole('log', { name: 'What you are saying' })).toHaveCount(0)
+      await ipad.screenshot({ path: test.info().outputPath('writing-along.png') })
+      await say(ipad, false)
+      await expect(rows.nth(1)).toHaveText(/^phrase 2 heard in \d+ bytes$/)
+
+      // The chat's button pauses the take, as the rail's does, and goes on with it.
+      await chat.getByRole('button', { name: 'Pause talking' }).click()
+      await expect(talking).toHaveAccessibleName('Paused')
+      await expect(row).toHaveAccessibleName('Paused')
+      await chat.getByRole('button', { name: 'Carry on talking' }).click()
+      await expect(talking).toHaveAccessibleName('Talking')
+
+      // Send ends the take and sends it with the line typed under it.
+      await field(ipad).fill('and this as well')
+      await send_button(ipad).click()
       const sent = mine(ipad, 'and this as well')
       await expect(sent).toHaveCount(1)
       await expect(sent.getByRole('group')).toHaveCount(1)
-      await expect(sent.locator('.chat__said')).toHaveText('Voice')
-      await expect(cards).toHaveCount(0)
-      await expect(ipad.locator('.chat__take')).toHaveCount(0)
+      await expect(talking).toHaveCount(0)
+      await expect(row).toHaveCount(0)
+      await expect(chat.locator('.talk-draft')).toHaveCount(0)
       await expect(field(ipad)).toHaveValue('')
-      await expect(record).toBeVisible()
-      await ipad.screenshot({ path: test.info().outputPath('take-and-voice-sent.png') })
+      await expect(mic).toBeVisible()
+      expect((await microphone_state(ipad)).live).toBe(0)
+      await ipad.screenshot({ path: test.info().outputPath('sent-along.png') })
 
-      // The agent hears one request: the take's line and phrases, the recording, the words.
+      // The agent hears one request: the take's line and phrases, then the words.
       const event = JSON.parse(String((await heard.lines.next()).value))
       expect(event.text.split('\n')).toEqual([
         `Talked while sketching: take ${event.take.id}`,
         '',
         'and this as well',
       ])
-      expect(event.take.phrases.flatMap((phrase: { ids: string[] }) => phrase.ids)).toEqual([
-        drawn,
-      ])
-      expect(event.voice.seconds).toBeGreaterThan(0)
-      expect(event.transcript).toMatch(/heard in \d+ bytes$/)
+      const tied = event.take.phrases.map(({ ids }: { ids: string[] }) => ids)
+      expect(tied).toEqual([[drawn], []])
+      expect(event.voice).toBeUndefined()
     } finally {
       await heard.stop()
     }

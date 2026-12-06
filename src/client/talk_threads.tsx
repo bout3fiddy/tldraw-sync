@@ -9,14 +9,14 @@
 // the Pencil or the Mac's hand, on a drawing's ink or on its words gives that drawing what is
 // said next (`TalkTake.aim`); a tap on the paper lets go. Near a drawing is not on it: a long
 // stroke's box, or the inside of a ring, is mostly paper, and a finger that points there, or at
-// the words at the foot of the canvas, gives nothing to what is under it.
+// the words hung from the Chat button, gives nothing to what is under it.
 
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShape, type VecLike } from 'tldraw'
 import { pencil_quiet_ms } from './block_scroll'
 import { contacts_listen } from './contacts'
 import { contact_free } from './script_drags'
-import { now_row, row_of, VoiceBars, type Row } from './talk_board'
+import { now_row, row_of, strip_rows, TalkBoard, VoiceBars, type Row } from './talk_board'
 import { outlines_of } from './talk_shapes'
 import { talk_phrases, type TalkTake } from './talk_take'
 
@@ -71,6 +71,11 @@ const pill_h = 34
 const pill_letter_px = 7.2
 const pill_bare_px = 42
 
+// The words said with nothing drawn take the top right of the screen, under the Chat button,
+// at most this wide and down to here.
+const strip_w = 360
+const strip_bottom_px = 200
+
 type Placed = {
   readonly key: number
   readonly ids: readonly string[]
@@ -124,9 +129,10 @@ function words_place(
   return { above, tie: editor.pageToViewport(above ? top : bottom) }
 }
 
-// Each thread's words where they lie on no other drawing and no other words: the words being
-// said first, then the rest in the order they were said.
-function threads_read(editor: Editor, take: TalkTake): Placed[] {
+// Each thread's words where they lie on no other drawing and no other words, nor on the words
+// said with nothing drawn where those are shown: the words being said first, then the rest in
+// the order they were said.
+function threads_read(editor: Editor, take: TalkTake, chat_open: boolean): Placed[] {
   if (take.phase.get() === 'idle') return []
 
   const said = take.said.get()
@@ -145,6 +151,12 @@ function threads_read(editor: Editor, take: TalkTake): Placed[] {
     })
   const placed: Placed[] = []
   const taken: Box[] = []
+
+  if (!chat_open && strip_rows(take, editor).length > 0) {
+    const zoom = editor.getZoomLevel()
+    const right = seen.x + seen.w - edge_px / zoom
+    taken.push(new Box(right - strip_w / zoom, seen.y, strip_w / zoom, strip_bottom_px / zoom))
+  }
 
   for (const { ids, ns } of threads) {
     const points = outlines_of(editor, ids).flatMap((outline) => outline.points)
@@ -246,7 +258,7 @@ function tapped_ids(
   return placed.find(({ ids }) => ids.includes(shape.id))?.ids ?? [shape.id]
 }
 
-// The words said with nothing drawn, at the foot of the canvas, as the eye finds them.
+// The words said with nothing drawn, hung from the Chat button, as the eye finds them.
 function on_strip(at: VecLike): boolean {
   const strip = document.querySelector('.talk-strip')
 
@@ -305,7 +317,12 @@ function Words({ row }: { row: Row | null }) {
 
 export function TalkThreads({ take }: { take: TalkTake }) {
   const editor = useEditor()
-  const placed = useValue('talk threads', () => threads_read(editor, take), [editor, take])
+  const chat_open = useContext(TalkBoard)?.chat_open ?? false
+  const placed = useValue(
+    'talk threads',
+    () => threads_read(editor, take, chat_open),
+    [editor, take, chat_open],
+  )
   const level = useValue('talk level', () => take.clock.get().level, [take])
   const running = useValue('talk running', () => take.phase.get() === 'running', [take])
   const now_n = useValue('talk now n', () => take.said.get().length + 1, [take])

@@ -91,7 +91,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
       </div>
       <ChatDrawer role="stage" open={chat_open} onClose={() => chat_open_set(false)}>
         <PlaceGo.Provider value={go}>
-          <TalkBoard.Provider value={{ session, editor, take: null }}>
+          <TalkBoard.Provider value={{ session, editor, take: null, chat_open }}>
             <ChatPane
               role="stage"
               title={title}
