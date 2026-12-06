@@ -23,9 +23,36 @@ export function site_license_bind(folder: string, env: Env): boolean {
   return true
 }
 
+// Why the environment gave no key, in words that never repeat the key: the names it holds
+// that look like one, and what keeps each value from being plainly a key.
+export function site_license_why(env: Env): string {
+  const names = Object.keys(env).filter((name) => /tldraw.*licen[cs]e/i.test(name))
+  assert(names.every((name) => name.length > 0), 'a name is never empty')
+
+  if (names.length === 0) return 'no TLDRAW_LICENSE_KEY in the build\'s environment'
+
+  const words = names.map((name) => `${name} ${site_license_fault(env[name] ?? '')}`).join('; ')
+  assert(words.length > 0, 'there is always a reason')
+  return words
+}
+
+function site_license_fault(value: string): string {
+  const key = value.trim()
+  assert(key.length <= value.length, 'a trimmed key is never longer')
+
+  if (key === '') return 'is empty'
+
+  assert(key.length > 0, 'a key past here has characters to look at')
+  if (/["'`]/.test(key)) return `has quotes in it (${key.length} characters): paste the key alone`
+  if (/\s/.test(key)) return `has a space or a line break inside (${key.length} characters)`
+  if (key.length > 4096) return `is ${key.length} characters, longer than a key`
+
+  return `has a character other than A-Z a-z 0-9 + / = _ . - (${key.length} characters)`
+}
+
 if (import.meta.main) {
   const bound = site_license_bind(path.resolve(process.argv[2] ?? 'dist-site'), process.env)
-  const unbound = 'site: no canvas licence key in the environment, so over https a board goes ' +
-    'blank five seconds after it opens'
+  const unbound = `site: no canvas licence key bound (${site_license_why(process.env)}), so over ` +
+    'https a board goes blank five seconds after it opens'
   console.log(bound ? 'site: the canvas licence key is bound into demo.html' : unbound)
 }
