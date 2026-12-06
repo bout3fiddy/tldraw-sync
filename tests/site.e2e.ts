@@ -3,7 +3,8 @@
 // phone and widened the whole page; it now breaks after its hyphen. Quick presses of Next once lost
 // frames, each read from where the strip was while it still slid. A tile opens its board over the
 // page: one board at a time, laid out at the size it is shown, since a board drawn at the iPad's
-// size and scaled down held hundreds of megabytes of a phone's graphics memory.
+// size and scaled down held hundreds of megabytes of a phone's graphics memory. The tile is the
+// button, and a tap outside the board, or Escape, puts it away: there is no other control.
 
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -172,7 +173,7 @@ test.describe('on a phone, a tile', () => {
       const board = page.locator('#board')
       const screen = board.locator('.board__screen')
 
-      await page.getByRole('button', { name: /^Play the board: what if we get twice/ }).tap()
+      await page.getByRole('button', { name: /^Open the board: what if we get twice/ }).tap()
       await expect(board).toHaveJSProperty('open', true)
       await expect(board).toHaveClass(/\bready\b/)
       await expect(page.frameLocator('#board .board__screen').locator('.tl-shape').first()).toBeVisible()
@@ -184,14 +185,18 @@ test.describe('on a phone, a tile', () => {
       expect(sizes.laid_out).toBeLessThan(390)
       expect(Math.abs(sizes.laid_out - sizes.shown)).toBeLessThanOrEqual(1)
 
-      await page.getByRole('button', { name: 'Close' }).tap()
+      await expect(board.locator('button, svg')).toHaveCount(0)
+      const paper = await board.locator('.board__paper').boundingBox()
+      await page.touchscreen.tap(195, Math.max(8, paper!.y / 2))
       await expect(board).toHaveJSProperty('open', false)
 
-      await page.getByRole('button', { name: /^Play the board: where do we check/ }).tap()
+      await page.getByRole('button', { name: /^Open the board: where do we check/ }).tap()
       await expect(board).toHaveJSProperty('open', true)
       await expect(screen).toHaveAttribute('src', 'demo.html?board=code')
       await expect(page.locator('iframe')).toHaveCount(1)
       await expect(board).toHaveClass(/\bready\b/)
+      await page.keyboard.press('Escape')
+      await expect(board).toHaveJSProperty('open', false)
       expect(errors).toEqual([])
     } finally {
       await server.close()

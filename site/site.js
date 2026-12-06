@@ -1,6 +1,6 @@
 // Each part comes in as it reaches the screen, with a small sound once the page may play one;
 // a pencil line draws down the margin as you scroll; the strip is swiped through, or stepped with
-// Back and Next; the recordings play while on screen, and a tile opens its board to play.
+// Back and Next; the recordings play while on screen, and a tap on a tile grows its board to play.
 const $ = (selector, root = document) => root.querySelector(selector)
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -355,11 +355,24 @@ const playing = new IntersectionObserver((entries) => {
 const recordings = $$('.tile video, .crew video')
 recordings.forEach((video) => playing.observe(video))
 
-// A tile's board plays in a window over the page. One board is kept, laid out at the size it is
-// shown: drawn at the iPad's size and scaled down, a board held hundreds of megabytes of a phone's
-// graphics memory, and each one kept loaded added more.
+// A tap on a tile grows its board out of it, over the page; a tap outside, or Escape, shrinks it
+// back. One board is kept, laid out at the size it is shown: drawn at the iPad's size and scaled
+// down, a board held hundreds of megabytes of a phone's graphics memory, and each one kept loaded
+// added more.
 const board = $('#board')
 const screen = $('.board__screen', board)
+const board_paper = $('.board__paper', board)
+let board_tile = null
+function board_grow(reverse) {
+  const from = board_tile.getBoundingClientRect()
+  const to = board_paper.getBoundingClientRect()
+  const tile = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`
+  const frames = [{ transform: tile }, { transform: 'none' }]
+  return board_paper.animate(reverse ? frames.reverse() : frames, {
+    duration: reduce ? 0 : reverse ? 380 : 520,
+    easing: reverse ? 'cubic-bezier(.45, 0, .55, 1)' : 'cubic-bezier(.32, .72, 0, 1)',
+  }).finished
+}
 function board_open(button) {
   const name = button.dataset.board
   if (screen.dataset.board !== name) {
@@ -368,25 +381,37 @@ function board_open(button) {
     $('.board__box', board).style.backgroundImage = `url(media/boards/${name}.webp)`
     screen.src = `demo.html?board=${name}`
   }
-  $('.board__hint', board).textContent = button.dataset.hint
+  board_tile = button.closest('.paper')
   recordings.forEach((video) => video.pause())
   board.showModal()
+  board_grow(false)
   sound.wake()
-  if (sound.ready()) voices.pop(880)
+  if (sound.ready()) voices.fwip()
 }
-$$('.tile__play').forEach((button) => button.addEventListener('click', () => board_open(button)))
-$('#board-close').addEventListener('click', () => board.close())
+async function board_shrink() {
+  if (!board.open || board.classList.contains('closing')) return
+  board.classList.add('closing')
+  if (sound.ready()) voices.fwip()
+  await board_grow(true).catch(() => {})
+  board.close()
+  board.classList.remove('closing')
+}
+$$('.tile__open').forEach((button) => button.addEventListener('click', () => board_open(button)))
 board.addEventListener('click', (event) => {
-  const box = board.getBoundingClientRect()
+  const box = board_paper.getBoundingClientRect()
   const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
-  if (event.target === board && outside) board.close()
+  if (outside) board_shrink()
+})
+board.addEventListener('cancel', (event) => {
+  event.preventDefault()
+  board_shrink()
 })
 board.addEventListener('close', () => recordings.forEach((video) => { playing.unobserve(video); playing.observe(video) }))
 addEventListener('message', (event) => {
   const said = event.data
   if (event.source !== screen.contentWindow || said?.source !== 'tldraw-sync.demo') return
   if (said.kind === 'ready') board.classList.add('ready')
-  if (said.kind === 'escape') board.close()
+  if (said.kind === 'escape') board_shrink()
 })
 
 // The cast plays only on screen, and each one answers a tap in its own voice.

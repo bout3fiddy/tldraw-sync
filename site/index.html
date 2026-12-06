@@ -165,27 +165,27 @@
     <h2 class="heading" id="asks-title" data-in data-sound="pop">Drawings that <span class="underlined">work<svg class="underline" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M4 12 C80 4, 180 4, 296 10"/></svg></span></h2>
     <div class="tiles">
       <figure class="tile" data-in data-sound="land">
-        <div class="paper"><video src="media/boards/alerts.mp4" poster="media/boards/alerts.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__play" type="button" data-board="alerts" data-hint="drag it, it runs" aria-label="Play the board: what if we get twice the alerts?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 L18.5 12 L8 18.5 Z"/></svg></button></div>
+        <div class="paper"><video src="media/boards/alerts.mp4" poster="media/boards/alerts.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="alerts" aria-label="Open the board: what if we get twice the alerts?"></button></div>
         <figcaption class="said">“what if we get twice the alerts?”</figcaption>
       </figure>
       <figure class="tile" data-in data-sound="land" style="--d: 120ms">
-        <div class="paper"><video src="media/boards/proto.mp4" poster="media/boards/proto.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__play" type="button" data-board="proto" data-hint="tap through, circle what’s off" aria-label="Play the board: mock up room booking, so I can tap through it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 L18.5 12 L8 18.5 Z"/></svg></button></div>
+        <div class="paper"><video src="media/boards/proto.mp4" poster="media/boards/proto.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="proto" aria-label="Open the board: mock up room booking, so I can tap through it"></button></div>
         <figcaption class="said">“mock up room booking, so I can tap through it”</figcaption>
       </figure>
       <figure class="tile" data-in data-sound="land" style="--d: 240ms">
-        <div class="paper"><video src="media/boards/code.mp4" poster="media/boards/code.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__play" type="button" data-board="code" data-hint="jump to the line" aria-label="Play the board: where do we check if the link has expired?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 L18.5 12 L8 18.5 Z"/></svg></button></div>
+        <div class="paper"><video src="media/boards/code.mp4" poster="media/boards/code.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="code" aria-label="Open the board: where do we check if the link has expired?"></button></div>
         <figcaption class="said">“where do we check if the link has expired?”</figcaption>
       </figure>
       <figure class="tile" data-in data-sound="land">
-        <div class="paper"><video src="media/boards/choose.mp4" poster="media/boards/choose.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__play" type="button" data-board="choose" data-hint="which flat? slide what matters" aria-label="Play the board: help me choose a flat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 L18.5 12 L8 18.5 Z"/></svg></button></div>
+        <div class="paper"><video src="media/boards/choose.mp4" poster="media/boards/choose.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="choose" aria-label="Open the board: help me choose a flat"></button></div>
         <figcaption class="said">“help me choose a flat”</figcaption>
       </figure>
       <figure class="tile" data-in data-sound="land" style="--d: 120ms">
-        <div class="paper"><video src="media/boards/week.mp4" poster="media/boards/week.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__play" type="button" data-board="week" data-hint="drag the week until Friday has room" aria-label="Play the board: Tuesday’s too full"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 L18.5 12 L8 18.5 Z"/></svg></button></div>
+        <div class="paper"><video src="media/boards/week.mp4" poster="media/boards/week.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="week" aria-label="Open the board: Tuesday’s too full"></button></div>
         <figcaption class="said">“Tuesday’s too full”</figcaption>
       </figure>
       <figure class="tile" data-in data-sound="land" style="--d: 240ms">
-        <div class="paper"><video src="media/boards/slides.mp4" poster="media/boards/slides.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__play" type="button" data-board="slides" data-hint="present from the board" aria-label="Play the board: turn this into a talk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5 L18.5 12 L8 18.5 Z"/></svg></button></div>
+        <div class="paper"><video src="media/boards/slides.mp4" poster="media/boards/slides.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="slides" aria-label="Open the board: turn this into a talk"></button></div>
         <figcaption class="said">“turn this into a talk”</figcaption>
       </figure>
     </div>
@@ -230,10 +230,6 @@
 
 <dialog class="board" id="board" aria-label="A board you can play">
   <div class="board__paper"><div class="board__box"><iframe class="board__screen" title="A board you can play"></iframe></div></div>
-  <div class="board__foot">
-    <p class="board__hint said"></p>
-    <button class="round" id="board-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5"/></svg></button>
-  </div>
 </dialog>
 
 <button class="mute" id="mute" type="button" aria-label="Sound" aria-pressed="true">
