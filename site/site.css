@@ -60,7 +60,6 @@ a { color: inherit; text-decoration: none }
 }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; line-height: 24px; white-space: nowrap }
 .leaf { transform-origin: 50% 90%; animation: sway 3.4s ease-in-out infinite }
-.nav__links { display: flex; gap: 10px }
 
 /* buttons */
 .button {
@@ -70,7 +69,9 @@ a { color: inherit; text-decoration: none }
   border: 0;
   border-radius: 999px;
   padding: 16px 26px;
+  justify-content: center;
   font: 700 17px/22px Figtree, system-ui, sans-serif;
+  white-space: nowrap;
   cursor: pointer;
   transition: transform 420ms var(--spring), box-shadow 300ms ease;
 }
@@ -79,7 +80,6 @@ a { color: inherit; text-decoration: none }
 .button:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px }
 .button--light { background: var(--card); color: var(--ink); box-shadow: #26231E24 0 0 5px, #26231E1A 0 6px 16px; padding: 15px 22px }
 .button--green { background: var(--green); color: #FBFAF6; box-shadow: #2F5D4647 0 8px 20px }
-.button--small { padding: 10px 18px; font-size: 16px; font-weight: 600; line-height: 20px }
 .button--big.button--light { padding: 17px 24px }
 .button--big.button--green { padding: 18px 30px; font-size: 18px }
 .mono { font: 400 16px/20px "JetBrains Mono", ui-monospace, monospace; color: #000 }
@@ -169,6 +169,25 @@ a { color: inherit; text-decoration: none }
    out from it as the board settles into the page. */
 body.intro .sheet__paper { clip-path: inset(1.09cqw round 0px) }
 body.intro .sheet video { border-radius: 0 }
+/* On a phone the board is shown at a third of the recording's pixels, where a video's frame is
+   shrunk coarsely and its grid shimmers: once it has landed, a picture of its end made to size. */
+.sheet__still { display: none }
+@media (max-width: 700px) {
+  .sheet__paper { position: relative }
+  .sheet__still {
+    position: absolute;
+    left: 1.09cqw;
+    top: 1.09cqw;
+    display: block;
+    width: calc(100% - 2.18cqw);
+    height: auto;
+    aspect-ratio: 1180 / 820;
+    border-radius: 2.17cqw;
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.landed .sheet__still { opacity: 1 }
+}
 
 /* And the page carries the board's own grid, at its scale and lined up with it (`grid_follow`),
    so the board has no edge until it settles. */
@@ -343,6 +362,7 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .start__turn { margin: 0; color: var(--green); font: 700 40px/48px Caveat, cursive; rotate: -3deg }
 .start__title { margin: 0; font-size: clamp(76px, 8.4vw, 120px); font-weight: 900; letter-spacing: -.055em; line-height: .93 }
 .start__title .ch { display: inline-block }
+.start__title .whole { white-space: nowrap }
 .start__text { margin: 0; max-width: 560px; color: var(--body); font-size: 20px; line-height: 31px }
 
 
@@ -500,6 +520,7 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
   background: var(--card);
   color: var(--ink);
   box-shadow: #26231E24 0 0 5px, #26231E1A 0 6px 16px;
+  flex: none;
   cursor: pointer;
   transition: transform 420ms var(--spring);
 }
@@ -570,11 +591,9 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .live__view:popover-open .live__stack { display: flex; flex-direction: column; gap: 16px; width: var(--w) }
 .live__view:popover-open .live__frame { padding: 12px; border-radius: 30px; background: var(--card); box-shadow: #26231E29 0 0 6px, #26231E33 0 34px 80px }
 .live__view:popover-open .live__box { border-radius: 20px }
+.live__view:focus { outline: none }
 .live__view:popover-open .live__foot {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 24px;
+  display: block;
   padding-inline: 10px;
   transition: opacity 260ms ease, transform 500ms var(--spring);
 }
@@ -590,7 +609,7 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
 .footer__mark:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px }
 .footer__leaf { width: 48px; height: 48px; transform-origin: 50% 90%; animation: sway 3.4s ease-in-out infinite }
 .footer__mark:hover .footer__leaf { animation-duration: .8s }
-.footer__word { font-size: 46px; font-weight: 900; letter-spacing: -.05em; line-height: 1 }
+.footer__word { white-space: nowrap; font-size: 46px; font-weight: 900; letter-spacing: -.05em; line-height: 1 }
 .footer__squiggle { position: absolute; left: 80px; bottom: 6px; width: calc(100% - 98px); height: 16px; overflow: visible }
 .footer__squiggle path { fill: none; stroke: var(--green); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke }
 
@@ -604,6 +623,16 @@ body.landed .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) var(
   .agents { flex-direction: column; align-items: stretch }
   .agents__side { flex: none }
   .thread { display: none }
+}
+
+/* a phone: the two buttons stand one over the other, as wide as each other */
+@media (max-width: 560px) {
+  .page { padding-inline: 20px }
+  .start { padding-block: 72px 96px }
+  .start__title { font-size: 19vw }
+  .actions { flex-direction: column; align-items: stretch; width: min(100%, 320px) }
+  .actions .button { padding-block: 17px }
+  .footer__word { font-size: 38px }
 }
 
 @media (prefers-reduced-motion: reduce) {
