@@ -678,14 +678,13 @@ viewer.addEventListener('cancel', (event) => { event.preventDefault(); close_sto
 viewer.addEventListener('click', (event) => { if (!event.target.closest('.viewer__frame, button')) close_story() })
 
 // Live boards: each card plays a recording of its board being played with. The real board
-// (`demo.html`) is fetched when a pointer first comes to the card, or when it is opened, one at a
-// time, since each starts on this page's own thread. A click opens the card larger, in the top
-// layer, and the board comes in over the recording once it is ready; closed, the card plays its
-// recording again, and the board opens next time as it was left.
+// (`demo.html`) is fetched when a pointer first comes to the card, or when it is opened. A click
+// opens the card larger, in the top layer, and the board comes in over the recording once it is
+// ready; closed, the card plays its recording again, and the board opens next time as it was left.
+// One board is kept at a time: each is a whole editor on this page's own thread, and a phone has
+// graphics memory for few.
 const lives = {
   open: null,
-  queue: [],
-  loading: null,
 
   watch() {
     const sized = new ResizeObserver((entries) => {
@@ -694,34 +693,29 @@ const lives = {
     $$('.live').forEach((live) => sized.observe($('.live__box', live)))
   },
 
-  // A board not yet fetched is fetched next, ahead of any waiting.
+  // The board wanted is fetched, and any other let go. An open board is never let go.
   want(live) {
-    if ($('.live__screen', live).src || this.loading === live) return
-    this.queue = [live, ...this.queue.filter((other) => other !== live)]
-    this.next()
-  },
-
-  next() {
-    if (this.loading || this.queue.length === 0) return
-    const live = this.queue.shift()
+    if (this.open && this.open !== live) return
+    $$('.live').forEach((other) => { if (other !== live) live_drop(other) })
     const frame = $('.live__screen', live)
-    this.loading = live
-    frame.src = frame.dataset.src
-    // A board that never says it is ready still lets the next one start.
-    const timer = setTimeout(() => this.done(live), 6000)
-    live.addEventListener('board-ready', () => { clearTimeout(timer); this.done(live) }, { once: true })
-  },
-
-  done(live) {
-    if (this.loading !== live) return
-    this.loading = null
-    this.next()
+    if (!frame.getAttribute('src')) frame.src = frame.dataset.src
   },
 }
 
-const live_scale = 1180
+// A frame of the same kind, with no board in it: removing `src` would leave the board loaded.
+function live_drop(live) {
+  const frame = $('.live__screen', live)
+  if (!frame.getAttribute('src')) return
+  const empty = frame.cloneNode(false)
+  empty.removeAttribute('src')
+  frame.replaceWith(empty)
+  live.classList.remove('ready')
+}
+
+// The board is laid out at its open size (site.css), so open it is shown at 1, and on its card,
+// where it is hidden, it is scaled down to the card.
 function live_fit(box) {
-  box.style.setProperty('--s', (box.clientWidth / live_scale).toFixed(5))
+  box.style.setProperty('--s', (box.clientWidth / $('.live__screen', box).offsetWidth).toFixed(5))
 }
 const live_of = (source) => $$('.live').find((live) => $('.live__screen', live).contentWindow === source) ?? null
 
@@ -809,7 +803,7 @@ addEventListener('message', (event) => {
   const live = live_of(event.source)
   const said = event.data
   if (live === null || said?.source !== 'tldraw-sync.demo') return
-  if (said.kind === 'ready') { live.classList.add('ready'); live.dispatchEvent(new Event('board-ready')) }
+  if (said.kind === 'ready') live.classList.add('ready')
   if (said.kind === 'escape' && lives.open === live) live_close()
 })
 
