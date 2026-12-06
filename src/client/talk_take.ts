@@ -16,9 +16,6 @@
 // paper is tapped, or something new is drawn. A phrase is not ended sooner for them, nor is a
 // take that stops with nothing said since given them as a phrase of its own.
 //
-// The chat's microphone is this take's too (`chat_voice.tsx`): it starts, pauses and goes on
-// with the same take as the pen, and the chat's row moves with its sound (`levels`).
-//
 // A press shows at once. The microphone is asked for as the press comes down (`prime`), and
 // the take is starting from the press until sound is being recorded: its clock stands at
 // nothing, what is drawn meanwhile is the first phrase's, and Stop lets it go.
@@ -104,9 +101,6 @@ type Run = {
   readonly stream: MediaStream
   readonly format: string
   readonly levels: readonly number[]
-
-  // Where in `levels` the person paused and went on.
-  readonly pauses: number[]
 
   // Whether the microphone gives nothing, and whether the person has been told.
   readonly dead: () => boolean
@@ -333,7 +327,6 @@ export class TalkTake {
       stream,
       format,
       levels: heard.levels,
-      pauses: [],
       dead: heard.dead,
       dead_said: false,
       release,
@@ -603,7 +596,6 @@ export class TalkTake {
     if (run === null || this.phase.get() !== 'paused') return
 
     run.live_since_ms = performance.now()
-    run.pauses.push(run.levels.length)
     this.phase.set('running')
     this.segment_start(run)
   }
@@ -698,10 +690,6 @@ export class TalkTake {
       Object.fromEntries(Object.entries(this.views.get()).filter(([id]) => !ids.includes(id))),
     )
   }
-
-  // The loudness of the take being recorded, a step at a time, and where it was paused.
-  levels = (): readonly number[] => this.run?.levels ?? []
-  pauses = (): readonly number[] => this.run?.pauses ?? []
 
   // The take being recorded, as the board has it so far.
   view_now(): TakeView | null {

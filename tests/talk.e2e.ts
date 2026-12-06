@@ -626,11 +626,64 @@ test('a press shows at once, and several takes held are sent as one message', as
   })
 })
 
-// The chat's microphone is the pen's, as the person chose: pressed with the chat open, it starts
-// the take the pen's hold starts, the chat writes it along as it is said, and Send ends it and
-// sends it with the line typed under it, as one message. Words said with nothing drawn are
-// written there, and not hung from the Chat button that the open chat covers.
-test('the chat’s microphone is the pen’s, and the open chat writes along', async ({ browser }) => {
+// A take and a voice message are one message, as the person tried: the microphone stays
+// beside the take that waits, and Send ends the recording still open and sends them together,
+// with the line typed under them.
+test('a take and a voice message beside it are sent as one message', async ({ browser }) => {
+  await board_linked(browser, async ({ root, file, ipad }) => {
+    const heard = listener(root, file)
+
+    try {
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      const cards = ipad.locator('.talk-draft').getByRole('group')
+      await ipad.waitForTimeout(3000)
+      const drawn = await take_quick(ipad, rail, { x: 150, y: 200 })
+      await expect(cards).toHaveCount(1)
+
+      const record = ipad.getByRole('button', { name: 'Record a voice message' })
+      await record.click()
+      await say(ipad, true)
+      await expect(ipad.getByRole('group', { name: 'Recording', exact: true })).toBeVisible()
+      await field(ipad).fill('and this as well')
+      await expect(cards).toHaveCount(1)
+      await ipad.screenshot({ path: test.info().outputPath('take-and-voice.png') })
+      await send_button(ipad).click()
+      await say(ipad, false)
+
+      const sent = mine(ipad, 'and this as well')
+      await expect(sent).toHaveCount(1)
+      await expect(sent.getByRole('group')).toHaveCount(1)
+      await expect(sent.locator('.chat__said')).toHaveText('Voice')
+      await expect(cards).toHaveCount(0)
+      await expect(ipad.locator('.chat__take')).toHaveCount(0)
+      await expect(field(ipad)).toHaveValue('')
+      await expect(record).toBeVisible()
+      await ipad.screenshot({ path: test.info().outputPath('take-and-voice-sent.png') })
+
+      // The agent hears one request: the take's line and phrases, the recording, the words.
+      const event = JSON.parse(String((await heard.lines.next()).value))
+      expect(event.text.split('\n')).toEqual([
+        `Talked while sketching: take ${event.take.id}`,
+        '',
+        'and this as well',
+      ])
+      expect(event.take.phrases.flatMap((phrase: { ids: string[] }) => phrase.ids)).toEqual([
+        drawn,
+      ])
+      expect(event.voice.seconds).toBeGreaterThan(0)
+      expect(event.transcript).toMatch(/heard in \d+ bytes$/)
+    } finally {
+      await heard.stop()
+    }
+  })
+})
+
+// Held, the pen's take is written into the open chat as it is said, as the person chose: a row
+// for each phrase, with its stroke or a voice where nothing was drawn. Words said with nothing
+// drawn are written there, and not hung from the Chat button that the open chat covers. The
+// chat's microphone stays its own, and Send ends the take and sends it with the line typed.
+test('the open chat writes along with the pen’s take, and Send sends it', async ({ browser }) => {
   await board_linked(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
@@ -641,19 +694,15 @@ test('the chat’s microphone is the pen’s, and the open chat writes along', a
       const chat = ipad.getByRole('complementary', { name: 'Chat' })
       const live = chat.getByRole('group', { name: 'Talking while sketching' })
       const rows = live.locator('li')
-      const row = chat.locator('.chat__take:not(.chat__take--picture)')
-      const mic = chat.getByRole('button', { name: 'Talk while sketching' })
+      const record = chat.getByRole('button', { name: 'Record a voice message' })
       await ipad.waitForTimeout(3000)
       await chat_open(ipad)
-
-      // A finger lifts, and only then is it a click: the take has the microphone the finger
-      // asked for, and no other. The rail and the chat show the one recording.
-      await finger_hold(ipad, mic, 60)
+      await talk_hold(ipad, rail)
       await microphone_wake(ipad)
       await expect(talking).toHaveAccessibleName('Talking')
-      await expect(row).toHaveAccessibleName('Talking')
-      expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 1 })
       await expect(live.locator('.talk-card__name')).toHaveText('Talking while sketching')
+      await expect(record).toBeVisible()
+      await expect(chat.locator('.chat__take')).toHaveCount(0)
 
       // Said with a stroke: its row comes with the stroke, green while it is being said.
       const before = await shape_ids(ipad)
@@ -680,13 +729,6 @@ test('the chat’s microphone is the pen’s, and the open chat writes along', a
       await say(ipad, false)
       await expect(rows.nth(1)).toHaveText(/^phrase 2 heard in \d+ bytes$/)
 
-      // The chat's button pauses the take, as the rail's does, and goes on with it.
-      await chat.getByRole('button', { name: 'Pause talking' }).click()
-      await expect(talking).toHaveAccessibleName('Paused')
-      await expect(row).toHaveAccessibleName('Paused')
-      await chat.getByRole('button', { name: 'Carry on talking' }).click()
-      await expect(talking).toHaveAccessibleName('Talking')
-
       // Send ends the take and sends it with the line typed under it.
       await field(ipad).fill('and this as well')
       await send_button(ipad).click()
@@ -694,12 +736,9 @@ test('the chat’s microphone is the pen’s, and the open chat writes along', a
       await expect(sent).toHaveCount(1)
       await expect(sent.getByRole('group')).toHaveCount(1)
       await expect(talking).toHaveCount(0)
-      await expect(row).toHaveCount(0)
       await expect(chat.locator('.talk-draft')).toHaveCount(0)
       await expect(field(ipad)).toHaveValue('')
-      await expect(mic).toBeVisible()
       expect((await microphone_state(ipad)).live).toBe(0)
-      await ipad.screenshot({ path: test.info().outputPath('sent-along.png') })
 
       // The agent hears one request: the take's line and phrases, then the words.
       const event = JSON.parse(String((await heard.lines.next()).value))

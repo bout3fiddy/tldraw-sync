@@ -224,11 +224,15 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
     composer.busy ||
     !!composer.pending ||
     sending
-  // Read as it is sent: a take stopped by the same press is among them.
+  // The take being recorded is ended by the same press, and goes with the rest: they are
+  // read as they are sent.
   const send = async () => {
-    const takes = take?.held.get() ?? []
+    if (take === null || blocked) return
 
-    if (take === null || takes.length === 0 || blocked) return
+    take.stop()
+    const takes = take.held.get()
+
+    if (takes.length === 0) return
 
     const ids = takes.map((held) => held.id)
     const text = lane_addressed(takes_text(ids, composer.text), chat.agents, lane)
