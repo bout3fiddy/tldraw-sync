@@ -42,6 +42,28 @@ test('the site build says why it bound no key, and never repeats the key', () =>
   )
   expect(told[0]).toContain('has quotes in it')
   expect(told[1]).toContain('has a space or a line break inside')
-  expect(told[2]).toContain('has a character other than')
+  expect(told[2]).toContain('has U+003A, which no key has')
   for (const words of told) expect(words).not.toContain(key)
+})
+
+test('the site build reads a key as the canvas does, without what a copy carries', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'site-license-'))
+  const file = path.join(folder, 'demo.html')
+
+  try {
+    // Zero-width spaces and joiners, a byte-order mark and line breaks, as a copy from a page
+    // or a mail can bring: the canvas drops them, and so does the build.
+    const copied =
+      '\uFEFF' + key.slice(0, 8) + '\u200B' + key.slice(8, 20) + '\u200D\r\n' + key.slice(20)
+    fs.writeFileSync(file, page)
+    expect(site_license_bind(folder, { TLDRAW_LICENSE_KEY: copied })).toBe(true)
+    expect(fs.readFileSync(file, 'utf8')).toContain(`data-canvas-license="${key}"`)
+
+    // A character no key has, here a typographic dash, is named by its number.
+    const dashed = key.slice(0, 8) + '\u2013' + key.slice(8)
+    const why = site_license_why({ TLDRAW_LICENSE_KEY: dashed })
+    expect(why).toContain('has U+2013, which no key has')
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
 })

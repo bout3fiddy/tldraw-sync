@@ -15,6 +15,14 @@ export function license_valid(key: string): boolean {
   return key.length > 0 && key.length <= license_bytes_max && /^[A-Za-z0-9+/=_.-]+$/.test(key)
 }
 
+// A key as the canvas library reads it: without the invisible characters and line breaks that a
+// copy from a web page or a mail can carry, and without the space around it.
+export function license_clean(value: string): string {
+  const key = value.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\r?\n|\r/g, '').trim()
+  assert(key.length <= value.length, 'a cleaned key is never longer')
+  return key
+}
+
 // The key in the environment, under either name and in either case: a host's settings may keep
 // a name in lower case.
 function license_env(env: Record<string, string | undefined>): string {
@@ -24,7 +32,7 @@ function license_env(env: Record<string, string | undefined>): string {
     for (const [key, value] of Object.entries(env)) {
       if (key.toUpperCase() !== name || value === undefined) continue
 
-      const found = value.trim()
+      const found = license_clean(value)
 
       if (found !== '') return found
     }
@@ -52,7 +60,7 @@ export function license_read(directory: string, env = process.env): string | nul
 
       if (fs.statSync(file).size > license_bytes_max) return null
 
-      key = fs.readFileSync(file, 'utf8').trim()
+      key = license_clean(fs.readFileSync(file, 'utf8'))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
 
