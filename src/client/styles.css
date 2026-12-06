@@ -2634,10 +2634,14 @@ button.chat__asked-head {
 
 .rail__title {
   flex: 1;
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
   font-size: 1.1875rem;
   font-weight: 600;
   letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rail__icon,
@@ -3023,7 +3027,8 @@ button.chat__asked-head {
 }
 
 .rail__up {
-  margin-right: -4px;
+  /* The arrow sits at the left of its button: the name takes the empty room on its right. */
+  margin-right: -12px;
 }
 
 .rail__loose {

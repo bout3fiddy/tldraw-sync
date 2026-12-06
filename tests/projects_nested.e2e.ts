@@ -169,3 +169,33 @@ async function move_and_delete(page: Page, ids: Record<string, string>) {
   expect(after.projects.find((one: Json) => one.id === ids.tempo).boards).toEqual([ids.bridge])
   expect(after.sessions).toHaveLength(4)
 }
+
+// The name of the project the list stands in is one line beside the arrow, as the person asked
+// when "Interview Study" broke onto two: it takes the arrow's spare room, and a longer name ends
+// in an ellipsis rather than growing the header.
+test('the list stands under one line of name, whole or cut short', async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1194 })
+  const named = async (name: string) =>
+    (await post(page, '/api/projects', { name })).project.id as string
+
+  for (const [name, whole] of [
+    ['Interview Study', true],
+    ['The rowing club’s winter training camp in Portugal', false],
+  ] as const) {
+    await page.goto(`http://127.0.0.1:${port}/draw?in=${await named(name)}`)
+    await page.getByRole('button', { name: 'Boards', exact: true }).click()
+    await expect(heading(page)).toHaveText(name)
+    const box = await heading(page).evaluate((h) => ({
+      lines: h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight || '0'),
+      height: h.getBoundingClientRect().height,
+      size: parseFloat(getComputedStyle(h).fontSize),
+      cut: h.scrollWidth > h.clientWidth + 1,
+    }))
+    expect(box.height).toBeLessThan(box.size * 1.6)
+    expect(box.cut).toBe(!whole)
+    await page.screenshot({
+      path: test.info().outputPath(`${whole ? 'whole' : 'cut'}.png`),
+      clip: { x: 0, y: 0, width: 300, height: 140 },
+    })
+  }
+})

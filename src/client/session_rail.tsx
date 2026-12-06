@@ -349,7 +349,9 @@ function RailHeader(props: HeaderProps) {
           {icon_step_back}
         </button>
       )}
-      <h2 className="rail__title">{stood?.name ?? 'Boards'}</h2>
+      <h2 className="rail__title" title={stood?.name}>
+        {stood?.name ?? 'Boards'}
+      </h2>
       <button
         type="button"
         className="rail__icon"

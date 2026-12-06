@@ -135,7 +135,8 @@ test('a plant stands in the list of boards where an agent is at work, while it i
   await board_linked(browser, async ({ root, file, ipad, bound, session, origin }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const plants = boards.locator('.rail__plant')
-    const at_work = boards.getByRole('link', { name: /, agent working/ })
+    // Boards at work: a folded project's name, a link too, says so on its own.
+    const at_work = boards.getByRole('listitem').getByRole('link', { name: /, agent working/ })
     const open = () => ipad.getByRole('button', { name: 'Boards', exact: true }).click()
 
     // Within what it lies in, so that neither the wind nor the list sliding in is measured.
@@ -190,11 +191,11 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       await boards.locator(`[data-board="${session}"]`).getByRole('button').click()
       await boards.getByRole('menuitem', { name: 'Move', exact: true }).click()
       await boards.getByRole('menuitem', { name: 'Garden', exact: true }).click()
-      const heading = boards.getByRole('button', { name: /^Garden.*, agent working, 1 new answer/ })
+      const heading = boards.getByRole('link', { name: /^Garden.*, agent working, 1 new answer/ })
       await expect(heading).toBeVisible()
       await expect(at_work).toHaveCount(0)
       await ipad.screenshot({ path: test.info().outputPath('rail-plant-project.png') })
-      await heading.click()
+      await boards.getByRole('button', { name: 'Fold Garden' }).click()
       await expect(at_work).toHaveCount(1)
       await expect(plants).toHaveCount(1)
 
