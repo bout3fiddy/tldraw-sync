@@ -1,6 +1,6 @@
 // Each part comes in as it reaches the screen, with a small sound once the page may play one;
 // a pencil line draws down the margin as you scroll; the strip is swiped through, or stepped with
-// Back and Next; the recordings play while on screen.
+// Back and Next; the recordings play while on screen, and a tile opens its board to play.
 const $ = (selector, root = document) => root.querySelector(selector)
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -306,10 +306,24 @@ function at_panel() {
   panels.forEach((panel, n) => { if (start_of(panel) <= x + 8) index = n })
   return index
 }
-function go(by) {
-  const index = Math.max(0, Math.min(panels.length - 1, at_panel() + by))
-  track.scrollTo({ left: start_of(panels[index]), behavior: reduce ? 'auto' : 'smooth' })
+// A press while the strip still slides goes on from the frame it is sliding to, so quick presses
+// each move a frame. Snapping waits while the buttons slide it, since WebKit snaps a slide cut short
+// back to the nearest frame; the frame is kept a second after the last press, as a slide can go
+// that long without a scroll event in WebKit, and is let go once a finger or a wheel moves the strip.
+let heading = null
+let settle = 0
+function settled() {
+  heading = null
+  track.style.scrollSnapType = ''
 }
+function go(by) {
+  heading = Math.max(0, Math.min(panels.length - 1, (heading ?? at_panel()) + by))
+  clearTimeout(settle)
+  settle = setTimeout(settled, 1000)
+  track.style.scrollSnapType = 'none'
+  track.scrollTo({ left: start_of(panels[heading]), behavior: reduce ? 'auto' : 'smooth' })
+}
+for (const name of ['pointerdown', 'wheel']) track.addEventListener(name, () => { clearTimeout(settle); settled() }, { passive: true })
 back.addEventListener('click', () => go(-1))
 next.addEventListener('click', () => go(1))
 let shown = 0
@@ -334,11 +348,46 @@ strip_state()
 const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     const video = entry.target
-    if (entry.isIntersecting && !reduce) video.play().catch(() => {})
+    if (entry.isIntersecting && !reduce && !board.open) video.play().catch(() => {})
     else video.pause()
   }
 }, { threshold: 0.35 })
-$$('.tile video, .crew video').forEach((video) => playing.observe(video))
+const recordings = $$('.tile video, .crew video')
+recordings.forEach((video) => playing.observe(video))
+
+// A tile's board plays in a window over the page. One board is kept, laid out at the size it is
+// shown: drawn at the iPad's size and scaled down, a board held hundreds of megabytes of a phone's
+// graphics memory, and each one kept loaded added more.
+const board = $('#board')
+const screen = $('.board__screen', board)
+function board_open(button) {
+  const name = button.dataset.board
+  if (screen.dataset.board !== name) {
+    screen.dataset.board = name
+    board.classList.remove('ready')
+    $('.board__box', board).style.backgroundImage = `url(media/boards/${name}.webp)`
+    screen.src = `demo.html?board=${name}`
+  }
+  $('.board__hint', board).textContent = button.dataset.hint
+  recordings.forEach((video) => video.pause())
+  board.showModal()
+  sound.wake()
+  if (sound.ready()) voices.pop(880)
+}
+$$('.tile__play').forEach((button) => button.addEventListener('click', () => board_open(button)))
+$('#board-close').addEventListener('click', () => board.close())
+board.addEventListener('click', (event) => {
+  const box = board.getBoundingClientRect()
+  const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
+  if (event.target === board && outside) board.close()
+})
+board.addEventListener('close', () => recordings.forEach((video) => { playing.unobserve(video); playing.observe(video) }))
+addEventListener('message', (event) => {
+  const said = event.data
+  if (event.source !== screen.contentWindow || said?.source !== 'tldraw-sync.demo') return
+  if (said.kind === 'ready') board.classList.add('ready')
+  if (said.kind === 'escape') board.close()
+})
 
 // The cast plays only on screen, and each one answers a tap in its own voice.
 const cast = $('#cast')
@@ -350,13 +399,19 @@ const cast_voices = {
   cat: () => { voices.whistle(760, 1180, 0.16); voices.whistle(1180, 820, 0.24, 0.15) },
   person: () => voices.tada(),
 }
+function poke(who) {
+  who.classList.remove('poke')
+  void who.getBoundingClientRect()
+  who.classList.add('poke')
+  sound.wake(true)
+  if (sound.ready()) cast_voices[who.dataset.voice]?.()
+}
 $$('.cast__who', cast).forEach((who) => {
-  who.addEventListener('pointerdown', () => {
-    who.classList.remove('poke')
-    void who.getBoundingClientRect()
-    who.classList.add('poke')
-    sound.wake(true)
-    if (sound.ready()) cast_voices[who.dataset.voice]?.()
+  who.addEventListener('pointerdown', () => poke(who))
+  who.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    poke(who)
   })
   who.addEventListener('animationend', (event) => { if (event.animationName === 'cast-poke') who.classList.remove('poke') })
 })

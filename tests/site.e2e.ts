@@ -1,6 +1,9 @@
-// The landing page at tldraw-sync.com, served from site/ as `bun run build:site` lays it out, on a
-// phone and on the iPad. Its closing title once ran wider than a phone and widened the whole page;
-// it now breaks after its hyphen. Every picture and recording it names is in site/.
+// The landing page at tldraw-sync.com, served from site/ as `bun run build:site` lays it out, with
+// the built demo page beside it, on a phone and on the iPad. Its closing title once ran wider than a
+// phone and widened the whole page; it now breaks after its hyphen. Quick presses of Next once lost
+// frames, each read from where the strip was while it still slid. A tile opens its board over the
+// page: one board at a time, laid out at the size it is shown, since a board drawn at the iPad's
+// size and scaled down held hundreds of megabytes of a phone's graphics memory.
 
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -9,10 +12,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const site = fileURLToPath(new URL('../site/', import.meta.url))
+const built = fileURLToPath(new URL('../dist/', import.meta.url))
 
 async function serve(): Promise<{ origin: string; close: () => Promise<void> }> {
   const types: Record<string, string> = {
     '.html': 'text/html',
+    '.json': 'application/json',
+    '.png': 'image/png',
+    '.woff2': 'font/woff2',
     '.js': 'text/javascript',
     '.css': 'text/css',
     '.svg': 'image/svg+xml',
@@ -21,9 +28,11 @@ async function serve(): Promise<{ origin: string; close: () => Promise<void> }> 
   }
   const server = http.createServer((request, response) => {
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://host').pathname)
-    const file = path.join(site, path.normalize(pathname === '/' ? '/index.html' : pathname))
+    const from_build = pathname === '/demo.html' || pathname.startsWith('/assets/')
+    const root = from_build ? built : site
+    const file = path.join(root, path.normalize(pathname === '/' ? '/index.html' : pathname))
 
-    if (!file.startsWith(site) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       response.writeHead(404).end()
       return
     }
@@ -91,14 +100,22 @@ for (const [name, width, height] of [
         expect(wide.page).toBe(wide.view)
         expect(wide.title).toBeLessThanOrEqual(wide.view)
 
+        // Quick presses, each before the strip has stopped, go a frame each: to the end and back.
         const track = page.locator('#track')
         await track.scrollIntoViewIfNeeded()
         await expect(page.locator('#back')).toBeDisabled()
-        const before = await track.evaluate((element) => element.scrollLeft)
-        await page.locator('#next').click()
-        await expect
-          .poll(() => track.evaluate((element) => element.scrollLeft))
-          .toBeGreaterThan(before + 100)
+        for (let n = 0; n < 4; n++) await page.locator('#next').click()
+        await expect(page.locator('#next')).toBeDisabled()
+        for (let n = 0; n < 4; n++) await page.locator('#back').click()
+        await expect(page.locator('#back')).toBeDisabled()
+        await expect.poll(() => track.evaluate((element) => element.scrollLeft)).toBe(0)
+
+        // The doodle's figures answer a key as they answer a tap.
+        await page.evaluate(() => scrollTo(0, 0))
+        const cat = page.getByRole('button', { name: 'Poke the cat' })
+        await cat.focus()
+        await page.keyboard.press('Enter')
+        await expect(cat).toHaveClass(/\bpoke\b/)
 
         expect(errors).toEqual([])
       } finally {
@@ -108,7 +125,7 @@ for (const [name, width, height] of [
   })
 }
 
-test('every picture and recording the page names is in site/', async ({ page }) => {
+test('every picture and recording the page names, and its link preview, is in site/', async ({ page }) => {
   const server = await serve()
   const errors: string[] = []
 
@@ -122,6 +139,9 @@ test('every picture and recording the page names is in site/', async ({ page }) 
           if (value && !value.startsWith('#')) found.add(new URL(value, location.href).href)
         }
       })
+      // The link preview is named at the address the site is served from.
+      const preview = document.querySelector('meta[property="og:image"]')?.getAttribute('content')
+      if (preview) found.add(new URL(new URL(preview).pathname, location.href).href)
       return [...found].filter((url) => url.startsWith(location.origin))
     })
     expect(named.length).toBeGreaterThan(10)
@@ -136,4 +156,45 @@ test('every picture and recording the page names is in site/', async ({ page }) 
   } finally {
     await server.close()
   }
+})
+
+test.describe('on a phone, a tile', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true })
+
+  test('opens its board over the page, one board at a time, laid out at the size it is shown', async ({
+    page,
+  }) => {
+    const server = await serve()
+    const errors: string[] = []
+
+    try {
+      await visit(page, server.origin, errors)
+      const board = page.locator('#board')
+      const screen = board.locator('.board__screen')
+
+      await page.getByRole('button', { name: /^Play the board: what if we get twice/ }).tap()
+      await expect(board).toHaveJSProperty('open', true)
+      await expect(board).toHaveClass(/\bready\b/)
+      await expect(page.frameLocator('#board .board__screen').locator('.tl-shape').first()).toBeVisible()
+      await page.waitForFunction(() => document.querySelector('#board')!.getAnimations().length === 0)
+      const sizes = await screen.evaluate((frame) => ({
+        laid_out: (frame as HTMLElement).offsetWidth,
+        shown: frame.getBoundingClientRect().width,
+      }))
+      expect(sizes.laid_out).toBeLessThan(390)
+      expect(Math.abs(sizes.laid_out - sizes.shown)).toBeLessThanOrEqual(1)
+
+      await page.getByRole('button', { name: 'Close' }).tap()
+      await expect(board).toHaveJSProperty('open', false)
+
+      await page.getByRole('button', { name: /^Play the board: where do we check/ }).tap()
+      await expect(board).toHaveJSProperty('open', true)
+      await expect(screen).toHaveAttribute('src', 'demo.html?board=code')
+      await expect(page.locator('iframe')).toHaveCount(1)
+      await expect(board).toHaveClass(/\bready\b/)
+      expect(errors).toEqual([])
+    } finally {
+      await server.close()
+    }
+  })
 })
