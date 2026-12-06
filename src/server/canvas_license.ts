@@ -15,11 +15,36 @@ export function license_valid(key: string): boolean {
   return key.length > 0 && key.length <= license_bytes_max && /^[A-Za-z0-9+/=_.-]+$/.test(key)
 }
 
+// The key in the environment, under either name and in either case: a host's settings may keep
+// a name in lower case.
+function license_env(env: Record<string, string | undefined>): string {
+  assert(typeof env === 'object' && env !== null, 'the environment is a map of names')
+
+  for (const name of ['TLDRAW_LICENSE_KEY', 'TLDRAW_LICENSE']) {
+    for (const [key, value] of Object.entries(env)) {
+      if (key.toUpperCase() !== name || value === undefined) continue
+
+      const found = value.trim()
+
+      if (found !== '') return found
+    }
+  }
+
+  return ''
+}
+
+// The key in the environment alone, for a page built away from the boards' data.
+export function license_from_env(env: Record<string, string | undefined>): string | null {
+  const key = license_env(env)
+  assert(key === key.trim(), 'a key is read without the space around it')
+  return license_valid(key) ? key : null
+}
+
 // A key that is not plainly a key is not used, and the board runs as it does without one.
 export function license_read(directory: string, env = process.env): string | null {
   assert(path.isAbsolute(directory), 'the data directory is an absolute path')
   assert(license_bytes_max < 65536, 'a key fits the entry page')
-  let key = (env.TLDRAW_LICENSE_KEY ?? env.TLDRAW_LICENSE ?? '').trim()
+  let key = license_env(env)
 
   if (key === '') {
     try {
@@ -36,4 +61,12 @@ export function license_read(directory: string, env = process.env): string | nul
   }
 
   return license_valid(key) ? key : null
+}
+
+// The page with the key on its root, where the canvas reads it.
+export function license_bind(page: string, license: string): string {
+  assert(license_valid(license), 'only a plain key enters HTML')
+  assert(page.split('<html ').length === 2, 'a page has one root')
+  assert(!page.includes('data-canvas-license='), 'a page is bound once')
+  return page.replace('<html ', `<html data-canvas-license="${license}" `)
 }

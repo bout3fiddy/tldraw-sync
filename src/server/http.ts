@@ -7,7 +7,7 @@
 // active board: two pages, or a page and an agent, can each work on a board of their own.
 
 import { record_plain } from '../shared/ink_points'
-import { license_valid } from './canvas_license'
+import { license_bind, license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Server, ServerWebSocket } from 'bun'
@@ -270,7 +270,7 @@ function licensed_page(options: ServerOptions, page: string): string {
 
   if (license === null) return page
 
-  return page.replace('<html ', `<html data-canvas-license="${license}" `)
+  return license_bind(page, license)
 }
 
 // Bind the immutable page to its root once, before listening, not on each poll or reconnect.
