@@ -6,8 +6,10 @@
 // the screen or on other drawings, and grows away from where it is tied.
 //
 // The layer takes no press: the Pencil writes through it. A tap no tool takes, a finger beside
-// the Pencil or the Mac's hand, on a drawing or on its words gives that drawing what is said
-// next (`TalkTake.aim`); a tap on the paper lets go.
+// the Pencil or the Mac's hand, on a drawing's ink or on its words gives that drawing what is
+// said next (`TalkTake.aim`); a tap on the paper lets go. Near a drawing is not on it: a long
+// stroke's box, or the inside of a ring, is mostly paper, and a finger that points there, or at
+// the words at the foot of the canvas, gives nothing to what is under it.
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShape, type VecLike } from 'tldraw'
@@ -84,9 +86,6 @@ type Placed = {
   readonly ink_y: number
   readonly words_y: number
   readonly above: boolean
-
-  // The drawing on the page, for a tap between its parts.
-  readonly page_box: Box
 }
 
 // Pictures and frames are what is drawn on, not drawings: words may cover them, and a tap on one
@@ -181,7 +180,6 @@ function threads_read(editor: Editor, take: TalkTake): Placed[] {
       ink_y: tie.y,
       words_y: above ? tie.y - gap_px : tie.y + gap_px,
       above,
-      page_box,
     })
   }
 
@@ -223,7 +221,7 @@ function use_kept_in_sight(layer: RefObject<HTMLDivElement | null>, now_n: numbe
 }
 
 // What a tap at a point on the screen gives the words to: a thread's drawing, by its words or
-// its ink or between its parts; another drawing; or nothing, the paper.
+// its ink; another drawing; or nothing, the paper.
 function tapped_ids(
   editor: Editor,
   placed: readonly Placed[],
@@ -240,18 +238,22 @@ function tapped_ids(
 
   const point = editor.screenToPage(at)
   const near = tap_margin_px / editor.getZoomLevel()
-  const options = { hitInside: true, margin: near, renderingOnly: true, filter: drawing }
+  const options = { hitInside: false, margin: near, renderingOnly: true, filter: drawing }
   const shape = editor.getShapeAtPoint(point, options)
-  const thread = placed.find(({ ids }) => shape !== undefined && ids.includes(shape.id))
 
-  if (thread !== undefined) return thread.ids
+  if (shape === undefined) return null
 
-  if (shape !== undefined) return [shape.id]
+  return placed.find(({ ids }) => ids.includes(shape.id))?.ids ?? [shape.id]
+}
 
-  const within = placed
-    .filter(({ page_box }) => page_box.clone().expandBy(near).containsPoint(point))
-    .sort((a, b) => a.page_box.w * a.page_box.h - b.page_box.w * b.page_box.h)
-  return within[0]?.ids ?? null
+// The words said with nothing drawn, at the foot of the canvas, as the eye finds them.
+function on_strip(at: VecLike): boolean {
+  const strip = document.querySelector('.talk-strip')
+
+  if (strip === null) return false
+
+  const { left, top, width, height } = strip.getBoundingClientRect()
+  return new Box(left, top, width, height).containsPoint(at)
 }
 
 // Taps no tool takes, while a take runs or is paused. The hand that holds the Pencil touches the
@@ -278,7 +280,7 @@ function aims_listen(
       candidate = null
       const phase = take.phase.get()
 
-      if (phase !== 'running' && phase !== 'paused') return
+      if ((phase !== 'running' && phase !== 'paused') || on_strip({ x, y })) return
 
       const ids = tapped_ids(editor, shown(), layer.current, { x, y })
       const resting = contact.type === 'touch' && contact.at_ms - pen_at_ms < pencil_quiet_ms

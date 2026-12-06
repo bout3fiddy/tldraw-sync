@@ -389,7 +389,7 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       await microphone_wake(ipad)
       await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
 
-      // A figure, said with, and an envelope, said with: a thread each.
+      // A figure, said with, and a long arrow, said with: a thread each.
       const before = await shape_ids(ipad)
       await say(ipad, true)
       await stroke(ipad, { x: 300, y: 300 }, { x: 10, y: 40 })
@@ -398,13 +398,20 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       await say(ipad, false)
       await expect(now).toHaveCount(0)
       await say(ipad, true)
-      await stroke(ipad, { x: 600, y: 300 }, { x: 40, y: 10 })
-      const [envelope] = (await shape_ids(ipad)).filter((id) => ![...before, figure].includes(id))
+      await stroke(ipad, { x: 500, y: 250 }, { x: 80, y: 60 })
+      const [arrow] = (await shape_ids(ipad)).filter((id) => ![...before, figure].includes(id))
       await expect(said).toContainText('phrase 2 so far')
       await say(ipad, false)
       await expect(now).toHaveCount(0)
       await expect(threads.locator('.talk-thread')).toHaveCount(2)
       const drawn = await shape_ids(ipad)
+
+      // A finger on the paper inside the arrow's box, far from its ink, gives it nothing: the
+      // person pointed there and found their words stuck to the arrow.
+      await finger_tap(ipad, { x: 520, y: 350 })
+      await ipad.waitForTimeout(300)
+      await expect(green(ipad)).toHaveCount(0)
+      await expect(now).toHaveCount(0)
 
       // A finger taps the figure. Nothing is drawn; its ink is green again, and its thread
       // opens on what was said of it.
@@ -436,13 +443,24 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       await expect(strip.locator('.talk-strip__row')).toHaveText(/^phrase 5 heard in \d+ bytes$/)
       expect(await shape_ids(ipad)).toEqual(drawn)
 
+      // A finger on those words gives nothing to what is drawn under them.
+      const words = (await strip.boundingBox())!
+      const middle = words.y + words.height / 2
+      await rail.getByRole('button', { name: 'Pause talking' }).click()
+      await stroke(ipad, { x: words.x + 20, y: middle }, { x: 40, y: 0 })
+      await rail.getByRole('button', { name: 'Carry on talking' }).click()
+      await finger_tap(ipad, { x: words.x + 60, y: middle })
+      await ipad.waitForTimeout(300)
+      await expect(green(ipad)).toHaveCount(0)
+      await expect(now).toHaveCount(0)
+
       // The agent is told which drawing each phrase was said of.
       await rail.getByRole('button', { name: 'Stop talking' }).click()
       await field(ipad).fill('which is the figure?')
       await send_button(ipad).click()
       const event = JSON.parse(String((await heard.lines.next()).value))
       const tied = event.take.phrases.map(({ ids }: { ids: string[] }) => ids)
-      expect(tied).toEqual([[figure], [envelope], [figure], [figure], []])
+      expect(tied).toEqual([[figure], [arrow], [figure], [figure], []])
     } finally {
       await heard.stop()
     }
