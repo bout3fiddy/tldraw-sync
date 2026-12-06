@@ -46,14 +46,24 @@ export const hearer_fresh_ms = 30_000
 // A phrase is something said together with what was drawn for it, so it ends when the voice
 // and the hand have both rested. People fall quiet while they draw, lift the pen between the
 // strokes of one thing, and stop for breath before they begin: with nothing drawn yet the
-// voice may rest for longer. A long phrase ends at the next rest of the voice, whatever the
-// hand is doing, rather than at the limit in the middle of a word.
+// voice may rest for longer. The hand's rest is shorter than the voice's, for a scribble is
+// seen to be done soon after the pen lifts. A long phrase ends at the next rest of the voice,
+// whatever the hand is doing, rather than at the limit in the middle of a word.
 export const speech_level_min = 0.2
 export const speech_run_seconds_min = 0.15
 export const pause_seconds = 0.9
+export const hand_rest_seconds = 0.6
 export const pause_undrawn_seconds = 2
 export const phrase_seconds_long = 12
 export const quiet_restart_seconds = 6
+
+// Words said before the hand comes in lead into what it draws when they began only a moment
+// before it, as "this one here" does. Said for longer with nothing drawn, they were said apart
+// from it, and are a phrase of their own: the phrase is parted at the first gap between words
+// after the hand came in, or a second after it, so no word is cut, and the drawing begins the
+// next phrase.
+export const lead_in_seconds = 3
+export const lead_wait_seconds = 1
 
 // A page holds this many stopped takes to send together. The board keeps more than these
 // and the one being recorded, so it never lets go of a take a page still holds unsent.
@@ -154,10 +164,27 @@ export function phrase_cut(
 
   const long = levels.length >= phrase_seconds_long * per_second
 
-  if (!long && hand !== null && hand < pause_seconds) return 'go'
+  if (!long && hand !== null && hand < hand_rest_seconds) return 'go'
 
   const pause = long || hand !== null ? pause_seconds : pause_undrawn_seconds
   return quiet >= pause * per_second ? 'pause' : 'go'
+}
+
+// Whether the phrase being said is parted from what the hand began to draw `hand_at` samples
+// into it: its words began long before that, and now falls between words, or the hand has been
+// in for a while.
+export function lead_parted(
+  levels: readonly number[],
+  per_second: number,
+  hand_at: number,
+): boolean {
+  assert(hand_at >= 0 && hand_at <= levels.length, 'the hand came in during this sound')
+  const first = speech_of(levels, per_second).indexOf(true)
+
+  if (first < 0 || hand_at - first < lead_in_seconds * per_second) return false
+
+  const waited = levels.length - hand_at >= lead_wait_seconds * per_second
+  return waited || (levels.at(-1) ?? 0) < speech_level_min
 }
 
 // Whether anything has been said since the recorder last started: sound is sent from then,

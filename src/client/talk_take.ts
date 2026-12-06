@@ -5,7 +5,9 @@
 // from the moment something is said: quiet before the first word is never sent.
 //
 // The shapes made or changed on the take's page while a phrase is the one being said are that
-// phrase's, and a stroke is its phrase's that it began in. Paused, nothing is recorded and
+// phrase's, and a stroke is its phrase's that it began in. Words said long before the hand
+// comes in are not what it draws (`lead_parted`): they are a phrase of their own, keeping only
+// a drawing tapped before, and what is drawn begins the next. Paused, nothing is recorded and
 // nothing drawn is tied. The take ends on Stop, when the page is left or hidden, when the
 // recorder fails, or when the board cannot be reached: what was said until then is kept, and
 // waits in the chat to be sent. A few stopped takes wait there together, and another may be
@@ -25,6 +27,7 @@ import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { voice_bits_per_second } from '../shared/chat_voice'
 import {
+  lead_parted,
   phrase_cut,
   phrase_ids_max,
   phrase_spoken,
@@ -86,6 +89,11 @@ type Segment = {
   // Where in the loudness this recorder began, and when by the clock on the wall.
   readonly from: number
   readonly began_ms: number
+
+  // Where in this recorder's loudness the hand first drew for its phrase, and what the phrase
+  // had before then: only what was tapped and carried into it.
+  hand_at: number | null
+  before: readonly string[]
   slices: Blob[]
   sent: number
   spoken: boolean
@@ -365,6 +373,8 @@ export class TalkTake {
       start_ms: run.window_start_ms,
       from: run.levels.length,
       began_ms: performance.now(),
+      hand_at: null,
+      before: [],
       slices: [],
       sent: 0,
       spoken: false,
@@ -448,6 +458,15 @@ export class TalkTake {
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
     const drawn = run.shapes.size === run.carried.size ? null : rested
+
+    if (drawn === null) segment.before = [...run.shapes.keys()]
+    else segment.hand_at ??= levels.length
+
+    if (segment.hand_at !== null && lead_parted(levels, levels_per_second, segment.hand_at)) {
+      this.segment_end(run, true, segment.before)
+      return this.segment_start(run)
+    }
+
     const cut = phrase_cut(levels, levels_per_second, editor.isIn('draw.drawing') ? 0 : drawn)
 
     if (cut === 'go') {
@@ -464,7 +483,9 @@ export class TalkTake {
   }
 
   // Ends the recorder in hand. What it heard is a phrase, or was only quiet and is let go.
-  private segment_end(run: Run, phrase: boolean): void {
+  // Parted from what the hand has begun, the phrase keeps only `before` of what is drawn, and
+  // the rest goes on to the next.
+  private segment_end(run: Run, phrase: boolean, before: readonly string[] | null = null): void {
     const segment = run.segment
     assert(segment !== null, 'a recorder is in hand')
     run.segment = null
@@ -472,12 +493,15 @@ export class TalkTake {
     if (phrase) {
       const end_ms = Math.max(this.said_ms(run), segment.start_ms)
       const { n, start_ms } = segment
-      segment.close = { end_ms, ...drawn_of(run.shapes) }
+      const kept = [...run.shapes].filter(([id]) => before === null || before.includes(id))
+      segment.close = { end_ms, ...drawn_of(new Map(kept)) }
       segment.spoken = true
       this.said.set([...this.said.get(), { n, start_ms, ...segment.close }])
-      run.shapes.clear()
+
+      for (const [id] of kept) run.shapes.delete(id)
+
       run.carried.clear()
-      this.pending.set([])
+      this.pending.set(drawn_of(run.shapes).ids)
       run.window_start_ms = end_ms
       run.n += 1
       run.closing = segment

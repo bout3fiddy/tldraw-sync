@@ -354,18 +354,26 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
     await expect(ipad.getByText(/^The microphone gives no sound/)).toBeVisible()
     await microphone_dead(ipad, false)
 
-    // One said without drawing is a phrase too, and its tile shows a voice in place of strokes.
+    // Words said for a while before the hand comes in were not said of what it draws, as the
+    // person found: they are a phrase of their own, said without drawing, whose tile shows a
+    // voice in place of strokes. The stroke begins the next phrase, and stays green with it.
     await say(ipad, true)
-    await ipad.waitForTimeout(600)
+    await ipad.waitForTimeout(3600)
+    await stroke(ipad, { x: 500, y: 660 }, { x: 40, y: 20 })
+    await expect(now).toHaveCount(1)
+    await ipad.waitForTimeout(1600)
+    await expect(now).toHaveCount(1)
     await rail.getByRole('button', { name: 'Stop talking' }).click()
     await say(ipad, false)
-    await ipad.getByRole('button', { name: 'Show all 4' }).click()
-    await expect(rows).toHaveCount(4)
+    await ipad.getByRole('button', { name: 'Show all 5' }).click()
+    await expect(rows).toHaveCount(5)
 
     for (const [index, strokes] of [3, 1, 1].entries()) {
       await expect(rows.nth(index).locator('svg path')).toHaveCount(strokes)
     }
     await expect(rows.nth(3).locator('svg')).toHaveAttribute('width', '20')
+    await expect(rows.nth(4).locator('svg path')).toHaveCount(1)
+    await expect(rows.nth(4).locator('svg')).toHaveAttribute('width', '48')
     await ipad.waitForTimeout(400)
     await ipad.screenshot({ path: test.info().outputPath('phrases.png') })
   })

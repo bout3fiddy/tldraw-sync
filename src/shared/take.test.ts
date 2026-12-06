@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test'
 import {
+  hand_rest_seconds,
+  lead_in_seconds,
+  lead_parted,
+  lead_wait_seconds,
   pause_seconds,
   pause_undrawn_seconds,
   phrase_cut,
@@ -54,6 +58,26 @@ test('a knock is not speech, and going on speaking takes the pause back', () => 
   expect(phrase_cut([...loud(2), ...hush(1), ...loud(0.5)], rate, 9)).toBe('go')
 })
 
+test('words said long before the hand comes in are parted from what it draws', () => {
+  const at = (seconds: number) => Math.round(seconds * rate)
+
+  // A moment's lead into the stroke stays with it, however long the voice then goes on.
+  const short = lead_in_seconds - 0.5
+  expect(lead_parted([...loud(short), ...hush(0.1)], rate, at(short))).toBe(false)
+  expect(lead_parted(loud(short + 3), rate, at(short))).toBe(false)
+
+  // A long lead is parted between words, never inside one, and at the latest a second on.
+  const long = lead_in_seconds + 1
+  expect(lead_parted(loud(long), rate, at(long))).toBe(false)
+  expect(lead_parted([...loud(long), ...hush(0.1)], rate, at(long))).toBe(true)
+  expect(lead_parted(loud(long + lead_wait_seconds - 0.1), rate, at(long))).toBe(false)
+  expect(lead_parted(loud(long + lead_wait_seconds), rate, at(long))).toBe(true)
+
+  // Quiet before the first word is no lead, nor is a knock.
+  expect(lead_parted([...hush(long), ...loud(1), ...hush(0.1)], rate, at(long + 1))).toBe(false)
+  expect(lead_parted([...loud(0.1), ...hush(long), ...hush(0.1)], rate, at(long))).toBe(false)
+})
+
 // A Pencil on the glass: one loud sample, or two, at each tap.
 const taps = (seconds: number, every = 0.4, width = 2) =>
   hush(seconds).map((quiet, index) => ((index + 5) % (every * rate) < width ? 0.9 : quiet))
@@ -93,12 +117,16 @@ test('a short word is a phrase: the shortest is one run, on both sides of it', (
 test('a phrase ends when the voice and the hand have both rested', () => {
   const said = (quiet: number) => [...loud(2), ...hush(quiet)]
   const before = pause_seconds - 0.05
-  expect(phrase_cut(said(pause_seconds), rate, pause_seconds)).toBe('pause')
-  expect(phrase_cut(said(before), rate, pause_seconds)).toBe('go')
-  expect(phrase_cut(said(pause_seconds), rate, before)).toBe('go')
+  expect(phrase_cut(said(pause_seconds), rate, hand_rest_seconds)).toBe('pause')
+  expect(phrase_cut(said(before), rate, hand_rest_seconds)).toBe('go')
+  expect(phrase_cut(said(pause_seconds), rate, hand_rest_seconds - 0.05)).toBe('go')
+
+  // A scribble is done soon after the pen lifts: the hand rests for less than the voice.
+  expect(hand_rest_seconds).toBeLessThan(pause_seconds)
+  expect(phrase_cut(said(6), rate, hand_rest_seconds)).toBe('pause')
 
   // The strokes of one thing, with the pen lifted between them, and a pen that is down.
-  expect(phrase_cut(said(6), rate, 0.5)).toBe('go')
+  expect(phrase_cut(said(6), rate, 0.4)).toBe('go')
   expect(phrase_cut(said(6), rate, 0)).toBe('go')
 })
 
