@@ -2,16 +2,16 @@
 // of the rail grows where it is: bars that move with the voice, then pause and stop. It shows
 // no clock: only speech is kept, a phrase at a time, so time spent quiet or only drawing is no
 // recording's.
-// The words rest along the foot of the canvas as they are heard, and the Pencil writes
-// straight through them: nothing here but the rail's own buttons ever takes a press. While a
-// phrase is being said its words and the strokes drawn for it are evergreen together, which is
-// all that shows what belongs to what: nothing is put beside the drawing.
+// Words said with something drawn go on a thread from its ink (`talk_threads.tsx`); words said
+// with nothing drawn rest along the foot of the canvas as they are heard. The Pencil writes
+// straight through both: nothing here but the rail's own buttons ever takes a press. While a
+// phrase is being said its words and the strokes drawn for it are evergreen together.
 
 import './talk.css'
-import { createContext, useLayoutEffect, useRef } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
 import type { Phrase } from '../shared/take'
-import { outline_path, outlines_of } from './talk_shapes'
+import { on_canvas, outline_path, outlines_of } from './talk_shapes'
 import { talk_phrases, type TalkTake } from './talk_take'
 
 // What the chat and the canvas need of the board they are on. The page that draws has a
@@ -93,11 +93,11 @@ export function TalkRunning({ take }: { take: TalkTake }) {
   )
 }
 
-type Row = { n: number; now: boolean; firm: string; tail: string; quiet: string }
+export type Row = { n: number; now: boolean; firm: string; tail: string; quiet: string }
 
-// The words a phrase shows in the strip: what is settled, what is still a guess, or a quiet
-// word that nobody heard it.
-function row_of(phrase: Phrase, now: boolean, firm_before: string): Row | null {
+// The words a phrase shows: what is settled, what is still a guess, or a quiet word that nobody
+// heard it.
+export function row_of(phrase: Phrase, now: boolean, firm_before: string): Row | null {
   const { n, text, interim, state } = phrase
 
   if (text !== undefined) return { n, now, firm: text, tail: '', quiet: '' }
@@ -124,31 +124,43 @@ function words_shared(before: string, now: string): string {
   return count === 0 ? '' : `${next.slice(0, count).join(' ')} `
 }
 
-function strip_rows(take: TalkTake, guess: { n: number; firm: string; text: string }): Row[] {
-  const said = take.said.get()
-  const view = take.view_now()
-  const phrases = talk_phrases(said, view)
-  const current = view?.phrases[said.length]
-  const rows: Row[] = []
+// The listener's guess at the phrase being said, and the words of it that have stood: one for
+// each take, wherever its words are shown.
+type Guess = { n: number; firm: string; text: string }
+const guesses = new WeakMap<TalkTake, Guess>()
 
-  if (current?.interim !== undefined) {
-    if (guess.n !== current.n) Object.assign(guess, { n: current.n, firm: '', text: '' })
+// The phrase being said, once anything of it has been heard.
+export function now_row(take: TalkTake): Row | null {
+  const current = take.view_now()?.phrases[take.said.get().length]
 
-    if (guess.text !== current.interim) {
-      guess.firm = words_shared(guess.text, current.interim)
-      guess.text = current.interim
-    }
+  if (current?.interim === undefined) return null
 
-    const row = row_of(current, true, guess.firm)
+  const guess = guesses.get(take) ?? { n: 0, firm: '', text: '' }
+  guesses.set(take, guess)
 
-    if (row !== null) rows.push(row)
+  if (guess.n !== current.n) Object.assign(guess, { n: current.n, firm: '', text: '' })
+
+  if (guess.text !== current.interim) {
+    guess.firm = words_shared(guess.text, current.interim)
+    guess.text = current.interim
   }
+
+  return row_of(current, true, guess.firm)
+}
+
+// Only what was said with nothing drawn that this screen shows: the rest is on its thread.
+function strip_rows(take: TalkTake, editor: Editor | null): Row[] {
+  const drawn = (ids: readonly string[]) => editor !== null && on_canvas(editor, ids)
+  const said = take.said.get()
+  const phrases = talk_phrases(said, take.view_now())
+  const now = drawn(take.pending.get()) ? null : now_row(take)
+  const rows: Row[] = now === null ? [] : [now]
 
   // The phrase before stays in sight in a quiet colour; with nothing being said, so do two.
   for (const phrase of phrases.slice(0, said.length).reverse()) {
     if (rows.length === 2) break
 
-    const row = row_of(phrase, false, '')
+    const row = drawn(phrase.ids) ? null : row_of(phrase, false, '')
 
     if (row !== null) rows.unshift(row)
   }
@@ -183,9 +195,9 @@ function use_room_kept(n: number) {
 }
 
 export function TalkStrip({ take }: { take: TalkTake }) {
-  const guess = useRef({ n: 0, firm: '', text: '' })
+  const editor = useContext(TalkBoard)?.editor ?? null
   const open = useValue('talk open', () => take.phase.get() !== 'idle', [take])
-  const rows = useValue('talk rows', () => strip_rows(take, guess.current), [take])
+  const rows = useValue('talk rows', () => strip_rows(take, editor), [take, editor])
   const card = use_room_kept(rows.at(-1)?.n ?? 0)
 
   if (!open || rows.length === 0) return null

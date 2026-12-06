@@ -1,7 +1,7 @@
 // A take: a stretch of time on one page in which a person talks while they draw. It holds
 // phrases, in order. A phrase is what was said between two pauses, with when it began and
-// ended, its words once somebody has heard them, and the shapes made or changed on that page
-// while it was the phrase being said. Time in a take is running time: it stands still while
+// ended, its words once somebody has heard them, and the shapes made, changed or tapped on that
+// page while it was the phrase being said. Time in a take is running time: it stands still while
 // the take is paused, so phrases follow one another without a gap.
 //
 // The sound of a phrase leaves the page in pieces, a second or so each, as it is recorded.

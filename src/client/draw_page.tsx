@@ -35,6 +35,7 @@ import { view_keep_install } from './view_keep'
 import { pen_ink_set, talk_start, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip } from './talk_board'
 import { TalkTake } from './talk_take'
+import { TalkThreads } from './talk_threads'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 
@@ -79,6 +80,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         {editor !== null && <ToolStrip />}
         {editor !== null && <ShapeComments store={comments} />}
         {editor !== null && <TalkMarks take={take} />}
+        {editor !== null && <TalkThreads take={take} />}
         <TalkStrip take={take} />
         <AgentMarksLayer store={marks} />
         <PlaceWash />

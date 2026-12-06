@@ -214,6 +214,126 @@
   pointer-events: none;
 }
 
+/* A take's words on threads from their drawings: over the strokes, under every control, and
+   letting every press through. A thread is ink's grey and its dot ink; the one being said is
+   evergreen. */
+.talk-threads {
+  position: absolute;
+  inset: 0;
+  z-index: 330;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.talk-threads__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.talk-threads__lines path {
+  stroke: rgb(38 35 30 / 0.38);
+  stroke-width: 1.3;
+}
+
+.talk-threads__lines circle {
+  fill: var(--ink);
+}
+
+.talk-threads__lines [data-open='true'] path {
+  stroke: var(--green);
+  stroke-width: 1.6;
+}
+
+.talk-threads__lines [data-open='true'] circle {
+  fill: var(--green);
+}
+
+/* Said, a pill of the first words, its bars over the thread. */
+.talk-thread {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 220px;
+  height: 34px;
+  padding: 0 14px 0 9px;
+  border-radius: 999px;
+  background: var(--sheet);
+  box-shadow:
+    0 1px 2px rgb(38 35 30 / 0.12),
+    0 4px 14px rgb(38 35 30 / 0.08);
+  color: var(--ink);
+  translate: -19px 0;
+  font-family: var(--serif);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  white-space: nowrap;
+}
+
+.talk-thread > svg {
+  flex: none;
+  stroke: var(--lead);
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+
+.talk-thread p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.talk-thread i,
+.talk-thread small {
+  font-size: inherit;
+  font-style: italic;
+}
+
+/* Being said, a card: what was said of the drawing before in a quiet line, then the newest
+   words, kept in sight. */
+.talk-thread[data-open='true'] {
+  display: grid;
+  gap: 4px;
+  align-items: start;
+  width: max-content;
+  max-width: min(360px, 100% - 24px);
+  height: auto;
+  padding: 10px 20px 14px 18px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  box-shadow: var(--lift);
+  color: var(--green);
+  translate: -28px 0;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  white-space: normal;
+}
+
+.talk-thread[data-open='true'] > svg {
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+
+.talk-thread__before {
+  color: var(--lead);
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  white-space: nowrap;
+}
+
+.talk-thread[data-open='true'] .talk-thread__words {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 3.5rem;
+  overflow-wrap: anywhere;
+}
+
 /* Takes in the chat: moss cards above the field, as far apart as the field is from them. The
    newest is open; the ones before it are folded to a row each. The same card stands in the
    thread, where the slip is its ground. */

@@ -11,6 +11,11 @@
 // waits in the chat to be sent. A few stopped takes wait there together, and another may be
 // recorded while they do.
 //
+// A drawing tapped while the take runs is given what is said from then on (`aim`): its shapes
+// are each phrase's from the phrase's start, as if drawn again, until another drawing or the
+// paper is tapped, or something new is drawn. A phrase is not ended sooner for them, nor is a
+// take that stops with nothing said since given them as a phrase of its own.
+//
 // A press shows at once. The microphone is asked for as the press comes down (`prime`), and
 // the take is starting from the press until sound is being recorded: its clock stands at
 // nothing, what is drawn meanwhile is the first phrase's, and Stop lets it go.
@@ -103,6 +108,9 @@ type Run = {
   readonly release: () => void
   readonly gather: Gather
   readonly shapes: Map<string, DrawnMs>
+
+  // Those of `shapes` that are there only because their drawing was tapped.
+  readonly carried: Set<string>
   segment: Segment | null
   closing: Segment | null
   spoken_ms: number
@@ -147,6 +155,9 @@ export class TalkTake {
   readonly now = atom<string | null>('talk now', null)
   readonly said = atom<readonly Said[]>('talk said', [])
   readonly pending = atom<readonly string[]>('talk pending', [])
+
+  // The shapes of the drawing last tapped, given what is said until it is let go.
+  readonly aimed = atom<readonly string[]>('talk aimed', [])
 
   // The stopped takes waiting to be sent, oldest first, and the board's word on every take
   // this page shows.
@@ -205,6 +216,7 @@ export class TalkTake {
     this.opening = gather
     this.said.set([])
     this.pending.set([])
+    this.aimed.set([])
     this.now.set(null)
     this.clock.set({ seconds: 0, level: 0 })
     this.trouble.set('')
@@ -249,6 +261,7 @@ export class TalkTake {
     const shapes = new Map<string, DrawnMs>()
     const on_page = (record: TLRecord) =>
       record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
+    const gone = (id: string) => editor.store.get(id as TLShape['id']) === undefined
     const unlisten = editor.store.listen(
       ({ changes }) => {
         const phase = this.phase.get()
@@ -268,9 +281,20 @@ export class TalkTake {
 
         for (const { id } of touched.filter(on_page)) {
           shapes.set(id, [shapes.get(id)?.[0] ?? ms, ms])
+          run?.carried.delete(id)
         }
 
-        for (const record of Object.values(changes.removed)) shapes.delete(record.id)
+        for (const record of Object.values(changes.removed)) {
+          shapes.delete(record.id)
+          run?.carried.delete(record.id)
+        }
+
+        // Something new drawn takes the words back from the drawing tapped. The phrase being
+        // said keeps it, beside what is new.
+        if (Object.values(changes.added).some(on_page) || this.aimed.get().some(gone)) {
+          this.aimed.set([])
+          run?.carried.clear()
+        }
 
         gather.drew_ms = performance.now()
         this.pending.set(drawn_of(shapes).ids)
@@ -308,6 +332,7 @@ export class TalkTake {
       release,
       gather,
       shapes: gather.shapes,
+      carried: new Set(),
       segment: null,
       closing: null,
       spoken_ms: 0,
@@ -360,6 +385,38 @@ export class TalkTake {
     segment.recorder.onerror = this.stop
     segment.recorder.start(1000)
     run.segment = segment
+    this.carry(run)
+  }
+
+  // The drawing tapped is the coming phrase's too, from its start.
+  private carry(run: Run): void {
+    const ms = this.said_ms(run)
+
+    for (const id of this.aimed.get()) {
+      if (run.shapes.has(id)) continue
+
+      run.shapes.set(id, [ms, ms])
+      run.carried.add(id)
+    }
+
+    this.pending.set(drawn_of(run.shapes).ids)
+  }
+
+  // A drawing tapped while the take runs: what is said from now on is its, and the phrase being
+  // said lets go of the one tapped before. None lets go.
+  aim = (ids: readonly string[]): void => {
+    const run = this.run
+
+    if (run === null) return
+
+    for (const id of run.carried) run.shapes.delete(id)
+
+    run.carried.clear()
+    this.aimed.set(ids.slice(0, phrase_ids_max))
+
+    if (this.phase.get() === 'running') return this.carry(run)
+
+    this.pending.set(drawn_of(run.shapes).ids)
   }
 
   // The loudness this recorder has heard. A page with no meter is taken to hear speech
@@ -390,7 +447,7 @@ export class TalkTake {
     run.dead_said = dead
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
-    const drawn = run.shapes.size === 0 ? null : rested
+    const drawn = run.shapes.size === run.carried.size ? null : rested
     const cut = phrase_cut(levels, levels_per_second, editor.isIn('draw.drawing') ? 0 : drawn)
 
     if (cut === 'go') {
@@ -419,6 +476,7 @@ export class TalkTake {
       segment.spoken = true
       this.said.set([...this.said.get(), { n, start_ms, ...segment.close }])
       run.shapes.clear()
+      run.carried.clear()
       this.pending.set([])
       run.window_start_ms = end_ms
       run.n += 1
@@ -567,6 +625,8 @@ export class TalkTake {
       this.segment_end(run, this.ended_phrase(run, run.segment))
     }
 
+    for (const id of run.carried) run.shapes.delete(id)
+
     const length_ms = this.said_ms(run)
     run.spoken_ms = length_ms
     run.live_since_ms = null
@@ -581,6 +641,7 @@ export class TalkTake {
     this.now.set(null)
     this.said.set([])
     this.pending.set([])
+    this.aimed.set([])
     this.clock.set({ seconds: length_ms / 1000, level: 0 })
 
     if (said.length === 0) return this.forget([run.id])

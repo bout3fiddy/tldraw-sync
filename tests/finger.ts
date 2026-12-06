@@ -5,7 +5,19 @@ import type { Locator, Page } from '@playwright/test'
 
 export async function finger_hold(page: Page, control: Locator, held_ms: number, end = 'touchEnd') {
   const box = (await control.boundingBox())!
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }
+  await finger_at(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, held_ms, end)
+}
+
+// A finger's tap on the paper at a point.
+export const finger_tap = (page: Page, at: { x: number; y: number }) => finger_at(page, at, 60)
+
+async function finger_at(
+  page: Page,
+  point: { x: number; y: number },
+  held_ms: number,
+  end = 'touchEnd',
+) {
+  const at = { ...point, id: 1 }
   const cdp = await page.context().newCDPSession(page)
   const touch = (type: string, touchPoints: object[]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints } as never)

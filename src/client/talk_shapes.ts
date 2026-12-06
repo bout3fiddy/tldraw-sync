@@ -42,6 +42,14 @@ export function outlines_of(editor: Editor, ids: readonly string[]): Outline[] {
   })
 }
 
+// Whether any of these shapes is on the canvas for this screen to show.
+export function on_canvas(editor: Editor, ids: readonly string[]): boolean {
+  return ids.some((id) => {
+    const shape = editor.getShape(id as TLShapeId)
+    return shape !== undefined && !editor.isShapeHidden(shape)
+  })
+}
+
 export function outlines_box(outlines: readonly Outline[]): Box | null {
   return outlines.length === 0 ? null : Box.Common(outlines.map((outline) => outline.box))
 }
