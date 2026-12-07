@@ -9,7 +9,7 @@ import type { Question } from '../shared/whiteboard'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
-import { icon_plus } from './icons'
+import { icon_agent, icon_plus } from './icons'
 import { use_press_hold } from './press_hold'
 import './chat_agents.css'
 
@@ -209,33 +209,42 @@ type StartSheetProps = {
   start: (name: string) => void
 }
 
-// Starting is offered as ending is asked: what it does, then the choice, or Cancel.
+// Each agent set up on the Mac in a place of its own, with its mark and one Start. The plus,
+// now a cross, puts it away, as Escape does.
 function StartSheet({ startable, cancel, start }: StartSheetProps) {
-  const title = startable.length === 1 ? `Start ${startable[0]}?` : 'Start an agent'
   return (
     <div
       className="chat__sheet"
       role="group"
-      aria-label={title}
-      onKeyDown={(event) => event.key === 'Escape' && cancel()}
+      aria-label="Start an agent"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+
+        // The offer is put away, and only it: the chat stays open.
+        event.stopPropagation()
+        cancel()
+      }}
     >
-      <p className="chat__sheet-title">{title}</p>
-      <p>It joins this board and works on your Mac.</p>
-      <div className="chat__sheet-actions">
-        <button type="button" className="chat__sheet-keep" onClick={cancel}>
-          Cancel
-        </button>
+      <p className="chat__sheet-title">Start an agent</p>
+      <ul className="chat__start-places">
         {startable.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className="chat__sheet-start"
-            onClick={() => start(name)}
-          >
-            Start {name}
-          </button>
+          <li key={name} className="chat__start-place">
+            <span className="chat__start-mark">{icon_agent}</span>
+            <span className="chat__start-what">
+              <span className="chat__start-name">{name}</span>
+              <span className="chat__start-line">Works here, on your Mac</span>
+            </span>
+            <button
+              type="button"
+              className="chat__sheet-start"
+              aria-label={`Start ${name}`}
+              onClick={() => start(name)}
+            >
+              Start
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   )
 }

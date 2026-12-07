@@ -137,24 +137,28 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     })
     await shot(ipad, '8-allowed')
 
-    // The plus offers another, as End asks: what it does, then Start beside Cancel. Cancel and
-    // Escape put it away. Open, the plus is the soft green of a chosen chip, not a dark disc.
+    // The plus offers another: each agent set up on the Mac in a place of its own, with one
+    // Start. Open, the plus is a cross on a red disc that puts the offer away, as Escape does.
     const plus = ipad.getByRole('button', { name: 'Start an agent' })
-    const offer = ipad.getByRole('group', { name: 'Start Claude?' })
+    const offer = ipad.getByRole('group', { name: 'Start an agent' })
     await plus.click()
-    await expect(offer).toContainText('It joins this board and works on your Mac.')
-    await expect(plus).toHaveCSS('background-color', 'rgb(226, 233, 221)')
+    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeWorks here, on your MacStart'])
+    await expect(plus).toHaveCSS('background-color', 'rgb(168, 50, 74)')
+    const turned = 'matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)'
+    await expect(plus.locator('svg')).toHaveCSS('transform', turned)
     const wide = async (locator: typeof offer) => (await locator.boundingBox())!.width
     const offered = offer.getByRole('button', { name: 'Start Claude' })
-    expect(await wide(offered)).toBeLessThan((await wide(offer)) / 2)
+    expect(await wide(offered)).toBeLessThan((await wide(offer)) / 3)
     await shot(ipad, '8b-start-offers')
-    await offer.getByRole('button', { name: 'Cancel' }).click()
+    await plus.click()
     await expect(offer).toHaveCount(0)
     await expect(plus).toHaveAttribute('aria-expanded', 'false')
+    await expect(plus.locator('svg')).toHaveCSS('transform', 'none')
     await plus.click()
     await offered.focus()
     await ipad.keyboard.press('Escape')
     await expect(offer).toHaveCount(0)
+    await expect(plus).toBeVisible()
 
     // With two agents, a chip held brings up End for its agent, which asks first.
     const second = path.join(root, 'second.json')

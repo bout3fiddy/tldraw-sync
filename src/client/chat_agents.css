@@ -76,9 +76,24 @@
   touch-action: manipulation;
 }
 
+/* Open, the plus turns into a cross on a red disc: pressed again, it puts the offer away. */
 .chat__crew-button[aria-expanded='true'] {
-  background: var(--moss);
-  color: var(--green);
+  background: var(--rose);
+  color: var(--sheet);
+}
+
+.chat__crew-button[aria-expanded='true'] svg {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__crew-button,
+  .chat__crew-button svg {
+    transition:
+      transform 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease;
+  }
 }
 
 .chat__sheet {
@@ -283,4 +298,55 @@
   text-align: start;
   cursor: default;
   touch-action: manipulation;
+}
+
+/* Offered agents, each in a place of its own: its mark, its name and what it is, then Start. */
+.chat__start-places {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__start-place {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--moss);
+}
+
+.chat__start-mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--green);
+}
+
+.chat__start-what {
+  display: grid;
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.chat__start-name {
+  color: var(--ink);
+  font: 600 16px / 20px var(--type);
+}
+
+.chat__start-line {
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chat__start-place .chat__sheet-start {
+  flex-shrink: 0;
 }

@@ -5,6 +5,7 @@
 
 import type { Icon } from '@phosphor-icons/react'
 import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
+import { Asterisk } from '@phosphor-icons/react/dist/csr/Asterisk'
 import { ArrowDown } from '@phosphor-icons/react/dist/csr/ArrowDown'
 import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
@@ -88,6 +89,7 @@ export const icon_boards = (
   </svg>
 )
 export const icon_plus = glyph(Plus, 20)
+export const icon_agent = glyph(Asterisk, 20)
 export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)
 export const icon_stop = <Stop size={18} weight="fill" aria-hidden="true" focusable="false" />
