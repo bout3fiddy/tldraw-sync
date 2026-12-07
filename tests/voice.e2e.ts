@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline'
 import {
   answers,
   board_linked,
+  chat_button,
   chat_open,
   field,
   messages,
@@ -160,12 +161,17 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
 
     // Said and sent in one touch: the strip's own Send stops the recording and sends it. A
     // script's tone has made the page say it only plays sound, which on an iPad withholds the
-    // microphone: while recording the page says it does both, and afterwards nothing.
+    // microphone: while the chat holds one open the page says it does both, and once the chat
+    // has closed, nothing.
     type Said = { audioSession: { type: string } }
     const said = () => ipad.evaluate(() => (navigator as unknown as Said).audioSession.type)
+    await chat_button(ipad).click()
+    await expect(field(ipad)).toHaveCount(0)
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'audioSession', { value: { type: 'playback' } })
     })
+    await chat_open(ipad)
+    await expect.poll(said).toBe('play-and-record')
     await record.click()
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
     expect(await said()).toBe('play-and-record')
@@ -173,7 +179,10 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await ipad.screenshot({ path: test.info().outputPath('recording-send.png') })
     await ipad.getByRole('button', { name: 'Send recording' }).click()
     await expect(messages(ipad).locator('.chat__mine .chat__said')).toHaveCount(2)
-    expect(await said()).toBe('auto')
+    await expect.poll(said).toBe('play-and-record')
+    await chat_button(ipad).click()
+    await expect.poll(said).toBe('auto')
+    await chat_open(ipad)
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
     const quick = await read_event(root, file)
@@ -223,8 +232,10 @@ test('where the page may not use the microphone, the button says what would let 
   })
 })
 
+// On the Mac's page, which holds no microphone open between recordings (on a touch screen the
+// open chat holds one: below).
 test('the recording row opens with the press, before a slow microphone has', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_linked(browser, async ({ stage: ipad }) => {
     await chat_open(ipad)
     await microphone_fake(ipad)
     await microphone_slow(ipad, 1500)
@@ -301,15 +312,25 @@ test('the recording row opens with the press, before a slow microphone has', asy
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+
+    // A finger may lift a little off the button and still click it, since the browser aims the
+    // click where it came down: the recording takes the microphone the press opened.
+    const box = (await record.boundingBox())!
+    const [y, right] = [box.y + box.height / 2, box.x + box.width]
+    await finger_drift(ipad, { x: right - 4, y }, { x: right + 4, y })
+    await expect(row).toHaveAccessibleName('Recording')
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 6 })
+    await row.getByRole('button', { name: 'Discard recording' }).click()
+    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
   })
 })
 
-// Chrome on the iPad may never say the microphone is allowed: the app around the page keeps
-// the person's answer. Once the board has had the microphone on a device, the first press after a
-// load opens it as the press comes down, as every later press does. A finger may lift a
-// little off the button and still click it: the recording takes the microphone the press
-// opened, and asks for no other.
-test('a press opens the microphone as it comes down after a reload, and a finger lifted off the edge keeps it', async ({
+// An iPad takes most of a second to open its microphone, and a press can hide only the part of
+// that it lasts. While the chat is open on a touch screen it holds one open, so a press records
+// as it lands. Chrome on the iPad may never say the microphone is allowed: once the board has
+// had it on the device, the chat holds one after a reload too. Where the browser may ask,
+// nothing opens before a press, and nothing is held while the page is hidden or the chat closed.
+test('on a touch screen the open chat holds the microphone, so a press records as it lands', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ ipad }) => {
@@ -322,46 +343,55 @@ test('a press opens the microphone as it comes down after a reload, and a finger
     })
     const loaded = async () => {
       await ipad.reload()
-      await chat_open(ipad)
       await microphone_fake(ipad)
+      await microphone_slow(ipad, 1500)
+      await chat_open(ipad)
     }
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
     const row = ipad.locator('.chat__take:not(.chat__take--picture)')
-    const asked = async () => (await microphone_state(ipad)).asked
-    const discard = async () => {
-      await row.getByRole('button', { name: 'Discard recording' }).click()
-      await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
-    }
+    const state = () => microphone_state(ipad)
+    const discard = () => row.getByRole('button', { name: 'Discard recording' }).click()
+    const shown = (visible: boolean) =>
+      ipad.evaluate((on) => {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => (on ? 'visible' : 'hidden'),
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, visible)
 
-    // Never given here: the browser may ask, so the press opens nothing until it is a click.
+    // Never given here: nothing opens until the press is a click, and the row waits for it.
     await loaded()
-    await record.hover()
-    await ipad.mouse.down()
-    await ipad.waitForTimeout(200)
-    expect(await asked()).toBe(0)
-    await ipad.mouse.up()
+    await ipad.waitForTimeout(300)
+    expect(await state()).toEqual({ live: 0, asked: 0 })
+    await finger_hold(ipad, record, 60)
+    await expect(row).toHaveAccessibleName('Starting to record')
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await asked()).toBe(1)
-    await discard()
+    expect(await state()).toEqual({ live: 1, asked: 1 })
 
-    // Given once, the first press after the next load opens it as the press comes down.
+    // Done with, one is opened again for the next press.
+    await discard()
+    await expect.poll(state).toEqual({ live: 1, asked: 2 })
+
+    // After a reload the chat holds one before any press, and the press records as it lands,
+    // though this microphone takes a second and a half to open.
     await loaded()
-    await record.hover()
-    await ipad.mouse.down()
-    await expect.poll(asked).toBe(1)
-    await ipad.mouse.up()
-    await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 1 })
+    await expect.poll(state).toEqual({ live: 1, asked: 1 })
+    const recording = '.chat__take[aria-label="Recording"]'
+    const shown_ms = await press_to_shown(ipad, recording, () => record.click())
+    console.log(`recording ${Math.round(shown_ms)} ms after the press`)
+    expect(shown_ms).toBeLessThan(100)
+    expect(await state()).toEqual({ live: 1, asked: 1 })
     await discard()
+    await expect.poll(state).toEqual({ live: 1, asked: 2 })
 
-    // Down inside the right edge, lifted just past it: still a tap, and the same microphone.
-    const box = (await record.boundingBox())!
-    const y = box.y + box.height / 2
-    const right = box.x + box.width
-    await finger_drift(ipad, { x: right - 4, y }, { x: right + 4, y })
-    await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
-    await discard()
+    // Hidden, the page holds nothing; shown again, it holds one. Closed, the chat holds none.
+    await shown(false)
+    await expect.poll(state).toEqual({ live: 0, asked: 2 })
+    await shown(true)
+    await expect.poll(state).toEqual({ live: 1, asked: 3 })
+    await chat_button(ipad).click()
+    await expect.poll(state).toEqual({ live: 0, asked: 3 })
   })
 })
 

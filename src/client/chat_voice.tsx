@@ -5,16 +5,19 @@
 // whatever else is held, as one message, and the row's own cross lets only the recording go.
 // No clock is shown, recording or after: the wave is the recording.
 // The microphone is shown where this page can record, and where it could over a secure
-// link, to say so; elsewhere Send stays alone.
+// link, to say so; elsewhere Send stays alone. On a touch screen it is held open while the
+// chat is, so a press records as it lands.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AssertionError } from '../shared/assert'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
+import { touch_screen } from './finger'
 import { icon_close_small, icon_microphone, icon_pause } from './icons'
 import {
   dead_text,
   levels_per_second,
+  microphone_keep,
   microphone_permission_read,
   prime_events,
   voice_ability,
@@ -94,6 +97,7 @@ export function use_voice(props: ChatProps) {
   const { composer, composer_props } = props
   const ability = useMemo(voice_ability, [])
   useEffect(() => void microphone_permission_read(), [])
+  use_kept(ability === 'ready' && touch_screen())
   const recorder = use_recorder(props)
   const { phase, recording } = recorder
   const attached = composer.voice ?? composer.pending?.voice
@@ -128,6 +132,24 @@ export function use_voice(props: ChatProps) {
     pauses: () => recording.current?.pauses ?? no_levels,
     caption: recorder.said,
   }
+}
+
+// While the chat is open on a page on screen, a microphone stands open for its press
+// (`microphone_keep`).
+function use_kept(keeps: boolean) {
+  const [shown, shown_set] = useState(() => document.visibilityState === 'visible')
+
+  useEffect(() => {
+    const seen = () => shown_set(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [])
+  useEffect(() => {
+    if (!keeps || !shown) return
+
+    microphone_keep(true)
+    return () => microphone_keep(false)
+  }, [keeps, shown])
 }
 
 // A stopped recording becomes the composer's, and is sent at once when that was asked.

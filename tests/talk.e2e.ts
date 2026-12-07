@@ -200,10 +200,11 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await rail.getByRole('button', { name: 'Carry on talking' }).click()
       await expect(talking).toHaveAccessibleName('Talking')
 
-      // Stopped, the take is one draft in the chat: each phrase beside its own strokes.
+      // Stopped, the take is one draft in the chat: each phrase beside its own strokes. Its
+      // microphone is closed, and the chat, open now, holds a new one for its next press.
       await rail.getByRole('button', { name: 'Stop talking' }).click()
       await expect(talking).toHaveCount(0)
-      expect((await microphone_state(ipad)).live).toBe(0)
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
       expect(await rail.boundingBox()).toEqual(rest)
       await expect(strip).toHaveCount(0)
       await expect(threads).toHaveCount(0)
@@ -731,6 +732,7 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
 
       // Send ends the take and sends it with the line typed under it.
       await field(ipad).fill('and this as well')
+      const { asked } = await microphone_state(ipad)
       await send_button(ipad).click()
       const sent = mine(ipad, 'and this as well')
       await expect(sent).toHaveCount(1)
@@ -738,7 +740,9 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
       await expect(talking).toHaveCount(0)
       await expect(chat.locator('.talk-draft')).toHaveCount(0)
       await expect(field(ipad)).toHaveValue('')
-      expect((await microphone_state(ipad)).live).toBe(0)
+
+      // The take's microphone is closed, and the open chat holds a new one for its next press.
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: asked + 1 })
 
       // The agent hears one request: the take's line and phrases, then the words.
       const event = JSON.parse(String((await heard.lines.next()).value))

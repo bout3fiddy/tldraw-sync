@@ -198,12 +198,22 @@ async function microphone(): Promise<MediaStream> {
   }
 }
 
-// The microphone, with the way back to what the page said of its sound before.
+// The microphone, with the way back to what the page said of its sound before. A recording
+// that is done with it gives it back that way, and a microphone is kept open again for the
+// next press where the chat asks for one (`microphone_keep`).
 export async function microphone_held() {
   const session_back = session_record()
 
   try {
-    return { stream: await microphone(), session_back }
+    const stream = await microphone()
+    return {
+      stream,
+      session_back: () => {
+        session_back()
+
+        if (kept) microphone_prime()
+      },
+    }
   } catch (error) {
     session_back()
     throw error
@@ -216,8 +226,8 @@ type Held = Awaited<ReturnType<typeof microphone_held>>
 // Pencil comes down on a button that records, so it is open, or nearly, by the time the
 // press is a press. One is primed at a time; the recording that starts takes it over, and
 // one that no recording takes is closed: when the press is cancelled or leaves its button,
-// or after a moment with no start. Nothing is kept open between recordings. Where the browser
-// would first ask the person, nothing is primed: its question would take the press away.
+// or after a moment with no start. Where the browser would first ask the person, nothing is
+// primed: its question would take the press away.
 const primed_ms_max = 4000
 
 // A press that has lifted is a click at once or never. A finger may lift a little off its
@@ -225,6 +235,13 @@ const primed_ms_max = 4000
 // the click takes the microphone, and a press that was no click lets it go a moment later.
 const lifted_ms = 500
 let primed: { opening: Promise<Held>; timer: number } | null = null
+
+// An iPad takes most of a second to open its microphone, and a press can hide only the part
+// of that it lasts. While the chat is open on a touch screen it holds one open, primed with no
+// moment to end it, so a press records as it lands; one that a recording takes is opened
+// again once that recording is done with it. Nothing is kept once the chat closes or the page
+// is hidden.
+let kept = false
 
 const held_release = ({ stream, session_back }: Held) => {
   for (const track of stream.getTracks()) track.stop()
@@ -236,14 +253,21 @@ export function microphone_prime(): void {
   if (primed !== null || voice_ability() !== 'ready' || !microphone_allowed()) return
 
   const opening = microphone_held()
-  primed = { opening, timer: window.setTimeout(microphone_unprime, primed_ms_max) }
+  const mine = { opening, timer: kept ? 0 : window.setTimeout(microphone_unprime, primed_ms_max) }
+  primed = mine
 
-  // A microphone refused here is said by the start that asks for it, or by nobody.
-  opening.catch(() => undefined)
+  // A microphone refused here is said by the start that asks for it, or by nobody: none
+  // stays primed, and the next press asks again.
+  opening.catch(() => {
+    if (primed !== mine) return
+
+    window.clearTimeout(mine.timer)
+    primed = null
+  })
 }
 
 function microphone_lifted(): void {
-  if (primed === null) return
+  if (primed === null || kept) return
 
   window.clearTimeout(primed.timer)
   primed.timer = window.setTimeout(microphone_unprime, lifted_ms)
@@ -252,14 +276,28 @@ function microphone_lifted(): void {
 export function microphone_unprime(): void {
   const let_go = primed
 
-  if (let_go === null) return
+  if (let_go === null || kept) return
 
   primed = null
   window.clearTimeout(let_go.timer)
   void let_go.opening.then(held_release, () => undefined)
 }
 
+// Keeps a microphone open for the next press, or no longer.
+export function microphone_keep(on: boolean): void {
+  if (kept === on) return
+
+  kept = on
+
+  if (!on) return microphone_unprime()
+
+  if (primed !== null) window.clearTimeout(primed.timer)
+
+  microphone_prime()
+}
+
 // The microphone for a recording that is starting: the one its press primed, or a new one.
+// One kept open may since have been taken from the page, as for a call: a new one opens.
 export function microphone_taken(): Promise<Held> {
   const taken = primed
 
@@ -267,7 +305,18 @@ export function microphone_taken(): Promise<Held> {
 
   primed = null
   window.clearTimeout(taken.timer)
-  return taken.opening
+  return taken.opening.then((held) => {
+    if (held.stream.getAudioTracks().some((track) => track.readyState === 'live')) return held
+
+    held_release(held)
+    const again = primed
+
+    if (again === null) return microphone_held()
+
+    primed = null
+    window.clearTimeout(again.timer)
+    return again.opening
+  })
 }
 
 // On a button whose press starts a recording. By touch a browser says the pointer has left
