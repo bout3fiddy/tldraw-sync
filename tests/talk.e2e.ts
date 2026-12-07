@@ -541,7 +541,9 @@ test('a press shows at once, and several takes held are sent as one message', as
       await stop.click()
       await say(ipad, false)
       await expect(cards).toHaveCount(1)
-      expect((await microphone_state(ipad)).live).toBe(0)
+
+      // The take's microphone is closed, and the chat, opened on it, holds a new one.
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: asked + 2 })
 
       // More takes while the first waits: each adds a card, in order, up to the bound.
       // The chat, closed to draw, opens again on the one just stopped.
@@ -553,6 +555,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       const fourth = await take_quick(ipad, rail, { x: 150, y: 560 })
       await expect(cards).toHaveCount(4)
       await expect(cards.nth(3)).toHaveAccessibleName('Talked while sketching 4 of 4')
+      await expect.poll(async () => (await microphone_state(ipad)).live).toBe(1)
       const before_full = await microphone_state(ipad)
       await talk_hold(ipad, rail)
       const full = ipad.getByText('4 takes are waiting in the chat. Send them first.')
@@ -646,6 +649,11 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       await record.click()
       await say(ipad, true)
       await expect(ipad.getByRole('group', { name: 'Recording', exact: true })).toBeVisible()
+
+      // Sound is recorded before Send: a recording sent within a few hundredths of a second
+      // can hold nothing yet, and is refused as nothing recorded.
+      const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+      await expect.poll(() => loud.count()).toBeGreaterThan(4)
       await field(ipad).fill('and this as well')
       await expect(cards).toHaveCount(1)
       await ipad.screenshot({ path: test.info().outputPath('take-and-voice.png') })
