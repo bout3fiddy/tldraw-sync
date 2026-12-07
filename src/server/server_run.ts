@@ -19,7 +19,10 @@ import { Devices } from './devices'
 import { agents_serve } from './http_agents'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
-import { https_port, own_https_read, own_origin } from './own_https'
+import { acme_production } from './acme'
+import { https_port, own_https_read, own_origin, type OwnHttps } from './own_https'
+import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
+import { home_address, names_client } from './own_name'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
 
@@ -116,54 +119,99 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     return { kind: 'port_busy' }
   }
 
-  const servers = [server, ...https_listen(options, shared, own)]
+  const door = https_door(options, shared, own)
+  https_keep(options, door, on_fatal)
+  const servers = () => [server, ...door.servers()]
   shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
 
-// The https port is the same board: a second door, not a second board. Without a certificate,
-// or with its port taken, the board serves plain http alone, as it always has.
-function https_listen(
+// The https port is the same board: a second door, not a second board. It opens with the
+// certificate on disk, and again with each new one the keeper brings. Without one, or with its
+// port taken, the board serves plain http alone, as it always has.
+type HttpsDoor = {
+  readonly opened: string | null
+  open(https: OwnHttps): void
+  servers(): ReturnType<typeof server_start>[]
+}
+
+function https_door(
   options: ServerRunOptions,
   shared: Omit<ServerOptions, 'port' | 'tls'>,
   own: { origin: string | null },
-): ReturnType<typeof server_start>[] {
-  assert(own.origin === null, 'the https port is opened once')
-  const read = own_https_read(options.data_directory, Date.now())
-
-  if (read.kind === 'refused') console.error(`No https: ${read.reason}. Serving plain http.`)
-  if (read.kind !== 'ready') return []
-
+): HttpsDoor {
+  assert(own.origin === null, 'the https door is made once')
   const port = https_port(options.port)
+  let server: ReturnType<typeof server_start> | null = null
 
-  try {
-    const server = server_start({ ...shared, port, tls: read.https })
-    own.origin = own_origin(read.https, options.port)
-    assert(server.port === port, 'the https door listens where its QR says')
-    return [server]
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
-    console.error(`No https: port ${port} is in use. Serving plain http.`)
-    return []
+  const open = (https: OwnHttps) => {
+    void server?.stop(true)
+    server = null
+    own.origin = null
+
+    try {
+      server = server_start({ ...shared, port, tls: https })
+      own.origin = own_origin(https, options.port)
+      assert(server.port === port, 'the https door listens where its QR says')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+      console.error(`No https: port ${port} is in use. Serving plain http.`)
+    }
   }
+
+  const read = own_https_read(options.data_directory, Date.now())
+  if (read.kind === 'refused') console.error(`No https: ${read.reason}. Serving plain http.`)
+  if (read.kind === 'ready') open(read.https)
+
+  return {
+    opened: read.kind === 'ready' && server !== null ? read.https.cert : null,
+    open,
+    servers: () => (server ? [server] : []),
+  }
+}
+
+// Once `tldraw-sync https` has given this Mac a name, keep it pointed here and its certificate
+// fresh. Without that name each look is one missing file and nothing more.
+function https_keep(options: ServerRunOptions, door: HttpsDoor, on_fatal: (error: Error) => void) {
+  assert(path.isAbsolute(options.data_directory), 'the keeper works in the data directory')
+  assert(door.opened === null || door.opened.length > 0, 'an open door holds a certificate')
+  const keeper = new HttpsKeeper(
+    {
+      directory: options.data_directory,
+      names: names_client(),
+      acme_directory: acme_production,
+      home_address: () => home_address(),
+      seen: dns_seen,
+      now_ms: () => Date.now(),
+      wait: (ms) => Bun.sleep(ms),
+      open: door.open,
+      log: (line) => console.error(line),
+    },
+    door.opened,
+  )
+  const look = () => void keeper.tick().catch(on_fatal)
+  look()
+  setInterval(look, keeper_tick_ms).unref()
 }
 
 function shutdown_install(
   root: string,
-  servers: ReturnType<typeof server_start>[],
+  servers: () => ReturnType<typeof server_start>[],
   work: HttpWork,
   wake: BoardWake,
   registry: BoardRegistry,
   on_fatal: (error: Error) => void,
 ) {
+  assert(path.isAbsolute(root), 'the board stops in its own data directory')
+  assert(servers().length >= 1, 'the board serves at least plain http')
   let stopping = false
   const stop = async () => {
     if (stopping) return
 
     stopping = true
     const drained = work.close()
-    for (const server of servers) void server.stop(true).catch(on_fatal)
+    for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, wake.close()])
     registry.close()
     server_state_release(root)

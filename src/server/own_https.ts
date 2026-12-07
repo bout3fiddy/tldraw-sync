@@ -42,6 +42,7 @@ export function https_port(port: number): number {
 // The https address a page of this board has, for the QR and nothing else.
 export function own_origin(https: OwnHttps, port: number): string {
   assert(name_pattern.test(https.name), 'a certificate names one plain host')
+  assert(https.expires_ms > 0, 'a certificate in use has an end')
   return `https://${https.name}:${https_port(port)}`
 }
 
@@ -109,13 +110,14 @@ export function own_https_check(cert: string, key: string, now_ms: number): OwnH
   return { kind: 'ready', https: { name, cert, key, expires_ms } }
 }
 
-type FileRead =
+export type FileRead =
   | { kind: 'missing' }
   | { kind: 'read'; text: string }
   | { kind: 'refused'; reason: string }
 
 function refused(reason: string): { kind: 'refused'; reason: string } {
   assert(reason.length > 0, 'a refusal says why')
+  assert(reason.length < 400, 'a refusal is one line')
   return { kind: 'refused', reason }
 }
 
@@ -131,11 +133,18 @@ function certificate_read(file: string): FileRead {
   return { kind: 'read', text: fs.readFileSync(file, 'utf8') }
 }
 
-// The private key is used only from a file of this user's that nobody else can read, checked
-// on the open descriptor, not on a path checked before it was opened.
 function key_read(file: string): FileRead {
   assert(path.isAbsolute(file), 'a key is read by its full path')
   assert(path.basename(file) === https_key_file, 'only the https key is read here')
+  return private_read(file, https_key_file, key_bytes_max)
+}
+
+// A private file (the certificate's key, the Mac's name and secret, its Let's Encrypt account)
+// is used only if it is this user's and nobody else can read it, checked on the open
+// descriptor, not on a path checked before it was opened.
+export function private_read(file: string, label: string, bytes_max: number): FileRead {
+  assert(path.isAbsolute(file), 'a private file is read by its full path')
+  assert(bytes_max > 0 && bytes_max <= 64 * 1024, 'a private file is small')
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
   let fd: number
 
@@ -144,24 +153,46 @@ function key_read(file: string): FileRead {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' }
 
-    return refused(`${https_key_file} cannot be opened`)
+    return refused(`${label} cannot be opened`)
   }
 
   try {
     const stat = fs.fstatSync(fd)
 
-    if (!stat.isFile() || stat.nlink !== 1) return refused(`${https_key_file} is not a plain file`)
-    if (stat.uid !== process.getuid?.()) return refused(`${https_key_file} is not this user's`)
-    if ((stat.mode & 0o077) !== 0) return refused(`${https_key_file} is readable by others`)
-    if (stat.size > key_bytes_max) return refused(`${https_key_file} is too large`)
+    if (!stat.isFile() || stat.nlink !== 1) return refused(`${label} is not a plain file`)
+    if (stat.uid !== process.getuid?.()) return refused(`${label} is not this user's`)
+    if ((stat.mode & 0o077) !== 0) return refused(`${label} is readable by others`)
+    if (stat.size > bytes_max) return refused(`${label} is too large`)
 
     const bytes = Buffer.alloc(stat.size)
     const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
 
-    if (count !== bytes.length) return refused(`${https_key_file} was cut short`)
+    if (count !== bytes.length) return refused(`${label} was cut short`)
 
     return { kind: 'read', text: bytes.toString('utf8') }
   } finally {
     fs.closeSync(fd)
   }
+}
+
+// Replace a private file whole: written beside it with only this user able to read it, then
+// renamed over it, so a crash leaves the old one or the new one.
+export function private_write(file: string, text: string): void {
+  assert(path.isAbsolute(file), 'a private file is written by its full path')
+  assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
+  const temporary = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+  fs.renameSync(temporary, file)
+}
+
+// The certificate and its key together, the key first. A board reading between the two finds
+// a pair that does not match and refuses it: never a wrong pair, only none for a moment.
+export function own_https_write(directory: string, cert: string, key: string): void {
+  assert(path.isAbsolute(directory), 'the data directory is an absolute path')
+  assert(cert.includes('-----BEGIN CERTIFICATE-----'), 'a certificate chain is PEM')
+  private_write(path.join(directory, https_key_file), key)
+  const file = path.join(directory, https_certificate_file)
+  const temporary = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(temporary, cert, { mode: 0o644, flag: 'wx' })
+  fs.renameSync(temporary, file)
 }

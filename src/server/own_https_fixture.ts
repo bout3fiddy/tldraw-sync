@@ -4,10 +4,12 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { assert } from '../shared/assert'
 
 export type TestPair = { readonly cert: string; readonly key: string }
 
 export function test_pair(name: string): TestPair {
+  assert(/^[a-z0-9*.-]+$/.test(name), 'a test certificate is for a plain name')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-test-pair-'))
   const cert_file = path.join(dir, 'pair.crt')
   const key_file = path.join(dir, 'pair.key')
@@ -39,7 +41,10 @@ export function test_pair(name: string): TestPair {
 
     if (made.exitCode !== 0) throw new Error(`openssl failed: ${made.stderr.toString()}`)
 
-    return { cert: fs.readFileSync(cert_file, 'utf8'), key: fs.readFileSync(key_file, 'utf8') }
+    const cert = fs.readFileSync(cert_file, 'utf8')
+    const pair = { cert, key: fs.readFileSync(key_file, 'utf8') }
+    assert(pair.cert.includes('BEGIN CERTIFICATE'), 'openssl made a certificate')
+    return pair
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

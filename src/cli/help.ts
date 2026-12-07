@@ -119,6 +119,7 @@ export const commands = [
   'agent-host',
   'install',
   'pair',
+  'https',
 ] as const
 export type Command = (typeof commands)[number]
 
@@ -309,6 +310,7 @@ Linked whiteboards (one board per host binding):
 Agents a board starts (set up once on the Mac):
   install     Set up the agents a board can start, and pair your iPad
   pair        Let a device start, end and allow agents from a board
+  https       Give this Mac its own name, so the iPad has voice and paste at home
   agent-host  Run one agent for one board; Start on a board runs it
 
 ${request_workflow}
@@ -635,6 +637,13 @@ pair does.`,
 Pair one of your devices with this Mac, so it can start, end and allow agents from a board.
 Prints a QR code and an address good for one device for ten minutes; scan it or open it there.
 Anyone who can open a board can still read it, draw and talk to its agents without pairing.`,
+  https: `Usage: tldraw-sync https
+Give this Mac a name of its own under tldraw-sync.com, such as k3f9q2mz7x4c.tldraw-sync.com,
+so the board serves https on the home network and an iPad there may use its microphone and
+paste. Asks names.tldraw-sync.com once and keeps the name and its secret in the data folder
+(https.name). The running board then points the name at this Mac's home address, fetches a
+certificate from Let's Encrypt, serves https on its port + 402 (50443), leads its QR codes
+there, and keeps the address and certificate up to date. Run again to see the name.`,
   'whiteboard-next': `Usage: tldraw-sync whiteboard-next --spool <dir>
 Print the oldest request that whiteboard-listen --spool <dir> has kept, as its one JSON line,
 and exit 0. With nothing kept, wait for one. This is the waiter for a runtime that is woken
