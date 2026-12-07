@@ -124,9 +124,11 @@ export function picture_asset_proper(record: unknown, session: string, picture: 
 export const shape_types_foreign = ['video', 'bookmark', 'embed'] as const
 
 // Why a shape may not be on this board, or null. `kept` says whether a picture is on hand.
+// `partial` is an update, which keeps the picture it had when it names none.
 export function picture_shape_problem(
   shape: { type?: unknown; props?: unknown; id?: unknown },
   kept: (hash: string) => boolean,
+  partial = false,
 ): string | null {
   assert(typeof kept === 'function', 'the board says which pictures it keeps')
   assert(typeof shape === 'object' && shape !== null, 'a shape is a record')
@@ -139,8 +141,9 @@ export function picture_shape_problem(
 
   const props = (shape.props ?? {}) as { assetId?: unknown; url?: unknown }
   const hash = picture_hash_of(props.assetId)
+  const unnamed = partial && props.assetId === undefined
 
-  if (hash === null || !kept(hash)) {
+  if (!unnamed && (hash === null || !kept(hash))) {
     return `${String(shape.id)}: an image names a picture this board keeps, as asset:<sha256>`
   }
 

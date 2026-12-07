@@ -71,7 +71,8 @@ export async function listen_main(args: string[]): Promise<number> {
   let binding: Binding
 
   try {
-    binding = binding_read(values.binding)
+    // From the folder the listener runs in, then checked as the absolute path it names.
+    binding = binding_read(path.resolve(values.binding))
   } catch (error) {
     if (error instanceof AssertionError) throw error
 

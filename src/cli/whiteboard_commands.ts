@@ -39,7 +39,8 @@ import { browser_open } from './board_process'
 import { native_edit, native_picture, native_scene } from './native_commands'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
-import { failure, success, type Outcome } from './output'
+import { error_reason, reason_sentence } from '../shared/error_reason'
+import { exit_codes, failure, success, type NextAction, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
@@ -170,11 +171,18 @@ export async function whiteboard(command: string, options: Options): Promise<Out
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
-    return failure('whiteboard_io', 'Cannot read or save the private whiteboard files.', {
-      action: 'ask_human',
-      message: 'Check the binding path, owner and daemon version.',
-    })
+    return io_failure(error)
   }
+}
+
+// What went wrong with a private file, said in the failure and as its reason. A parser's
+// message may quote the file, and a binding file holds a credential.
+function io_failure(error: unknown): Outcome {
+  const reason = error instanceof SyntaxError ? 'A private file is not JSON.' : error_reason(error)
+  const message = `Cannot read or save the private whiteboard files. ${reason_sentence(reason)}`
+  const check = 'Check the binding path, owner and daemon version.'
+  const next: NextAction = { action: 'ask_human', message: check }
+  return failure('whiteboard_io', message, next, exit_codes.failure, { reason })
 }
 
 // Words too long or too marked up for an argument are read from a file, where no shell reads

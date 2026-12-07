@@ -9,6 +9,7 @@
 import { segment_points_count } from '../shared/ink_points'
 import { createTLSchema, type TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
+import { error_reason } from '../shared/error_reason'
 import { cleaned_page_id, type CanvasRecord } from '../shared/canvas_types'
 import { canvas_records_count_max, ink_points_count_max } from '../shared/constants'
 import type { Problem } from '../shared/json_reader'
@@ -70,6 +71,22 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
     if (!quiet) console.error(error)
 
     return false
+  }
+}
+
+// Why tldraw's schema refuses a shape or binding, in its own words, which name the record and
+// the field; null when it fits.
+export function record_schema_problem(record: TLRecord): string | null {
+  assert(record !== null && typeof record === 'object', 'a record to judge is an object')
+  assert(record.typeName === 'shape' || record.typeName === 'binding', 'a shape or binding')
+
+  try {
+    if (record.typeName === 'shape') schema.types.shape.validate(record)
+    else schema.types.binding.validate(record)
+
+    return null
+  } catch (error) {
+    return error_reason(error)
   }
 }
 

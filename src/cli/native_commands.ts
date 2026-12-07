@@ -17,6 +17,9 @@ import {
   sequence_valid,
 } from '../shared/native_scene'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
+import { error_reason } from '../shared/error_reason'
+import { record_hash_pattern } from '../server/native_room_view'
+import { scene_operations_max } from '../server/native_scene_request'
 import { api_request, type ApiAnswer } from './board_client'
 import { output_directory, type Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
@@ -96,13 +99,14 @@ export async function native_edit(port: number, binding: Binding, options: Optio
 
   if (answer.kind !== 'answer' || answer.status !== 200) return refusal(answer, edit_help)
 
-  const { session, result, sequence, minted } = answer.body
+  const { session, result, sequence, minted, hashes, base_sequence } = answer.body
 
   if (
     session !== binding.session ||
     !['written', 'replayed', 'unchanged', 'checked'].includes(String(result)) ||
     (result === 'checked' && !dry) ||
-    (result === 'written' && dry)
+    (result === 'written' && dry) ||
+    !next_valid(hashes, base_sequence)
   ) {
     return failure('invalid_response', 'Unexpected response from the board.', {
       action: 'ask_human',
@@ -110,7 +114,9 @@ export async function native_edit(port: number, binding: Binding, options: Optio
     })
   }
 
-  const data = { session, result, sequence, minted, request_id }
+  // A board started before it said hashes and the next base answers without them.
+  const next = base_sequence === undefined ? {} : { hashes, base_sequence }
+  const data = { session, result, sequence, minted, request_id, ...next }
   const human =
     result === 'checked'
       ? 'The edit fits the scene as it stands. Nothing was written.'
@@ -118,6 +124,18 @@ export async function native_edit(port: number, binding: Binding, options: Optio
         ? 'Nothing to change.'
         : `Revision ${String(sequence)}.`
   return success(`edit_${String(result)}`, human, String(sequence ?? ''), data)
+}
+
+// The hash of each record an edit put, by id, and the base for the next edit; or neither.
+function next_valid(hashes: unknown, base_sequence: unknown): boolean {
+  if (hashes === undefined && base_sequence === undefined) return true
+
+  if (!sequence_valid(base_sequence) || typeof hashes !== 'object' || hashes === null) return false
+
+  const entries = Object.entries(hashes)
+  const named = (id: string) => id.startsWith('shape:') || id.startsWith('binding:')
+  const valid = entries.every(([id, hash]) => named(id) && record_hash_pattern.test(String(hash)))
+  return valid && entries.length <= scene_operations_max
 }
 
 // Hand the board a PNG to keep. What comes back names it, with an image shape of it at its
@@ -225,21 +243,45 @@ export function refusal(answer: ApiAnswer, help: string): Outcome {
   const { code, message } = answer.body
   const known = typeof code === 'string' && /^[a-z_]+$/.test(code) ? code : 'request_failed'
   const sentence = typeof message === 'string' && message.endsWith('.') ? message : 'Refused.'
-  const stale = ['conflict', 'diverged', 'replay_expired', 'invalid_base'].includes(known)
   const errors = Array.isArray(answer.body.errors) ? answer.body.errors.slice(0, 8) : []
-  const named = [...conflicts_named(answer.body.conflicts), ...errors.map(String)]
+  const reason = typeof answer.body.reason === 'string' ? error_reason(answer.body.reason) : null
+  const named = [
+    ...conflicts_named(answer.body.conflicts),
+    ...errors.map(String),
+    ...(reason === null ? [] : [reason]),
+  ]
   const detail = named.length === 0 ? '' : ` ${named.join('; ').slice(0, 2000)}.`
+  const found = refusal_found(answer.body, reason)
+  const missing = Array.isArray(found.missing) && found.missing.length > 0
 
-  if (stale) {
-    return failure(
-      known,
-      `${sentence}${detail}`,
-      { action: 'run', command: 'tldraw-sync whiteboard-scene --binding <file> --json' },
-      exit_codes.conflict,
-    )
+  // Records a delete would leave behind are named with their hashes: delete them as well.
+  if (missing || !['conflict', 'diverged', 'replay_expired', 'invalid_base'].includes(known)) {
+    const next = { action: 'fix_usage', command: help } as const
+    const exit_code = missing ? exit_codes.conflict : exit_codes.failure
+    return failure(known, `${sentence}${detail}`, next, exit_code, found)
   }
 
-  return failure(known, `${sentence}${detail}`, { action: 'fix_usage', command: help })
+  const scene = 'tldraw-sync whiteboard-scene --binding <file> --json'
+  const next = { action: 'run', command: scene } as const
+  return failure(known, `${sentence}${detail}`, next, exit_codes.conflict, found)
+}
+
+// What a refusal found, for an agent to act on: the reason the room gave, the first conflicts,
+// and each record a delete would leave behind with its hash.
+function refusal_found(body: Record<string, unknown>, reason: string | null) {
+  const found: Record<string, unknown> = {}
+
+  if (reason !== null) found.reason = reason
+
+  if (Array.isArray(body.conflicts)) found.conflicts = body.conflicts.slice(0, 64)
+
+  if (Array.isArray(body.missing)) {
+    found.missing = body.missing.slice(0, scene_operations_max)
+    found.missing_count = body.missing_count
+  }
+
+  assert(Object.keys(found).length <= 4, 'a refusal says at most what it found')
+  return found
 }
 
 // The first few conflicts, each as the record and the reason: enough to read the scene again

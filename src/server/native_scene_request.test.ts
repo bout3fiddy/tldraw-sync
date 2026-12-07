@@ -100,6 +100,31 @@ const hostile: { name: string; value: unknown }[] = [
   { name: 'not plain', value: adds({ ...geo('shape:new-g'), meta: { at: new Date(0) } }) },
 ]
 
+// What the board fills in may be left out: a typeName the id names, a shape's parent, and in an
+// update every field but id and type. A binding added still names both its shapes.
+test('a record may leave out what the board fills in, and nothing it cannot', () => {
+  const hash = '0'.repeat(64)
+  const parsed = scene_request_parse({
+    adds: [{ id: 'shape:new-a', type: 'geo' }],
+    updates: [
+      { record: { id: 'shape:kept', type: 'geo', x: 4 }, base_hash: hash },
+      { record: { id: 'binding:kept', type: 'arrow', props: { isExact: true } }, base_hash: hash },
+    ],
+    deletes: [],
+  })
+  expect(parsed.ok).toBe(true)
+
+  if (parsed.ok) {
+    expect(parsed.request.adds[0]).toEqual({ id: 'shape:new-a', typeName: 'shape', type: 'geo' })
+    expect(parsed.request.updates.map((u) => u.record.typeName)).toEqual(['shape', 'binding'])
+  }
+
+  const unbound = { id: 'binding:new-b', type: 'arrow', fromId: 'shape:new-a' }
+  const untyped = { record: { id: 'shape:kept', x: 4 }, base_hash: hash }
+  expect(scene_request_parse(adds(geo('shape:new-a'), unbound as never)).ok).toBe(false)
+  expect(scene_request_parse({ adds: [], updates: [untyped], deletes: [] }).ok).toBe(false)
+})
+
 function nested(depth: number): unknown {
   let value: unknown = 'leaf'
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 
 // The `tldraw-sync` command. `bun link` in the repository puts it on the PATH, so it runs from
-// any folder; every path it uses is relative to the repository, never to the current folder.
+// any folder; every path it uses itself is relative to the repository, never to the current
+// folder. A path it is given is read from the folder it runs in, as a shell would.
 
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
 import { fetch_drawing, serve, start, status, stop, type Options } from './commands'
@@ -238,6 +240,8 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     return { outcome: usage_error(message, help_command) }
   }
 
+  if (command.startsWith('whiteboard-')) paths_resolve(values)
+
   const options: Options = {
     ...(action ? { wake_action: action } : {}),
     ...Object.fromEntries(Object.entries(values).filter(([, value]) => typeof value === 'string')),
@@ -255,6 +259,16 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
   }
   assert(options.port === null || options.port > 0, 'a parsed port is positive')
   return { options, help: values.help === true }
+}
+
+// A binding or output path given relative is taken from the folder the command runs in, as a
+// shell would, and then checked as the absolute path it names. Templates print it absolute.
+function paths_resolve(values: Record<string, string | boolean | undefined>): void {
+  for (const name of ['binding', 'out']) {
+    const given = values[name]
+
+    if (typeof given === 'string' && given !== '') values[name] = path.resolve(given)
+  }
 }
 
 function command_run(command: Command, options: Options): Promise<Outcome> {

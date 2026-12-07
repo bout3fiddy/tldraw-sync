@@ -18,6 +18,10 @@ export type SceneDelete = { readonly id: string; readonly base_hash: string }
 // Additions use placeholder ids, `shape:new-<key>` or `binding:new-<key>`, which other records
 // in the same request may reference. Updates and deletes name a record and the hash of the
 // version the agent read, as returned by `record_hash`.
+//
+// A record may leave out what the board can fill in (`native_edit_fill.ts`): its typeName, which
+// its id names; a shape's parentId; and, in an update, every field it keeps. A binding added
+// names both its shapes.
 export type SceneRequest = {
   readonly view_controls?: ControlsEdit
   readonly adds: readonly SceneRecord[]
@@ -119,7 +123,7 @@ function adds_read(reading: Reading, items: unknown[]): SceneRecord[] {
   const records: SceneRecord[] = []
 
   for (const item of items) {
-    const record = record_read(reading, item)
+    const record = record_read(reading, item, false)
 
     if (record === null) continue
 
@@ -151,7 +155,7 @@ function updates_read(reading: Reading, items: unknown[]): SceneUpdate[] {
       continue
     }
 
-    const record = record_read(reading, update.record)
+    const record = record_read(reading, update.record, true)
 
     if (record === null) continue
 
@@ -204,7 +208,8 @@ function record_id_valid(value: unknown): value is string {
   return value.startsWith('shape:') || value.startsWith('binding:')
 }
 
-function record_read(reading: Reading, value: unknown): SceneRecord | null {
+// `partial` is an update's record, which names only the fields it changes.
+function record_read(reading: Reading, value: unknown, partial: boolean): SceneRecord | null {
   assert(reading.bytes <= scene_request_bytes_max, 'bytes read so far are bounded')
 
   const structure = value_structure_problem(value)
@@ -222,8 +227,9 @@ function record_read(reading: Reading, value: unknown): SceneRecord | null {
   }
 
   const id = record.id
+  const type_name = id.slice(0, id.indexOf(':'))
 
-  if (record.typeName !== id.slice(0, id.indexOf(':'))) {
+  if (record.typeName !== undefined && record.typeName !== type_name) {
     error_add(reading, `${id} must have the typeName its id names`)
     return null
   }
@@ -233,14 +239,16 @@ function record_read(reading: Reading, value: unknown): SceneRecord | null {
     return null
   }
 
-  const problem = record_fields_problem(value as SceneRecord)
+  const named = { ...(value as SceneRecord), typeName: type_name }
+  const problem = record_fields_problem(named, partial)
 
   if (problem !== null) {
     error_add(reading, problem)
     return null
   }
 
-  return record_measured(reading, value as SceneRecord)
+  assert(named.typeName === 'shape' || named.typeName === 'binding', 'a scene record')
+  return record_measured(reading, named)
 }
 
 function record_measured(reading: Reading, record: SceneRecord): SceneRecord | null {
@@ -263,11 +271,15 @@ function record_measured(reading: Reading, record: SceneRecord): SceneRecord | n
   return record
 }
 
-function record_fields_problem(record: SceneRecord): string | null {
+// A shape may leave its parent out, and an update its endpoints; what is given must be valid.
+function record_fields_problem(record: SceneRecord, partial: boolean): string | null {
   assert(record.typeName === 'shape' || record.typeName === 'binding', 'type name was checked')
 
   if (record.typeName === 'shape') {
     const parent_id = record['parentId']
+
+    if (parent_id === undefined) return null
+
     const valid = typeof parent_id === 'string' && parent_id.length <= record_id_length_max
 
     if (!valid || !(parent_id.startsWith('shape:') || parent_id.startsWith('page:'))) {
@@ -278,6 +290,8 @@ function record_fields_problem(record: SceneRecord): string | null {
   }
 
   for (const endpoint of [record['fromId'], record['toId']]) {
+    if (partial && endpoint === undefined) continue
+
     if (typeof endpoint !== 'string' || !endpoint.startsWith('shape:')) {
       return `${record.id} must bind shapes by fromId and toId`
     }
@@ -366,9 +380,10 @@ function record_references(record: SceneRecord): string[] {
     const reference = record[field]
 
     if (typeof reference === 'string') references.push(reference)
+    else assert(reference === undefined, 'a parsed reference is a string or left out')
   }
 
-  assert(references.length === fields.length, 'parsed records carry every reference')
+  assert(references.length <= fields.length, 'a record has at most its own references')
   return references
 }
 

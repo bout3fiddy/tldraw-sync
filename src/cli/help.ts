@@ -35,6 +35,7 @@ import {
   render_margin_units,
   render_shapes_listed_max,
 } from '../shared/board_render'
+import { revisions_retained_max } from '../server/native_edit_revision'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
 const ids_max = render_ids_count_max
@@ -638,7 +639,9 @@ ${request_workflow}`,
   'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file> [--out <file>] --json
 Read native pages, shapes and bindings. The private JSON file at scene_path includes session,
 records, hashes keyed by record id, base_sequence and view_controls: {base_hash, controls}.
-The controls are shared; each screen chooses its own values. No document record is exported.`,
+The controls are shared; each screen chooses its own values. No document record is exported.
+Paths may be relative to the folder you run in. An edit answers with the hashes of what it
+wrote and the next base_sequence, so read the scene again only to see what others changed.`,
   'whiteboard-edit': `Usage: tldraw-sync whiteboard-edit --binding <file> --file <edit.json>
     [--dry-run] --json
 Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes it back in one step.
@@ -654,15 +657,36 @@ Which to use. Take the first line that does the job:
     seen on that screen, gone when it stops  label, hide, show, pose, tone
     kept, and seen on every screen           board.edit, once, when the person has finished
 
-  {"base_sequence": n,          from whiteboard-scene
+  {"base_sequence": n,          from whiteboard-scene, or the last edit's answer
    "adds": [record, …],         shapes or bindings, using shape:new-<key> or binding:new-<key>
-   "updates": [{"record": record, "base_hash": hash}, …],   keep each record's type and id
+   "updates": [{"record": record, "base_hash": hash}, …],   id, type and what changes
    "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
    "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
    "request_id": "…"}           optional: 8 to 64 letters, digits, - or _
 
+A record gives only what it needs. An add needs its id and type, and a binding its fromId and
+toId: every other field takes tldraw's own default, props too. A shape without parentId goes on
+the page when the scene has one; with several pages, name it. A shape without index goes above
+everything on its parent, and adds in one edit stack in the order given. A line's props.points
+may be a list of {"x", "y"}. For example:
+  {"id":"shape:new-a","type":"geo","x":0,"y":0,"props":{"w":100,"h":60,"text":"hi"}}
+An update needs id and type, and what changes: the rest is kept from the record at its
+base_hash. Its props merge with the record's props; meta, when given, replaces meta whole.
+
 A shape's words may be written plainly as props.text in adds and updates: the board keeps them
 as props.richText, which is what the scene shows. A shape that gives richText is kept as given.
+
+A written or replayed edit answers with hashes, the hash of each record it added or changed, by
+its id (minted ids, not placeholders), and base_sequence: build the next edit from them without
+reading the scene. base_sequence need not be current, since each record is checked by its hash,
+but one more than ${revisions_retained_max} revisions behind is refused as replay_expired.
+
+A refusal says why. A record the schema refuses is named with its field in reason, as in "At
+shape(type = geo).props.dash: …". A delete that leaves children or bindings behind is refused,
+and missing lists each of them with its base_hash: add those to deletes and run it again.
+Deletes for a whole drawing are built from the scene file's hashes and the hashes an edit
+returned. Every shape and binding, with jq:
+  jq '[.hashes|to_entries[]|select(.key|startswith("page:")|not)|{id:.key,base_hash:.value}]'
 
 Copy view_controls from the scene and edit its controls list; [] removes the controls.
 For example: {"id":"topic","kind":"choice","label":"Topic","options":[

@@ -517,7 +517,10 @@ test('discovery offers exactly one listener and no v1 fallback', () => {
     expect(workflow.default_listener).toBe('stream')
     const templates = Object.entries(workflow.argv as Record<string, string[]>)
     const listeners = templates.filter(([, args]) => args[1] === 'whiteboard-listen')
-    const argv = ['tldraw-sync', 'whiteboard-listen', '--binding', 'private file', '--jsonl']
+
+    // A binding named from the folder the command ran in is printed as the path it names.
+    const binding = path.resolve('private file')
+    const argv = ['tldraw-sync', 'whiteboard-listen', '--binding', binding, '--jsonl']
     expect(listeners).toEqual([['stream', argv]])
     expect(workflow.argv).not.toHaveProperty('listen')
     expect(workflow.argv).not.toHaveProperty('wait')

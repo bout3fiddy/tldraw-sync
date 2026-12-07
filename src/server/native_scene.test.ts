@@ -32,6 +32,7 @@ import { BoardRegistry } from './board_registry'
 import { whiteboard_route } from './http_whiteboard'
 import { record_canonical, type SceneRecord } from './native_room_view'
 import { journal_read } from './native_scene'
+import { edit_defaults_load } from './native_edit_fill'
 import { revisions_retained_max } from './native_edit_revision'
 import { createHmac } from 'node:crypto'
 import schema_4_2_3 from '../../tests/fixtures/legacy/room_schema_4_2_3.json'
@@ -899,4 +900,166 @@ test('a dry run decides an edit and writes nothing; plain words become rich text
   expect(kept.text).toBeUndefined()
   expect(kept.richText).toEqual(schema_text('Gateway'))
   expect(await run(edit('Gateway', true))).toMatchObject({ status: 200, result: 'replayed' })
+})
+
+// Each shape tldraw makes has its defaults without an editor, so a tldraw that changed that
+// fails here, not on the first edit an agent sends.
+test('tldraw gives the default props of every shape and binding it makes', async () => {
+  const defaults = await edit_defaults_load()
+  const shapes = ['group', 'text', 'draw', 'geo', 'note', 'line', 'frame', 'arrow', 'highlight']
+
+  for (const type of [...shapes, 'image', 'bookmark', 'embed', 'video']) {
+    expect([type, defaults.props('shape', type)]).not.toEqual([type, null])
+  }
+
+  expect(defaults.props('binding', 'arrow')).toMatchObject({ isPrecise: false, snap: 'none' })
+  expect(defaults.props('shape', 'nonsense')).toBeNull()
+  expect(defaults.indices_above('a1', 2)).toEqual(['a2', 'a3'])
+})
+
+// The routes' answer to an edit, with its status.
+const edit_run = (native: Native) => async (body: object): Promise<Json> => {
+  const response = await native.run(request('native/edit', native.host, body))
+  return { status: response.status, ...((await response.json()) as Json) }
+}
+
+// An agent sends what it means, the board fills in the rest from tldraw, and answers with what
+// the next edit needs: the hashes it wrote and the base to give. No scene read in between.
+test('an edit is filled in from tldraw and answers with its hashes and the next base', async () => {
+  const native = await native_linked()
+  human(board_of(native))(stroke('shape:rough', rough_points))
+  const read = await scene(native)
+  const run = edit_run(native)
+  const box = {
+    typeName: 'shape', id: 'shape:new-a', type: 'geo', x: 0, y: 0,
+    props: { w: 100, h: 60, text: 'hi' },
+  }
+  const line = {
+    id: 'shape:new-line', type: 'line', x: 10, y: 10,
+    props: { points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+  }
+  const label = { id: 'shape:new-b', type: 'text', props: { text: 'Gateway' } }
+  const edit = {
+    request_id: 'filled-request-1', base_sequence: read.base_sequence,
+    adds: [box, line, label], updates: [], deletes: [],
+  }
+  const written = await run(edit)
+  expect(written).toMatchObject({ status: 200, result: 'written', sequence: 1 })
+  const ids = written.minted.map((pair: Json) => pair.id) as string[]
+  const [a, l, b] = ids.map((id) => record(board_of(native), id)!) as Json[]
+
+  // tldraw's own defaults, on the page, stacked above the stroke in the order given.
+  const based = { parentId: page_id, rotation: 0, opacity: 1, isLocked: false, meta: {} }
+  expect(a).toMatchObject(based)
+  expect(a!.props).toMatchObject({ geo: 'rectangle', dash: 'draw', w: 100, h: 60, growY: 0 })
+  expect(a!.props.richText).toEqual(schema_text('hi'))
+  expect(b).toMatchObject({ x: 0, y: 0, props: { autoSize: true, font: 'draw' } })
+  expect(['a1' < a!.index, a!.index < l!.index, l!.index < b!.index]).toEqual([true, true, true])
+  const points = Object.values(l!.props.points as Json) as Json[]
+  expect(points.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, { x: 100, y: 0 }])
+  expect(points.every((point) => point.id === point.index)).toBe(true)
+  expect(points[0]!.index < points[1]!.index).toBe(true)
+
+  // The hashes are the scene's, and its base is the one to give next. A retry is the same.
+  const after = await scene(native)
+  expect(written.base_sequence).toBe(after.base_sequence)
+  expect(written.hashes).toEqual(Object.fromEntries(ids.map((id) => [id, after.hashes[id]])))
+  const replayed = await run(edit)
+  expect(replayed).toMatchObject({ status: 200, result: 'replayed', sequence: 1 })
+  expect([replayed.minted, replayed.hashes]).toEqual([written.minted, written.hashes])
+
+  // An update names only what changes, from the hashes the edit gave; props merge.
+  const box_id = ids[0]!
+  const moved = await run({
+    request_id: 'filled-request-2', base_sequence: written.base_sequence, adds: [], deletes: [],
+    updates: [{
+      record: { id: box_id, type: 'geo', x: 300, props: { w: 200 } },
+      base_hash: written.hashes[box_id],
+    }],
+  })
+  expect(moved).toMatchObject({ status: 200, result: 'written', sequence: 2 })
+  const kept = record(board_of(native), box_id) as Json
+  expect(kept).toMatchObject({ x: 300, y: 0, index: a!.index, props: { w: 200, h: 60 } })
+  expect(kept.props.richText).toEqual(schema_text('hi'))
+  expect(moved.hashes).toEqual({ [box_id]: (await scene(native)).hashes[box_id] })
+
+  // A base behind the scene is fine while the records it names are as read.
+  const behind = await run({
+    request_id: 'filled-request-3', base_sequence: read.base_sequence, adds: [], deletes: [],
+    updates: [{ record: { id: box_id, type: 'geo', y: 40 }, base_hash: moved.hashes[box_id] }],
+  })
+  expect(behind).toMatchObject({ status: 200, result: 'written', sequence: 3 })
+})
+
+// The room refuses a record with tldraw's own message, which names the field to fix.
+test('a record the schema refuses is named with its field, written or tried', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const run = edit_run(native)
+  const edit = (dry_run: boolean) => ({
+    request_id: 'zigzag-request', base_sequence: read.base_sequence, updates: [], deletes: [],
+    adds: [{ id: 'shape:new-z', type: 'geo', props: { dash: 'zigzag' } }], dry_run,
+  })
+
+  for (const dry of [true, false]) {
+    const refused = await run(edit(dry))
+    expect(refused).toMatchObject({ status: 400, code: 'invalid_records' })
+    expect(refused.reason).toContain('props.dash')
+    expect(refused.reason).toContain('zigzag')
+    expect(refused.reason.length).toBeLessThanOrEqual(400)
+  }
+
+  expect(board_of(native).shapes()).toEqual([])
+})
+
+// A delete names every record it would leave behind, nearest first, each with the hash its own
+// delete needs, so one retry holds together. A delete is never carried on to them.
+test('a delete that leaves records behind names each of them, and one retry lands', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const run = edit_run(native)
+  const group = (id: string, parentId?: string) => ({ id, type: 'group', ...(parentId && {
+    parentId }) })
+  const box = (id: string, parentId: string) => ({ id, type: 'geo', parentId })
+  const drawn = await run({
+    request_id: 'nested-request', base_sequence: read.base_sequence, updates: [], deletes: [],
+    adds: [
+      group('shape:new-outer'), box('shape:new-near', 'shape:new-outer'),
+      group('shape:new-inner', 'shape:new-outer'), box('shape:new-deep', 'shape:new-inner'),
+    ],
+  })
+  expect(drawn).toMatchObject({ status: 200, result: 'written' })
+  const [outer, near, inner, deep] = drawn.minted.map((pair: Json) => pair.id) as string[]
+  const removal = (id: string) => ({ id, base_hash: drawn.hashes[id] })
+  const alone = {
+    request_id: 'delete-request', base_sequence: drawn.base_sequence, adds: [], updates: [],
+    deletes: [removal(outer!)],
+  }
+  const refused = await run(alone)
+  expect(refused).toMatchObject({ status: 409, code: 'conflict', missing_count: 3 })
+  expect(refused.message).toContain('missing')
+  expect(refused.missing).toEqual([near, inner, deep].map((id) => removal(id!)))
+  expect(board_of(native).shapes().length).toBe(4)
+
+  const whole = { ...alone, deletes: [removal(outer!), ...refused.missing] }
+  expect(await run(whole)).toMatchObject({ status: 200, result: 'written', hashes: {} })
+  expect(board_of(native).shapes()).toEqual([])
+})
+
+// With more than one page, an added shape names the page it goes on.
+test('an added shape without parentId needs one when the scene has two pages', async () => {
+  const native = await native_linked()
+  const second = PageRecordType.create({ name: 'Two', index: 'a2' as never })
+  human(board_of(native))(second as unknown as SceneRecord)
+  const read = await scene(native)
+  expect(read.records.filter((r: SceneRecord) => r.typeName === 'page').length).toBe(2)
+  const body = {
+    request_id: 'paged-request', base_sequence: read.base_sequence, updates: [], deletes: [],
+    adds: [{ id: 'shape:new-a', type: 'geo' }],
+  }
+  const refused = await edit_run(native)(body)
+  expect(refused).toMatchObject({ status: 409, code: 'conflict' })
+  expect(refused.conflicts.map((c: Json) => c.reason)).toEqual(['parent_required'])
+  const named = { ...body, adds: [{ id: 'shape:new-a', type: 'geo', parentId: page_id }] }
+  expect(await edit_run(native)(named)).toMatchObject({ status: 200, result: 'written' })
 })

@@ -21,6 +21,8 @@ import type { BoardRegistry } from './board_registry'
 import { body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_request'
+import { edit_defaults_load } from './native_edit_fill'
+import type { RevisionConflict } from './native_edit_revision'
 import type { NativeOutcome } from './native_scene'
 
 const edit_fields = [
@@ -90,7 +92,8 @@ export async function native_edit_route(
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
   const dry = dry_run === true
-  const edit = { request_id, base_sequence, request: parsed.request, author, dry }
+  const defaults = await edit_defaults_load()
+  const edit = { request_id, base_sequence, request: parsed.request, author, dry, defaults }
 
   // Resolve the authorized identity after the await, never write to a deleted or evicted room.
   const lookup = registry.board(session)
@@ -99,9 +102,11 @@ export async function native_edit_route(
 
   assert(lookup.board.session === session, 'the edit targets the authenticated room')
   const { board } = lookup
-  const shapes = [...parsed.request.adds, ...parsed.request.updates.map((u) => u.record)]
   const kept = (hash: string) => board.picture_kept(hash)
-  const foreign = shapes.flatMap((shape) => picture_shape_problem(shape, kept) ?? [])
+  const foreign = [
+    ...parsed.request.adds.flatMap((shape) => picture_shape_problem(shape, kept) ?? []),
+    ...parsed.request.updates.flatMap((u) => picture_shape_problem(u.record, kept, true) ?? []),
+  ]
 
   if (foreign.length > 0) return edit_invalid(foreign.slice(0, 8))
 
@@ -111,9 +116,14 @@ export async function native_edit_route(
 // Words an agent wrote plainly as props.text, kept as the rich text the canvas draws. A shape
 // that says richText itself is left as written, and the schema judges both.
 function record_worded(record: unknown): unknown {
-  const shape = record as { typeName?: unknown; props?: Record<string, unknown> } | null
+  const shape = record as { id?: unknown; typeName?: unknown; props?: Record<string, unknown> }
 
-  if (typeof shape !== 'object' || shape === null || shape.typeName !== 'shape') return record
+  if (typeof shape !== 'object' || shape === null) return record
+
+  // A shape may leave its typeName out, for its id names it.
+  const named = shape.typeName ?? (String(shape.id).startsWith('shape:') ? 'shape' : undefined)
+
+  if (named !== 'shape') return record
 
   const props = shape.props
 
@@ -239,22 +249,27 @@ export function native_outcome_reply(session: string, outcome: NativeOutcome): N
   switch (outcome.kind) {
     case 'written':
     case 'replayed': {
-      const { kind, sequence, reverts, minted } = outcome
+      const { kind, sequence, reverts, minted, hashes, base_sequence } = outcome
       assert(sequence >= 1, 'a revision has a sequence')
-      return { ok: true, body: { session, result: kind, sequence, reverts, minted } }
+      assert(base_sequence > sequence, 'the next base is past this revision')
+      const body = { session, result: kind, sequence, reverts, minted, hashes, base_sequence }
+      return { ok: true, body }
     }
     case 'unchanged':
     case 'checked': {
-      const body = { session, result: outcome.kind, sequence: null, reverts: null, minted: [] }
-      return { ok: true, body }
+      const { kind, base_sequence } = outcome
+      const decided = { sequence: null, reverts: null, minted: [], hashes: {}, base_sequence }
+      return { ok: true, body: { session, result: kind, ...decided } }
     }
     case 'refused': {
-      const { conflicts, conflicts_count } = outcome
-      const message = conflicts.some((conflict) => conflict.reason === 'invalid_view')
-        ? 'A shape view is invalid under the proposed controls. Nothing was written.'
-        : 'Records changed since they were read. Nothing was written.'
-      return refusal(409, 'conflict', message, { conflicts, conflicts_count })
+      const { conflicts, conflicts_count, missing, missing_count } = outcome
+      const extra = { conflicts, conflicts_count, missing, missing_count }
+      return refusal(409, 'conflict', refused_message(conflicts), extra)
     }
+    case 'rejected':
+      return refusal(400, 'invalid_records', 'A record does not fit the tldraw schema.', {
+        reason: outcome.reason,
+      })
     case 'already_reverted':
       return refusal(409, 'already_reverted', 'That revision was already taken back.', {
         sequence: outcome.sequence,
@@ -276,6 +291,28 @@ export function native_outcome_reply(session: string, outcome: NativeOutcome): N
   }
 }
 
+// What a refusal says first, of the reasons its conflicts give: a delete that leaves records
+// behind names them in missing, and a shape with no page to go on needs its parentId.
+function refused_message(conflicts: readonly RevisionConflict[]): string {
+  assert(conflicts.length >= 1, 'a refusal has a conflict')
+  const reasons = new Set(conflicts.map((conflict) => conflict.reason))
+  assert(reasons.size <= conflicts.length, 'each reason is a conflict')
+
+  if (reasons.has('invalid_view')) {
+    return 'A shape view is invalid under the proposed controls. Nothing was written.'
+  }
+
+  if (reasons.has('dependent_kept')) {
+    return 'A delete leaves records behind: delete those in missing too. Nothing was written.'
+  }
+
+  if (reasons.has('parent_required')) {
+    return 'The scene has no single page: give added shapes a parentId. Nothing was written.'
+  }
+
+  return 'Records changed since they were read. Nothing was written.'
+}
+
 type Unwritten = Exclude<
   NativeOutcome['kind'],
   | 'written'
@@ -283,6 +320,7 @@ type Unwritten = Exclude<
   | 'unchanged'
   | 'checked'
   | 'refused'
+  | 'rejected'
   | 'already_reverted'
   | 'stale_history'
   | 'expired'
@@ -304,8 +342,6 @@ function outcome_refusal(kind: Unwritten, reason: string | null): NativeReply {
       return refusal(413, 'revision_too_large', 'Split the edit into smaller ones.')
     case 'diverged':
       return refusal(409, 'diverged', 'The scene changed while writing. Nothing was written.')
-    case 'rejected':
-      return refusal(400, 'invalid_records', 'A record does not fit the tldraw schema.')
     case 'unavailable':
       return refusal(503, 'native_unavailable', 'The scene cannot be written right now.', {
         reason,

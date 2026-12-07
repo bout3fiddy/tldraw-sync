@@ -49,6 +49,8 @@ import {
   type SceneRoom,
   type SceneStore,
 } from './native_scene_request'
+import { edit_filled, type EditDefaults } from './native_edit_fill'
+import { error_reason } from '../shared/error_reason'
 
 export type RevisionChange = {
   readonly id: string
@@ -99,6 +101,7 @@ export type RevisionConflictReason =
   | 'changed_since'
   | 'dependent_kept'
   | 'parent_invalid'
+  | 'parent_required'
   | 'invalid_view'
   | 'parent_cycle'
   | 'binding_endpoint_invalid'
@@ -108,6 +111,9 @@ export type RevisionConflict = {
   readonly reason: RevisionConflictReason
   readonly related_id: string | null
 }
+
+// A record a delete would leave pointing at nothing, with the hash a delete of it names.
+export type RevisionMissing = { readonly id: string; readonly base_hash: string }
 
 export type RevisionProblem =
   | 'room_epoch_mismatch'
@@ -139,6 +145,8 @@ export type RevisionPlanOutcome =
       readonly kind: 'refused'
       readonly conflicts: readonly RevisionConflict[]
       readonly conflicts_count: number
+      readonly missing: readonly RevisionMissing[]
+      readonly missing_count: number
     }
   | { readonly kind: 'unavailable'; readonly problem: RevisionProblem }
 
@@ -225,12 +233,15 @@ export function request_hash(request: SceneRequest): string {
   return hash
 }
 
+// The request is hashed as sent and filled in after: a retry is the same request even if the
+// defaults it was filled from have changed since.
 export function revision_edit_plan(
   journal: RevisionJournal,
   view: RoomView,
   request_id: string,
   request: SceneRequest,
   author?: BoardMember,
+  defaults?: EditDefaults,
 ): RevisionPlanOutcome {
   assert(request_id_pattern.test(request_id), 'request ids are validated by the caller')
   assert(request.adds.length <= scene_operations_max, 'a parsed request is bounded')
@@ -249,10 +260,11 @@ export function revision_edit_plan(
     return { kind: 'replayed', sequence: previous.sequence }
   }
 
-  const minted = ids_mint(journal, request.adds)
+  const filled = edit_filled(view, request, defaults ?? null)
+  const minted = ids_mint(journal, filled.adds)
   const mapping = new Map(minted.map((pair) => [pair.placeholder, pair.id]))
-  const adds = request.adds.map((record) => references_rewrite(record, mapping))
-  const updates = request.updates.map((update) => ({
+  const adds = filled.adds.map((record) => references_rewrite(record, mapping))
+  const updates = filled.updates.map((update) => ({
     record: references_rewrite(update.record, mapping),
     base_hash: update.base_hash,
   }))
@@ -367,6 +379,8 @@ type Checking = {
   readonly conflicts: RevisionConflict[]
   readonly conflict_keys: Set<string>
   conflicts_count: number
+  missing: readonly RevisionMissing[]
+  missing_count: number
 }
 
 function checking_create(view: RoomView): Checking {
@@ -379,6 +393,8 @@ function checking_create(view: RoomView): Checking {
     conflicts: [],
     conflict_keys: new Set(),
     conflicts_count: 0,
+    missing: [],
+    missing_count: 0,
   }
   assert(checking.conflicts.length === 0, 'checking starts without conflicts')
   return checking
@@ -428,6 +444,8 @@ function refused(checking: Checking): RevisionPlanOutcome {
     kind: 'refused',
     conflicts: checking.conflicts,
     conflicts_count: checking.conflicts_count,
+    missing: checking.missing,
+    missing_count: checking.missing_count,
   }
 }
 
@@ -453,6 +471,11 @@ function references_rewrite(
 
   for (const field of fields) {
     const reference = record[field]
+
+    // Left out and not filled in: a shape with no page to go on, or an update of a record that
+    // is gone. The checks refuse both.
+    if (reference === undefined && field !== 'id') continue
+
     assert(typeof reference === 'string', 'parsed references are strings')
     const minted = mapping.get(reference)
 
@@ -602,6 +625,9 @@ function parent_check(checking: Checking, record: SceneRecord): void {
   const visited = new Set([record.id])
   let parent: unknown = record['parentId']
 
+  // Left out where the scene has no single page to put it on.
+  if (parent === undefined) return conflict_add(checking, record.id, 'parent_required', null)
+
   for (let depth = 0; depth <= parent_depth_max; depth += 1) {
     if (typeof parent !== 'string') return conflict_add(checking, record.id, 'parent_invalid', null)
 
@@ -666,26 +692,73 @@ function dependents_check(checking: Checking): void {
 
   if (deleted.size === 0) return
 
+  let kept = false
+
   for (const [id, document] of checking.view.documents) {
     if (checking.final.has(id)) continue
 
-    const state = document.state
-    const references =
-      state.typeName === 'shape'
-        ? [state['parentId']]
-        : state.typeName === 'binding'
-          ? [state['fromId'], state['toId']]
-          : []
+    for (const reference of record_pointers(document.state)) {
+      if (!deleted.has(reference)) continue
 
-    for (const reference of references) {
-      if (typeof reference !== 'string' || !deleted.has(reference)) continue
-
+      kept = true
       guard_read(checking, id)
       conflict_add(checking, reference, 'dependent_kept', id)
     }
   }
 
   assert(checking.view.documents.size <= room_records_max, 'the pass is bounded')
+
+  if (kept) missing_find(checking, deleted)
+}
+
+// What a record points at: a shape its parent, a binding its two shapes.
+const record_pointers = (state: SceneRecord): string[] => {
+  const references =
+    state.typeName === 'shape'
+      ? [state['parentId']]
+      : state.typeName === 'binding'
+        ? [state['fromId'], state['toId']]
+        : []
+  return references.filter((reference) => typeof reference === 'string')
+}
+
+// Every record the deletes would leave pointing at nothing, children of children too, nearest
+// first, with the hash a delete of it names: deleting those as well holds together in one retry.
+function missing_find(checking: Checking, deleted: ReadonlySet<string>): void {
+  assert(deleted.size > 0 && checking.conflicts_count > 0, 'only a kept dependent is missing')
+
+  const pointing = new Map<string, string[]>()
+
+  for (const [id, document] of checking.view.documents) {
+    if (checking.final.has(id)) continue
+
+    for (const reference of record_pointers(document.state)) {
+      const ids = pointing.get(reference)
+
+      if (ids === undefined) pointing.set(reference, [id])
+      else ids.push(id)
+    }
+  }
+
+  const reached = new Set(deleted)
+  const queue = [...deleted]
+  const missing: RevisionMissing[] = []
+
+  for (let next = 0; next < queue.length; next += 1) {
+    for (const id of pointing.get(queue[next]!) ?? []) {
+      if (reached.has(id)) continue
+
+      reached.add(id)
+      queue.push(id)
+      const document = checking.view.documents.get(id)
+      assert(document !== undefined, 'a record pointing here is in the room')
+      missing.push({ id, base_hash: record_hash(document.state) })
+    }
+  }
+
+  assert(missing.length <= checking.view.documents.size, 'each record is missing once')
+  checking.missing = missing.slice(0, scene_operations_max)
+  checking.missing_count = missing.length
 }
 
 function edit_changes(
@@ -720,6 +793,23 @@ function edit_changes(
 
   assert(changes.length <= checking.final.size, 'each final record changes at most once')
   return changes
+}
+
+// The hash of every shape and binding a revision put, by its id: what the scene now holds for
+// them, so a following edit names them without reading the scene again.
+export function revision_hashes(entry: RevisionEntry): Record<string, string> {
+  assert(entry.changes.length <= scene_operations_max, 'changes are bounded')
+
+  const hashes: Record<string, string> = {}
+
+  for (const change of entry.changes) {
+    if (change.after !== null && change.id !== TLDOCUMENT_ID) {
+      hashes[change.id] = record_hash(change.after)
+    }
+  }
+
+  assert(Object.keys(hashes).length <= entry.changes.length, 'one hash for each record put')
+  return hashes
 }
 
 export function revision_bytes(changes: readonly RevisionChange[]): number {
@@ -961,7 +1051,13 @@ function entries_append(entries: readonly RevisionEntry[], entry: RevisionEntry)
 export type RevisionJournalSaver = { save(journal: RevisionJournal): void }
 
 export type RevisionAction =
-  | { kind: 'edit'; request_id: string; request: SceneRequest; author?: BoardMember }
+  | {
+      kind: 'edit'
+      request_id: string
+      request: SceneRequest
+      author?: BoardMember
+      defaults?: EditDefaults
+    }
   | { readonly kind: 'revert'; readonly sequence: number }
 
 export type RevisionWriteResult = {
@@ -975,6 +1071,8 @@ export type RevisionWriteResult = {
   readonly plan: RevisionPlanOutcome | null
   readonly sequence: number | null
   readonly room_problem: string | null
+  // Why the room refused a record, in the schema's words, which name the field.
+  readonly rejected?: string
 }
 
 // The integration path: read, plan, persist the intent, write, persist the room, settle and
@@ -986,6 +1084,7 @@ export type RevisionWriteResult = {
 // it never changes what the journal tracks. `room_save` makes the room durable before the
 // settle is saved, so an acknowledged revision survives a crash; it throws on failure.
 // With `check` nothing is written: the result says whether the write would have been made.
+// `check` answers null when every record fits, or why one does not.
 export async function revision_write<R>(options: {
   room: SceneRoom<R>
   room_epoch: string
@@ -994,7 +1093,7 @@ export async function revision_write<R>(options: {
   saver: RevisionJournalSaver
   annotate?: (store: SceneStore<R>, entry: RevisionEntry) => void
   room_save?: () => void
-  check?: (plan: RevisionPlan) => boolean
+  check?: (plan: RevisionPlan) => string | null
 }): Promise<RevisionWriteResult> {
   const { room, room_epoch, journal, action, saver } = options
   const viewed = room_view_create(room.getCurrentSnapshot(), room_epoch)
@@ -1004,7 +1103,9 @@ export async function revision_write<R>(options: {
 
   const planned =
     action.kind === 'edit'
-      ? revision_edit_plan(journal, viewed.view, action.request_id, action.request, action.author)
+      ? revision_edit_plan(
+          journal, viewed.view, action.request_id, action.request, action.author, action.defaults,
+        )
       : revision_revert_plan(journal, viewed.view, action.sequence)
 
   if (planned.kind !== 'planned') {
@@ -1012,12 +1113,7 @@ export async function revision_write<R>(options: {
     return { ...base, kind: planned.kind, plan: planned, sequence, room_problem: null }
   }
 
-  // A dry run is decided exactly as a write is, and stops here: nothing is saved or pushed.
-  // `check` stands for the room, which would refuse the push if a record did not fit.
-  if (options.check !== undefined) {
-    const kind = options.check(planned.plan) ? 'checked' : 'rejected'
-    return { ...base, kind, plan: planned, room_problem: null }
-  }
+  if (options.check !== undefined) return dry_decided(journal, planned, options.check)
 
   const intended = revision_intend(journal, planned.plan)
   assert(intended.ok, 'a plan made from this journal can be intended')
@@ -1051,15 +1147,39 @@ export async function revision_write<R>(options: {
 
   saver.save(settled.journal)
   const sequence = written === 'applied' ? planned.plan.entry.sequence : null
-  const kind = written === 'applied' ? 'written' : written
-  return { kind, journal: settled.journal, plan: planned, sequence, room_problem: null }
+  const result = { journal: settled.journal, plan: planned, sequence, room_problem: null }
+
+  if (typeof written !== 'string') return { ...result, kind: 'rejected', ...written }
+
+  return { ...result, kind: written === 'applied' ? 'written' : written }
 }
+
+// A dry run is decided exactly as a write is, and stops before it: nothing is saved or pushed.
+// `check` stands for the room, which would refuse the push if a record did not fit.
+function dry_decided(
+  journal: RevisionJournal,
+  planned: RevisionPlanOutcome,
+  check: (plan: RevisionPlan) => string | null,
+): RevisionWriteResult {
+  assert(planned.kind === 'planned', 'only a planned edit is checked')
+
+  const rejected = check(planned.plan)
+  const decided = { journal, plan: planned, sequence: null, room_problem: null }
+  assert(rejected === null || rejected.length > 0, 'a refusal says why')
+  return rejected === null
+    ? { ...decided, kind: 'checked' }
+    : { ...decided, kind: 'rejected', rejected }
+}
+
+// The room refuses a push with an invalid record whole, and says why: the schema's message
+// names the record and the field.
+type StoreWrite = 'applied' | 'diverged' | { readonly rejected: string }
 
 async function revision_store_update<R>(
   room: SceneRoom<R>,
   plan: RevisionPlan,
   annotate: ((store: SceneStore<R>, entry: RevisionEntry) => void) | null,
-): Promise<'applied' | 'diverged' | 'rejected'> {
+): Promise<StoreWrite> {
   assert(plan.entry.changes.length >= 1, 'a plan writes something')
 
   const result: { applied: 'applied' | 'diverged' | null } = { applied: null }
@@ -1071,11 +1191,10 @@ async function revision_store_update<R>(
       if (result.applied === 'applied' && annotate !== null) annotate(store, plan.entry)
     })
   } catch (error) {
-
-    // The room refuses a push with an invalid record whole; an assertion is never swallowed.
+    // An assertion is never swallowed.
     if (error instanceof AssertionError) throw error
 
-    return 'rejected'
+    return { rejected: error_reason(error) }
   }
 
   assert(result.applied !== null, 'the updater ran to completion')

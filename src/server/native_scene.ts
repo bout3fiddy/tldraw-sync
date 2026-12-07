@@ -25,6 +25,7 @@ import {
   type NativeMarker,
 } from '../shared/native_scene'
 import {
+  revision_hashes,
   revision_journal_create,
   revision_journal_decode,
   revision_journal_encode,
@@ -37,11 +38,13 @@ import {
   type RevisionJournal,
   type RevisionMarker,
   type RevisionMinted,
+  type RevisionMissing,
   type RevisionPlan,
   type RevisionWriteResult,
   revisions_retained_max,
 } from './native_edit_revision'
-import { record_valid } from './canvas_records'
+import type { EditDefaults } from './native_edit_fill'
+import { record_schema_problem } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
 import { controls_project, controls_snapshot, type ControlsEdit } from './native_view_edit'
 import type { SceneRequest, SceneStore } from './native_scene_request'
@@ -54,20 +57,28 @@ export type NativeEdit = {
   readonly request: SceneRequest
   // Decide the edit and write nothing.
   readonly dry?: boolean
+  // What fills in the fields an edit leaves out; without it records are taken as sent.
+  readonly defaults?: EditDefaults
 }
 
+// A decided edit names the base_sequence a following one may give, and a written or replayed
+// one the hash of each record it put, so the next edit needs no scene read in between.
 export type NativeOutcome =
   | {
       readonly kind: 'written' | 'replayed'
       readonly sequence: number
       readonly reverts: number | null
       readonly minted: readonly RevisionMinted[]
+      readonly hashes: Readonly<Record<string, string>>
+      readonly base_sequence: number
     }
-  | { readonly kind: 'unchanged' | 'checked' }
+  | { readonly kind: 'unchanged' | 'checked'; readonly base_sequence: number }
   | {
       readonly kind: 'refused'
       readonly conflicts: readonly RevisionConflict[]
       readonly conflicts_count: number
+      readonly missing: readonly RevisionMissing[]
+      readonly missing_count: number
     }
   | { readonly kind: 'already_reverted'; readonly sequence: number }
   | {
@@ -81,8 +92,8 @@ export type NativeOutcome =
         | 'too_large'
         | 'diverged'
         | 'stale_history'
-        | 'rejected'
     }
+  | { readonly kind: 'rejected'; readonly reason: string }
   | { readonly kind: 'unavailable'; readonly reason: string }
 
 export type NativeSceneRead = {
@@ -203,6 +214,7 @@ export class NativeScene {
         author: edit.author,
         request_id: edit.request_id,
         request: edit.request,
+        defaults: edit.defaults,
       }
 
       // A prepared intent must settle before the operator revokes this writer. Requests still
@@ -220,9 +232,12 @@ export class NativeScene {
 
       if (result.kind !== 'replayed') return outcome(result)
 
+      // The ids and hashes the revision gave, as it wrote them: the records may have changed
+      // since, and an edit from these hashes is then refused as stale.
       const entry = this.journal.entries.find((candidate) => candidate.sequence === result.sequence)
       assert(entry !== undefined, 'a replayed revision is retained')
-      return { ...outcome(result), minted: minted_replayed(entry, edit.request) }
+      const minted = minted_replayed(entry, edit.request)
+      return { ...outcome(result), minted, hashes: revision_hashes(entry) }
     })
   }
 
@@ -376,41 +391,60 @@ function minted_replayed(entry: RevisionEntry, request: SceneRequest): RevisionM
   return minted
 }
 
-// Whether the room would take a plan's records: it checks every put against the tldraw schema
-// and refuses the whole push when one fails.
-function plan_fits(plan: RevisionPlan): boolean {
+// Whether the room would take a plan's records, or why it would not: it checks every put
+// against the tldraw schema and refuses the whole push when one fails.
+function plan_fits(plan: RevisionPlan): string | null {
   assert(plan.entry.changes.length >= 1, 'a plan writes something')
   const puts = plan.entry.changes.flatMap((change) => change.after ?? [])
   assert(puts.length <= plan.entry.changes.length, 'a change puts at most one record')
-  const fits = (record: SceneRecord) =>
-    !['shape', 'binding'].includes(record.typeName) ||
-    record_valid(record as unknown as TLRecord, true)
-  return puts.every(fits)
+
+  for (const record of puts) {
+    if (!['shape', 'binding'].includes(record.typeName)) continue
+
+    const problem = record_schema_problem(record as unknown as TLRecord)
+
+    if (problem !== null) return problem
+  }
+
+  return null
 }
 
 function outcome(result: RevisionWriteResult): NativeOutcome {
   const plan = result.plan
+  const base_sequence = result.journal.sequence_next
 
   if (result.kind === 'written') {
     assert(plan !== null && plan.kind === 'planned', 'a written revision was planned')
     assert(result.sequence === plan.plan.entry.sequence, 'the sequence is the planned one')
     const { sequence, reverts } = plan.plan.entry
-    return { kind: 'written', sequence, reverts, minted: plan.plan.minted }
+    const hashes = revision_hashes(plan.plan.entry)
+    return { kind: 'written', sequence, reverts, minted: plan.plan.minted, hashes, base_sequence }
   }
 
   if (result.kind === 'replayed') {
     assert(result.sequence !== null, 'a replay names its revision')
-    return { kind: 'replayed', sequence: result.sequence, reverts: null, minted: [] }
+    const sequence = result.sequence
+    return { kind: 'replayed', sequence, reverts: null, minted: [], hashes: {}, base_sequence }
   }
 
   if (result.kind === 'refused') {
     assert(plan !== null && plan.kind === 'refused', 'a refusal has its conflicts')
-    return { kind: 'refused', conflicts: plan.conflicts, conflicts_count: plan.conflicts_count }
+    const { conflicts, conflicts_count, missing, missing_count } = plan
+    return { kind: 'refused', conflicts, conflicts_count, missing, missing_count }
   }
 
   if (result.kind === 'already_reverted') {
     assert(result.sequence !== null, 'an earlier revert is named')
     return { kind: 'already_reverted', sequence: result.sequence }
+  }
+
+  if (result.kind === 'unchanged' || result.kind === 'checked') {
+    return { kind: result.kind, base_sequence }
+  }
+
+  if (result.kind === 'rejected') {
+    assert(result.rejected !== undefined, 'a rejected record has its reason')
+    return { kind: 'rejected', reason: result.rejected }
   }
 
   if (result.kind === 'unavailable') return unavailable(result)

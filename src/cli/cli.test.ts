@@ -16,7 +16,13 @@ const protocol = String(whiteboard_protocol)
 type Json = Record<string, any>
 
 async function cli(directory: string, ...args: string[]) {
+  return cli_from(process.cwd(), directory, ...args)
+}
+
+// The command run from a folder, as an agent runs it, with paths given from there.
+async function cli_from(cwd: string, directory: string, ...args: string[]) {
   const child = Bun.spawn([process.execPath, entry, ...args], {
+    cwd,
     env: {
       ...process.env,
       BOARD_DATA_DIR: directory,
@@ -599,6 +605,58 @@ test('explicit relink distinguishes a deleted board from a rejected host key', a
   expect(JSON.stringify(result).includes(JSON.parse(binding).token)).toBe(false)
   expect(fs.readFileSync(file, 'utf8') === binding).toBe(true)
   expect((await run('session-list')).sessions.map((s: Json) => s.id)).toEqual(['default'])
+}, 30_000)
+
+// An agent names its binding and files from the folder it works in. What it is told back is
+// enough for the next step: the reason a file failed, the field a record lacks, the hashes an
+// edit wrote and every record a delete would leave behind.
+test('paths are read from the folder a command runs in; edits say what to do next', async () => {
+  const { dir, file, session } = await host_link()
+  const run = async (...args: string[]) => (await cli_from(dir, dir, ...args, '--json')).json
+  const relative = path.relative(dir, file)
+  expect(relative).toBe(path.join('private', 'binding.json'))
+  const read = await run('whiteboard-scene', '--binding', relative, '--out', 'scene.json')
+  const scene_path = path.join(dir, 'scene.json')
+  expect(read).toMatchObject({ code: 'scene_read', session, scene_path })
+  expect((await run('whiteboard-directives', '--binding', relative)).argv.scene).toContain(file)
+
+  const gone = await run('whiteboard-scene', '--binding', path.join('private', 'gone.json'))
+  expect(gone).toMatchObject({ code: 'whiteboard_io', exit_code: 1 })
+  expect(gone.reason).toContain(path.join(dir, 'private', 'gone.json'))
+  expect(gone.message).toContain(gone.reason)
+
+  const edit = async (name: string, value: object) => {
+    const body = { base_sequence: read.base_sequence, adds: [], updates: [], deletes: [], ...value }
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(body))
+    return run('whiteboard-edit', '--binding', relative, '--file', name)
+  }
+  const zigzag = await edit('zigzag.json', {
+    adds: [{ id: 'shape:new-z', type: 'geo', props: { dash: 'zigzag' } }],
+  })
+  expect(zigzag).toMatchObject({ code: 'invalid_records', exit_code: 1 })
+  expect(zigzag.reason).toContain('props.dash')
+
+  const drawn = await edit('drawn.json', {
+    adds: [
+      { id: 'shape:new-group', type: 'group' },
+      { id: 'shape:new-box', type: 'geo', parentId: 'shape:new-group', props: { text: 'hi' } },
+    ],
+  })
+  expect(drawn).toMatchObject({ code: 'edit_written', base_sequence: read.base_sequence + 1 })
+  const [group, box] = drawn.minted.map((pair: Json) => pair.id)
+  expect(Object.keys(drawn.hashes).sort()).toEqual([group, box].sort())
+
+  const alone = await edit('alone.json', {
+    base_sequence: drawn.base_sequence,
+    deletes: [{ id: group, base_hash: drawn.hashes[group] }],
+  })
+  expect(alone).toMatchObject({ code: 'conflict', exit_code: 5, missing_count: 1 })
+  expect(alone.missing).toEqual([{ id: box, base_hash: drawn.hashes[box] }])
+  const whole = await edit('whole.json', {
+    base_sequence: drawn.base_sequence,
+    deletes: [{ id: group, base_hash: drawn.hashes[group] }, ...alone.missing],
+  })
+  expect(whole).toMatchObject({ code: 'edit_written', hashes: {} })
 }, 30_000)
 
 test('whiteboard-video saves a delivered video whole, and never one unlike its hash', async () => {
