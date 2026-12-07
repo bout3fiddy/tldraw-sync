@@ -18,7 +18,16 @@ import { AgentDisc } from './agent_disc'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
-import { lane_entries, lane_words, lanes_unread, type Reads } from './chat_lanes'
+import {
+  chat_named,
+  chat_rooms,
+  lane_entries,
+  lane_words,
+  room_open,
+  type Joined,
+  type Reads,
+  type Room,
+} from './chat_lanes'
 import type { Chat } from './chat_state'
 import { composer_ready, type Composer } from './chat_state'
 import {
@@ -34,7 +43,8 @@ import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { Typed, WorkDone, WorkLine } from './chat_work'
 import { work_docked, work_split } from './chat_dock'
-import { AgentsCrew, AgentsStart, QuestionCard, use_end_hold } from './chat_agents'
+import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
+import { ChatSwitch, ChatsSheet, room_name, room_when } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_film, icon_newest, icon_retry } from './icons'
@@ -51,7 +61,9 @@ export type ChatProps = {
   read_seq: number | null
   reads: Reads
 
-  // The conversation on screen, on a board with several agents, and how another is chosen.
+  // The board's agents now, each with the chat it is in; the chat on screen, on a board with
+  // several, and how another is chosen.
+  joined: Joined
   lane: string | null
   lane_set: (name: string) => void
   composer: Composer
@@ -77,20 +89,25 @@ const day_of = (ms: number) => day_format.format(ms)
 export function ChatPane(props: ChatProps) {
   const { chat, composer, lane } = props
   const items = chat.items ?? []
-  const { messages, agents, asked } = chat
-  const all = thread_entries(items, composer.locals, props.read_seq, messages, agents, asked)
+  const { messages, asked } = chat
+  const all = thread_entries(items, composer.locals, props.read_seq, messages, props.joined, asked)
+  const rooms = chat_rooms(all, props.joined, props.reads)
+  const named = chat_named(props.joined, rooms)
+  const room = room_open(rooms, lane)
   const shown = lane_entries(all, lane, props.reads)
-  const { entries, tray } = work_split(shown, agents, props.stop, time_of)
+  const { entries, tray } = work_split(shown, named, props.stop, time_of)
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
   const follow = use_follow(entries.length * 100_000 + growth, lane, last?.type === 'answer')
   const root = use_keyboard_inset()
+  const view = { ...props, rooms, room, named }
+  const carry = carry_here(props, room)
 
   return (
     <div className="chat" ref={root}>
-      <ChatHead {...props} all={all} history={entries.length > 0} />
+      <ChatHead {...view} />
       <div className="chat__scroll" ref={follow.scroller}>
         {startable_here(props) && entries.length === 0 && (
           <AgentsStart
@@ -105,196 +122,122 @@ export function ChatPane(props: ChatProps) {
         <div className="chat__lane">
           <ol className="chat__log" role="log" aria-label="Messages">
             {entries.map((entry, index) => (
-              <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...props} />
+              <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...view} />
             ))}
           </ol>
         </div>
       </div>
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
       {tray}
-      <ChatComposer {...props} />
+      {carry !== null ? (
+        <AgentsStart
+          key={carry.chat}
+          startable={chat.startable}
+          starting={chat.starting}
+          actions={props.actions!}
+          carry={carry}
+        />
+      ) : (
+        <ChatComposer {...props} />
+      )}
     </div>
   )
 }
 
-type HeadProps = ChatProps & { all: readonly Entry[]; history: boolean }
+// The chat as it is read: its chats, the one open, and the names its agents are drawn by.
+type ViewProps = ChatProps & { rooms: readonly Room[]; room: Room | null; named: readonly string[] }
 
-// Who is here, and the say over them: the crew's buttons beside the agents, and where none is,
-// a start. On an empty chat the start stands in its middle instead.
-function ChatHead({ all, history, ...props }: HeadProps) {
-  const { chat, lane } = props
+// An earlier chat, whose agents have all left, is carried on where its field would be, when an
+// agent set up on the Mac can be added to it. Elsewhere the field stays.
+function carry_here(props: ChatProps, room: Room | null): { chat: string; left: string } | null {
+  const { actions, chat, online } = props
+
+  if (room === null || room.here !== null || actions === undefined || !online) return null
+
+  if (chat.denied || (chat.startable.length === 0 && chat.starting === null)) return null
+
+  assert(room.lane.length > 0, 'a chat is named')
+  return { chat: room.lane, left: room_name(room) }
+}
+
+// Who is here, and the say over them, in one line: the open chat in a pill that opens the list
+// of chats, and the plus that starts an agent in a new one. What stands in the way of chatting
+// is said there instead.
+function ChatHead(props: ViewProps) {
+  const { chat, rooms, room, named, present } = props
   const standing = standing_text(props)
-  const unread = lanes_unread(all, props.reads)
-  // With no chips, one agent is held by the line that names it.
-  const alone = lane === null && chat.crew.length === 1 ? chat.crew[0]! : null
-  const who = (end?: (name: string) => void) => (
-    <>
-      {lane !== null && <Lanes {...props} lane={lane} unread={unread} end={end} />}
-      {standing && <StandingLine standing={standing} agent={alone} end={end} />}
-    </>
+  const at_work = new Set(
+    (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
   )
+  const connected = (one: Room): boolean | null =>
+    one.here === null
+      ? false
+      : present === null
+        ? null
+        : present && chat.listening.includes(one.here)
+  const working = (one: Room) => one.here !== null && at_work.has(one.here)
+  const choose = (one: Room, close: () => void) => {
+    props.lane_set(one.lane)
+    close()
+  }
+  const now_ms = Date.now()
+  const who = (end: ((name: string) => void) | undefined, chats: ChatsToggle) =>
+    standing !== null || room === null ? (
+      standing && <StandingLine standing={standing} />
+    ) : (
+      <ChatSwitch
+        room={room}
+        rooms={rooms}
+        named={named}
+        connected={connected(room)}
+        working={working}
+        open={chats.open}
+        toggle={chats.toggle}
+        end={end}
+      />
+    )
+  const sheet = (close: () => void) =>
+    room !== null && (
+      <ChatsSheet
+        rooms={rooms}
+        open={room}
+        named={named}
+        connected={connected}
+        working={working}
+        choose={(one) => choose(one, close)}
+        close={close}
+        when={(ms) => room_when(ms, now_ms)}
+      />
+    )
+  const headed = chat.crew.length > 0 || rooms.length > 0 || chat.starting !== null
 
   return (
     <header className="chat__head">
       <h2 className="visually-hidden">Chat for {props.title}</h2>
-      {props.actions && chat.crew.length > 0 ? (
+      {headed ? (
         <AgentsCrew
-          agents={chat.crew}
-          startable={chat.startable}
+          agents={named}
+          startable={props.actions && props.online ? chat.startable : []}
           starting={chat.starting}
           actions={props.actions}
+          chats={sheet}
         >
           {who}
         </AgentsCrew>
       ) : (
-        who()
-      )}
-      {startable_here(props) && history && (
-        <AgentsStart
-          startable={chat.startable}
-          starting={chat.starting}
-          actions={props.actions!}
-          compact
-        />
+        standing && <StandingLine standing={standing} />
       )}
     </header>
   )
 }
 
-// The board's agents at the head of the chat, when there is more than one, each in its
-// colour. The filled one is the conversation on screen and the agent the field writes to;
-// another shows how many of its answers wait unseen, and turns its ring while it works. One
-// that is not connected is faded, with an empty ring by its creature.
-type StandingProps = {
-  standing: Standing
-  agent: string | null
-  end: ((name: string) => void) | undefined
-}
-
-// Whether an agent is here, in words. When it names the board's one agent, holding it brings
-// up End, as holding a chip does; pressed from the keyboard, it brings it up at once.
-function StandingLine({ standing, agent, end }: StandingProps) {
-  const hold = use_end_hold(agent ?? '', agent === null ? undefined : end)
-  const holdable = agent !== null && end !== undefined
+// What stands in the way of chatting, in words.
+function StandingLine({ standing }: { standing: Standing }) {
   return (
     <p className="chat__standing" role="status" data-present={standing.present}>
-      {holdable ? (
-        <button
-          type="button"
-          className="chat__standing-agent"
-          {...hold.props}
-          onClick={(event) => event.detail === 0 && end(agent)}
-        >
-          {standing.text}
-        </button>
-      ) : (
-        standing.text
-      )}
+      {standing.text}
     </p>
   )
-}
-
-type LanesProps = ChatProps & {
-  lane: string
-  unread: ReadonlyMap<string, number>
-  end: ((name: string) => void) | undefined
-}
-
-function Lanes({ chat, present, lane, lane_set, unread, end }: LanesProps) {
-  const at_work = new Set(
-    (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
-  )
-  const more = use_more_aside(lane)
-  return (
-    <div className="chat__lanes" role="group" aria-label="Conversation with" {...more}>
-      {chat.agents.map((name) => {
-        const count = name === lane ? 0 : (unread.get(name) ?? 0)
-        const here = present === null ? null : present && chat.listening.includes(name)
-        const working = at_work.has(name) ? ', working' : ''
-        const away = here === false ? ', not connected' : ''
-        const news = count > 0 ? `, ${count} new ${count === 1 ? 'answer' : 'answers'}` : ''
-        return (
-          <LaneChip
-            key={name}
-            name={name}
-            agents={chat.agents}
-            label={name + working + away + news}
-            chosen={name === lane}
-            working={at_work.has(name)}
-            here={here}
-            count={count}
-            choose={() => lane_set(name)}
-            end={end}
-          />
-        )
-      })}
-    </div>
-  )
-}
-
-type ChipProps = {
-  name: string
-  agents: readonly string[]
-  label: string
-  chosen: boolean
-  working: boolean
-  here: boolean | null
-  count: number
-  choose: () => void
-  end: ((name: string) => void) | undefined
-}
-
-// One agent's chip: a tap turns to its conversation, and a hold brings up End for it.
-function LaneChip({ name, agents, label, chosen, working, here, count, ...rest }: ChipProps) {
-  const hold = use_end_hold(name, rest.end)
-  return (
-    <button
-      type="button"
-      className="chat__agent"
-      aria-label={label}
-      aria-pressed={chosen}
-      data-working={working}
-      data-present={here ?? undefined}
-      style={agent_tint(name, agents)}
-      {...hold.props}
-      onClick={(event) => hold.tapped(event) && rest.choose()}
-    >
-      <AgentDisc name={name} agents={agents} />
-      {name}
-      {count > 0 && <span className="chat__agent-unread">{count > 9 ? '9+' : count}</span>}
-    </button>
-  )
-}
-
-// More chips than fit are scrolled sideways, and the row fades at whichever side holds more,
-// so the ones out of sight are known to be there. The chosen chip is kept in sight.
-function use_more_aside(lane: string) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [more, more_set] = useState({ before: false, after: false })
-  assert(lane !== '', 'a row of lanes has one chosen')
-  const measure = () => {
-    const row = ref.current
-
-    if (row === null) return
-
-    assert(row.scrollWidth >= row.clientWidth, 'a row holds at least what it shows')
-    const before = row.scrollLeft > 1
-    const after = row.scrollLeft + row.clientWidth < row.scrollWidth - 1
-    more_set((was) => (was.before === before && was.after === after ? was : { before, after }))
-  }
-  useEffect(() => {
-    const row = ref.current
-
-    if (row === null) return
-
-    const chosen = row.querySelector('[aria-pressed="true"]')
-    chosen?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    measure()
-    const watch = new ResizeObserver(measure)
-    watch.observe(row)
-    return () => watch.disconnect()
-  }, [lane])
-  return { ref, onScroll: measure, 'data-before': more.before, 'data-after': more.after }
 }
 
 // A chat with nothing in it yet says so, and what a first message can carry from this screen.
@@ -448,7 +391,7 @@ function startable_here({ actions, chat, online }: ChatProps): boolean {
   return actions !== undefined && online && none && offered
 }
 
-function standing_text(props: ChatProps): Standing | null {
+function standing_text(props: ViewProps): Standing | null {
   const { online, chat, present } = props
 
   if (!online) return { text: props.role === 'draw' ? 'Lost the Mac' : 'The board has stopped' }
@@ -459,17 +402,13 @@ function standing_text(props: ChatProps): Standing | null {
     return { text: 'No agent linked. Link one on the Mac to chat here.' }
   }
 
-  if (present === null) return null
+  // Where there is a chat, its pill says whether its agent is connected.
+  if (present === false && props.rooms.length === 0) return { text: 'No agent connected', present }
 
-  if (!present) return { text: 'No agent connected', present }
-
-  if (chat.agents.length > 1) return null
-
-  assert(chat.listening.length > 0, 'a connected agent has a name')
-  return { text: `${chat.listening[0]} connected`, present }
+  return null
 }
 
-type EntryProps = ChatProps & { entry: Entry; before: Entry | undefined }
+type EntryProps = ViewProps & { entry: Entry; before: Entry | undefined }
 
 function ChatEntry({ entry, before, ...props }: EntryProps) {
   const day = day_of(entry.at_ms)
@@ -484,11 +423,11 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
       {entry.type === 'mine' ? (
         <MineMessage mine={entry} {...props} />
       ) : entry.type === 'asked' ? (
-        <AskedLine asked={entry} agents={props.chat.agents} time_of={time_of} />
+        <AskedLine asked={entry} agents={props.named} time_of={time_of} />
       ) : (
         <AnswerMessage
           answer={entry}
-          agents={props.chat.agents}
+          agents={props.named}
           onOpenCanvas={props.onOpenCanvas}
           stop={props.stop}
           {...(props.actions && { actions: props.actions })}
@@ -534,9 +473,12 @@ function VideoSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
   )
 }
 
-function MineMessage({ mine, composer, composer_props, chat, lane }: ChatProps & { mine: Mine }) {
+type MineProps = ViewProps & { mine: Mine }
+
+function MineMessage({ mine, composer, composer_props, named, room, lane }: MineProps) {
   // In a lane the agent's name is not repeated before every message sent to it.
-  const words = mine.text === null ? null : lane_words(mine.text, chat.agents, lane)
+  const in_lane = lane === null || room === null ? [] : room.names
+  const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
   const retry_possible =
     mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
   return (

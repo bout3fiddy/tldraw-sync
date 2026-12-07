@@ -1,6 +1,6 @@
 // Whether an agent is connected to a board, as the person sees it on the iPad and the Mac: a
-// mark on the Chat button, open or not, and a line at the head of the chat; on a board with
-// several agents, a mark on each agent's chip. It changes the moment a listener comes or goes,
+// mark on the Chat button, open or not, and on the pill at the head of the chat that names the
+// chat open; on a board with several agents, a mark on each in the list of chats. It changes the moment a listener comes or goes,
 // with nothing sent in between: the board lets go of each page's held question to tell it.
 //
 // Run: bun run build && npx playwright test tests/agent_presence.e2e.ts
@@ -15,8 +15,11 @@ import {
   board_linked,
   chat_button,
   chat_open,
-  lanes,
+  chat_pill,
+  chats_open,
   navigation_ms,
+  room,
+  room_names,
   sketch_open,
   standing_trouble,
   type Cli,
@@ -59,7 +62,7 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, file, cli, session, ipad, stage }) => {
-    const line = ipad.locator('.chat__standing')
+    const pill = chat_pill(ipad)
     await shown(ipad, false)
     await shown(stage, false)
 
@@ -72,20 +75,20 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
       await shown(stage, true)
       await ipad.screenshot({ path: test.info().outputPath('closed-connected.png') })
 
-      // Open, the head of the chat names the agent that is there.
+      // Open, the pill at the head of the chat names the agent that is there.
       await chat_open(ipad)
-      await expect(line).toHaveText('Agent connected')
-      await expect(line).toHaveAttribute('data-present', 'true')
+      await expect(pill).toHaveAccessibleName('Agent. Chats')
+      await expect(pill).toHaveAttribute('data-present', 'true')
       await expect(standing_trouble(ipad)).toHaveCount(0)
       await ipad.screenshot({ path: test.info().outputPath('open-connected.png') })
     } finally {
       await leave()
     }
 
-    // Gone: the line says so, and the mark is an empty ring, on the Mac too.
+    // Gone: the pill says so, and the mark is an empty ring, on the Mac too.
     await listening(cli, session, 0)
-    await expect(line).toHaveText('No agent connected', { timeout: told_ms })
-    await expect(line).toHaveAttribute('data-present', 'false')
+    await expect(pill).toHaveAttribute('data-present', 'false', { timeout: told_ms })
+    await expect(pill).toHaveAccessibleName('Agent, not connected. Chats')
     await shown(ipad, false)
     await shown(stage, false)
     await ipad.screenshot({ path: test.info().outputPath('open-gone.png') })
@@ -94,41 +97,39 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
   })
 })
 
-test('on a board with several agents, each chip says whether its agent is connected', async ({
+test('on a board with several agents, the list of chats says whose agent is connected', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, cli, session, ipad }) => {
     const second = path.join(root, 'second.json')
     const join = ['--session', session, '--label', 'Second', '--out', second]
     expect(cli('whiteboard-join', ...join).code).toBe('joined')
-    const chip = (name: string) => lanes(ipad).filter({ hasText: name })
-    const line = ipad.locator('.chat__standing')
+    const chat = (name: string) => room(ipad, name)
     await ipad.reload()
     await chat_open(ipad)
-    await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
-    await expect(line).toHaveText('No agent connected')
+    await chats_open(ipad)
+    await expect(room_names(ipad)).toHaveText(['Agent', 'Second'])
+    await expect(chat('Agent')).toHaveAttribute('data-present', 'false')
+    await expect(chat('Second')).toHaveAttribute('data-present', 'false')
+    await expect(standing_trouble(ipad)).toHaveCount(0)
 
-    // Only Second is there: its chip is marked, the other faded, and no line is needed.
+    // Only Second is there: its chat is marked, the other faded, and the pill says whose is open.
     const leave = listener(root, second)
 
     try {
       await listening(cli, session, 1)
-      await expect(chip('Second')).toHaveAttribute('data-present', 'true', { timeout: told_ms })
-      await expect(chip('Second')).toHaveAccessibleName('Second')
-      await expect(chip('Agent')).toHaveAttribute('data-present', 'false')
-      await expect(chip('Agent')).toHaveAccessibleName('Agent, not connected')
-      await expect(line).toHaveCount(0)
+      await expect(chat('Second')).toHaveAttribute('data-present', 'true', { timeout: told_ms })
+      await expect(chat('Agent')).toHaveAttribute('data-present', 'false')
+      await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, not connected. Chats')
       await expect(mark(ipad)).toHaveAttribute('data-present', 'true')
-      await ipad.screenshot({ path: test.info().outputPath('chips-one-there.png') })
+      await ipad.screenshot({ path: test.info().outputPath('chats-one-there.png') })
     } finally {
       await leave()
     }
 
     await listening(cli, session, 0)
-    await expect(chip('Second')).toHaveAttribute('data-present', 'false', { timeout: told_ms })
-    await expect(chip('Second')).toHaveAccessibleName('Second, not connected')
-    await expect(line).toHaveText('No agent connected')
+    await expect(chat('Second')).toHaveAttribute('data-present', 'false', { timeout: told_ms })
     await expect(mark(ipad)).toHaveAttribute('data-present', 'false')
-    await ipad.screenshot({ path: test.info().outputPath('chips-none-there.png') })
+    await ipad.screenshot({ path: test.info().outputPath('chats-none-there.png') })
   })
 })

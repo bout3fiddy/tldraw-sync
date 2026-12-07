@@ -248,56 +248,17 @@
   margin-top: 0;
 }
 
-/* Start, at the head of a chat that has history: one line, out of the way of what was said. */
-.chat__start--head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  place-self: stretch;
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  text-align: start;
-}
-
-.chat__start--head .chat__start-list {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.chat__start--head .chat__start-button {
-  min-height: 40px;
-  padding: 0 16px 0 5px;
-  font-size: 15px;
-}
-
 /* An agent's name that can be held to bring up End: no callout or selection takes the press,
    and it grows a little once the press is sure to be a hold. */
-.chat__agent,
-.chat__standing-agent {
+.chat__agent {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
   transition: transform 160ms ease;
 }
 
-.chat__agent[data-holding='true'],
-.chat__standing-agent[data-holding='true'] {
+.chat__agent[data-holding='true'] {
   transform: scale(1.06);
-}
-
-.chat__standing-agent {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: default;
-  touch-action: manipulation;
 }
 
 /* Offered agents, each in a place of its own: its mark, its name and what it is, then Start. */

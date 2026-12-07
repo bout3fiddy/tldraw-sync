@@ -40,8 +40,8 @@ async function board() {
   const launched: string[] = []
   let ended = () => {}
   const devices = Devices.open(new SimulatedDisk())
-  const launch = (board: string, agent: string) => {
-    launched.push(`${board}:${agent}`)
+  const launch = (board: string, agent: string, chat?: string) => {
+    launched.push(`${board}:${agent}${chat === undefined ? '' : `:${chat}`}`)
     return { ended: new Promise<void>((resolve) => (ended = resolve)) }
   }
   let later_ms = 0
@@ -81,6 +81,26 @@ test('the Mac starts an agent where none is; the page says it starts until it jo
   const joined = await chat()
   expect(joined.crew).toEqual(['Quill'])
   expect(joined).not.toHaveProperty('starting')
+  registry.close()
+})
+
+test('an agent started into an earlier chat carries it on, and joins into it', async () => {
+  const { registry, session, launched, route, chat, end } = await board()
+  const carry = (body: object) => route(post('agent/start', session, body), true)
+  expect((await carry({ agent: 'Claude', chat: 7 })).status).toBe(400)
+  expect((await carry({ agent: 'Claude', chat: 'Fern' })).status).toBe(200)
+  expect(launched).toEqual([`${session}:Claude:Fern`])
+  end()
+
+  // It joins carrying Fern's chat; the page is told which chat it is in, and so are its lines.
+  const joined = registry.change_members(key, session, 'Ash', undefined, undefined, 'Fern')
+
+  if (typeof joined === 'string' || joined.member === null) throw Error('expected a member')
+
+  expect(joined.member).toMatchObject({ label: 'Ash', chat: 'Fern' })
+  expect(typeof registry.change_members(key, session, 'Moss')).toBe('object')
+  expect(await chat()).toMatchObject({ crew: ['Ash', 'Moss'], carrying: { Ash: 'Fern' } })
+  expect(registry.members(session).map((member) => member.chat)).toEqual(['Fern', undefined])
   registry.close()
 })
 

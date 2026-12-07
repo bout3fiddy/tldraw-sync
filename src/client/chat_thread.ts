@@ -14,7 +14,7 @@ import {
 } from '../shared/whiteboard'
 import type { Question } from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
-import { lane_of } from './chat_lanes'
+import { lane_of, type Joined } from './chat_lanes'
 
 // What this device alone knows of a request: it is on its way, or nobody knows whether the
 // board has it. A request the board has confirmed is the board's from then on.
@@ -34,8 +34,7 @@ export type Mine = {
   readonly type: 'mine'
   readonly key: string
 
-  // Whose conversation it belongs to, on a board with several agents: null where there is
-  // one conversation, or when it is for no agent of the board, and is shown in each.
+  // The chat it belongs to, by its lane: null when it is for no chat, and is shown in each.
   readonly lane: string | null
   readonly text: string | null
   readonly include_sketch: boolean
@@ -141,7 +140,7 @@ export function thread_entries(
   locals: readonly Local[],
   read_seq: number | null,
   messages: readonly AgentMessage[] = [],
-  agents: readonly string[] = [],
+  joined: Joined = [],
   asked: readonly AskedItem[] = [],
 ): Entry[] {
   const ordered: { order: number; entry: Entry }[] = []
@@ -152,7 +151,7 @@ export function thread_entries(
     // answer after that send. Use journal counters, not clocks that can tie or run backwards.
     const prior = item.prior_answers ?? 0
     const order = prior * 2 + 1
-    const lane = lane_of(agents, item.claim?.label, item.text)
+    const lane = lane_of(joined, item.claim, item.text)
     ordered.push({ order, entry: mine_of(item, lane) })
     const answer = answer_of(item, read_seq, lane)
 
@@ -172,7 +171,7 @@ export function thread_entries(
       entry: {
         type: 'answer',
         key: `agent:${message.answer_seq}`,
-        lane: lane_of(agents, message.author?.label ?? '', null),
+        lane: lane_of(joined, message.author, null),
         seq: message.answer_seq,
         ...(message.author && { author: message.author.label }),
         text: message.text,
@@ -186,7 +185,7 @@ export function thread_entries(
 
   // After the request the asker was answering, and before the asker's answer to it.
   for (const item of asked) {
-    ordered.push({ order: item.prior_answers * 2 + 1, entry: asked_of(item, agents) })
+    ordered.push({ order: item.prior_answers * 2 + 1, entry: asked_of(item, joined) })
   }
 
   const entries = ordered.sort((a, b) => a.order - b.order).map(({ entry }) => entry)
@@ -195,7 +194,7 @@ export function thread_entries(
     const known = items.some((item) => item.request_id === local.send.request_id)
     const shown = entries.some((entry) => entry.key === local.send.request_id)
 
-    const lane = lane_of(agents, undefined, local.send.text)
+    const lane = lane_of(joined, undefined, local.send.text)
 
     if (!known && !shown) entries.push(mine_local(local, lane))
   }
@@ -206,13 +205,13 @@ export function thread_entries(
   return entries
 }
 
-function asked_of(item: AskedItem, agents: readonly string[]): Asked {
+function asked_of(item: AskedItem, joined: Joined): Asked {
   const ended = event_state_terminal(item.state)
   assert(item.reply === null || ended, 'an answer comes only at the end')
   return {
     type: 'asked',
     key: item.id,
-    lane: lane_of(agents, item.by, null),
+    lane: lane_of(joined, joined.find((who) => who.label === item.by) ?? { label: item.by }, null),
     by: item.by,
     to: item.to,
     text: item.text,

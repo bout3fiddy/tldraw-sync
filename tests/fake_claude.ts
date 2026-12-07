@@ -2,7 +2,7 @@
 // lines the real one does (replay, tool use, a question before acting, interrupt, result) and
 // decides what to do from the words it is sent. Flags are ignored.
 //
-//   "Choose a name"  -> names itself Pip
+//   "Choose a name"  -> names itself Pip; Ash, when it carries on Pip's chat and has read it
 //   "slow:"          -> takes a step that lasts until it is interrupted
 //   "ask:"           -> asks before running a command, then runs it or not
 //   anything else    -> reads a file, then answers with the words
@@ -50,7 +50,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   const text: string = message.message.content[0].text
 
   if (text.includes('Choose a name')) {
-    result('Pip')
+    const read = text.includes('a chat there that Pip began') && text.includes('Person: hello')
+    result(read ? 'Ash' : 'Pip')
   } else if (text.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })

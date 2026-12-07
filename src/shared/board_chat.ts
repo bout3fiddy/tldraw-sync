@@ -139,6 +139,9 @@ export type ChatResponse = {
 
   // Every agent of the board by name, even one alone: the ones the person can end.
   readonly crew?: readonly string[]
+
+  // The agents here that carry on a chat another agent began, each with the name of that one.
+  readonly carrying?: Readonly<Record<string, string>>
 }
 
 // A short key for the names of the agents listening, which a reader sends back with a question

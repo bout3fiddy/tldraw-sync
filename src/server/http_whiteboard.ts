@@ -1045,6 +1045,11 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     .slice(0, agents_shown_max)
     .map((member) => member.label)
   const listening = listening_names(registry, session)
+  // The agents here that carry on a chat another began, and that chat.
+  const carrying = registry
+    .members(session)
+    .slice(0, agents_shown_max)
+    .flatMap((member) => (member.chat === undefined ? [] : [[member.label, member.chat] as const]))
   // What agents asked one another is kept apart: it is shown in the asker's conversation, and
   // is never one of the person's requests.
   const shown = events.filter((event) => event.asked === undefined)
@@ -1059,6 +1064,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     listening,
     ...(agents.length > 1 && { agents }),
     ...(agents.length > 0 && { crew: agents }),
+    ...(carrying.length > 0 && { carrying: Object.fromEntries(carrying) }),
     ...agents_offer(registry, session),
     ...(asked.length > 0 && { asked: asked.map(asked_item) }),
     ...(!unchanged &&

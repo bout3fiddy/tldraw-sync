@@ -15,7 +15,7 @@ const inspect = {
 }
 
 export async function membership_command(operation: string, options: Options) {
-  const { session, member, revision, label, out } = options
+  const { session, member, revision, label, out, chat } = options
   const action = operation === 'members' ? 'list' : operation
   const adding = action === 'join' || action === 'replace'
   const removing = action === 'replace' || action === 'revoke'
@@ -23,6 +23,7 @@ export async function membership_command(operation: string, options: Options) {
   if (
     !session ||
     (adding && (!out || !member_label_valid(label))) ||
+    (chat !== undefined && (action !== 'join' || !member_label_valid(chat) || chat === label)) ||
     (removing && (!member_id_valid(member) || !revision || !credential_pattern.test(revision)))
   ) {
     return failure('usage_error', 'Supply an exact board and the required membership fields.', {
@@ -50,7 +51,7 @@ export async function membership_command(operation: string, options: Options) {
   const answer = await api_request(
     port,
     `${whiteboard_path}members?session=${session}`,
-    JSON.stringify({ action, label, member, revision }),
+    JSON.stringify({ action, label, member, revision, chat }),
     { ...machine_headers(), ...generation_headers(generation) },
   )
 

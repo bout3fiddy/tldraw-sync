@@ -2175,48 +2175,6 @@ button.chat__asked-head {
   corner-shape: var(--corner);
 }
 
-/* The board's agents at the head of the chat, each in its colour: the filled one is the
-   conversation on screen, and the one a message is for. More than fit are scrolled. */
-.chat__lanes {
-  display: flex;
-  gap: 6px;
-  /* Room for a chip's focus ring inside the scroller, which would cut it off. */
-  margin: -4px;
-  padding: 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  touch-action: pan-x;
-  scrollbar-width: none;
-  --before: #000;
-  --after: #000;
-  --aside-fade: linear-gradient(
-    to right,
-    var(--before),
-    #000 32px,
-    #000 calc(100% - 32px),
-    var(--after)
-  );
-  -webkit-mask-image: var(--aside-fade);
-  mask-image: var(--aside-fade);
-}
-
-.chat__lanes::-webkit-scrollbar {
-  display: none;
-}
-
-.chat__lanes[data-before='true'] {
-  --before: transparent;
-}
-
-.chat__lanes[data-after='true'] {
-  --after: transparent;
-}
-
-.chat__lanes .chat__agent {
-  touch-action: pan-x;
-}
-
 /* The answers waiting unseen in a lane, as the Chat button counts them for the board. */
 .chat__agent-unread {
   display: grid;
@@ -2261,13 +2219,15 @@ button.chat__asked-head {
 
 /* An agent at work: its creature in its own colour inside a ring. The ring turns, for a
    reader who has not asked for stillness. */
-.chat__agent[data-working='true'] .chat__disc {
+.chat__agent[data-working='true'] .chat__disc,
+[data-working='true'] > .chat__disc {
   position: relative;
   background: transparent;
   color: var(--agent);
 }
 
-.chat__agent[data-working='true'] .chat__disc::before {
+.chat__agent[data-working='true'] .chat__disc::before,
+[data-working='true'] > .chat__disc::before {
   position: absolute;
   inset: 0;
   border: 2.5px solid var(--agent);
@@ -2276,7 +2236,8 @@ button.chat__asked-head {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .chat__agent[data-working='true'] .chat__disc::before {
+  .chat__agent[data-working='true'] .chat__disc::before,
+  [data-working='true'] > .chat__disc::before {
     border-top-color: transparent;
     animation: chat-ring-turns 1.2s linear infinite;
   }
@@ -2316,46 +2277,6 @@ button.chat__asked-head {
 .chat__agent[aria-pressed='true'] {
   background: var(--moss);
   color: var(--green);
-}
-
-/* Whether the agent is connected: a dot by its creature, evergreen while it is. One that is
-   not keeps an empty ring there, and its chip fades. */
-.chat__agent[data-present] .chat__disc {
-  --cut: var(--blotter);
-  position: relative;
-}
-
-.chat__agent[aria-pressed='true'][data-present] .chat__disc {
-  --cut: var(--moss);
-}
-
-.chat__agent[data-present] .chat__disc::after {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  box-sizing: border-box;
-  width: 11px;
-  height: 11px;
-  border: 2px solid var(--cut);
-  border-radius: 50%;
-  background: var(--green);
-  content: '';
-}
-
-.chat__agent[data-present='false'] {
-  color: var(--lead);
-}
-
-.chat__agent[data-present='false'] .chat__disc {
-  background: color-mix(in srgb, var(--agent) 40%, var(--cut));
-}
-
-.chat__agent[data-present='false'] .chat__disc::after {
-  background: radial-gradient(
-    circle closest-side,
-    var(--cut) calc(100% - 1.75px),
-    var(--lead) calc(100% - 1.25px)
-  );
 }
 
 /* The composer is a bone well. The caret says it is being typed in; reached by keys, it takes

@@ -5,7 +5,14 @@
 import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { board_linked, chat_open, lanes, messages } from './whiteboard_board'
+import {
+  board_linked,
+  chat_choose,
+  chat_open,
+  chats_open,
+  messages,
+  room_names,
+} from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -22,12 +29,12 @@ test('what one agent asked another shows in the asker’s conversation and opens
     const asked = cli('whiteboard-ask', '--binding', file, ...ask)
     expect(asked.code).toBe('asked_waiting')
     const line = messages(ipad).locator('.chat__asked')
-    const lane = (name: string) => lanes(ipad).filter({ hasText: name })
 
     await ipad.reload()
     await chat_open(ipad)
-    await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
-    await lane('Agent').click()
+    await chats_open(ipad)
+    await expect(room_names(ipad)).toHaveText(['Agent', 'Second'])
+    await chat_choose(ipad, 'Agent')
     await expect(line).toHaveCount(1)
     await expect(line).toContainText('Agent asked Second')
     await expect(line).toContainText('waiting')
@@ -92,7 +99,7 @@ test('what one agent asked another shows in the asker’s conversation and opens
     await expect(head).toHaveAttribute('aria-expanded', 'false')
 
     // Second's conversation shows none of it, and none of it is an answer to the person.
-    await lane('Second').click()
+    await chat_choose(ipad, 'Second')
     await expect(line).toHaveCount(0)
     await expect(messages(ipad).locator('.chat__answer')).toHaveCount(0)
   })

@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
+import { member_label_valid } from '../shared/board_member'
 import { agents_config_path, agents_max, agents_read, type AgentConfig } from './agents_config'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
@@ -18,8 +19,9 @@ import type { Devices } from './devices'
 export const device_header = 'x-board-device'
 export const starting_ms_max = 120_000
 
-// Runs the host for one agent on one board; says when it has ended.
-export type Launch = (session: string, agent: string) => { ended: Promise<void> }
+// Runs the host for one agent on one board, in a new chat or carrying on the one named; says
+// when it has ended.
+export type Launch = (session: string, agent: string, chat?: string) => { ended: Promise<void> }
 
 type Starting = { agent: string; at_ms: number; members: number }
 
@@ -90,11 +92,18 @@ export async function agent_start_route(
 
   if (!agents_power(request, local)) return unpaired()
 
-  const name = (body.value as { agent?: unknown } | null)?.agent
+  const asked = body.value as { agent?: unknown; chat?: unknown } | null
+  const name = asked?.agent
+  const chat = asked?.chat
   const agent = state.agents().find((known) => known.name === name)
   assert(agent === undefined || typeof name === 'string', 'an agent is started by its name')
 
   if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent on this Mac.')
+
+  // A chat carried on is named by the agent that began it.
+  if (chat !== undefined && !member_label_valid(chat)) {
+    return json_error(400, 'invalid_chat', 'Name the chat by the agent that began it.')
+  }
 
   if (agents_offer(registry, session).starting !== undefined) {
     return json_error(409, 'starting', 'An agent is starting here already.')
@@ -108,7 +117,7 @@ export async function agent_start_route(
   }
   state.starting.set(session, starting)
   assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
-  const { ended } = state.launch(session, agent.name)
+  const { ended } = state.launch(session, agent.name, chat)
   void ended.then(() => {
     if (state?.starting.get(session) === starting) state.starting.delete(session)
   })
@@ -176,12 +185,14 @@ export const unpaired = () =>
   json_error(403, 'unpaired', 'Pair this device with the Mac first: run tldraw-sync pair there.')
 
 // The host runs on its own, apart from the board: a board restarted leaves its agents running.
-function host_launch(session: string, agent: string) {
+function host_launch(session: string, agent: string, chat?: string) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
+  assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
+  const carried = chat === undefined ? [] : ['--chat', chat]
   const child = spawn(
     process.execPath,
-    [cli_entry, 'agent-host', '--session', session, '--agent', agent],
+    [cli_entry, 'agent-host', '--session', session, '--agent', agent, ...carried],
     {
       cwd: repo_root,
       detached: true,

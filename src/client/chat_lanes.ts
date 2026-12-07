@@ -1,25 +1,132 @@
-// A board with several agents keeps one conversation with each: a lane. The agent chosen at
-// the head of the chat is both the conversation that is read and the agent a message goes to,
-// so three agents answering at once are never braided into one column. A board with one agent
-// has no lanes, and everything here leaves it as it was.
+// A board keeps its talk in chats. A chat is its own lines and the agents in it: an agent
+// started from the plus begins a chat of its own, and one added to an earlier chat carries that
+// chat on. A chat stays when its agents leave, and its lines stay in it. The chat on screen is
+// both the conversation that is read and, while its agent is here, the agent a message goes
+// to, so agents answering at once are never braided into one column. A board with one chat has
+// no lanes, and everything here leaves it as it was.
 //
-// Pure: which lane a line belongs to, which answers are news in it, and how a message is
-// addressed. Nothing is hidden by a lane: what belongs to no agent of the board, such as a
-// request nobody has taken yet or the words of an agent that has left, is shown in each.
+// Pure: which chat a line belongs to, the board's chats as a list, which answers are news in
+// each, and how a message is addressed. What belongs to no chat, a request nobody has taken
+// that names no agent, is shown in each.
 
 import { assert } from '../shared/assert'
 import { address_set, addressed_to } from '../shared/addressed'
-import { lane_of, type BoardNews } from '../shared/board_news'
+import { lane_of, type BoardNews, type Joined } from '../shared/board_news'
+import { member_chat } from '../shared/board_member'
 import type { Entry } from './chat_thread'
 
-export { lane_of }
+export { lane_of, type Joined }
 
-// The lane on screen: the one chosen, while that agent is on the board, else the first.
-export function lane_open(agents: readonly string[], chosen: string | null): string | null {
-  if (agents.length < 2) return null
+// The board's agents now, each with the chat it is in.
+export const chat_joined = (crew: readonly string[], carrying: Readonly<Record<string, string>>) =>
+  crew.map((label) => {
+    const chat = carrying[label]
+    return chat === undefined ? { label } : { label, chat }
+  }) satisfies Joined
 
-  return chosen !== null && agents.includes(chosen) ? chosen : agents[0]!
+// One chat as the list of chats shows it. It is chosen by its lane: the name of its agent here,
+// else of the agent that began it.
+export type Room = {
+  readonly lane: string
+  // Its agent on the board now; none once all its agents have left.
+  readonly here: string | null
+  // The agents heard in it, oldest first, and the one here.
+  readonly names: readonly string[]
+  // Its latest words, and when they were said.
+  readonly last: string | null
+  readonly at_ms: number | null
+  readonly unread: number
 }
+
+// Every chat of the board: those with an agent here, in the order those agents joined, then
+// those whose agents have all left, latest first.
+export function chat_rooms(entries: readonly Entry[], joined: Joined, reads: Reads): Room[] {
+  const unread = lanes_unread(entries, reads)
+  const heard = new Map<string, { names: string[]; last: Entry | null }>()
+
+  for (const who of joined) heard.set(who.label, { names: [], last: null })
+
+  for (const entry of entries) {
+    if (entry.lane === null) continue
+
+    const room = heard.get(entry.lane) ?? { names: [], last: null }
+    const name = entry.type === 'answer' ? entry.author : entry.type === 'asked' ? entry.by : null
+
+    if (name !== undefined && name !== null && !room.names.includes(name)) room.names.push(name)
+
+    heard.set(entry.lane, { names: room.names, last: entry })
+  }
+
+  const here = new Set(joined.map((who) => who.label))
+  const rooms = [...heard].map(([lane, { names, last }]): Room => {
+    const present = here.has(lane) ? lane : null
+    return {
+      lane,
+      here: present,
+      names: present === null || names.includes(present) ? names : [...names, present],
+      last: last === null ? null : entry_words(last),
+      at_ms: last?.at_ms ?? null,
+      unread: unread.get(lane) ?? 0,
+    }
+  })
+  const earlier = rooms
+    .filter((room) => room.here === null)
+    .sort((a, b) => (b.at_ms ?? 0) - (a.at_ms ?? 0))
+  const listed = [...rooms.filter((room) => room.here !== null), ...earlier]
+  assert(new Set(listed.map((room) => room.lane)).size === listed.length, 'one room a chat')
+  return listed
+}
+
+// A line's words as one plain line, for the list of chats.
+function entry_words(entry: Entry): string | null {
+  const line = (entry.text ?? '')
+    .split('\n')
+    .map((part) => part.replace(/^[#>*\-\s]+|[*_`]/gu, '').trim())
+    .find((part) => part !== '')
+  return line === undefined ? null : line.replace(/^@\S+\s*/u, '')
+}
+
+// The names a board's agents are drawn by, for their colours and creatures: the agents here in
+// the order they joined, then those that have left. An agent keeps its place while it is here,
+// and those heard in a chat before the agent carrying it on came keep theirs just ahead of it, so
+// the chat's earlier lines keep their colour.
+export function chat_named(joined: Joined, rooms: readonly Room[]): string[] {
+  const here = joined.map((who) => who.label)
+  const named: string[] = []
+  const name = (one: string) => named.includes(one) || named.push(one)
+
+  for (const who of joined) {
+    const carried = who.chat === undefined ? undefined : rooms.find((r) => r.lane === who.label)
+
+    for (const one of carried?.names ?? []) if (!here.includes(one)) name(one)
+
+    name(who.label)
+  }
+
+  for (const room of rooms) for (const one of room.names) name(one)
+
+  assert(named.length >= joined.length, 'every agent here is drawn')
+  return named
+}
+
+// The lane on screen: the one chosen, or the chat it was carried on into, while it is one of the
+// board's chats, else the first. None on a board with one chat.
+export function lane_open(
+  rooms: readonly Room[],
+  joined: Joined,
+  chosen: string | null,
+): string | null {
+  if (rooms.length < 2) return null
+
+  const carried = joined.find((who) => member_chat(who) === chosen)?.label ?? chosen
+  return rooms.some((room) => room.lane === carried) ? carried : rooms[0]!.lane
+}
+
+// The chat on screen, on a board with any.
+export const room_open = (rooms: readonly Room[], lane: string | null): Room | null =>
+  lane === null
+    ? (rooms.length === 1 ? rooms[0]! : null)
+    : (rooms.find((room) => room.lane === lane) ?? null)
 
 // The answers this device has seen: a count of the board's answers for the whole board, and
 // a later one for each lane that has been on screen since.
@@ -109,17 +216,18 @@ export function news_unread(news: BoardNews, reads: Reads): number {
   return unread
 }
 
-// The words as they are sent from a lane: for that agent, unless they already name one.
+// The words as they are sent from a lane: for its agent here, unless they already name one.
 export function lane_addressed(text: string, agents: readonly string[], lane: string | null) {
-  if (lane === null || addressed_to(text, agents) !== null) return text
+  if (lane === null || !agents.includes(lane) || addressed_to(text, agents) !== null) return text
 
-  assert(agents.includes(lane), 'a lane is an agent of the board')
   return `@${lane} ${text}`
 }
 
-// The words as they are read in a lane: without the name that sent them there.
-export function lane_words(text: string, agents: readonly string[], lane: string | null) {
-  if (lane === null || addressed_to(text, agents) !== lane) return text
+// The words as they are read in a lane: without the name of the chat's agent that sent them there.
+export function lane_words(text: string, names: readonly string[], lane_names: readonly string[]) {
+  const named = addressed_to(text, names)
 
-  return address_set(text, agents, null)
+  if (named === null || !lane_names.includes(named)) return text
+
+  return address_set(text, names, null)
 }

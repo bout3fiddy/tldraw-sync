@@ -2,10 +2,12 @@
 // over stream-json with --replay-user-messages: a message is echoed when a turn takes it in.
 
 import { expect, test } from 'bun:test'
+import type { Who } from '../shared/board_news'
 import {
   answer_text,
   carried_message,
   HostCore,
+  earlier_lines,
   name_from,
   relisten_after,
   relisten_ms_first,
@@ -26,6 +28,41 @@ function host() {
   core.claude({ type: 'result', subtype: 'success', result: 'Wren' })
   return { core, written, acks }
 }
+
+test('an agent carrying on an earlier chat reads it, oldest first, before naming itself', () => {
+  const fern = { id: 'm-f', label: 'Fern' }
+  const ash = { id: 'm-a', label: 'Ash', chat: 'Fern' }
+  const asked = (n: number, text: string, claim: Who, reply: string | null) => ({
+    text,
+    claim,
+    reply,
+    created_at_ms: n * 10,
+    answered_at_ms: reply === null ? null : n * 10 + 5,
+  })
+  const items = [
+    asked(1, '@Fern put Fit on the canvas', fern, 'Fit is at the foot.'),
+    asked(2, 'make it round', { label: 'Moss' }, 'Round now.'),
+    { ...asked(3, '', ash, 'Ash here.'), heard: 'and the eraser?' },
+  ]
+  const messages = [{ author: fern, text: 'Done for today.', created_at_ms: 15 }]
+  const lines = earlier_lines('Fern', items, messages, [{ label: 'Moss' }])
+  expect(lines).toBe(
+    [
+      'Person: put Fit on the canvas',
+      'Fern: Fit is at the foot.',
+      'Fern: Done for today.',
+      'Person: and the eraser?',
+      'Ash: Ash here.',
+    ].join('\n\n'),
+  )
+
+  const core = new HostCore(() => id(1))
+  const [write] = core.begin(['Moss'], 'Board UX', { chat: 'Fern', lines })
+  const said = JSON.parse((write as { line: string }).line).message.content[0].text
+  expect(said).toContain('You carry on a chat there that Fern began')
+  expect(said).toContain('Person: put Fit on the canvas')
+  expect(said.indexOf('Fit is at the foot.')).toBeLessThan(said.indexOf('Choose a name'))
+})
 
 const replay = (uuid: string) => ({ type: 'user', isReplay: true, uuid })
 const tool = (name: string, input: object) => ({

@@ -5,6 +5,7 @@
 
 import { assert } from './assert'
 import { addressed_to } from './addressed'
+import { member_chat } from './board_member'
 import { event_kind_retired, event_state_terminal, type EventState } from './whiteboard'
 
 // A mark counts to nine and then says "9+": no reader needs more than the last ten.
@@ -13,23 +14,34 @@ export const news_answers_max = 10
 export type NewsAnswer = readonly [seq: number, lane: string | null]
 export type BoardNews = readonly NewsAnswer[]
 
-// Whose conversation a line belongs to: the agent that took it or wrote it, else the agent
-// it names. `taken_by` is undefined for a request nobody has taken. A board with fewer than
-// two agents has no lanes.
+// The board's agents now, as their chats know them: each by its name, with the chat it carries
+// on when it carries on one another agent began.
+export type Who = { readonly label: string; readonly chat?: string }
+export type Joined = readonly Who[]
+
+// Which chat a line is in, named as it is read: by the agent in that chat now, else by the
+// agent that began it. A line is in the chat of the agent that took it or wrote it, even after
+// that agent has left, else in the chat of the agent here it names. `taken_by` is undefined
+// for a request nobody has taken; one of those that names no agent here is in no chat.
 export function lane_of(
-  agents: readonly string[],
-  taken_by: string | undefined,
+  joined: Joined,
+  taken_by: Who | undefined,
   text: string | null | undefined,
 ): string | null {
-  assert(Array.isArray(agents), 'the agents of a board are listed')
+  assert(Array.isArray(joined), 'the agents of a board are listed')
+  const labels = joined.map((who) => who.label)
+  assert(new Set(labels).size === labels.length, 'each agent here is named once')
+  const named =
+    taken_by === undefined
+      ? joined.find((who) => who.label === addressed_to(text ?? undefined, labels))
+      : taken_by
 
-  if (agents.length < 2) return null
+  if (named === undefined) return null
 
-  if (taken_by !== undefined) return agents.includes(taken_by) ? taken_by : null
-
-  const named = addressed_to(text ?? undefined, agents)
-  assert(named === null || agents.includes(named), 'a lane is an agent of the board')
-  return named
+  const chat = member_chat(named)
+  const here = joined.find((who) => member_chat(who) === chat)
+  assert(here === undefined || member_chat(here) === chat, 'a chat is read by its agent here')
+  return here?.label ?? chat
 }
 
 type Asked = {
@@ -37,39 +49,39 @@ type Asked = {
   readonly state: EventState
   readonly message?: string
   readonly answer_seq?: number
-  readonly claim?: { readonly label: string }
+  readonly claim?: Who
   readonly text?: string
 }
-type Said = { readonly answer_seq: number; readonly author?: { readonly label: string } }
+type Said = { readonly answer_seq: number; readonly author?: Who }
 
 // The latest answers of one board, newest first: those that ended a request with words, and
 // those an agent said unasked. They are the same answers the board's chat counts as unread.
 export function board_news(
   events: readonly Asked[],
   messages: readonly Said[],
-  agents: readonly string[],
+  joined: Joined,
 ): BoardNews {
   const answers: NewsAnswer[] = []
-  assert(agents.every((agent) => agent.length > 0), 'an agent has a name')
+  assert(joined.every((who) => who.label.length > 0), 'an agent has a name')
 
   for (const event of events) {
     const ended = event_state_terminal(event.state) && event.message !== undefined
     const seq = event.answer_seq
 
     if (seq !== undefined && ended && !event_kind_retired(event.kind)) {
-      answers.push([seq, lane_of(agents, event.claim?.label, event.text)])
+      answers.push([seq, lane_of(joined, event.claim, event.text)])
     }
   }
 
   for (const message of messages) {
     assert(Number.isSafeInteger(message.answer_seq), 'what an agent says is counted')
-    answers.push([message.answer_seq, lane_of(agents, message.author?.label ?? '', null)])
+    answers.push([message.answer_seq, lane_of(joined, message.author, null)])
   }
 
   const news = answers.sort((a, b) => b[0] - a[0]).slice(0, news_answers_max)
   assert(news.length <= news_answers_max, 'only the latest answers are sent')
   assert(news.every(([seq]) => seq > 0), 'an answer has a place among the answers')
-  assert(news.every(([, lane]) => lane === null || agents.includes(lane)), 'a lane is an agent')
+  assert(news.every(([, lane]) => lane === null || lane.length > 0), 'a lane is named')
   return news
 }
 

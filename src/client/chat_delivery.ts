@@ -570,8 +570,9 @@ async function agents_post(session: string, action: string, body: object) {
   return refusal?.code === 'unpaired' ? ('unpaired' as const) : false
 }
 
-export const agent_start = (session: string, agent: string) =>
-  agents_post(session, 'agent/start', { agent })
+// An agent starts in a new chat, or carries on the chat named, by the agent that began it.
+export const agent_start = (session: string, agent: string, chat?: string) =>
+  agents_post(session, 'agent/start', chat === undefined ? { agent } : { agent, chat })
 
 export const agent_end = (session: string, agent: string) =>
   agents_post(session, 'agent/end', { agent })
@@ -742,6 +743,14 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
   if (offer_checked(chat) === null) return null
 
   if (chat.crew !== undefined && !names(chat.crew)) return null
+
+  // Only an agent here carries on a chat, and not its own.
+  const carrying = chat.carrying === undefined ? [] : Object.entries(chat.carrying)
+  const carried = carrying.every(
+    ([name, began]) => chat.crew?.includes(name) && member_label_valid(began) && began !== name,
+  )
+
+  if (carrying.length > agents_shown_max || !carried) return null
 
   return chat as ChatResponse
 }

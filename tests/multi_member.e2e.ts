@@ -8,10 +8,16 @@ import {
   answers,
   board_linked,
   chat_open,
+  chat_choose,
+  chat_pill,
   chat_send,
-  lanes,
+  chats_list,
+  chats_open,
   loose_send,
   mine,
+  pill_name,
+  room,
+  room_names,
   soon,
 } from './whiteboard_board'
 
@@ -54,13 +60,15 @@ test('for words that name no agent, live listeners compete and only the winner c
     await ipad.reload()
     await chat_open(ipad)
     await expect(ipad.locator('.chat__foot select')).toHaveCount(0)
-    const lane = (i: number) => lanes(ipad).nth(i)
-    await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
+    const lane = (i: number) => chat_choose(ipad, ['Agent', 'Second'][i]!)
+    await chats_open(ipad)
+    await expect(room_names(ipad)).toHaveText(['Agent', 'Second'])
+    await chat_pill(ipad).click()
     await loose_send(ipad, session, 'While nobody is listening')
 
     // Words nobody has taken are in every lane, so they are never out of sight.
     await expect(mine(ipad, 'While nobody is listening')).toHaveCount(1)
-    await lane(1).click()
+    await lane(1)
     await expect(mine(ipad, 'While nobody is listening')).toHaveCount(1)
     const b = listener(root, files[1]!)
     const readers = [b]
@@ -95,7 +103,7 @@ test('for words that name no agent, live listeners compete and only the winner c
       await expect.poll(() => readers[winner]!.lines.map((line) => line.id)).toEqual([race.id])
       finish(winner, race.id, 'Answered once')
       expect(ack(winner, race.id, 'updated', '--message', 'Answered once')).toBe('acknowledged')
-      await lane(winner).click()
+      await lane(winner)
       await expect(answers(ipad, 'Answered once')).toHaveCount(1)
       const revision = list().revision
       expect(cli('whiteboard-revoke', ...target, '--member', ids[sibling], '--revision', revision)
@@ -130,21 +138,29 @@ test('each agent has its own conversation: the lane on screen is read and writte
     const texts = (i: number) => readers[i]!.lines.map((line) => line.text)
     const field = ipad.getByRole('textbox', { name: 'Message to agent' })
     const names = ipad.getByRole('group', { name: 'Send to' }).getByRole('button')
-    const lane = (name: string) => lanes(ipad).filter({ hasText: name })
-    const open = (name: string) => expect(lane(name)).toHaveAttribute('aria-pressed', 'true')
+    const choose = (name: string) => chat_choose(ipad, name)
+    const open = (name: string) => expect(pill_name(ipad)).toHaveText(name)
+    const pill = chat_pill(ipad)
 
     try {
       await ipad.reload()
       await chat_open(ipad)
-      await expect(lanes(ipad)).toHaveText(['Agent', 'Second'])
       await open('Agent')
       await expect(field).toHaveAttribute('placeholder', 'Message')
       await expect(names).toHaveCount(0)
 
-      // The chips lie in one row at the head, over the messages and clear of the field.
-      const chips = [await lane('Agent').boundingBox(), await lane('Second').boundingBox()]
-      expect(Math.abs(chips[0]!.y - chips[1]!.y)).toBeLessThan(2)
-      expect(chips[0]!.y + chips[0]!.height).toBeLessThan((await field.boundingBox())!.y)
+      // The chat open is named by one pill at the head, the other chat a disc beside its name,
+      // over the messages and clear of the field. Touched, it lists both chats.
+      const head = (await pill.boundingBox())!
+      expect(head.height).toBeLessThanOrEqual(44)
+      expect(head.y + head.height).toBeLessThan((await field.boundingBox())!.y)
+      await expect(pill.locator('.chat__switch-others .chat__disc')).toHaveCount(1)
+      await chats_open(ipad)
+      await expect(room_names(ipad)).toHaveText(['Agent', 'Second'])
+      await expect(room(ipad, 'Agent')).toHaveAttribute('aria-current', 'true')
+      await ipad.screenshot({ path: test.info().outputPath('chats.png') })
+      await pill.click()
+      await expect(chats_list(ipad)).toHaveCount(0)
 
       // Typed: the names open as a list on the field, and narrow. The arrow keys move the
       // mark, round the ends; in an empty field an arrow opens the list, so no @ need be typed.
@@ -166,8 +182,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await field.press('Enter')
       await expect(field).toHaveValue('')
       await open('Second')
-      await lane('Agent').click()
-      await open('Agent')
+      await choose('Agent')
       await field.press('ArrowDown')
       await expect(field).toHaveValue('@')
       await expect(names.first()).toHaveAttribute('data-next', 'true')
@@ -179,10 +194,16 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(field).toHaveAttribute('placeholder', 'Message')
       await ipad.screenshot({ path: test.info().outputPath('lane.png') })
 
-      // Each agent has its own colour, the same on its chip and over its answers.
+      // Each agent has its own colour, the same in the list, on the pill and over its answers.
       const tint = (el: Element) => getComputedStyle(el).getPropertyValue('--agent').trim()
-      const tints = [await lane('Agent').evaluate(tint), await lane('Second').evaluate(tint)]
+      await chats_open(ipad)
+      const tints = [
+        await room(ipad, 'Agent').evaluate(tint),
+        await room(ipad, 'Second').evaluate(tint),
+      ]
       expect(tints[0]).not.toBe(tints[1])
+      await pill.click()
+      expect(await pill.evaluate(tint)).toBe(tints[1])
 
       // Words written in a lane go to its agent alone, and are read there without its name.
       await field.pressSequentially('first')
@@ -197,11 +218,10 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect.poll(() => texts(1)).toEqual(['@Second first', '@Second while busy'])
       expect(texts(0)).toEqual([])
 
-      // Another conversation, chosen by its chip: the words already written go there, and
+      // Another conversation, chosen from the list: the words already written go there, and
       // what was said to Second is not in it.
       await field.fill('for the first agent')
-      await lane('Agent').click()
-      await open('Agent')
+      await choose('Agent')
       await expect(field).toHaveValue('for the first agent')
       await expect(mine(ipad, 'first')).toHaveCount(0)
       await field.press('Enter')
@@ -209,25 +229,32 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(mine(ipad, 'for the first agent')).toHaveCount(1)
       expect(texts(1)).toHaveLength(2)
 
-      // An agent that says it is working is shown so on its chip, and no longer once it
-      // answers. Its answer waits in its own lane, counted on the chip until it is read.
-      const second = lane('Second')
-      await expect(second).toHaveAttribute('data-working', 'false')
+      // An agent that says it is working turns a ring round its creature, beside the pill and
+      // in the list, and no longer once it answers. Its answer waits in its own chat, counted
+      // on the pill until it is read.
+      const beside = pill.locator('.chat__switch-others > span')
+      await expect(beside).toHaveAttribute('data-working', 'false')
       expect(ack(1, readers[1]!.lines[0]!.id, 'working')).toBe('acknowledged')
-      await expect(second).toHaveAttribute('data-working', 'true')
-      await expect(second).toHaveAccessibleName('Second, working')
-      await expect(lane('Agent')).toHaveAttribute('data-working', 'false')
+      await expect(beside).toHaveAttribute('data-working', 'true')
+      await expect(pill).toHaveAttribute('data-working', 'false')
+      await chats_open(ipad)
+      await expect(room(ipad, 'Second')).toHaveAttribute('data-working', 'true')
+      await expect(room(ipad, 'Second')).toHaveAccessibleName(/^Second\W+working/)
+      await expect(room(ipad, 'Agent')).toHaveAttribute('data-working', 'false')
       await ipad.screenshot({ path: test.info().outputPath('working.png') })
+      await pill.click()
       const done = ['--message', 'Done']
       expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
-      await expect(second).toHaveAttribute('data-working', 'false')
-      await expect(second.locator('.chat__agent-unread')).toHaveText('1')
-      await expect(second).toHaveAccessibleName('Second, 1 new answer')
+      await expect(beside).toHaveAttribute('data-working', 'false')
+      await expect(pill.locator('.chat__agent-unread')).toHaveText('1')
+      await expect(pill).toHaveAccessibleName('Agent, 1 new in other chats. Chats')
       await expect(answers(ipad, 'Done')).toHaveCount(0)
+      await chats_open(ipad)
+      await expect(room(ipad, 'Second').locator('.chat__room-when')).toHaveText('1 new')
       await ipad.screenshot({ path: test.info().outputPath('unread.png') })
-      await second.click()
+      await choose('Second')
       await expect(answers(ipad, 'Done')).toHaveCount(1)
-      await expect(second.locator('.chat__agent-unread')).toHaveCount(0)
+      await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
       expect(await answers(ipad, 'Done').evaluate(tint)).toBe(tints[1])
       await expect(mine(ipad, 'for the first agent')).toHaveCount(0)
 
@@ -244,7 +271,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
   })
 })
 
-test('more agents than fit are scrolled sideways, and the row fades where more wait', async ({
+test('however many agents, the head stays one line, and the list of chats scrolls', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ root, cli, session, ipad }) => {
@@ -258,18 +285,21 @@ test('more agents than fit are scrolled sideways, and the row fades where more w
 
     await ipad.reload()
     await chat_open(ipad)
-    const row = ipad.getByRole('group', { name: 'Conversation with' })
-    await expect(lanes(ipad)).toHaveCount(7)
-    await expect(row).toHaveAttribute('data-before', 'false')
-    await expect(row).toHaveAttribute('data-after', 'true')
-    expect(await row.evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-x')
+    const pill = chat_pill(ipad)
+    expect((await pill.boundingBox())!.height).toBeLessThanOrEqual(44)
+    await expect(pill.locator('.chat__switch-others .chat__disc')).toHaveCount(3)
+    await chats_open(ipad)
+    await expect(room_names(ipad)).toHaveText(['Agent', ...names])
 
-    // A drag along the row is a scroll; the chip chosen from its far end is kept in sight.
-    await row.evaluate((el) => el.scrollBy(el.scrollWidth, 0))
-    await expect(row).toHaveAttribute('data-before', 'true')
-    await expect(row).toHaveAttribute('data-after', 'false')
-    await lanes(ipad).last().click()
-    await expect(lanes(ipad).last()).toHaveAttribute('aria-pressed', 'true')
-    await expect(lanes(ipad).last()).toBeInViewport({ ratio: 1 })
+    // The list holds within the screen; the chat chosen from its far end is the one opened.
+    const list = chats_list(ipad)
+    const sheet = (el: Element) => [el.scrollHeight, el.clientHeight, window.innerHeight]
+    const [scroll, client, screen] = await list.evaluate(sheet)
+    expect(client).toBeLessThan(screen!)
+    expect(scroll).toBeGreaterThanOrEqual(client!)
+    expect(await list.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto')
+    await room(ipad, 'Tester').scrollIntoViewIfNeeded()
+    await chat_choose(ipad, 'Tester')
+    await expect(pill).toHaveAccessibleName(/^Tester/)
   })
 })

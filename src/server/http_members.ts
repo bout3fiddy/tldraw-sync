@@ -21,6 +21,8 @@ export async function membership_route(
   const label = value?.label
   const remove = value?.member
   const revision = value?.revision
+  const chat = value?.chat
+  const carries = chat !== undefined
   const adds = action === 'join' || action === 'replace'
   const removes = action === 'revoke' || action === 'replace'
 
@@ -28,27 +30,19 @@ export async function membership_route(
     !value ||
     (!adds && !removes && action !== 'list') ||
     (adds && !member_label_valid(label)) ||
+    (carries && (action !== 'join' || !member_label_valid(chat) || chat === label)) ||
     (removes &&
       (!member_id_valid(remove) ||
         typeof revision !== 'string' ||
         !credential_pattern.test(revision))) ||
-    Object.keys(value).length !== 1 + Number(adds) + Number(removes) * 2
+    Object.keys(value).length !== 1 + Number(adds) + Number(removes) * 2 + Number(carries)
   ) {
     return json_error(400, 'invalid_membership', 'Supply the exact membership action and fields.')
   }
 
   if (!registry.find(session)) return json_error(404, 'unknown_board', 'No such board.')
 
-  if (action === 'list') {
-    const members = registry.members(session)
-    const listening = members.filter((m) => registry.listening(session, m.id)).map((m) => m.id)
-    return json_no_store({
-      session,
-      members,
-      listening,
-      revision: registry.membership_revision(key, session),
-    })
-  }
+  if (action === 'list') return members_listed(registry, session, key)
 
   const result = registry.change_members(
     key,
@@ -56,6 +50,7 @@ export async function membership_route(
     adds ? String(label) : null,
     removes ? String(remove) : undefined,
     removes ? String(revision) : undefined,
+    carries ? String(chat) : undefined,
   )
 
   if (typeof result === 'string') {
@@ -73,5 +68,19 @@ export async function membership_route(
     owner: member.id,
     token: registry.credential(key, session, member.id),
     ...(registry.generation && { generation: registry.generation }),
+  })
+}
+
+// The board's members, which of them listen now, and the revision a change must name.
+function members_listed(registry: BoardRegistry, session: string, key: string) {
+  const members = registry.members(session)
+  const listening = members.filter((m) => registry.listening(session, m.id)).map((m) => m.id)
+  assert(listening.length <= members.length, 'only members listen')
+  assert(new Set(members.map((m) => m.label)).size === members.length, 'each member is named once')
+  return json_no_store({
+    session,
+    members,
+    listening,
+    revision: registry.membership_revision(key, session),
   })
 }

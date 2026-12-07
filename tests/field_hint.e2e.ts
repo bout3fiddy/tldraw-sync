@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import path from 'node:path'
-import { board_linked, chat_open, lanes } from './whiteboard_board'
+import { board_linked, chat_choose, chat_open } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -26,7 +26,7 @@ test('the message field names no agent, so the keyboard never takes it for a pho
       })
 
     for (const name of ['Agent', 'Phone']) {
-      await lanes(ipad).filter({ hasText: name }).click()
+      await chat_choose(ipad, name)
       await expect(field).toHaveAttribute('placeholder', 'Message')
       expect(await told()).not.toMatch(/phone|Untitled/i)
     }

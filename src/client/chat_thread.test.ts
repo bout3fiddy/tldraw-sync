@@ -189,7 +189,7 @@ test('a recording is heard once, and its words stay under it', () => {
 // One agent asking another is shown in the asker's conversation only, after the request it
 // was answering and before its answer to it, and is never news: the asker's answer is.
 test('what one agent asked another sits in the asker’s lane before its answer, never news', () => {
-  const agents = ['Code', 'Builder']
+  const agents = [{ label: 'Code' }, { label: 'Builder' }]
   const code = { id: 'm-aaaaaaaaaaaaaaaa-1', label: 'Code' }
   const request = item(1, { claim: code, prior_answers: 0, state: 'updated', reply: 'Set to 48.' })
   const answered = { ...request, answer_seq: 2, answered_at_ms: 4000 }

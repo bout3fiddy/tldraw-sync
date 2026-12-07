@@ -6,6 +6,8 @@
 
 import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
+import { address_set, addressed_to } from '../shared/addressed'
+import { lane_of, type Joined, type Who } from '../shared/board_news'
 import { message_length_max, reply_text_valid, text_code_points_max } from '../shared/whiteboard'
 
 export type HostAction =
@@ -60,6 +62,74 @@ export function relisten_after(gone: ListenerGone, waited_ms: number): number | 
   return Math.min(waited_ms * 2, relisten_ms_max)
 }
 
+// An earlier chat, as an agent that carries it on reads it: by the agent that began it.
+export type Earlier = { chat: string; lines: string }
+
+type ChatLine = { at_ms: number; who: string; text: string }
+
+// What an earlier chat holds, as plain lines with who said each, oldest first: the person's
+// messages, the answers under them and what its agents said unasked. Only the latest lines are
+// kept, each cut short, so the chat is read in one message.
+export function earlier_lines(
+  chat: string,
+  items: readonly EarlierItem[],
+  messages: readonly EarlierMessage[],
+  joined: Joined,
+): string {
+  assert(member_label_valid(chat), 'a chat is named by the agent that began it')
+  const lines: ChatLine[] = []
+
+  for (const item of items) {
+    if (lane_of(joined, item.claim, item.text) !== chat) continue
+
+    const said = item.heard ?? unaddressed(item.text, item.claim?.label)
+    lines.push({ at_ms: item.created_at_ms, who: 'Person', text: said.trim() || '(a drawing)' })
+
+    if (item.reply !== null && item.claim !== undefined) {
+      const at_ms = item.answered_at_ms ?? item.created_at_ms
+      lines.push({ at_ms, who: item.claim.label, text: item.reply })
+    }
+  }
+
+  for (const message of messages) {
+    if (message.author === undefined || lane_of(joined, message.author, null) !== chat) continue
+
+    lines.push({ at_ms: message.created_at_ms, who: message.author.label, text: message.text })
+  }
+
+  const kept = lines.sort((a, b) => a.at_ms - b.at_ms).slice(-earlier_lines_max)
+  assert(kept.length <= earlier_lines_max, 'only the latest lines are read')
+  return kept
+    .map(({ who, text }) => {
+      const cut = text.length > earlier_line_chars ? `${text.slice(0, earlier_line_chars)}…` : text
+      return `${who}: ${cut}`
+    })
+    .join('\n\n')
+}
+
+// The person's words, without the name of the agent they were sent to.
+function unaddressed(text: string | null, to: string | undefined): string {
+  const said = (text ?? '').trim()
+  return to !== undefined && addressed_to(said, [to]) === to ? address_set(said, [to], null) : said
+}
+
+const earlier_lines_max = 40
+const earlier_line_chars = 1500
+
+type EarlierItem = {
+  readonly claim?: Who
+  readonly text: string | null
+  readonly heard?: string
+  readonly reply: string | null
+  readonly created_at_ms: number
+  readonly answered_at_ms: number | null
+}
+type EarlierMessage = {
+  readonly author?: Who
+  readonly text: string
+  readonly created_at_ms: number
+}
+
 const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const brief_steps_max = 12
 const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']
@@ -83,13 +153,23 @@ export class HostCore {
   constructor(private readonly uuid: () => string) {}
 
   // Before it joins, the agent chooses what it is called on the board.
-  begin(taken: readonly string[], board: string | null): HostAction[] {
+  // An agent that carries on an earlier chat reads that chat first, in the same message.
+  begin(taken: readonly string[], board: string | null, earlier?: Earlier): HostAction[] {
     assert(!this.naming && this.sent.size === 0, 'naming comes first')
     this.naming = true
     const others = taken.length > 0 ? ` Already on it: ${taken.join(', ')}.` : ''
     const place = board === null ? 'a shared whiteboard' : `the whiteboard "${board}"`
+    const carried =
+      earlier === undefined
+        ? []
+        : [
+            `You carry on a chat there that ${earlier.chat} began, whose agents have left. This`,
+            'is that chat so far, oldest first. Read it: the person goes on from it with you.',
+            `\n\n${earlier.lines}\n\n`,
+          ]
     const text = [
       `You are joining ${place} as an agent the people there talk to.${others}`,
+      ...carried,
       'Choose a name for yourself to be shown on the board: one short, memorable word, letters',
       'only, not Claude and not a name already there. Reply with the name alone.',
     ].join(' ')

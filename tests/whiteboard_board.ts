@@ -220,9 +220,33 @@ export async function select_stroke(ipad: Page) {
   await stroke(ipad, { x: 300, y: 305 }, { x: 0, y: 0 })
 }
 
-// The board's agents at the head of the chat, when it has several: one conversation each.
-export const lanes = (page: Page) =>
-  page.getByRole('group', { name: 'Conversation with' }).getByRole('button')
+// The chat open, named by the pill at the head of the chat. Touched, it lists the board's chats.
+export const chat_pill = (page: Page) => page.locator('.chat__switch')
+export const pill_name = (page: Page) => page.locator('.chat__switch-name')
+export const chats_list = (page: Page) => page.getByRole('group', { name: 'Chats' })
+
+// One chat in the list, by the agents in it; and the names of them all, in the list's order.
+export const room = (page: Page, name: string) =>
+  chats_list(page)
+    .locator('.chat__room')
+    .filter({ has: page.locator('.chat__room-name', { hasText: new RegExp(`^${name}$`) }) })
+export const room_names = (page: Page) => chats_list(page).locator('.chat__room-name')
+
+export async function chats_open(page: Page) {
+  const pill = chat_pill(page)
+
+  if ((await pill.getAttribute('aria-expanded')) !== 'true') await pill.click()
+
+  await expect(chats_list(page)).toBeVisible()
+}
+
+// Turns the chat to another from the list, which is put away as it does.
+export async function chat_choose(page: Page, name: string) {
+  await chats_open(page)
+  await room(page, name).click()
+  await expect(chats_list(page)).toHaveCount(0)
+  await expect(pill_name(page)).toHaveText(name)
+}
 
 // Words for no agent in particular, sent as the page sends them where no lane names one,
 // such as comments pinned to shapes: whichever agent is free takes them.
@@ -527,7 +551,7 @@ export async function open_link(
 
   // Nothing stands in the way, and no agent is connected yet: a host that polls is not.
   await expect(standing_trouble(ipad)).toHaveCount(0)
-  await expect(ipad.locator('.chat__standing')).toHaveText('No agent connected')
+  await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, not connected. Chats')
   await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+no agent connected$/)
   await expect(field(ipad)).toHaveAttribute('placeholder', 'Message')
   await field(ipad).fill('Hello')

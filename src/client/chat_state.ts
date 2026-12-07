@@ -33,10 +33,14 @@ import {
 } from './chat_delivery'
 import { agents_shown_max } from '../shared/addressed'
 import {
+  chat_joined,
+  chat_rooms,
   lane_addressed,
   lane_open,
   reads_advanced,
+  reads_none,
   unread_total,
+  type Joined,
   type Reads,
 } from './chat_lanes'
 import { request_time_ms, thread_entries, type Local } from './chat_thread'
@@ -65,8 +69,10 @@ export type Chat = {
   readonly startable: readonly string[]
   readonly starting: string | null
 
-  // Every agent of the board, even one alone.
+  // Every agent of the board, even one alone, with the chat each carries on when it carries on
+  // one another agent began.
   readonly crew: readonly string[]
+  readonly carrying: Readonly<Record<string, string>>
   readonly refresh: () => void
 }
 
@@ -113,6 +119,7 @@ const chat_unread: ChatShown = {
   startable: [],
   starting: null,
   crew: [],
+  carrying: {},
 }
 
 export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
@@ -205,11 +212,12 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   const startable = chat.startable ?? []
   const starting = chat.starting ?? null
   const crew = chat.crew ?? []
+  const carrying = chat.carrying ?? {}
 
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    const offer = { startable, starting, crew }
+    const offer = { startable, starting, crew, carrying }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
@@ -220,8 +228,9 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
     names_same(shown.listening, listening) &&
     names_same(shown.startable, startable) &&
     names_same(shown.crew, crew) &&
+    names_same(Object.entries(shown.carrying).flat(), Object.entries(carrying).flat()) &&
     shown.starting === starting
-  return same ? null : { ...shown, agents, listening, startable, starting, crew }
+  return same ? null : { ...shown, agents, listening, startable, starting, crew, carrying }
 }
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
@@ -268,7 +277,8 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
     reads_store(session, next)
   }, [session, loaded, viewing, lane, reads, chat.answers_count])
 
-  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, chat.agents)
+  const joined = chat_joined(chat.crew, chat.carrying)
+  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, joined)
   return { read_seq: reads.all, reads, unread: unread_total(entries, reads) }
 }
 
@@ -302,11 +312,13 @@ function reads_store(session: string, reads: Reads): void {
   }
 }
 
-// The conversation on screen, on a board with several agents: the one last chosen on this
-// device, while that agent is on the board, else the first. Null on a board with one.
-function use_chat_lane(session: string, agents: readonly string[]) {
+// The chat on screen, on a board with several: the one last chosen on this device, or the chat
+// it was carried on into, else the first. Null on a board with one. An agent started from this
+// device opens its chat once it joins.
+function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
   const [chosen, chosen_set] = useState<string | null>(() => lane_stored(session))
-  const lane = lane_open(agents, chosen)
+  const entries = thread_entries(chat.items ?? [], [], null, chat.messages, joined, chat.asked)
+  const lane = lane_open(chat_rooms(entries, joined, reads_none), joined, chosen)
   const lane_set = useCallback(
     (name: string) => {
       chosen_set(name)
@@ -319,8 +331,34 @@ function use_chat_lane(session: string, agents: readonly string[]) {
     },
     [session],
   )
-  return { lane, lane_set }
+  const awaiting = useRef<{ crew: readonly string[]; at_ms: number } | null>(null)
+  const crew = useRef(chat.crew)
+  crew.current = chat.crew
+  const follow = useCallback(() => {
+    awaiting.current = { crew: crew.current, at_ms: Date.now() }
+  }, [])
+  useEffect(() => {
+    const waiting = awaiting.current
+
+    if (waiting === null) return
+
+    if (Date.now() - waiting.at_ms > follow_ms_max) {
+      awaiting.current = null
+      return
+    }
+
+    const joined_now = chat.crew.find((name) => !waiting.crew.includes(name))
+
+    if (joined_now === undefined) return
+
+    awaiting.current = null
+    lane_set(joined_now)
+  }, [chat.crew, lane_set])
+  return { lane, lane_set, follow }
 }
+
+// As long as the board waits for a started agent to join.
+const follow_ms_max = 120_000
 
 function lane_stored(session: string): string | null {
   try {
@@ -381,7 +419,8 @@ type BoardChatProps = {
 export function use_board_chat(props: BoardChatProps) {
   const { session, linked, viewing } = props
   const chat = use_chat(session, linked, viewing)
-  const { lane, lane_set } = use_chat_lane(session, chat.agents)
+  const joined = useMemo(() => chat_joined(chat.crew, chat.carrying), [chat.crew, chat.carrying])
+  const { lane, lane_set, follow } = use_chat_lane(session, chat, joined)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
@@ -391,9 +430,10 @@ export function use_board_chat(props: BoardChatProps) {
     (id: string) => void event_stop(session, id).then(refresh, refresh),
     [session, refresh],
   )
-  const agents = use_agent_actions(session, refresh)
+  const agents = use_agent_actions(session, refresh, follow)
   return {
     chat,
+    joined,
     present,
     read_seq,
     reads,
@@ -410,14 +450,15 @@ export function use_board_chat(props: BoardChatProps) {
 // What the person does to the board's agents: start one, end one, answer one's question. Each
 // says how it went, for the place it was pressed: done, refused, or this device not paired.
 export type AgentActions = {
-  start: (agent: string) => Promise<AgentOutcome>
+  // In a new chat, or carrying on the chat named by the agent that began it.
+  start: (agent: string, chat?: string) => Promise<AgentOutcome>
   end: (agent: string) => Promise<AgentOutcome>
   choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>
 }
 
 export type AgentOutcome = 'done' | 'refused' | 'unpaired'
 
-function use_agent_actions(session: string, refresh: () => void): AgentActions {
+function use_agent_actions(session: string, refresh: () => void, follow: () => void): AgentActions {
   return useMemo(() => {
     const told = async (sent: Promise<boolean | 'unpaired'>): Promise<AgentOutcome> => {
       const outcome = await sent.catch(() => false as const)
@@ -425,11 +466,14 @@ function use_agent_actions(session: string, refresh: () => void): AgentActions {
       return outcome === 'unpaired' ? 'unpaired' : outcome ? 'done' : 'refused'
     }
     return {
-      start: (agent) => told(agent_start(session, agent)),
+      start: (agent, chat) => {
+        follow()
+        return told(agent_start(session, agent, chat))
+      },
       end: (agent) => told(agent_end(session, agent)),
       choose: (id, key, choice) => told(question_choose(session, id, key, choice)),
     }
-  }, [session, refresh])
+  }, [session, refresh, follow])
 }
 
 // Whether an agent is connected now to hear what is sent, or null until the board has said.

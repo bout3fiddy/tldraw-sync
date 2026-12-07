@@ -23,14 +23,16 @@ type StartProps = {
   startable: readonly string[]
   starting: string | null
   actions: AgentActions
-  // At the head of a chat with history, in one line; on an empty chat, in its middle.
-  compact?: boolean
+
+  // An earlier chat whose agents have left, to carry on: by the agent that began it, and the
+  // one last heard there. The offer stands where the field would be.
+  carry?: { chat: string; left: string }
 }
 
 // Where no agent is: the agents set up on the Mac, each to start with a press. While one
-// starts, its place says so until it joins.
-export function AgentsStart({ startable, starting, actions, compact }: StartProps) {
-  const place = compact ? 'chat__start chat__start--head' : 'chat__start'
+// starts, its place says so until it joins. In an earlier chat each is added to that chat.
+export function AgentsStart({ startable, starting, actions, carry }: StartProps) {
+  const place = carry ? 'chat__start chat__carry' : 'chat__start'
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
   const [pressed, pressed_set] = useState<string | null>(null)
   const joining = starting ?? (outcome === 'done' ? pressed : null)
@@ -43,17 +45,22 @@ export function AgentsStart({ startable, starting, actions, compact }: StartProp
           <AgentDisc name={joining} agents={[joining]} />
           {joining}
         </span>
-        <p className="chat__start-note">Joining. It names itself as it does.</p>
+        <p className="chat__start-note">
+          {carry ? 'Joining, having read this chat.' : 'Joining.'} It names itself as it does.
+        </p>
       </div>
     )
   }
 
   return (
-    <div className={place}>
-      {compact ? (
-        <p className="chat__standing" data-present="false">
-          No agent here now
-        </p>
+    <div className={place} {...(carry && { role: 'group', 'aria-label': 'Carry this chat on' })}>
+      {carry ? (
+        <div className="chat__carry-words">
+          <p className="chat__empty-title">{carry.left} has left this chat</p>
+          <p className="chat__start-note">
+            Add an agent to carry it on. It reads what is here first.
+          </p>
+        </div>
       ) : (
         <p className="chat__empty-title">No agent here yet.</p>
       )}
@@ -67,11 +74,15 @@ export function AgentsStart({ startable, starting, actions, compact }: StartProp
             onClick={async () => {
               pressed_set(name)
               outcome_set(null)
-              outcome_set(await actions.start(name))
+              outcome_set(await actions.start(name, carry?.chat))
             }}
           >
-            <AgentDisc name={name} agents={[name]} />
-            Start {name}
+            {carry ? (
+              <span className="chat__disc">{icon_agent}</span>
+            ) : (
+              <AgentDisc name={name} agents={[name]} />
+            )}
+            {carry ? `Add ${name}` : `Start ${name}`}
           </button>
         ))}
       </div>
@@ -82,23 +93,33 @@ export function AgentsStart({ startable, starting, actions, compact }: StartProp
 
 type Ending = (name: string) => void
 
+// Whether the list of chats is open, and how it is opened or put away.
+export type ChatsToggle = { open: boolean; toggle: () => void }
+
 type CrewProps = {
-  // Who is here, as the head shows it, given how to bring up End for one of them.
-  children: (end: Ending) => ReactNode
+  // Who is here, as the head shows it, given how to bring up End for one of them and how to
+  // open the list of chats.
+  children: (end: Ending | undefined, chats: ChatsToggle) => ReactNode
   agents: readonly string[]
   startable: readonly string[]
   starting: string | null
-  actions: AgentActions
+
+  // Without them the head offers no start and no end.
+  actions: AgentActions | undefined
+
+  // The list of chats, given how to put it away.
+  chats?: (close: () => void) => ReactNode
 }
 
-// Beside the agents at the head of the chat: a plus that starts another of those set up on the
-// Mac. Holding an agent brings up End for it, which asks first. One sheet is open at a time.
+// Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
+// its own. Holding an agent brings up End for it, which asks first; touching the chat opens the
+// list of chats. One sheet is open at a time.
 export function AgentsCrew(props: CrewProps) {
   const { agents, startable, starting, actions } = props
-  const [open, open_set] = useState<{ end: string } | 'start' | null>(null)
+  const [open, open_set] = useState<{ end: string } | 'start' | 'chats' | null>(null)
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
   const told = outcome_text(outcome)
-  const show = (sheet: { end: string } | 'start' | null) => {
+  const show = (sheet: { end: string } | 'start' | 'chats' | null) => {
     open_set(sheet)
     outcome_set(null)
   }
@@ -109,11 +130,13 @@ export function AgentsCrew(props: CrewProps) {
     if (outcome === 'done') open_set(null)
   }
   const ending = typeof open === 'object' && open !== null ? open.end : null
+  const end = actions === undefined ? undefined : (name: string) => show({ end: name })
+  const chats = { open: open === 'chats', toggle: () => show(open === 'chats' ? null : 'chats') }
 
   return (
     <>
       <div className="chat__head-row">
-        <div className="chat__head-who">{props.children((name) => show({ end: name }))}</div>
+        <div className="chat__head-who">{props.children(end, chats)}</div>
         <div className="chat__crew">
           {starting !== null && (
             <span className="chat__agent chat__agent--joining" data-working="true" role="status">
@@ -121,7 +144,7 @@ export function AgentsCrew(props: CrewProps) {
               {starting}
             </span>
           )}
-          {startable.length > 0 && starting === null && (
+          {actions && startable.length > 0 && starting === null && (
             <CrewButton
               label="Start an agent"
               open={open === 'start'}
@@ -132,7 +155,7 @@ export function AgentsCrew(props: CrewProps) {
           )}
         </div>
       </div>
-      {ending !== null && (
+      {actions && ending !== null && (
         <EndSheet
           agent={ending}
           agents={agents}
@@ -140,13 +163,14 @@ export function AgentsCrew(props: CrewProps) {
           end={() => done(actions.end(ending))}
         />
       )}
-      {open === 'start' && (
+      {actions && open === 'start' && (
         <StartSheet
           startable={startable}
           cancel={() => show(null)}
           start={(name) => done(actions.start(name))}
         />
       )}
+      {open === 'chats' && props.chats?.(() => show(null))}
       {told && <p className="chat__start-note">{told}</p>}
     </>
   )
@@ -226,6 +250,7 @@ function StartSheet({ startable, cancel, start }: StartSheetProps) {
       }}
     >
       <p className="chat__sheet-title">Start an agent</p>
+      <p>Each starts in a new chat of its own.</p>
       <ul className="chat__start-places">
         {startable.map((name) => (
           <li key={name} className="chat__start-place">

@@ -49,6 +49,7 @@ export type BoardFlags = Partial<
   Record<
     | 'member'
     | 'label'
+    | 'chat'
     | 'workflow-version'
     | 'wake_action'
     | 'receiver'

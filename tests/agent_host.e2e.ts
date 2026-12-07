@@ -2,9 +2,10 @@
 // one set up on the Mac; an iPad not yet paired is told to pair, and pairs from the address
 // `tldraw-sync pair` prints; the agent joins under the name it chose; a message is worked in
 // steps and answered; a long step is stopped from its line; a command is allowed from the
-// question it asks first, its parts coloured; and the agent is ended by holding its name,
-// after asking, leaving the board as it was. Claude here is a stand-in that speaks its
-// stream-json (fake_claude.ts), so the journey is the same every time.
+// question it asks first, its parts coloured; the agent is ended by holding its name, after
+// asking, and its chat stays; an agent added to that chat reads it first and carries it on.
+// Claude here is a stand-in that speaks its stream-json (fake_claude.ts), so the journey is the
+// same every time.
 //
 // Run: bun run build && npx playwright test tests/agent_host.e2e.ts
 
@@ -16,12 +17,18 @@ import { spawnSync } from 'node:child_process'
 import {
   action_ms,
   answers,
+  chat_choose,
   chat_open,
+  chat_pill,
+  chats_list,
+  chats_open,
   command,
   field,
   ipad_portrait,
   mine,
   navigation_ms,
+  pill_name,
+  room_names,
   send_button,
   start_disposable,
 } from './whiteboard_board'
@@ -99,14 +106,12 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(told('That pairing link is used or too old.')).toBeVisible()
     await chat_open(ipad)
 
-    // Paired, Start starts it: it joins under the name it chose.
+    // Paired, Start starts it: it joins under the name it chose, named by the pill at the head.
     await ipad.getByRole('button', { name: 'Start Claude' }).click()
-    const agent = ipad.getByRole('button', { name: 'Pip connected' })
-    await expect(agent).toBeVisible({ timeout: joined_ms })
+    const agent = chat_pill(ipad)
+    await expect(agent).toHaveAccessibleName('Pip. Chats', { timeout: joined_ms })
     await expect(ipad.getByRole('button', { name: /^End/ })).toHaveCount(0)
-    await expect(ipad.locator('.chat__standing')).toHaveText('Pip connected', {
-      timeout: joined_ms,
-    })
+    await expect(agent).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
     await shot(ipad, '3-joined')
 
     // A message is worked in steps and answered.
@@ -184,26 +189,36 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(offer).toHaveCount(0)
     await expect(plus).toBeVisible()
 
-    // With two agents, a chip held brings up End for its agent, which asks first.
+    // With two agents, the pill held brings up End for the agent of the chat open, which asks
+    // first. Second's chat is opened from the list.
     const second = path.join(root, 'second.json')
     const join = ['--session', session, '--label', 'Second', '--out', second]
     expect(command(root, 'whiteboard-join', ...join).code).toBe('joined')
-    const chip = ipad.getByRole('button', { name: /^Second/ })
-    await expect(chip).toBeVisible({ timeout: joined_ms })
-    await chip.hover()
+    await expect(agent.locator('.chat__switch-others .chat__disc')).toHaveCount(1, {
+      timeout: joined_ms,
+    })
+    await chats_open(ipad)
+    await expect(room_names(ipad)).toHaveText(['Pip', 'Second'])
+    await shot(ipad, '9-chats')
+    await chat_choose(ipad, 'Second')
+    await agent.hover()
     await ipad.mouse.down()
     const second_end = ipad.getByRole('group', { name: 'End Second?' })
     await expect(second_end).toBeVisible()
     await ipad.mouse.up()
-    await shot(ipad, '9-end-asks')
+    await shot(ipad, '9b-end-asks')
     await second_end.getByRole('button', { name: 'End Second' }).click()
-    await expect(chip).toHaveCount(0)
+    await expect(pill_name(ipad)).toHaveText('Pip')
+    await expect(agent.locator('.chat__switch-others')).toHaveCount(0)
 
-    // Alone again, its line is held the same way; a tap on it does nothing, Keep puts End
-    // away, and from the keyboard it comes up at once.
+    // Alone again, the pill is held the same way; a tap opens the list of chats instead, Keep
+    // puts End away, and from the keyboard it comes up at once.
     const sheet = ipad.getByRole('group', { name: 'End Pip?' })
     await agent.click()
     await expect(sheet).toHaveCount(0)
+    await expect(chats_list(ipad)).toBeVisible()
+    await agent.click()
+    await expect(chats_list(ipad)).toHaveCount(0)
     await agent.hover()
     await ipad.mouse.down()
     await expect(sheet).toBeVisible()
@@ -213,13 +228,38 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await agent.focus()
     await ipad.keyboard.press('Shift+F10')
     await sheet.getByRole('button', { name: 'End Pip' }).click()
-    await expect(ipad.getByRole('button', { name: 'Start Claude' })).toBeVisible({
-      timeout: joined_ms,
-    })
+
+    // Pip's chat stays, and where the field was, it offers to add an agent to carry it on.
+    const carry = ipad.getByRole('group', { name: 'Carry this chat on' })
+    await expect(carry).toContainText('Pip has left this chat', { timeout: joined_ms })
+    await expect(field(ipad)).toHaveCount(0)
     await expect(mine(ipad, 'hello there')).toBeVisible()
+    await expect(agent).toHaveAccessibleName('Pip, not connected. Chats')
     await shot(ipad, '10-ended')
-    const members = command(root, 'whiteboard-members', '--session', session)
-    expect(members.members).toEqual([])
+    const tint = (el: Element) => getComputedStyle(el).getPropertyValue('--agent').trim()
+    const pip = await answers(ipad, /You said: hello there/).evaluate(tint)
+    expect(command(root, 'whiteboard-members', '--session', session).members).toEqual([])
+
+    // Added, an agent reads the chat before it names itself, and goes on in it: the earlier
+    // words stay in sight, and the next are answered there.
+    await carry.getByRole('button', { name: 'Add Claude' }).click()
+    await expect(pill_name(ipad)).toHaveText('Ash', { timeout: joined_ms })
+    await expect(agent).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    await expect(carry).toHaveCount(0)
+    await expect(mine(ipad, 'hello there')).toBeVisible()
+    await field(ipad).fill('carry on')
+    await send_button(ipad).click()
+    await expect(answers(ipad, /You said: carry on/)).toBeVisible({ timeout: joined_ms })
+    await expect(answers(ipad, /You said: hello there/)).toBeVisible()
+
+    // Pip's lines keep their colour, and Ash has one of its own.
+    expect(await answers(ipad, /You said: hello there/).evaluate(tint)).toBe(pip)
+    expect(await answers(ipad, /You said: carry on/).evaluate(tint)).not.toBe(pip)
+    await shot(ipad, '11-carried')
+    const members = command(root, 'whiteboard-members', '--session', session).members
+    expect(members.map((m: { label: string; chat?: string }) => [m.label, m.chat])).toEqual([
+      ['Ash', 'Pip'],
+    ])
   } finally {
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host

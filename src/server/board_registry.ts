@@ -15,6 +15,7 @@ import { createHmac } from 'node:crypto'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
 import {
   initial_member,
+  member_chat,
   member_label_valid,
   member_valid,
   type BoardMember,
@@ -371,10 +372,29 @@ export class BoardRegistry {
       .digest('hex')
   }
 
-  change_members(key: string, id: string, label: string | null, remove?: string, proof?: string) {
+  // A new identity for a label, at a roster's version, with the chat it carries on if any.
+  private member_minted(label: string, version: number, chat: string | undefined): BoardMember {
+    const id = `m-${this.environment.id_create()}-${version}`
+    const member = chat === undefined ? { id, label } : { id, label, chat }
+    assert(member_valid(member), 'a new member can be recovered')
+    assert(member_chat(member) === (chat ?? label), 'a new member is in the chat it was given')
+    return member
+  }
+
+  // A member added may carry on a chat another agent began, named by that agent; the caller
+  // has checked the name.
+  change_members(
+    key: string,
+    id: string,
+    label: string | null,
+    remove?: string,
+    proof?: string,
+    chat?: string,
+  ) {
     if (!this.find(id) || id === board_default_id) return 'unavailable'
 
     assert(label !== null || remove !== undefined, 'a membership change names an operation')
+    assert(chat === undefined || (label !== null && chat !== label), 'a chat is carried by another')
     const current = this.members(id)
 
     if (
@@ -401,13 +421,7 @@ export class BoardRegistry {
     if (!Number.isSafeInteger(version)) return 'members_full'
 
     const members = (roster?.members ?? []).filter((m) => m.id !== remove)
-    const member =
-      label === null
-        ? null
-        : {
-            id: `m-${this.environment.id_create()}-${version}`,
-            label,
-          }
+    const member = label === null ? null : this.member_minted(label, version, chat)
 
     if (member) {
       if (member.id === this.owner(id)) return 'membership_changed'

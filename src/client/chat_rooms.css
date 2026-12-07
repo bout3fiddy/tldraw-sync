@@ -1,0 +1,259 @@
+/* The board's chats: the pill at the head, the list it opens, and the offer to carry an earlier
+   chat on. The parts of the Paper design "Chats, new or joined", in the chat's own tokens. */
+
+/* The open chat, named in a chip of its own colour: moss, as a chosen chip is. */
+.chat__agent.chat__switch {
+  --cut: var(--moss);
+  align-self: flex-start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 12px 0 6px;
+  background: var(--moss);
+  color: var(--green);
+}
+
+.chat__agent.chat__switch .chat__disc {
+  width: 28px;
+  height: 28px;
+}
+
+.chat__agent.chat__switch[data-present='false'] {
+  color: var(--lead);
+}
+
+.chat__switch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The other chats here, as small discs that overlap, ringed in the pill's own moss. */
+.chat__switch-others {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-left: 2px;
+}
+
+.chat__switch-others > span {
+  display: inline-flex;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--moss);
+}
+
+.chat__switch-others > span + span {
+  margin-left: -6px;
+}
+
+.chat__switch-others .chat__disc {
+  width: 22px;
+  height: 22px;
+}
+
+.chat__switch-others .chat__disc svg {
+  width: 12px;
+  height: 12px;
+}
+
+.chat__switch .chat__agent-unread {
+  margin-right: 0;
+}
+
+.chat__switch-caret {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--green);
+}
+
+.chat__switch[aria-expanded='true'] .chat__switch-caret {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__switch-caret {
+    transition: transform 180ms ease;
+  }
+}
+
+/* Every chat of the board, here now and earlier: one place each, no lines between. */
+.chat__sheet.chat__rooms {
+  gap: 2px;
+  max-height: min(62vh, 560px);
+  padding: 20px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat__rooms .chat__sheet-title {
+  padding: 0 8px 6px;
+}
+
+.chat__rooms-part {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.chat__sheet .chat__rooms-heading {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--lead);
+  font: 600 13px / 18px var(--type);
+}
+
+.chat__rooms-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__room {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px 10px 10px;
+  border: 0;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__room[aria-current='true'] {
+  --cut: var(--moss);
+  background: var(--moss);
+}
+
+@media (hover: hover) {
+  .chat__room:not([aria-current='true']):hover {
+    background: var(--wash);
+  }
+}
+
+.chat__room {
+  --cut: var(--sheet);
+}
+
+.chat__room .chat__disc {
+  width: 32px;
+  height: 32px;
+}
+
+.chat__room .chat__disc svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Whether a chat's agent is connected, on the pill and in the list alike: a dot by its
+   creature, evergreen while it is. One that is not keeps an empty ring there, and its creature
+   fades. The dot is cut from what lies behind it; the small discs of other chats carry none. */
+:is(.chat__switch, .chat__room)[data-present] > .chat__disc {
+  position: relative;
+}
+
+:is(.chat__switch, .chat__room)[data-present] > .chat__disc::after {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--cut);
+  border-radius: 50%;
+  background: var(--green);
+  content: '';
+}
+
+:is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc {
+  background: color-mix(in srgb, var(--agent) 40%, var(--cut));
+}
+
+:is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc::after {
+  background: radial-gradient(
+    circle closest-side,
+    var(--cut) calc(100% - 1.75px),
+    var(--lead) calc(100% - 1.25px)
+  );
+}
+
+.chat__room-what {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat__room-name {
+  color: var(--ink);
+  font: 600 16px / 20px var(--type);
+}
+
+.chat__room[aria-current='true'] .chat__room-name {
+  color: var(--green);
+}
+
+.chat__room-line {
+  overflow: hidden;
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__room-when {
+  flex: none;
+  min-width: 58px;
+  color: var(--lead);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: end;
+}
+
+.chat__room-when[data-news='true'] {
+  color: var(--green);
+  font-weight: 600;
+}
+
+/* An earlier chat, carried on: where the field would be, who has left and the agents that can
+   be added to it, on the blotter. */
+.chat__start.chat__carry {
+  justify-items: stretch;
+  gap: 14px;
+  max-width: none;
+  margin: 0 calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 16px) 20px;
+  padding: 18px 18px 18px 20px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+  text-align: start;
+}
+
+.chat__carry-words {
+  display: grid;
+  gap: 4px;
+}
+
+.chat__carry .chat__empty-title {
+  margin: 0;
+  font: 400 1.375rem / 1.75rem var(--serif);
+}
+
+.chat__carry .chat__start-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-items: start;
+  gap: 10px;
+}

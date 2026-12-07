@@ -11,7 +11,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
-import { member_valid, type BoardMember } from '../shared/board_member'
+import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
+import type { ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
 import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
@@ -26,6 +27,8 @@ import {
 import {
   DeskCore,
   HostCore,
+  earlier_lines,
+  type Earlier,
   type DeskAction,
   type HostAction,
   type HostRequest,
@@ -80,10 +83,14 @@ const membership_options = (fields: Record<string, string>): Options => ({
 })
 
 export async function agent_host_main(args: string[]): Promise<number> {
-  let values: { session?: string; agent?: string }
+  let values: { session?: string; agent?: string; chat?: string }
 
   try {
-    const options = { session: { type: 'string' }, agent: { type: 'string' } } as const
+    const options = {
+      session: { type: 'string' },
+      agent: { type: 'string' },
+      chat: { type: 'string' },
+    } as const
     values = parseArgs({ args, options }).values
   } catch {
     values = {}
@@ -92,7 +99,13 @@ export async function agent_host_main(args: string[]): Promise<number> {
   const { session } = values
 
   if (session === undefined || !/^[0-9a-f]{16}$/.test(session)) {
-    return refused('usage_error: use agent-host --session <board-id> [--agent <name>]')
+    const usage = '--session <board-id> [--agent <name>] [--chat <name>]'
+    return refused(`usage_error: use agent-host ${usage}`)
+  }
+
+  // A chat carried on is named by the agent that began it.
+  if (values.chat !== undefined && !member_label_valid(values.chat)) {
+    return refused('usage_error: name the chat to carry on by the agent that began it')
   }
 
   const agents = agents_read()
@@ -113,7 +126,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
 
   const directory = path.join(data_directory(), 'agents')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const host = new AgentHost({ port, generation, session, agent, directory })
+  const host = new AgentHost({ port, generation, session, agent, directory, chat: values.chat })
   return host.run()
 }
 
@@ -128,6 +141,9 @@ type Place = {
   session: string
   agent: AgentConfig
   directory: string
+
+  // The earlier chat the agent carries on, by the agent that began it; none for a new chat.
+  chat: string | undefined
 }
 
 class AgentHost {
@@ -160,11 +176,12 @@ class AgentHost {
     const roster = await members(this.place)
     const taken = roster?.members.map((member) => member.label) ?? []
     const title = await board_title(this.place.port, this.place.session)
+    const earlier = await earlier_read(this.place, roster?.members ?? [])
     this.claude_start()
 
     for (const signal of signals) process.on(signal, () => void this.leave_and_end(0, signal))
 
-    const name = await this.name_chosen(taken, title)
+    const name = await this.name_chosen(taken, title, earlier)
     const joined = await this.join(name, taken)
 
     if (joined === null) {
@@ -211,9 +228,13 @@ class AgentHost {
     await this.leave_and_end(1, 'claude exited')
   }
 
-  private async name_chosen(taken: readonly string[], title: string | null): Promise<string> {
+  private async name_chosen(
+    taken: readonly string[],
+    title: string | null,
+    earlier: Earlier | undefined,
+  ): Promise<string> {
     const naming = new Promise<string>((resolve) => (this.named = resolve))
-    this.act(this.core.begin(taken, title))
+    this.act(this.core.begin(taken, title, earlier))
     const timer = setTimeout(() => this.named(''), naming_wait_ms)
     const chosen = await naming
     clearTimeout(timer)
@@ -227,7 +248,11 @@ class AgentHost {
     let name = first
 
     for (let attempt = 0; attempt < 3; attempt++) {
-      const fields = { session, label: name, out: this.binding_file }
+      const fields: Record<string, string> = { session, label: name, out: this.binding_file }
+
+      // An agent that takes the name of the one that began the chat is in it by its own name.
+      if (this.place.chat !== undefined && this.place.chat !== name) fields.chat = this.place.chat
+
       const joined = await membership_command('join', membership_options(fields))
 
       if (joined.kind === 'success') {
@@ -488,6 +513,30 @@ async function members(place: Place) {
   }
 
   return { members: members as BoardMember[], revision }
+}
+
+// The earlier chat the agent carries on, as it reads it before it names itself. A chat that
+// cannot be read is carried on unread.
+async function earlier_read(
+  place: Place,
+  joined: readonly BoardMember[],
+): Promise<Earlier | undefined> {
+  const chat = place.chat
+
+  if (chat === undefined) return undefined
+
+  const url = `http://127.0.0.1:${place.port}${whiteboard_path}chat?${board_query(place.session)}`
+
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    const body = (await response.json()) as Partial<ChatResponse>
+    const items = Array.isArray(body.items) ? body.items : []
+    const messages = Array.isArray(body.messages) ? body.messages : []
+    const lines = earlier_lines(chat, items, messages, joined)
+    return lines === '' ? undefined : { chat, lines }
+  } catch {
+    return undefined
+  }
 }
 
 // The host leaves the board when it ends on its own, so no chip is left for an agent gone.

@@ -1,12 +1,15 @@
-// A lane for each agent. Goal: on a board with several agents each conversation is read
-// unbroken, nothing is hidden by the split, an answer is news only where it has not been
-// seen, and a message goes to the agent whose lane is open. A board with one agent is as it
-// was. Method: build the thread as a page would and read it lane by lane.
+// A lane for each chat. Goal: on a board with several chats each conversation is read unbroken,
+// a chat keeps its lines after its agents leave and shows nothing of another, an earlier chat
+// carried on reads as one, an answer is news only where it has not been seen, and a message
+// goes to the agent of the chat that is open. A board with one chat is as it was. Method: build
+// the thread as a page would and read it chat by chat.
 
 import { expect, test } from 'bun:test'
 import type { ChatItem } from '../shared/board_chat'
 import { board_news, news_answers_max, news_valid } from '../shared/board_news'
 import {
+  chat_named,
+  chat_rooms,
   lane_addressed,
   lane_entries,
   lane_open,
@@ -14,13 +17,21 @@ import {
   lanes_unread,
   news_unread,
   reads_advanced,
+  reads_none,
+  room_open,
   unread_total,
+  type Joined,
   type Reads,
 } from './chat_lanes'
 import { thread_entries, type Entry, type Local } from './chat_thread'
 
 const agents = ['Builder', 'Reviewer', 'Tester']
-const member = (label: string) => ({ id: `m-${label}`, label })
+const joined: Joined = agents.map((label) => ({ label }))
+const member = (label: string, chat?: string) => ({
+  id: `m-${label}`,
+  label,
+  ...(chat && { chat }),
+})
 
 const item = (n: number, change: Partial<ChatItem> = {}): ChatItem => ({
   id: `0000000${n}-0000-4000-8000-000000000000`,
@@ -58,7 +69,7 @@ const braid = [
   answered(4, 'Builder', 4),
 ]
 const texts = (lane: string | null, reads: Reads, items = braid, locals: Local[] = []) =>
-  lane_entries(thread_entries(items, locals, reads.all, [], agents), lane, reads).map(
+  lane_entries(thread_entries(items, locals, reads.all, [], joined), lane, reads).map(
     (entry) => entry.text,
   )
 const seen = (all: number, lanes: Reads['lanes'] = {}): Reads => ({ all, lanes })
@@ -76,21 +87,91 @@ test('each lane reads its own conversation unbroken, in order', () => {
   expect(texts('Tester', seen(4))).toEqual(['@Tester ask 2', 'Tester 2'])
 })
 
-test('every line is in some lane: what belongs to no agent of the board is in each', () => {
+test('a chat keeps its lines after its agent leaves, and shows nothing of another chat', () => {
   const unaddressed = item(5, { text: 'anyone?' })
   const departed = item(6, { claim: member('Gone'), state: 'updated', reply: 'bye', answer_seq: 5 })
-  const said = { text: 'a note', answer_seq: 6, created_at_ms: 1 }
-  const all = thread_entries([...braid, unaddressed, departed], [], 6, [said], agents)
-  const read = agents.flatMap((lane) => lane_entries(all, lane, seen(6)))
+  const said = { text: 'a note', answer_seq: 6, created_at_ms: 1, author: member('Tester') }
+  const all = thread_entries([...braid, unaddressed, departed], [], 6, [said], joined)
+  const lanes = [...agents, 'Gone']
+  const read = lanes.flatMap((lane) => lane_entries(all, lane, seen(6)))
   const shown = new Set(read.map((entry) => entry.key))
   expect(shown.size).toBe(all.length)
 
   for (const lane of agents) {
     const lines = lane_entries(all, lane, seen(6)).map((entry) => entry.text)
     expect(lines).toContain('anyone?')
-    expect(lines).toContain('bye')
-    expect(lines).toContain('a note')
+    expect(lines).not.toContain('bye')
   }
+
+  expect(lane_entries(all, 'Gone', seen(6)).map((entry) => entry.text)).toEqual([
+    'anyone?',
+    'Message 6',
+    'bye',
+  ])
+  expect(lane_entries(all, 'Tester', seen(6)).map((entry) => entry.text)).toContain('a note')
+  expect(lane_entries(all, 'Builder', seen(6)).map((entry) => entry.text)).not.toContain('a note')
+})
+
+test('an earlier chat carried on reads as one chat, under its agent here and after it left', () => {
+  const said = { state: 'updated' as const, reply: 'Fit is in', answer_seq: 1 }
+  const fern = item(1, { claim: member('Fern'), ...said })
+  const ash = item(2, {
+    text: '@Ash and now?',
+    claim: member('Ash', 'Fern'),
+    state: 'updated',
+    reply: 'Done',
+    answer_seq: 2,
+    prior_answers: 1,
+  })
+  const moss = answered(3, 'Moss', 3)
+  const here: Joined = [{ label: 'Moss' }, { label: 'Ash', chat: 'Fern' }]
+  const carried = thread_entries([fern, ash, moss], [], 3, [], here)
+  expect(lane_entries(carried, 'Ash', seen(3)).map((entry) => entry.text)).toEqual([
+    'Message 1',
+    'Fit is in',
+    '@Ash and now?',
+    'Done',
+  ])
+  expect(chat_rooms(carried, here, seen(3)).map((room) => [room.lane, room.here])).toEqual([
+    ['Moss', 'Moss'],
+    ['Ash', 'Ash'],
+  ])
+
+  // Fern keeps the colour its lines had before Ash came, just ahead of Ash.
+  expect(chat_named(here, chat_rooms(carried, here, seen(3)))).toEqual(['Moss', 'Fern', 'Ash'])
+  const alone: Joined = [{ label: 'Moss' }]
+  expect(chat_named(alone, chat_rooms(carried, alone, seen(3)))).toEqual(['Moss', 'Fern', 'Ash'])
+
+  // Ash has left too: the chat is Fern's again, with both of them heard in it.
+  const left = thread_entries([fern, ash, moss], [], 3, [], [{ label: 'Moss' }])
+  const rooms = chat_rooms(left, [{ label: 'Moss' }], seen(3))
+  expect(rooms.map((room) => [room.lane, room.here, room.names])).toEqual([
+    ['Moss', 'Moss', ['Moss']],
+    ['Fern', null, ['Fern', 'Ash']],
+  ])
+  expect(lane_entries(left, 'Fern', seen(3))).toHaveLength(4)
+
+  // A chosen chat that was carried on opens under the agent carrying it.
+  expect(lane_open(chat_rooms(carried, here, seen(3)), here, 'Fern')).toBe('Ash')
+})
+
+test('the list of chats: those here in joining order, then earlier ones, latest first', () => {
+  const ended = { state: 'updated' as const }
+  const old = item(7, { claim: member('Old'), ...ended, reply: 'Long ago', answer_seq: 5 })
+  const late = item(8, { claim: member('Late'), ...ended, reply: 'Just now', answer_seq: 6 })
+  const all = thread_entries([old, ...braid.slice(0, 2), late], [], 0, [], joined)
+  const rooms = chat_rooms(all, joined, seen(0))
+  expect(rooms.map((room) => room.lane)).toEqual(['Builder', 'Reviewer', 'Tester', 'Late', 'Old'])
+  expect(rooms.find((room) => room.lane === 'Late')).toMatchObject({
+    here: null,
+    names: ['Late'],
+    last: 'Just now',
+    unread: 1,
+  })
+  expect(rooms[0]).toMatchObject({ here: 'Builder', names: ['Builder'], last: null, unread: 0 })
+  expect(chat_named(joined, rooms)).toEqual([...agents, 'Late', 'Old'])
+  expect(room_open(rooms, 'Late')?.here).toBeNull()
+  expect(room_open(rooms, null)).toBeNull()
 })
 
 test('a request nobody has taken waits in the lane it names, then in the lane that took it', () => {
@@ -115,7 +196,7 @@ test('what this device alone holds is shown in the lane it was sent from', () =>
 })
 
 test('an answer is news only in a lane that has not been on screen since it came', () => {
-  const all = thread_entries(braid, [], 0, [], agents)
+  const all = thread_entries(braid, [], 0, [], joined)
   const none = seen(0)
   expect(unread_total(all, none)).toBe(4)
   expect([...lanes_unread(all, none)]).toEqual([
@@ -148,25 +229,30 @@ test('marks move only when there is something new to see', () => {
 
 test('what is in every lane is seen once any lane has been on screen', () => {
   const said = { text: 'a note', answer_seq: 5, created_at_ms: 1 }
-  const all = thread_entries(braid, [], 4, [said], agents)
+  const all = thread_entries(braid, [], 4, [said], joined)
   expect(unread_total(all, seen(4))).toBe(1)
   expect(unread_total(all, seen(4, { Tester: 5 }))).toBe(0)
 })
 
-test('a board with one agent has no lanes and reads as it did', () => {
-  expect(lane_open(['Agent'], 'Agent')).toBeNull()
-  expect(lane_open([], null)).toBeNull()
-  const all = thread_entries(braid, [], 2, [], ['Agent'])
-  expect(all.every((entry) => entry.lane === null)).toBe(true)
-  expect(lane_entries(all, null, seen(2))).toEqual(all)
-  expect(unread_total(all, seen(2))).toBe(2)
-  expect(lane_addressed('hello', ['Agent'], null)).toBe('hello')
+test('a board with one chat has no lanes and reads as it did', () => {
+  const one: Joined = [{ label: 'Agent' }]
+  const items = [answered(1, 'Agent', 1), answered(2, 'Agent', 2)]
+  const all = thread_entries(items, [], 1, [], one)
+  const rooms = chat_rooms(all, one, reads_none)
+  expect(rooms.map((room) => room.lane)).toEqual(['Agent'])
+  expect(lane_open(rooms, one, 'Agent')).toBeNull()
+  expect(lane_open([], [], null)).toBeNull()
+  expect(room_open(rooms, null)?.here).toBe('Agent')
+  expect(lane_entries(all, null, seen(1))).toEqual(all)
+  expect(unread_total(all, seen(1))).toBe(1)
+  expect(lane_addressed('hello', [], null)).toBe('hello')
 })
 
-test('the lane on screen is the one chosen while that agent is on the board', () => {
-  expect(lane_open(agents, null)).toBe('Builder')
-  expect(lane_open(agents, 'Tester')).toBe('Tester')
-  expect(lane_open(agents, 'Gone')).toBe('Builder')
+test('the lane on screen is the one chosen while it is one of the board’s chats', () => {
+  const rooms = chat_rooms(thread_entries(braid, [], 4, [], joined), joined, seen(4))
+  expect(lane_open(rooms, joined, null)).toBe('Builder')
+  expect(lane_open(rooms, joined, 'Tester')).toBe('Tester')
+  expect(lane_open(rooms, joined, 'Gone')).toBe('Builder')
 })
 
 test('words go to the open lane unless they name an agent, and are read without the name', () => {
@@ -174,10 +260,12 @@ test('words go to the open lane unless they name an agent, and are read without 
   expect(lane_addressed('@Tester run it', agents, 'Builder')).toBe('@Tester run it')
   expect(lane_addressed('', agents, 'Builder')).toBe('@Builder ')
   expect(lane_addressed('@nobody hi', agents, 'Builder')).toBe('@Builder @nobody hi')
-  expect(lane_words('@Builder fix the gap', agents, 'Builder')).toBe('fix the gap')
-  expect(lane_words('@builder ', agents, 'Builder')).toBe('')
-  expect(lane_words('@Tester run it', agents, 'Builder')).toBe('@Tester run it')
-  expect(lane_words('@Builder fix', agents, null)).toBe('@Builder fix')
+  // An earlier chat has no agent here to send to.
+  expect(lane_addressed('hello', agents, 'Gone')).toBe('hello')
+  expect(lane_words('@Builder fix the gap', agents, ['Builder'])).toBe('fix the gap')
+  expect(lane_words('@builder ', agents, ['Builder'])).toBe('')
+  expect(lane_words('@Tester run it', agents, ['Builder'])).toBe('@Tester run it')
+  expect(lane_words('@Builder fix', agents, [])).toBe('@Builder fix')
 })
 
 // The board's own record of a request, as far as its news reads it.
@@ -192,8 +280,8 @@ const event = ({ kind, state, reply, answer_seq, claim, text }: ChatItem) => ({
 
 test('the list of boards counts the same unread answers as the chat of the board', () => {
   const said = [{ answer_seq: 5, author: member('Tester'), text: 'Unasked', created_at_ms: 9 }]
-  const all = thread_entries(braid, [], 0, said, agents)
-  const news = board_news(braid.map(event), said, agents)
+  const all = thread_entries(braid, [], 0, said, joined)
+  const news = board_news(braid.map(event), said, joined)
   expect(news).toEqual([
     [5, 'Tester'],
     [4, 'Builder'],
@@ -209,18 +297,18 @@ test('the list of boards counts the same unread answers as the chat of the board
     expect(news_unread(news, reads)).toBe(unread_total(all, reads))
   }
 
-  // A board this device has never read holds history. With one agent there are no lanes.
+  // A board this device has never read holds history. An agent gone keeps its chat.
   expect(news_unread(news, { all: null, lanes: {} })).toBe(0)
-  expect(board_news(braid.map(event), said, ['Reviewer'])).toContainEqual([5, null])
+  expect(board_news(braid.map(event), said, [{ label: 'Reviewer' }])).toContainEqual([5, 'Tester'])
 
   // A request still being answered, and one that ended without words, are not answers.
   const open = [item(6, { state: 'working', claim: member('Builder') }), item(7)]
-  expect(board_news(open.map(event), [], agents)).toEqual([])
+  expect(board_news(open.map(event), [], joined)).toEqual([])
 })
 
 test('only the latest answers are sent, and news that is not news is refused', () => {
   const many = Array.from({ length: 25 }, (_, n) => answered((n % 9) + 1, 'Builder', n + 1))
-  const news = board_news(many.map(event), [], agents)
+  const news = board_news(many.map(event), [], joined)
   expect(news).toHaveLength(news_answers_max)
   expect(news[0]).toEqual([25, 'Builder'])
   expect(news_unread(news, seen(0))).toBe(news_answers_max)
