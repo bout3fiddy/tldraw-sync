@@ -33,7 +33,13 @@ const hostile = [
 ].join('\n\n')
 
 test('hostile text renders as text: no element, handler, frame or image is made', () => {
-  const html = renderToStaticMarkup(<AnswerText text={hostile} />)
+  const drawn = renderToStaticMarkup(<AnswerText text={hostile} />)
+  // The chat's own copy under the code block carries its own mark; nothing else is drawn.
+  const mark = String.raw`<svg [^>]*><path d="[^"<>]*"><\/path><\/svg>`
+  const button = String.raw`<button [^>]*>${mark}<\/button>`
+  const copy = new RegExp(String.raw`<div class="chat-code__foot">${button}<\/div>`, 'g')
+  expect(drawn.match(copy)?.length).toBe(1)
+  const html = drawn.replace(copy, '')
   expect(html).not.toMatch(/<(script|img|iframe|style|object|embed|svg|math|form|input)\b/i)
   expect(html).not.toMatch(/<[^>]*\son[a-z]+=/i)
   expect(html).not.toMatch(/href="(?!https:\/\/|http:\/\/|mailto:)/)

@@ -14,6 +14,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type RefObject,
 } from 'react'
 import { assert, unreachable } from '../shared/assert'
 import { comments_parse, type ShapeComment } from '../shared/shape_comments'
@@ -28,9 +29,10 @@ import {
   type Leaf,
   type ListItem,
 } from './chat_markup'
-import { icon_recenter } from './icons'
+import { icon_copied, icon_copy, icon_recenter } from './icons'
 import { PlaceGo } from './place_go'
 import { TalkSlip } from './talk_card'
+import { text_copy } from './text_copy'
 import './chat_message.css'
 
 // Keys pressed in a message's links and code stay in the chat: arrows scroll code, not the
@@ -243,25 +245,72 @@ function Breakable({ text }: { text: string }) {
 }
 
 // Code keeps its shape: it scrolls sideways in its own sheet, never the chat. Scrollable, it
-// takes the keyboard focus. A line cut at the well's inner edge says there is more.
+// takes the keyboard focus. A line cut at the well's inner edge says there is more. Under the
+// well, at its right, one press copies the whole of it.
 function CodeBlock({ language, text }: { language: string | null; text: string }) {
   const tokens = useMemo(() => code_tokens(text, language), [text, language])
   const scroller = use_code_scroll()
   return (
-    <div className="chat-code">
-      <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
-        <code>
-          {tokens.map((token, index) =>
-            token.kind === 'plain' ? (
-              token.text
-            ) : (
-              <span key={index} className={`chat-code__${token.kind}`}>
-                {token.text}
-              </span>
-            ),
-          )}
-        </code>
-      </pre>
+    <div className="chat-code-held">
+      <div className="chat-code">
+        <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
+          <code>
+            {tokens.map((token, index) =>
+              token.kind === 'plain' ? (
+                token.text
+              ) : (
+                <span key={index} className={`chat-code__${token.kind}`}>
+                  {token.text}
+                </span>
+              ),
+            )}
+          </code>
+        </pre>
+      </div>
+      <CodeCopy text={text} code={scroller} />
+    </div>
+  )
+}
+
+// How long the tick stays after a copy.
+const copied_shown_ms = 1600
+
+// Copies the code exactly as sent. It ticks while copied; where the clipboard refuses, the
+// code is selected instead, for the iPad's own Copy.
+function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement | null> }) {
+  const [copied, copied_set] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+
+    const timer = window.setTimeout(() => copied_set(false), copied_shown_ms)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  const press = () => {
+    void text_copy(text).then((done) => {
+      if (done) return copied_set(true)
+
+      const element = code.current
+
+      if (element === null) return
+
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+    })
+  }
+  return (
+    <div className="chat-code__foot">
+      <button
+        type="button"
+        className="chat-code__copy"
+        data-copied={copied}
+        aria-label={copied ? 'Copied' : 'Copy code'}
+        onClick={press}
+        onKeyDown={keys_kept}
+      >
+        {copied ? icon_copied : icon_copy}
+      </button>
     </div>
   )
 }

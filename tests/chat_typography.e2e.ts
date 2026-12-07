@@ -116,6 +116,7 @@ test('answers are set for reading, at every chat width, and stay text', async ({
       await read(stage, 'stage')
     })
     await step('copied words and code are exactly what was sent', () => copies(ipad))
+    await step('one press copies the whole of a code block', () => code_copy(ipad))
     await step('hostile text is only text', () => inert(ipad))
 
     expect(elsewhere).toEqual([])
@@ -321,6 +322,43 @@ async function copies(page: Page) {
     plain.split('\n')[3]!.slice(3),
   )
   expect(await selected('.chat-code__scroll', 0)).toBe(code)
+}
+
+// Under the well, at its right, a full touch target covering none of the code: one press puts
+// the code on the clipboard exactly as sent, and ticks. Over plain HTTP, with no clipboard API,
+// it is copied as a selection is.
+async function code_copy(page: Page) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const held = page.locator('.chat__answer').nth(1).locator('.chat-code-held')
+  const copy = held.locator('.chat-code__copy')
+  await expect(copy).toHaveAccessibleName('Copy code')
+  const well = (await held.locator('.chat-code').boundingBox())!
+  const box = (await copy.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(well.y + well.height)
+  expect(box.x + box.width).toBeLessThanOrEqual(well.x + well.width)
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+
+  const pasted = () =>
+    page.evaluate(() => (window as { kept_clipboard?: Clipboard }).kept_clipboard!.readText())
+  await page.evaluate(() => {
+    const kept = window as { kept_clipboard?: Clipboard }
+    kept.kept_clipboard = navigator.clipboard
+    return navigator.clipboard.writeText('')
+  })
+  await copy.click()
+  await expect(copy).toHaveAccessibleName('Copied')
+  expect(await pasted()).toBe(code)
+  await expect(copy).toHaveAccessibleName('Copy code')
+
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText('')
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+  })
+  await copy.click()
+  await expect(copy).toHaveAccessibleName('Copied')
+  expect(await pasted()).toBe(code)
+  await expect(copy).toBeFocused()
+  await page.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'))
 }
 
 async function inert(page: Page) {

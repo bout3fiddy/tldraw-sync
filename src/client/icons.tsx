@@ -11,6 +11,7 @@ import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
+import { Copy } from '@phosphor-icons/react/dist/csr/Copy'
 import { DotsThreeVertical } from '@phosphor-icons/react/dist/csr/DotsThreeVertical'
 import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
@@ -116,6 +117,8 @@ export const icon_film = <Play size={12} weight="fill" aria-hidden="true" focusa
 export const icon_pause = glyph(Pause, 18)
 export const icon_fold = glyph(CaretDown, 14)
 export const icon_done = glyph(Check, 14)
+export const icon_copy = glyph(Copy, 20)
+export const icon_copied = glyph(Check, 20)
 export const icon_close = glyph(X)
 export const icon_close_small = glyph(X, 20)
 export const icon_pin = glyph(PushPin)

@@ -171,6 +171,46 @@
   font: inherit;
 }
 
+/* The well with its copy under it, at its right: below the code, so it covers none of it,
+   and where a long block is read to its end. The mark's right edge is on the line where the
+   code is cut. */
+.chat-code-held {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-code__foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -8px;
+}
+
+.chat-code__copy {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  margin: 0 calc(16px - (var(--control) - 20px) / 2) 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--lead);
+  cursor: pointer;
+}
+
+.chat-code__copy:active,
+.chat-code__copy[data-copied='true'] {
+  color: var(--green);
+}
+
+@media (hover: hover) {
+  .chat-code__copy:hover {
+    color: var(--green);
+  }
+}
+
 .chat-code__keyword {
   color: var(--code-keyword);
 }
