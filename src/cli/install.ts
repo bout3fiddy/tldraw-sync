@@ -19,7 +19,7 @@ import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
 import { path_pairing } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
-import { https_setup } from './install_https'
+import { https_here, https_setup } from './install_https'
 import { names_client } from '../server/own_name'
 
 const say = (line: string) => process.stdout.write(`${line}\n`)
@@ -94,7 +94,7 @@ async function https_install(): Promise<void> {
     directory,
     names: names_client(),
     port,
-    serving: async (origin) => (await fetch(`${origin}/api/status`)).ok,
+    serving: (origin) => https_here(origin),
     shown: async () => {
       const answer = await api_request(port!, route, null, { [header_board_stage]: 'browser-qr' })
       const url = answer.kind === 'answer' ? answer.body.url : null

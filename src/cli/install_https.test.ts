@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'bun:test'
-import { https_setup, type HttpsSetup } from './install_https'
+import { https_here, https_setup, type HttpsSetup } from './install_https'
+import { test_pair } from '../server/own_https_fixture'
 import { identity_read, identity_write, type Names } from '../server/own_name'
 
 const claimed = { name: 'k3f9q2mz7x4c.tldraw-sync.com', secret: 'c'.repeat(64) }
@@ -70,4 +71,22 @@ test('an unreachable phone book never fails the install', async () => {
   identity_write(kept.directory, claimed)
   fs.chmodSync(path.join(kept.directory, 'https.name'), 0o644)
   expect(await https_setup(kept.options)).toBe('no_name')
+})
+
+// The name of a new Mac does not resolve yet, and asking for it then would leave the home
+// network remembering it as missing, for the iPad too: the check never looks the name up.
+test('the https check asks this Mac by its name without looking the name up', async () => {
+  const name = 'new-mac.tldraw-sync.invalid'
+  const pair = test_pair(name)
+  const server = Bun.serve({ port: 0, tls: pair, fetch: () => new Response('ok') })
+
+  try {
+    expect(await https_here(`https://${name}:${server.port}`, pair.cert)).toBe(true)
+    expect(await https_here(`https://other.tldraw-sync.invalid:${server.port}`, pair.cert)).toBe(
+      false,
+    )
+    expect(await https_here(`https://${name}:${server.port}`)).toBe(false)
+  } finally {
+    server.stop(true)
+  }
 })

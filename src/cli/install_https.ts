@@ -4,6 +4,7 @@
 // board then points it here and fetches its certificate by itself (own_https_keeper.ts). This
 // waits for that, about half a minute, and never fails the install: without a name, or without
 // a tldraw key, the board serves plain http as before, and says so.
+import tls from 'node:tls'
 import { assert } from '../shared/assert'
 import { https_port } from '../server/own_https'
 import { identity_read, identity_write, type Identity, type Names } from '../server/own_name'
@@ -13,7 +14,7 @@ export type HttpsSetup = {
   readonly names: Names
   // The running board's port, or null when it is not running.
   readonly port: number | null
-  // Whether https on this name answers with a certificate the system trusts.
+  // Whether https on this name answers with a certificate the system trusts (https_here).
   readonly serving: (origin: string) => Promise<boolean>
   // The address the board's own QR leads to now.
   readonly shown: () => Promise<string | null>
@@ -57,6 +58,30 @@ export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
 
   setup.say('  ! The certificate is still on its way: pair again in a minute for https')
   return 'later'
+}
+
+// Whether the board on this Mac answers https for its name with a certificate the system trusts,
+// asked of 127.0.0.1 without looking the name up: a lookup made before the board has pointed the
+// name here is remembered as missing by the home network, for the iPad too, for half an hour.
+export function https_here(origin: string, ca?: string): Promise<boolean> {
+  const url = new URL(origin)
+  assert(url.protocol === 'https:' && url.port !== '', 'an https origin with its port')
+
+  return new Promise((resolve) => {
+    const socket = tls.connect({
+      host: '127.0.0.1',
+      port: Number(url.port),
+      servername: url.hostname,
+      ...(ca === undefined ? {} : { ca }),
+    })
+    const done = (trusted: boolean) => {
+      resolve(trusted)
+      socket.destroy()
+    }
+    socket.once('secureConnect', () => done(socket.authorized))
+    socket.once('error', () => done(false))
+    socket.setTimeout(5000, () => done(false))
+  })
 }
 
 async function identity_ensure(setup: HttpsSetup): Promise<Identity | null> {
