@@ -25,7 +25,6 @@ import { canvas_pictures_install } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
-import { HoldPaste, paste_asked } from './hold_paste'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
@@ -101,7 +100,6 @@ export function DrawPage({ session, title }: { session: string; title: string })
       </Surface>
       {notice && <Notice floating text={notice} />}
       {logging && <UndoLogPanel log={log} />}
-      <CanvasPaste editor={editor} session={session} notice_show={notice_show} />
       <DrawChat
         chat={chat}
         comments={comments}
@@ -261,19 +259,6 @@ function DrawChat({
 }
 
 const lost_text = 'Lost the Mac. Keep drawing: strokes sync when it is back.'
-
-// A finger held on the canvas lets out Paste, where the page may ask for the clipboard.
-function CanvasPaste({ editor, session, notice_show }: PasteProps) {
-  if (editor === null || !paste_asked()) return null
-
-  return <HoldPaste editor={editor} session={session} notice_show={notice_show} />
-}
-
-type PasteProps = {
-  editor: Editor | null
-  session: string
-  notice_show: (text: string) => void
-}
 
 function use_draw_mount(
   session: string,

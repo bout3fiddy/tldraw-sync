@@ -899,36 +899,6 @@ button {
   cursor: default;
 }
 
-/* Paste, let out just above a finger held on the canvas. */
-
-.hold-paste {
-  position: absolute;
-  z-index: 400;
-  height: var(--control);
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--ink);
-  color: var(--vellum);
-  box-shadow: var(--lift);
-  font-family: var(--type);
-  font-size: 0.9375rem;
-  line-height: var(--control);
-  pointer-events: none;
-  transform: translate(-50%, calc(-100% - 28px));
-}
-
-.hold-paste--tap {
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-/* Touched, it is gone from sight at once, yet still takes the tap: the iPad's own Paste comes up
-   in its place, and only that one is on screen (`hold_paste.tsx`). */
-.hold-paste--tap[data-touched='true'] {
-  opacity: 0;
-}
-
 /* Pairing an iPad, on the Mac stage: one instrument at the top right, beside Chat. Pressed,
    it lets out the stage's QR on a sheet under it, over the canvas. */
 
