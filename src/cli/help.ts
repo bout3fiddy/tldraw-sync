@@ -521,7 +521,10 @@ For a separately running daemon receiver instead, see tldraw-sync whiteboard-wak
 Read stdout line by line. Silence is normal: a caller's read timeout does not mean the stream died.
 When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed until another
 write. Reads and cancellation do not acknowledge events.
-Keep one listener per binding. Stdout: one JSON object per line, no banner, heartbeat or end marker.
+Keep one listener per binding, and on several boards join each and keep one listener per board.
+Several requests can be open with you at a time: work on them together when you can, or in
+order, and ack each by its own id.
+Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
 request_id, text, include_sketch, crop, voice, video, take, takes or selection and
 selected_shapes; crops and pictures_count when a message carries more than one picture;

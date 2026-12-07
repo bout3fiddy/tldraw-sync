@@ -15,6 +15,7 @@ import {
   type TLStore,
 } from 'tldraw'
 import { SurfaceText } from './board_block'
+import { CardGeoShapeUtil } from './card_geo'
 import { block_scroll_install } from './block_scroll'
 import { dot_gap_px, grid_tile } from './dot_grid'
 import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
@@ -141,7 +142,7 @@ function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: U
   return Shown as unknown as Util
 }
 
-const surface_own: TLAnyShapeUtilConstructor[] = [SurfaceDraw, SurfaceText]
+const surface_own: TLAnyShapeUtilConstructor[] = [SurfaceDraw, SurfaceText, CardGeoShapeUtil]
 const stock_shapes = defaultShapeUtils.filter(
   (util) => !surface_own.some((own) => own.type === util.type),
 )

@@ -53,6 +53,7 @@ import { BoardVideos } from './board_videos'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
+import '../shared/card_geo' // the card is a geo value every schema here reads
 
 export { StorageError } from './storage'
 export type BoardEnvironment = {

@@ -7,6 +7,7 @@ import { atom, createTLSchema, createTLStore, type TLRecord, type TLStore } from
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import type { DocumentRecord } from '../shared/document_hash'
+import '../shared/card_geo' // the card is a geo value every schema here reads
 
 type Status = 'online' | 'offline'
 type Usable = { ensureStoreIsUsable(): void }

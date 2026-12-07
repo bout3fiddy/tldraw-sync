@@ -12,6 +12,7 @@ import { assert } from '../shared/assert'
 import { cleaned_page_id, type CanvasRecord } from '../shared/canvas_types'
 import { canvas_records_count_max, ink_points_count_max } from '../shared/constants'
 import type { Problem } from '../shared/json_reader'
+import '../shared/card_geo' // the card is a geo value every schema here reads
 
 type Json = Record<string, unknown>
 
