@@ -111,35 +111,25 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
 
-    // The eraser rubbing out ink drawn on a picture takes only the ink. Rubbed on its own,
-    // the picture is erased.
-    const rub = (alone: boolean) =>
-      editor.evaluate((editor, alone) => {
-        const picture = editor.getCurrentPageShapes().find((shape) => shape.type === 'image')!
-        const ink = editor.createShape({ type: 'draw' }).getCurrentPageShapes().at(-1)!
-        editor.setCurrentTool('eraser')
-        editor.setErasingShapes(alone ? [picture.id] : [picture.id, ink.id])
-        editor.deleteShapes(editor.getErasingShapeIds())
-        editor.setErasingShapes([])
-        editor.setCurrentTool('draw')
-        editor.deleteShapes([ink.id])
-        return editor.getCurrentPageShapes().map((shape) => shape.type)
-      }, alone)
-    expect(await rub(false)).toEqual(pictures)
-    pictures.pop()
-    expect(await rub(true)).toEqual(pictures)
+    // The eraser pressed where pictures lie, with no ink among them, takes them, as it takes
+    // every line it crosses: each press, all under it. Ink over a picture is
+    // `eraser_ink_first.e2e.ts`.
+    const count = () => editor.evaluate((editor) => editor.getCurrentPageShapes().length)
 
-    // And by hand: the eraser pressed where pictures lie, with no ink among them, takes them,
-    // as it takes every line it crosses.
-    const spot = await editor.evaluate((editor) => {
-      const picture = editor.getCurrentPageShapes().findLast((shape) => shape.type === 'image')!
-      editor.bringToFront([picture.id])
-      editor.setCurrentTool('eraser')
-      const centre = editor.pageToViewport(editor.getShapePageBounds(picture)!.center)
-      const frame = editor.getContainer().getBoundingClientRect()
-      return { x: frame.left + centre.x, y: frame.top + centre.y }
-    })
-    await stroke(ipad, spot, { x: 6, y: 6 })
+    for (let press = 0; press < pictures.length && (await count()) > 0; press++) {
+      const before = await count()
+      const spot = await editor.evaluate((editor) => {
+        const picture = editor.getCurrentPageShapes().findLast((shape) => shape.type === 'image')!
+        editor.bringToFront([picture.id])
+        editor.setCurrentTool('eraser')
+        const centre = editor.pageToViewport(editor.getShapePageBounds(picture)!.center)
+        const frame = editor.getContainer().getBoundingClientRect()
+        return { x: frame.left + centre.x, y: frame.top + centre.y }
+      })
+      await stroke(ipad, spot, { x: 6, y: 6 })
+      await expect.poll(count).toBeLessThan(before)
+    }
+
     pictures.length = 0
     await expect
       .poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().map((s) => s.type)))

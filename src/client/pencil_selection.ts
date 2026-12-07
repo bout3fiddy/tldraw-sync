@@ -1,6 +1,7 @@
 import { DrawShapeTool, EraserTool, StateNode, type TLPointerEventInfo } from 'tldraw'
 import { assert } from '../shared/assert'
 import { contacts_listen } from './contacts'
+import { eraser_rub_lift, eraser_rub_start } from './eraser_ink_first'
 
 // A selection survives picking the pen or eraser back up. Only a blank Pencil press with
 // an existing selection is ambiguous. All other presses take the SDK's ordinary path.
@@ -122,13 +123,31 @@ class BoardPen extends DrawShapeTool {
   }
 }
 
+// The eraser takes ink first (`eraser_ink_first.ts`). Its own handlers run before its state's,
+// so the lift is seen here before the rub's state takes what is marked.
 class BoardEraser extends EraserTool {
   static override children() {
     return [...super.children(), BlankPress]
   }
 
   override onPointerDown(info: TLPointerEventInfo) {
+    if (this.getCurrent()?.id === 'idle') eraser_rub_start(this.editor)
+
     blank_press(this, info)
+  }
+
+  override onPointerUp() {
+    this.rub_lift()
+  }
+
+  override onComplete() {
+    this.rub_lift()
+  }
+
+  private rub_lift() {
+    const state = this.getCurrent()?.id
+
+    if (state === 'pointing' || state === 'erasing') eraser_rub_lift(this.editor)
   }
 }
 
