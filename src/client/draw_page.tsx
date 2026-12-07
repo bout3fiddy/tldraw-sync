@@ -32,6 +32,7 @@ import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
 import { view_render_expect, view_render_install } from './view_render_batches'
 import { view_keep_install } from './view_keep'
+import { canvas_middle_install } from './canvas_middle'
 import { drawing_fit, pen_ink_set, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
@@ -287,10 +288,12 @@ function use_draw_mount(
       const stop_pictures = canvas_pictures_install(editor, session, notice_show)
       const stop_eraser = eraser_ink_first_install(editor)
       const stop_view = view_keep_install(editor, session)
+      const stop_middle = canvas_middle_install(editor)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
+        stop_middle()
         stop_view()
         stop_eraser()
         stop_pictures()

@@ -121,9 +121,14 @@ export function place_go(editor: Editor, place: Place, going: Going = 'note'): b
   return true
 }
 
+// A chat sheet pulled up covers the canvas as soon as it is, though the canvas is hidden only once
+// the sheet has risen over it (`styles.css`).
 function canvas_covered(editor: Editor): boolean {
   const surface = editor.getContainer().closest<HTMLElement>('.surface')
   assert(surface !== null, 'the canvas lies in its surface')
+
+  if (surface.closest<HTMLElement>('.board')?.dataset.sheet === 'full') return true
+
   return getComputedStyle(surface).visibility === 'hidden'
 }
 

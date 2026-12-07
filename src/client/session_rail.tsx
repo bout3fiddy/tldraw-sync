@@ -60,6 +60,7 @@ import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
 import { use_presence } from './motion'
 import { pull_listen } from './pull'
+import { use_media } from './use_media'
 
 type ShellProps = {
   role: Role
@@ -714,18 +715,6 @@ function created_text(created_at_ms: number): string {
   if (today) return `Today, ${time}`
 
   return `${created.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`
-}
-
-function use_media(query: string): boolean {
-  const [matches, matches_set] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const media = window.matchMedia(query)
-    const change = () => matches_set(media.matches)
-    media.addEventListener('change', change)
-    change()
-    return () => media.removeEventListener('change', change)
-  }, [query])
-  return matches
 }
 
 // A choice this device remembers, like the view.

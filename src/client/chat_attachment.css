@@ -184,7 +184,7 @@
   visibility: hidden;
 }
 
-@media (max-width: 720px), (max-height: 480px) {
+@media (max-width: 720px) {
   .board:has(.crop) .drawer {
     visibility: hidden;
   }

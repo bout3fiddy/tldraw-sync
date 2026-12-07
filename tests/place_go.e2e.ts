@@ -119,12 +119,24 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     // The Mac's frame is its reader's own once they have gone somewhere.
     await expect(stage.getByRole('button', { name: 'Recenter board' })).toBeVisible()
 
-    // Where the chat covers the canvas it gives way, and the view goes once it has.
+    // On a narrow screen the chat rests halfway up, and the view goes to the place in the half
+    // of the canvas above it, the chat still open.
     await ipad.setViewportSize(ipad_narrow)
     await chat_open(ipad)
     await place(ipad, 'The few lines').click()
-    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
+    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
     await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
+    await ipad.screenshot({ path: test.info().outputPath('pad_place_half.png') })
+
+    // Pulled up, the chat covers the canvas: it gives way, and the view goes once it has.
+    await ipad.getByRole('separator', { name: 'Chat height' }).press('ArrowUp')
+    await expect(ipad.getByRole('separator', { name: 'Chat height' })).toHaveAttribute(
+      'aria-valuenow',
+      '100',
+    )
+    await place(ipad, 'Line 120 of the long file').click()
+    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(async () => (await seen(ipad, block.shape)).part).toBeGreaterThan(0.5)
     await ipad.screenshot({ path: test.info().outputPath('pad_place.png') })
 
     // Going somewhere wrote nothing: the board holds what it held.

@@ -34,6 +34,7 @@ const webkit_journeys = [
   '**/chat_video.e2e.ts',
   '**/motion.e2e.ts',
   '**/render.e2e.ts',
+  '**/phone.e2e.ts',
 ]
 
 export default defineConfig({

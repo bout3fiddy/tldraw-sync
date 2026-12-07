@@ -1,15 +1,17 @@
 // The board's chat, opened from one button at the top right of the canvas. It slides over the
-// right of the canvas without stopping it: the sketch keeps its camera, the iPad keeps
-// drawing, and the stage keeps rendering the image agents fetch. An answer not yet read here
-// is a violet square on the button. Each device remembers whether its chat was open. Its edge
-// sets its width, and pulled on past the narrowest, takes the chat with the finger and, let
-// go far or fast enough, puts it away.
+// right of the canvas, or up from the bottom of a narrow one, without stopping it: the sketch
+// keeps its camera, the iPad keeps drawing, and the stage keeps rendering the image agents
+// fetch. An answer not yet read here is a violet square on the button. Each device remembers
+// whether its chat was open. Its edge sets its width, and pulled on past the narrowest, takes
+// the chat with the finger and, let go far or fast enough, puts it away.
 
 import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
 import { icon_chat } from './icons'
 import { ChatSize, use_chat_width } from './chat_resize'
+import { SheetEdge, sheet_query, type SheetRest } from './chat_sheet'
 import { use_presence } from './motion'
+import { use_media } from './use_media'
 
 export const chat_drawer_id = 'board-chat'
 
@@ -106,10 +108,15 @@ export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
 
 type DrawerProps = { role: Role; open: boolean; onClose: () => void; children: ReactNode }
 
-// It slides in as it opens and away as it closes, from wherever a pull on its edge has it.
+// It slides in as it opens and away as it closes, from wherever a pull on its edge has it. On a
+// narrow screen it is a sheet from the bottom (`chat_sheet.tsx`), which opens halfway each time.
 export function ChatDrawer({ role, open, onClose, children }: DrawerProps) {
   const width = use_chat_width(role)
   const presence = use_presence<HTMLElement>(open)
+  const sheet = use_media(sheet_query)
+  const [rest, rest_set] = useState<SheetRest>('half')
+
+  if (!presence.mounted && rest !== 'half') rest_set('half')
 
   if (!presence.mounted) return null
 
@@ -129,7 +136,11 @@ export function ChatDrawer({ role, open, onClose, children }: DrawerProps) {
       {...presence.props}
     >
       {children}
-      <ChatSize {...width} controls={chat_drawer_id} close={onClose} />
+      {sheet ? (
+        <SheetEdge rest={rest} rest_set={rest_set} controls={chat_drawer_id} close={onClose} />
+      ) : (
+        <ChatSize {...width} controls={chat_drawer_id} close={onClose} />
+      )}
     </aside>
   )
 }

@@ -141,6 +141,34 @@
   }
 }
 
+/* Where the strip lies along the bottom (`styles.css`), the cell grows upward instead: the pen
+   stays in the strip under the finger, the bars rise over it, and Stop stands at the top. The
+   strip keeps its height, and the stone stands above it. */
+@media (max-width: 720px), (max-height: 480px) {
+  .strip__pen {
+    flex-direction: column-reverse;
+  }
+
+  .strip__pen:not([data-phase='idle']) {
+    align-self: flex-end;
+    margin-top: -104px;
+  }
+
+  .strip__talk {
+    flex-direction: column-reverse;
+    clip-path: inset(0 0 -8px);
+  }
+
+  .strip__talk > svg {
+    margin: 7px 0 -5px;
+  }
+
+  .strip:has(.strip__pen:not([data-phase='idle'])) {
+    margin-bottom: 0;
+    animation: none;
+  }
+}
+
 /* The words said with nothing drawn, hung from the Chat button by a thread, for they go with
    the chat's message: only the room they need, as far from the canvas's right edge as the
    button is. The whole card lets every press through: the Pencil writes on the paper under

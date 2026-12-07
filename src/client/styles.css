@@ -190,9 +190,129 @@ button {
   right: min(var(--drawer-width), 100%);
 }
 
-/* Too narrow or too short to share: the chat takes the screen, and the canvas waits behind
-   it, still laid out at full size so its camera and, on the stage, its rendering go on. */
-@media (max-width: 720px), (max-height: 480px) {
+/* Too narrow to share sideways: the chat comes from the bottom, the long side of the screen, as
+   it comes from the right of a wide one (`chat_sheet.tsx`). It rests halfway, and the canvas gives
+   up the height it lies over, so a comment pressed in the chat brings its shapes into the half
+   above. Pulled up, it is the whole screen, and the canvas waits behind it, laid out at full
+   size so its camera and, on the stage, its rendering go on. Halfway is 46% down, as
+   `sheet_half_top` says. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .board .drawer {
+    top: 46%;
+    width: 100%;
+    box-shadow:
+      0 -1px 0 rgb(38 35 30 / 0.12),
+      0 -12px 28px rgb(38 35 30 / 0.06);
+    translate: none;
+    transition: top var(--standard) var(--ease);
+    animation-name: sheet-arrive;
+  }
+
+  .board .drawer[data-pulling] {
+    transition: none;
+  }
+
+  .board .drawer[data-leaving] {
+    animation-name: sheet-leave;
+  }
+
+  .board[data-sheet='full'] .drawer {
+    top: 0;
+  }
+
+  .board[data-chat='true'] .surface {
+    right: 0;
+    bottom: 54%;
+    /* Hidden only once the sheet has risen over it, and seen at once as it goes down. */
+    transition: visibility var(--standard);
+  }
+
+  .board[data-chat='true'][data-sheet='full'] .surface {
+    bottom: 0;
+    visibility: hidden;
+  }
+
+  /* The tools wait under the sheet. */
+  .board[data-chat='true'] .toolside {
+    visibility: hidden;
+  }
+
+  /* Halfway, the head lies under the grip, clear of the Chat button over the canvas. */
+  .board .chat__head {
+    padding-top: 28px;
+  }
+
+  /* Pulled up, the head shares the top row with the Chat button that puts the chat away. */
+  .board[data-sheet='full'] .chat__head,
+  .board:has(.chat[data-cramped='true']) .chat__head {
+    padding-top: calc(env(safe-area-inset-top) + var(--edge) + 6px);
+    padding-right: calc(env(safe-area-inset-right) + var(--edge) + 136px);
+  }
+
+  /* Choosing an area to send, the sheet makes way and the whole canvas is there to choose from. */
+  .board[data-chat='true'] .surface:has(.crop) {
+    bottom: 0;
+    visibility: visible;
+  }
+}
+
+/* Beside a short canvas, as a phone's held sideways, the head shares the top row with the Chat
+   button, as a sheet pulled up does: two rows would leave too little for the messages. */
+@media (min-width: 721px) and (max-height: 480px) {
+  .board .chat__head {
+    padding-top: calc(env(safe-area-inset-top) + var(--edge) + 6px);
+    padding-right: calc(env(safe-area-inset-right) + var(--edge) + 136px);
+  }
+}
+
+@keyframes sheet-arrive {
+  from {
+    transform: translateY(48px);
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-leave {
+  to {
+    translate: 0 100%;
+  }
+}
+
+/* The grip along the sheet's top: pulled up or down, or pressed to rise or settle. */
+.sheet-edge {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 28px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.sheet-edge::after {
+  position: absolute;
+  top: 9px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink-quiet);
+  content: '';
+}
+
+.sheet-edge:focus-visible {
+  outline: 0;
+}
+
+.sheet-edge:focus-visible::after {
+  top: 8px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--green);
+}
+
+/* Too narrow and too short for either, as a small phone held sideways: the chat takes the
+   screen, and the canvas waits behind it, laid out at full size. */
+@media (max-width: 720px) and (max-height: 480px) {
   .board .chat-edge {
     display: none;
   }
@@ -216,11 +336,13 @@ button {
 /* A keyboard that leaves too little in sight beside the canvas: the chat lies over it from
    edge to edge until the keyboard goes. The canvas keeps its size and camera underneath. */
 .drawer:has(> .chat[data-cramped='true']) {
+  top: 0;
   width: 100%;
 }
 
 .board:has(.chat[data-cramped='true']) .surface {
   right: 0;
+  bottom: 0;
   visibility: hidden;
 }
 
@@ -297,7 +419,7 @@ button {
   left: calc(var(--rail-width) + var(--edge));
 }
 
-@media (min-width: 721px) and (min-height: 481px) {
+@media (min-width: 721px) {
   .shell:has(.board[data-chat='true']) .headline {
     right: calc(var(--drawer-width) + var(--edge));
   }
@@ -799,7 +921,7 @@ button {
 
 /* Beside the open chat the notice stands over what is left of the canvas, under the board's
    name: in the middle of the page the chat would cover half of it. */
-@media (min-width: 721px) and (min-height: 481px) {
+@media (min-width: 721px) {
   .board[data-chat='true'] .notice--floating {
     top: calc(env(safe-area-inset-top) + 2 * var(--edge) + var(--module));
     left: calc((100% - var(--drawer-width)) / 2);
@@ -937,6 +1059,32 @@ button {
 .strip__button:disabled {
   color: var(--ink-quiet);
   cursor: default;
+}
+
+/* A narrow or a short screen, as a phone's either way up: the same strip lies along the bottom,
+   under the thumb, in the middle of the canvas and clear of its sides. */
+@media (max-width: 720px), (max-height: 480px) {
+  .toolside {
+    top: auto;
+    right: env(safe-area-inset-right);
+    bottom: calc(env(safe-area-inset-bottom) + var(--edge));
+    left: env(safe-area-inset-left);
+    flex-direction: row;
+  }
+
+  .toolside::before {
+    flex-basis: 0;
+    min-height: 0;
+  }
+
+  .strip {
+    flex-direction: row;
+  }
+
+  .strip__space {
+    width: 6px;
+    height: auto;
+  }
 }
 
 /* Pairing an iPad, on the Mac stage: one instrument at the top right, beside Chat. Pressed,
@@ -1090,14 +1238,20 @@ button {
    moves or handles the notice; the chat, open over the canvas's right side, is the only thing
    ever laid over it. */
 
-/* A window too narrow for the board's name beside its instruments: the name gives way. */
-@media (max-width: 640px) {
-  .title__name {
+/* A narrow screen, as a phone's: the board's name stays, without its project, and is cut short
+   if it must be. The list of boards takes the whole screen, and the Chat button goes while it is
+   open, so nothing lies over the list. */
+@media (max-width: 720px) {
+  .title__project {
     display: none;
   }
 
-  .title {
-    padding-right: var(--frame);
+  .shell .rail {
+    width: 100%;
+  }
+
+  .shell[data-rail='open'] .corner {
+    visibility: hidden;
   }
 }
 

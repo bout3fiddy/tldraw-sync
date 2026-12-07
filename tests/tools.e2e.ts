@@ -3,8 +3,9 @@
 // leaving the pointer,
 // with a mouse and with the Pencil. New ink is black; a shape in another colour keeps it.
 // Undo and Redo are offered only when there is a step to take, and choosing the print leaves
-// no step and no dot. The chat lies beside the canvas, and takes the screen only when the
-// window or a keyboard leaves too little room.
+// no step and no dot. The chat lies beside the canvas, and takes the screen only when a
+// keyboard leaves too little room. A short, wide window, as a phone held sideways, still has
+// room beside it.
 //
 // Run: bun run build && npx playwright test tests/tools.e2e.ts
 
@@ -216,8 +217,8 @@ const drawer_width = async (page: Page) => {
 }
 
 // Beside the canvas at the design's size, the canvas giving up only the chat's width and its
-// print where it was. A keyboard that leaves too little height, or a window too short to share,
-// gives the chat the screen; the canvas keeps its camera underneath.
+// print where it was. A keyboard that leaves too little height gives the chat the screen; the
+// canvas keeps its camera underneath. A window short but wide still shares.
 async function room(mac: Page) {
   const print = '.surface .tl-shape[data-shape-type="geo"]'
   const rested = await at_rest(mac, print)
@@ -254,8 +255,10 @@ async function room(mac: Page) {
   await soon(mac.setViewportSize(short))
   const short_rested = await at_rest(mac, print)
   await chat_open(mac)
-  expect(await drawer_width(mac)).toBe(short.width)
-  await expect(mac.getByRole('separator', { name: 'Chat width' })).toHaveCount(0)
+  expect(await drawer_width(mac)).toBe(drawer_width_px)
+  await expect(mac.getByRole('separator', { name: 'Chat width' })).toHaveCount(1)
+  await expect(mac.locator('.surface')).toBeVisible()
+  expect(await at_rest(mac, print)).toBe(short_rested)
   await sketch_open(mac)
   expect(await at_rest(mac, print)).toBe(short_rested)
   await soon(mac.setViewportSize(design_screen))
