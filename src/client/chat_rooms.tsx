@@ -65,6 +65,30 @@ export function ChatSwitch(props: SwitchProps) {
       {...hold.props}
       onClick={(event) => hold.tapped(event) && toggle()}
     >
+      {open ? (
+        <span className="chat__switch-title">Chats</span>
+      ) : (
+        <SwitchWho name={name} others={others} news={news} named={named} working={working} />
+      )}
+      <span className="chat__switch-caret" aria-hidden="true">
+        {icon_fold}
+      </span>
+    </button>
+  )
+}
+
+type WhoProps = {
+  name: string
+  others: readonly Room[]
+  news: number
+  named: readonly string[]
+  working: (room: Room) => boolean
+}
+
+// Closed, the pill names the open chat, with the others here beside it and their news.
+function SwitchWho({ name, others, news, named, working }: WhoProps) {
+  return (
+    <>
       <AgentDisc name={name} agents={named} />
       <span className="chat__switch-name">{name}</span>
       {others.length > 0 && (
@@ -85,10 +109,7 @@ export function ChatSwitch(props: SwitchProps) {
           {news > 9 ? '9+' : news}
         </span>
       )}
-      <span className="chat__switch-caret" aria-hidden="true">
-        {icon_fold}
-      </span>
-    </button>
+    </>
   )
 }
 
@@ -103,7 +124,9 @@ type SheetProps = {
   when: (ms: number) => string
 }
 
-// Every chat of the board: here now, then earlier, latest first. A touch opens one.
+// Every chat of the board: here now, then earlier, latest first. A touch opens one. Open, the
+// list is the chat's whole body: the conversation, its field and what stands over them wait
+// unseen below until it is put away, so nothing lies across it.
 export function ChatsSheet(props: SheetProps) {
   const { rooms, open, named, connected, working, choose, close, when } = props
   const here = rooms.filter((room) => room.here !== null)
@@ -136,7 +159,6 @@ export function ChatsSheet(props: SheetProps) {
       aria-label="Chats"
       onKeyDown={key_down}
     >
-      <p className="chat__sheet-title">Chats</p>
       {here.length > 0 && (
         <section className="chat__rooms-part" aria-label="Here now">
           <p className="chat__rooms-heading">Here now</p>
@@ -187,9 +209,15 @@ function RoomRow({ room, named, open, connected, working, when, choose }: RowPro
         {said !== '' && <span className="visually-hidden">{said}</span>}
         {room.last !== null && <span className="chat__room-line">{room.last}</span>}
       </span>
-      {(news ?? at) !== null && (
+      {(news !== null || at !== null) && (
         <span className="chat__room-when" data-news={news !== null}>
-          {news ?? at}
+          {at}
+          {news !== null && (
+            <span className="chat__room-news">
+              {room.unread > 9 ? '9+' : room.unread}
+              <span className="visually-hidden"> new</span>
+            </span>
+          )}
         </span>
       )}
     </button>

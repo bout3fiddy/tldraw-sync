@@ -175,9 +175,7 @@ export function AgentsCrew(props: CrewProps) {
           />
         )}
       </Fold>
-      <Fold open={open === 'chats' && props.chats !== undefined}>
-        {props.chats?.(() => show(null))}
-      </Fold>
+      {open === 'chats' && props.chats?.(() => show(null))}
       {told && <p className="chat__start-note">{told}</p>}
     </>
   )

@@ -74,23 +74,58 @@
   transform: rotate(180deg);
 }
 
+/* Open, the pill becomes the list's title, in the book serif, and folds it away again. */
+.chat__agent.chat__switch[aria-expanded='true'] {
+  gap: 6px;
+  padding: 0 8px 0 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.chat__switch-title {
+  font: 400 1.75rem / 2.125rem var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.chat__switch[aria-expanded='true'] .chat__switch-caret {
+  color: var(--lead);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .chat__switch-caret {
     transition: transform var(--quick) var(--ease);
   }
 }
 
-/* Every chat of the board, here now and earlier: one place each, no lines between. */
-.chat__sheet.chat__rooms {
-  gap: 2px;
-  max-height: min(62vh, 560px);
-  padding: 20px 12px 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+/* Every chat of the board, here now and earlier: one place each, no lines between. Open, it is
+   the chat's whole body, flush with it, and the conversation waits unseen below: its place in
+   the thread is kept, and nothing of it, the newest arrow or the field, lies over the list. */
+.chat:has(.chat__rooms) > .chat__head {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
-.chat__rooms .chat__sheet-title {
-  padding: 0 8px 6px;
+.chat:has(.chat__rooms) > .chat__scroll {
+  flex: 0 0 0;
+  visibility: hidden;
+}
+
+.chat:has(.chat__rooms) > :not(.chat__head, .chat__scroll) {
+  display: none;
+}
+
+.chat__sheet.chat__rooms {
+  flex: 1 1 0;
+  align-content: start;
+  gap: 2px;
+  min-height: 0;
+  margin: 8px -12px 0;
+  padding: 0 0 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .chat__rooms-part {
@@ -99,9 +134,13 @@
   margin-top: 6px;
 }
 
+.chat__rooms-part + .chat__rooms-part {
+  margin-top: 18px;
+}
+
 .chat__sheet .chat__rooms-heading {
   margin: 0;
-  padding: 0 8px 4px;
+  padding: 0 12px 4px;
   color: var(--lead);
   font: 600 13px / 18px var(--type);
 }
@@ -117,10 +156,10 @@
 .chat__room {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  min-height: 56px;
-  padding: 10px 14px 10px 10px;
+  min-height: 64px;
+  padding: 10px 14px 10px 12px;
   border: 0;
   border-radius: var(--card);
   corner-shape: var(--corner);
@@ -148,13 +187,13 @@
 }
 
 .chat__room .chat__disc {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
 }
 
 .chat__room .chat__disc svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 /* Whether a chat's agent is connected, on the pill and in the list alike: a dot by its
@@ -215,7 +254,10 @@
 }
 
 .chat__room-when {
+  display: grid;
   flex: none;
+  justify-items: end;
+  gap: 4px;
   min-width: 58px;
   color: var(--lead);
   font-size: 13px;
@@ -227,6 +269,20 @@
 .chat__room-when[data-news='true'] {
   color: var(--green);
   font-weight: 600;
+}
+
+/* Its news: how many new, in an evergreen count under the time. */
+.chat__room-news {
+  display: grid;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  place-items: center;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--sheet);
+  font: 700 12px / 16px var(--type);
 }
 
 /* On a phone the list is narrow: each chat is one line, its creature, name and time, and the
@@ -248,7 +304,21 @@
     display: none;
   }
 
+  .chat__room .chat__disc {
+    width: 32px;
+    height: 32px;
+  }
+
+  .chat__room .chat__disc svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Its news stands beside the time, so the row stays one line. */
   .chat__room-when {
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 8px;
     min-width: 0;
   }
 }

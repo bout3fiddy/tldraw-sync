@@ -158,9 +158,17 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await chats_open(ipad)
       await expect(room_names(ipad)).toHaveText(['Agent', 'Second'])
       await expect(room(ipad, 'Agent')).toHaveAttribute('aria-current', 'true')
+
+      // Open, the list is the chat's whole body: the pill is its title, and the thread and the
+      // field wait unseen below it, so nothing lies across the list.
+      await expect(pill).toHaveText('Chats')
+      await expect(field).toBeHidden()
+      const list = (await chats_list(ipad).boundingBox())!
+      expect(list.y + list.height).toBeGreaterThan(ipad.viewportSize()!.height - 40)
       await ipad.screenshot({ path: test.info().outputPath('chats.png') })
       await pill.click()
       await expect(chats_list(ipad)).toHaveCount(0)
+      await expect(field).toBeVisible()
 
       // Typed: the names open as a list on the field, and narrow. The arrow keys move the
       // mark, round the ends; in an empty field an arrow opens the list, so no @ need be typed.
@@ -262,7 +270,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(pill).toHaveAccessibleName('Agent, 1 new in other chats. Chats')
       await expect(answers(ipad, 'Done')).toHaveCount(0)
       await chats_open(ipad)
-      await expect(room(ipad, 'Second').locator('.chat__room-when')).toHaveText('1 new')
+      await expect(room(ipad, 'Second').locator('.chat__room-news')).toHaveText('1 new')
       await ipad.screenshot({ path: test.info().outputPath('unread.png') })
       await choose('Second')
       await expect(answers(ipad, 'Done')).toHaveCount(1)
