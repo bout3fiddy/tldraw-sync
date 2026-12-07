@@ -468,9 +468,10 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
 
   const status = ['--state', 'working', '--message', 'Reading the sketch']
   expect(bound('ack', '--event', drawn.id, ...status).status).toBe('success')
-  // What the agent is doing is written in the place its answer will take, under the request,
-  // and nothing says it is working. The other request, only taken, has a place with no words.
-  const place = ipad.locator('.chat__answer[data-writing="true"]')
+  // What the agent is doing is written in its line just above the composer, one for each
+  // request in hand, and nothing says it is working. The one only taken has a line with no
+  // words.
+  const place = ipad.locator('.chat__dock-line')
   await expect(place).toHaveCount(2)
   await expect(place.first()).toHaveAttribute('data-work', 'working')
   await expect(place.first().getByRole('status')).toHaveText('Reading the sketch')

@@ -185,3 +185,33 @@ export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
     </button>
   )
 }
+
+// Words written out as if by the line that follows them: a status arrives a few letters at a
+// time, quickly, and a new one starts over. All at once where motion is unwelcome.
+const typed_step_ms = 30
+const typed_whole_ms = 1200
+
+export function Typed({ text }: { text: string }) {
+  const points = [...text]
+  const [count, count_set] = useState(0)
+  useEffect(() => {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const stride = Math.max(1, Math.ceil(points.length / (typed_whole_ms / typed_step_ms)))
+    count_set(still ? points.length : 0)
+
+    if (still || points.length === 0) return
+
+    const timer = window.setInterval(() => {
+      count_set((shown) => {
+        if (shown + stride >= points.length) window.clearInterval(timer)
+
+        return Math.min(points.length, shown + stride)
+      })
+    }, typed_step_ms)
+    return () => window.clearInterval(timer)
+  }, [text])
+  assert(count >= 0, 'a count of letters is not negative')
+
+  // Only the eye sees it arrive: the place is named by the whole status from the start.
+  return <span aria-hidden="true">{points.slice(0, count).join('')}</span>
+}

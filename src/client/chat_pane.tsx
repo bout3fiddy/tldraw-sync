@@ -3,10 +3,12 @@
 // became of it, and an answer that drew on the Agent canvas offers a way there. Words go
 // alone unless the person has explicitly attached shapes to the message.
 //
-// Nothing here says an agent is working. From when an agent takes a request, the place its
-// answer will take is under the request, and one line stands there: it breathes while the
-// agent thinks, writes out what the agent says it is doing, and then the answer's own words
-// grow from it. The same line stands under a recording while it is being heard.
+// What the agents are doing stands in one place: from when an agent takes a request until its
+// answer's first words come, its line stands just above the composer, so the person sees it
+// without scrolling. It breathes while the agent thinks and writes out what the agent says it
+// is doing; then the answer takes its place in the thread, under the request, and grows there.
+// A question the agent asks stays in the thread, where it was asked. A line also stands under
+// a recording while it is being heard.
 
 import type { Thumbs } from './picture_thumbs'
 import { Wave } from './chat_voice'
@@ -29,7 +31,8 @@ import {
 } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
-import { WorkDone, WorkLine } from './chat_work'
+import { Typed, WorkDone, WorkLine } from './chat_work'
+import { asking, WorkDock, work_docked } from './chat_dock'
 import { AgentsCrew, AgentsStart, QuestionCard, use_end_hold } from './chat_agents'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
@@ -75,7 +78,10 @@ export function ChatPane(props: ChatProps) {
   const items = chat.items ?? []
   const { messages, agents, asked } = chat
   const all = thread_entries(items, composer.locals, props.read_seq, messages, agents, asked)
-  const entries = lane_entries(all, lane, props.reads)
+  const shown = lane_entries(all, lane, props.reads)
+  const docked = shown.filter((entry): entry is Answer => work_docked(entry))
+  // A docked answer keeps its place in the thread only for a question it waits on.
+  const entries = shown.filter((entry) => !work_docked(entry) || asking(entry))
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
@@ -106,6 +112,7 @@ export function ChatPane(props: ChatProps) {
         </div>
       </div>
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
+      <WorkDock answers={docked} agents={agents} stop={props.stop} time_of={time_of} />
       <ChatComposer {...props} />
     </div>
   )
@@ -562,36 +569,6 @@ function receipt_words(mine: Mine): string {
   return held ? time : `${receipt_label(mine.state)} · ${time}`
 }
 
-// Words written out as if by the line that follows them: a status arrives a few letters at a
-// time, quickly, and a new one starts over. All at once where motion is unwelcome.
-const typed_step_ms = 30
-const typed_whole_ms = 1200
-
-function Typed({ text }: { text: string }) {
-  const points = [...text]
-  const [count, count_set] = useState(0)
-  useEffect(() => {
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const stride = Math.max(1, Math.ceil(points.length / (typed_whole_ms / typed_step_ms)))
-    count_set(still ? points.length : 0)
-
-    if (still || points.length === 0) return
-
-    const timer = window.setInterval(() => {
-      count_set((shown) => {
-        if (shown + stride >= points.length) window.clearInterval(timer)
-
-        return Math.min(points.length, shown + stride)
-      })
-    }, typed_step_ms)
-    return () => window.clearInterval(timer)
-  }, [text])
-  assert(count >= 0, 'a count of letters is not negative')
-
-  // Only the eye sees it arrive: the place is named by the whole status from the start.
-  return <span aria-hidden="true">{points.slice(0, count).join('')}</span>
-}
-
 function SketchSent({ mine }: { mine: Mine }) {
   const shapes = mine.selected_count ?? mine.shapes_count
   const count = shapes === null ? '' : ` · ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}`
@@ -645,7 +622,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
         {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}
         {answer.unread && <span className="chat__new">New</span>}
       </p>
-      {answer.text === '' ? (
+      {work_docked(answer) ? null : answer.text === '' ? (
         <WorkLine
           steps={answer.steps ?? no_steps}
           time_of={time_of}

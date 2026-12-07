@@ -41,19 +41,26 @@ test('an agent’s receipt and answer reach both chats as they are given', async
   })
 })
 
-// What the agent says it is doing is one line under the request, replaced by the next. It
-// opens into every step with its time, closes again, and folds to a count under the answer.
+// What the agent says it is doing is one line just above the composer, replaced by the next,
+// as the person asked, so they see it without scrolling up. It opens into every step with its
+// time, closes again, and folds to a count over the answer in the thread.
 test('an agent’s steps are one line that opens into the list', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Fix the paste while recording.')
     const [event] = bound('poll').events
     const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
     expect(told('--state', 'received')).toBe('success')
-    const place = ipad.locator('.chat__answer[data-writing="true"]')
+    const place = ipad.getByRole('region', { name: 'At work' }).locator('.chat__dock-line')
+    await expect(place).toHaveCount(1)
     await expect(place.locator('.chat__work-count')).toHaveCount(0)
     expect(told('--state', 'working', '--message', 'Reading the composer')).toBe('success')
     const line = place.getByRole('status', { name: 'Reading the composer' })
     await expect(line).toBeVisible()
+    await expect(ipad.getByRole('log', { name: 'Messages' }).getByRole('status')).toHaveCount(0)
+    const composer = (await ipad.locator('.chat__composer').boundingBox())!
+    const docked = (await place.boundingBox())!
+    expect(composer.y - (docked.y + docked.height)).toBeGreaterThanOrEqual(0)
+    expect(composer.y - (docked.y + docked.height)).toBeLessThan(24)
     const count = place.getByRole('button', { name: 'Show 1 step' })
     await expect(count).toHaveText(/^1 step/)
     expect(told('--state', 'working', '--message', 'Running the browser tests')).toBe('success')
@@ -78,6 +85,7 @@ test('an agent’s steps are one line that opens into the list', async ({ browse
     // Answered, the steps fold to a count under the answer, and still open.
     expect(told('--state', 'updated', '--message', 'Pasting no longer stops it.')).toBe('success')
     const answer = answers(ipad, 'Pasting no longer stops it.')
+    await expect(ipad.getByRole('region', { name: 'At work' })).toHaveCount(0)
     const folded = answer.getByRole('button', { name: /^Show 3 steps · / })
     await expect(folded).toHaveText(/^3 steps · under a minute/)
     await ipad.screenshot({ path: test.info().outputPath('answered.png') })

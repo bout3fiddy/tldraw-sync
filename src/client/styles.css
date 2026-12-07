@@ -2040,7 +2040,8 @@ button.chat__asked-head {
 }
 
 /* Taken but not yet begun, the disc waits pale; at work it breathes; answered, it is still. */
-.chat__answer[data-work='taken'] .chat__disc {
+.chat__answer[data-work='taken'] .chat__disc,
+.chat__dock-line[data-work='taken'] .chat__disc {
   opacity: 0.5;
 }
 
@@ -2049,7 +2050,8 @@ button.chat__asked-head {
   .chat__steps[data-live='true'] li:last-child span::after,
   .chat__heard[data-hearing='true']::after,
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
-  .chat__answer[data-work='working'] .chat__disc {
+  .chat__answer[data-work='working'] .chat__disc,
+  .chat__dock-line[data-work='working'] .chat__disc {
     animation: chat-line-breathes 1.6s ease-in-out infinite;
   }
 }
@@ -2069,6 +2071,61 @@ button.chat__asked-head {
 
 .chat__foot .chat__lane {
   gap: 8px;
+}
+
+/* The dock: what the agents are doing, just above the composer and as wide as it, one line
+   for each agent at work, so the person sees it without scrolling up. */
+.chat__dock {
+  flex: none;
+  padding: 6px calc(env(safe-area-inset-right) + 12px) 8px 12px;
+}
+
+.chat__dock .chat__lane {
+  gap: 6px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__dock-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat__dock .chat__work {
+  min-height: var(--control);
+  padding-left: 8px;
+  border-radius: var(--round);
+}
+
+.chat__dock .chat__quiet {
+  padding-left: 16px;
+}
+
+/* Opened in the dock, the steps are a card of their own that scrolls, so the thread and the
+   composer keep their room. */
+.chat__dock .chat__steps {
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px;
+  border-radius: calc(20px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--moss);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__dock-line {
+    animation: chat-dock-arrives 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes chat-dock-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
 }
 
 /* The Mac cannot be reached: the one notice set in solid ink. */
