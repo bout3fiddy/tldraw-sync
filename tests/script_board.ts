@@ -67,7 +67,8 @@ export const run = (page: Page) => page.getByRole('button', { name: 'Run script'
 
 // There while a script runs, whether or not it is to be seen.
 export const stop = (page: Page) => page.getByRole('button', { name: 'Stop script' })
-export const label = (page: Page, text: string) => page.locator('.scripts__label', { hasText: text })
+export const label = (page: Page, text: string | RegExp) =>
+  page.locator('.scripts__label', { hasText: text })
 
 export const box_of = async (of: Locator) => {
   const { x, y, width, height } = (await of.boundingBox())!

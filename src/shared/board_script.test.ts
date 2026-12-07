@@ -2,12 +2,16 @@ import { expect, test } from 'bun:test'
 import {
   budget_full,
   budget_spend,
+  pose_back,
   script_edit_changes_max,
   script_edit_read,
   script_edits_burst_max,
+  script_meta,
+  script_meta_bytes_max,
   script_poses_max,
   script_read,
   script_request_read,
+  script_scale_max,
   script_source_bytes_max,
   script_tone_read,
 } from './board_script'
@@ -168,9 +172,16 @@ test('a tone is taken as asked with what was left out filled in, or not at all',
   }
 })
 
-test('a pose says where shapes are shown, and nothing else about them', () => {
-  const poses = [{ id: 'shape:a', x: 1, y: -2.5, rotation: 0.5 }, { id: 'shape:b' }]
+test('a pose says where and how shapes are shown, and nothing else about them', () => {
+  const poses = [
+    { id: 'shape:a', x: 1, y: -2.5, rotation: 0.5 },
+    { id: 'shape:b' },
+    { id: 'shape:c', scale: 2, opacity: 0 },
+    { id: 'shape:d', scale: { x: -1, y: 0.5 }, opacity: 1 },
+  ]
   expect(script_request_read({ kind: 'pose', poses })).toEqual({ kind: 'pose', poses })
+  expect(poses.map(pose_back)).toEqual([false, true, false, false])
+  expect(pose_back({ id: 'shape:a', x: undefined, scale: undefined })).toBe(true)
   expect(script_request_read({ kind: 'pose', poses: [] })).toEqual({ kind: 'pose', poses: [] })
   const many = (count: number) => Array.from({ length: count }, (_, n) => ({ id: `shape:s${n}` }))
   expect(script_request_read({ kind: 'pose', poses: many(script_poses_max) })).not.toBeNull()
@@ -185,8 +196,17 @@ test('a pose says where shapes are shown, and nothing else about them', () => {
     [{ id: 'shape:a', x: Number.NaN }],
     [{ id: 'shape:a', y: 1e8 }],
     [{ id: 'shape:a', rotation: 'half' }],
-    [{ id: 'shape:a', opacity: 0.5 }],
+    [{ id: 'shape:a', opacity: 1.5 }],
+    [{ id: 'shape:a', opacity: -0.1 }],
+    [{ id: 'shape:a', scale: 'twice' }],
+    [{ id: 'shape:a', scale: Number.NaN }],
+    [{ id: 'shape:a', scale: script_scale_max + 1 }],
+    [{ id: 'shape:a', scale: { x: 2 } }],
+    [{ id: 'shape:a', scale: { x: 2, y: 2, z: 2 } }],
+    [{ id: 'shape:a', scale: { x: 2, y: -script_scale_max - 1 } }],
+    [{ id: 'shape:a', scale: null }],
     [{ id: 'shape:a', text: 'words are the drawing’s' }],
+    [{ id: 'shape:a', color: 'red' }],
   ]) {
     expect(script_request_read({ kind: 'pose', poses: refused })).toBeNull()
   }
@@ -198,4 +218,21 @@ test('a script grabs a bounded number of shapes', () => {
   expect(script_request_read({ kind: 'grab', ids: [] })).toEqual({ kind: 'grab', ids: [] })
   expect(script_request_read({ kind: 'grab', ids: [...ids, 'shape:more'] })).toBeNull()
   expect(script_request_read({ kind: 'grab' })).toBeNull()
+})
+
+test("a script is told a shape's meta, all but its script, within bounds", () => {
+  const meta = { name: 'knob', script: { source: 'board.end()' }, view: { on_tap: null } }
+  expect(script_meta(meta)).toEqual({ name: 'knob', view: { on_tap: null } })
+  expect(script_meta(meta).view).not.toBe(meta.view)
+
+  for (const none of [null, undefined, 'knob', ['knob'], 7]) expect(script_meta(none)).toEqual({})
+
+  // A key that does not fit is left out, and those after it are still told when they fit.
+  const fits = 'x'.repeat(script_meta_bytes_max - 20)
+  const big = { name: 'knob', notes: 'x'.repeat(script_meta_bytes_max), after: 1 }
+  expect(script_meta(big)).toEqual({ name: 'knob', after: 1 })
+  expect(script_meta({ notes: fits, name: 'knob' })).toEqual({ notes: fits })
+  expect(new TextEncoder().encode(JSON.stringify(script_meta({ a: fits, b: fits }))).length)
+    .toBeLessThanOrEqual(script_meta_bytes_max)
+  expect(script_meta({ ok: 'é'.repeat(script_meta_bytes_max / 2) })).toEqual({})
 })

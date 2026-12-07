@@ -7,6 +7,9 @@
 //
 // The frame only relays: the worker and the page speak in the messages `board_script.ts`
 // checks, and the page trusts a message only when it comes from the frame it made.
+//
+// The same harness and program run on the Mac when an agent tries a script before it goes on
+// the board (`cli/script_try.ts`), with nothing between them and the Mac.
 
 import { assert } from '../shared/assert'
 import { script_request_read, type ScriptRequest } from '../shared/board_script'
@@ -44,6 +47,9 @@ const board = Object.freeze({
 })
 const failed = (error) =>
   send({ kind: 'failed', message: String(error && error.message || error) })
+const caught = (done) => {
+  if (done && typeof done.then === 'function') done.then(undefined, failed)
+}
 self.addEventListener('error', (event) => failed(event.message))
 self.addEventListener('unhandledrejection', (event) => failed(event.reason))
 self.addEventListener('message', (event) => {
@@ -51,7 +57,7 @@ self.addEventListener('message', (event) => {
   if (kind === 'answer' && calls.has(call)) { calls.get(call)(result); calls.delete(call) }
   if (kind === 'event' && handlers[name]) {
     for (const handler of handlers[name]) {
-      try { handler(detail) } catch (error) { failed(error) }
+      try { caught(handler(detail)) } catch (error) { failed(error) }
     }
   }
 })
@@ -65,11 +71,16 @@ const policy = [
   "base-uri 'none'",
 ].join('; ')
 
-// The frame's document: it starts the worker on the script and passes messages both ways.
-export function sandbox_document(source: string): string {
+// What the worker runs: the harness, then the script, then word that it is ready to hear.
+export function script_program(source: string): string {
   assert(typeof source === 'string', 'a script is text')
   const run = `try {\n${source}\n} catch (error) { failed(error) }`
-  const program = `${harness}\n${run}\nsend({ kind: 'ready' })\n`
+  return `${harness}\n${run}\nsend({ kind: 'ready' })\n`
+}
+
+// The frame's document: it starts the worker on the script and passes messages both ways.
+export function sandbox_document(source: string): string {
+  const program = script_program(source)
 
   // Carried as JSON inside a script element: no text of the script can end the element.
   const carried = JSON.stringify(program).replace(/</g, '\\u003c')

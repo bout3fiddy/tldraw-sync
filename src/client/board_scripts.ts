@@ -19,12 +19,16 @@ import { assert } from '../shared/assert'
 import {
   budget_full,
   budget_spend,
+  pose_back,
+  script_edit_refused,
+  script_meta,
   script_poses_max,
   script_read,
   script_scene_shapes_max,
   type Budget,
   type Drag,
   type Pose,
+  type SceneShape,
   type Script,
   type ScriptEdit,
   type ScriptRequest,
@@ -68,7 +72,7 @@ const labels_max = 64
 const blend_ms = 460
 
 // The shapes of the page, as a script is told them. Positions are those an edit sets.
-export function scene_of(editor: Editor): object[] {
+export function scene_of(editor: Editor): SceneShape[] {
   const shapes = editor.getCurrentPageShapes().slice(0, script_scene_shapes_max)
   assert(shapes.length <= script_scene_shapes_max, 'a script is told a bounded scene')
   return shapes.map((shape) => {
@@ -84,6 +88,7 @@ export function scene_of(editor: Editor): object[] {
       rotation: shape.rotation,
       text: editor.getShapeUtil(shape).getText(shape) ?? '',
       shown: !editor.isShapeHidden(shape),
+      meta: script_meta(shape.meta),
     }
   })
 }
@@ -137,7 +142,7 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
   const targets = [...edit.update.map((change) => change.id), ...edit.remove]
 
   if (!targets.every((id) => editable(editor.getShape(id as TLShapeId)))) {
-    return { ok: false, reason: 'a shape is missing, locked or a script' }
+    return { ok: false, reason: script_edit_refused.shapes }
   }
 
   editor.markHistoryStoppingPoint('script edit')
@@ -447,9 +452,7 @@ export class BoardScripts {
 
   private posed(run: Running, poses: readonly Pose[]): void {
     for (const pose of poses) {
-      const back = pose.x === undefined && pose.y === undefined && pose.rotation === undefined
-
-      if (back) run.poses.delete(pose.id)
+      if (pose_back(pose)) run.poses.delete(pose.id)
       else if (run.poses.has(pose.id) || run.poses.size < script_poses_max) {
         run.poses.set(pose.id, pose)
       }
@@ -520,11 +523,11 @@ export class BoardScripts {
   }
 
   private edit(editor: Editor, run: Running, edit: ScriptEdit): { ok: boolean; reason?: string } {
-    if (this.role !== 'draw') return { ok: false, reason: 'this screen does not edit' }
+    if (this.role !== 'draw') return { ok: false, reason: script_edit_refused.screen }
 
     const budget = budget_spend(run.budget, performance.now())
 
-    if (budget === null) return { ok: false, reason: 'too many edits: wait and try again' }
+    if (budget === null) return { ok: false, reason: script_edit_refused.rate }
 
     run.budget = budget
     return edit_apply(editor, edit)

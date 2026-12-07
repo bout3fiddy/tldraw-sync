@@ -290,6 +290,115 @@ test("the Mac's hand drags what a script grabs, pans beside it, and keeps nothin
   })
 })
 
+// Target is shown three times as wide and faded, Extra turned and half its size. Button puts both
+// back.
+const stretch = `
+let at = {}
+const named = (id) => Object.keys(at).find((name) => at[name].id === id)
+board.on('scene', (shapes) => {
+  at = Object.fromEntries(shapes.map((shape) => [shape.text, shape]))
+  board.grab(at.Target.id)
+  board.pose([
+    { id: at.Target.id, scale: { x: 3, y: 1 }, opacity: 0.4 },
+    { id: at.Extra.id, rotation: 0.5, scale: 0.5 },
+  ])
+})
+board.on('tap', ({ id }) => {
+  if (id === at.Button.id) board.pose([{ id: at.Target.id }, { id: at.Extra.id }])
+  board.label(at.Script.id, 'Tapped ' + named(id))
+})
+board.on('drag', ({ phase, x }) => board.label(at.Target.id, phase + ' at ' + Math.round(x)))`
+
+// On the iPad by a finger, and on the Mac by its hand, which WebKit can give as well.
+for (const on_ipad of [true, false]) {
+  const screen = on_ipad ? 'the iPad' : 'the Mac'
+
+  test(`a shape stretched and faded is touched where and as it is shown, on ${screen}`, async ({
+    browser,
+    browserName,
+  }) => {
+    test.skip(on_ipad && browserName === 'webkit', 'a finger beside the Pencil needs Chromium')
+    await board_linked(browser, async (board) => {
+      const page = on_ipad ? board.ipad : board.stage
+      const cli = seed(board, stretch)
+      const scene = cli.read()
+      await stretch_try(page, scene, on_ipad)
+      expect(cli.read().hashes).toEqual(scene.hashes)
+    })
+  })
+}
+
+async function stretch_try(page: Page, scene: Json, on_ipad: boolean) {
+  const target = painted(page, scene, 'Target')
+  const extra = painted(page, scene, 'Extra')
+  const press = (at: Point) =>
+    on_ipad ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y)
+  const style = (of: typeof target) =>
+    of.evaluate(({ style }) => [style.scale, style.rotate, style.filter].join(' | '))
+  await expect(painted(page, scene, 'Script')).toBeVisible()
+  await page.waitForTimeout(400)
+  const editor = await canvas_editor(page)
+  await editor.evaluate((editor) => {
+    editor.setCamera({ x: 40, y: 0, z: 1 }, { immediate: true })
+  })
+  const drawn = (await target.boundingBox())!
+  await tap_shape(page, scene, 'Script', on_ipad)
+  await expect.poll(() => style(target)).toBe('3 1 | 0rad | opacity(0.4)')
+
+  // Stretched from its corner along its own side, as tall as it was, and faded.
+  const shown = (await target.boundingBox())!
+  expect(shown.width / drawn.width).toBeCloseTo(3, 1)
+  expect(shown.height).toBeCloseTo(drawn.height, 0)
+  expect(far({ x: shown.x, y: shown.y }, { x: drawn.x, y: drawn.y })).toBeLessThan(1.5)
+  expect(await target.evaluate((e) => getComputedStyle(e).filter)).toBe('opacity(0.4)')
+  const [scale, rotate] = (await style(extra)).split(' | ')
+  expect(scale).toMatch(/^0\.5( 0\.5)?$/)
+  expect(Number.parseFloat(rotate!)).toBeCloseTo(0.5, 6)
+  await page.screenshot({ path: test.info().outputPath('stretched.png') })
+
+  // Between Target and Extra, where only the stretch is: a tap and a still press are on Target.
+  const gap = await editor.evaluate((editor) => {
+    const { x, y } = editor.pageToScreen({ x: 360, y: 240 })
+    return { x, y }
+  })
+  await press(gap)
+  await expect(label(page, 'Tapped Target')).toBeVisible()
+  await expect(label(page, /^end at 3[56]\d$/)).toBeVisible()
+
+  // And a drag from there is Target's, told in the drawing's terms, and moves no view.
+  const view = await camera(page)
+  const to = { x: gap.x + 40, y: gap.y }
+
+  if (on_ipad) {
+    const hand = await fingers(page)
+    await hand.down(gap)
+    await hand.move([gap], [to])
+    await expect(label(page, /^move at /)).toBeVisible()
+    await hand.up()
+  } else {
+    await page.mouse.move(gap.x, gap.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 6 })
+    await expect(label(page, /^move at /)).toBeVisible()
+    await page.mouse.up()
+  }
+
+  await expect(label(page, /^end at /)).toBeVisible()
+  const told = Number((await label(page, /^end at /).textContent())!.slice('end at '.length))
+  expect(Math.abs(told - 400)).toBeLessThan(3)
+  expect(await camera(page)).toBe(view)
+
+  // {id} alone puts all of it back, and where the stretch was is paper again: a tap there
+  // stops the script.
+  await tap_shape(page, scene, 'Button', on_ipad)
+  await expect.poll(() => style(target)).toBe(' |  | ')
+  await expect.poll(() => style(extra)).toBe(' |  | ')
+  const home = { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height / 2 }
+  await settles(page, scene, 'Target', home)
+  await press(gap)
+  await expect(stop(page)).toHaveCount(0)
+}
+
 // Extra goes round and round above the others, until Button says how the script ends.
 const orbit = (end: string) => `
 let at = {}

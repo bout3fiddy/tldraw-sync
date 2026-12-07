@@ -268,7 +268,7 @@ function block_meta(block: Block) {
 }
 
 type Json = Record<string, unknown>
-type Extent = { left: number; top: number; right: number; bottom: number }
+export type Extent = { left: number; top: number; right: number; bottom: number }
 
 const number_of = (value: unknown, otherwise: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : otherwise
@@ -343,7 +343,7 @@ function extent_join(a: Extent, b: Extent): Extent {
 }
 
 // The box a shape takes from its corner: its width and height, its text's lines, or its points.
-function shape_extent(shape: Json, origin: { x: number; y: number }): Extent {
+export function shape_extent(shape: Json, origin: { x: number; y: number }): Extent {
   const props = (shape.props !== null && typeof shape.props === 'object' ? shape.props : {}) as Json
   const scale = number_of(props.scale, 1)
   assert(Number.isFinite(origin.x) && Number.isFinite(origin.y), 'a corner is a place')

@@ -12,6 +12,7 @@ import { next_main } from './listen_spool'
 import { listen_main } from './whiteboard_listen'
 import { agent_host_main } from './agent_host'
 import { install_main, pair_main } from './install'
+import { script_try_main } from './script_try'
 import { whiteboard } from './whiteboard_commands'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
@@ -176,6 +177,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (command === 'whiteboard-next') return next_main(rest, help_commands[command])
 
+  if (command === 'script-try') return script_try_main(rest)
+
   const parsed = arguments_parse(command, rest)
 
   if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
@@ -194,7 +197,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
 type Parsed = { options: Options; help: boolean } | { outcome: Outcome }
 
-type Unparsed = 'whiteboard-listen' | 'whiteboard-next' | 'agent-host' | 'install' | 'pair'
+type Unparsed =
+  'whiteboard-listen' | 'whiteboard-next' | 'agent-host' | 'install' | 'pair' | 'script-try'
 type Parsable = Exclude<Command, Unparsed>
 
 function arguments_parse(command: Parsable, rest: string[]): Parsed {

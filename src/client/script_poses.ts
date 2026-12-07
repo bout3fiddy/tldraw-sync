@@ -1,7 +1,13 @@
 // Where running scripts show shapes on this screen (`board.pose`). The drawing is never told: a
-// pose is two CSS properties, `translate` and `rotate`, on what the canvas paints for a shape.
-// The canvas writes neither of them, and the browser applies them outside the transform that it
-// does write, so the two never undo each other and no component is drawn again as a shape moves.
+// pose is CSS `translate`, `rotate` and `scale` on what the canvas paints for a shape, and a
+// `filter` that fades it. The canvas writes none of them: it writes the shape's `transform` and
+// its own `opacity`, and the browser applies these outside that transform and over that opacity,
+// so they never undo each other and no component is drawn again as a shape moves.
+//
+// Those three stretch along the page's sides, outside the turn the drawing gives a shape. So a
+// stretch along a shape's own sides is painted as it is asked, unless it is uneven and the
+// drawing itself turns the shape: then the nearest turn and stretch is painted, and what a
+// person touches is what is painted.
 //
 // A shape's children are painted beside it and not inside it, so what a pose does to a group it
 // does here to everything in it. What the canvas knows of a shape is still where the drawing
@@ -15,6 +21,7 @@ import {
   react,
   type Atom,
   type Editor,
+  type MatModel,
   type TLShape,
   type TLShapeId,
   type VecLike,
@@ -40,22 +47,71 @@ function moved_of(editor: Editor): Atom<ReadonlySet<string>> {
 
 export const pose_holds = (editor: Editor, id: string) => moved_of(editor).get().has(id)
 
+// The shape and each shape it is in, outward. Bounded by how deep the drawing nests them.
+function lineage(editor: Editor, shape: TLShape): TLShape[] {
+  const found: TLShape[] = []
+
+  for (let next: TLShape | undefined = shape; next !== undefined; ) {
+    found.push(next)
+    next = isShapeId(next.parentId) ? editor.getShape(next.parentId) : undefined
+  }
+
+  assert(found[0] === shape, 'a shape is first in its own lineage')
+  return found
+}
+
+const sides = (scale: Pose['scale']) =>
+  scale === undefined ? { x: 1, y: 1 } : typeof scale === 'number' ? { x: scale, y: scale } : scale
+
 // From a shape's own space to the page, with every pose on it and on what it is in.
 function placed(editor: Editor, poses: Poses, shape: TLShape): Mat {
   let at = Mat.Identity()
 
-  for (let next: TLShape | undefined = shape; next !== undefined; ) {
-    const { x = next.x, y = next.y, rotation = next.rotation } = poses.get(next.id) ?? next
-    at = Mat.Compose(Mat.Identity().translate(x, y).rotate(rotation), at)
-    next = isShapeId(next.parentId) ? editor.getShape(next.parentId) : undefined
+  for (const next of lineage(editor, shape)) {
+    const pose = poses.get(next.id)
+    const { x = next.x, y = next.y, rotation = next.rotation } = pose ?? {}
+    const stretch = sides(pose?.scale)
+    const own = Mat.Identity().translate(x, y).rotate(rotation).scale(stretch.x, stretch.y)
+    at = Mat.Compose(own, at)
   }
 
   return at
 }
 
-// How the page has to turn and move for a shape to be where it is shown.
+// How much of what the drawing shows of a shape is shown: each pose's opacity, on the shape and
+// on what it is in.
+const faded = (editor: Editor, poses: Poses, shape: TLShape) =>
+  lineage(editor, shape).reduce((shown, next) => shown * (poses.get(next.id)?.opacity ?? 1), 1)
+
+const determinant = (m: MatModel) => m.a * m.d - m.b * m.c
+
+type Move = { readonly by: Mat; readonly rotation: number; readonly x: number; readonly y: number }
+
+// The move, turn and stretch along the page's sides the browser paints for a move the page is
+// asked to make: the very one, or the nearest where it would need a slant.
+function paintable(asked: MatModel): Move {
+  const x_side = Math.hypot(asked.a, asked.b)
+  const flat_x = x_side === 0
+  const rotation = flat_x ? Math.atan2(-asked.c, asked.d) : Math.atan2(asked.b, asked.a)
+  const y_side = flat_x ? Math.hypot(asked.c, asked.d) : determinant(asked) / x_side
+  const by = Mat.Identity().translate(asked.e, asked.f).rotate(rotation).scale(x_side, y_side)
+  assert(Number.isFinite(rotation), 'a painted turn is a number')
+  return { by, rotation, x: x_side, y: y_side }
+}
+
+// How the page has to move, turn and stretch for a shape to be where this screen shows it.
 const moved_by = (editor: Editor, poses: Poses, shape: TLShape) =>
-  Mat.Compose(placed(editor, poses, shape), Mat.Inverse(editor.getShapePageTransform(shape)))
+  paintable(
+    Mat.Compose(placed(editor, poses, shape), Mat.Inverse(editor.getShapePageTransform(shape))),
+  )
+
+// From a shape's own space to the page, as this screen paints it.
+const painted_at = (editor: Editor, poses: Poses, shape: TLShape) =>
+  Mat.Compose(moved_by(editor, poses, shape).by, editor.getShapePageTransform(shape))
+
+// A shape shown at no size has nothing to touch, and no inside to be in.
+const flat = (m: MatModel) => Math.abs(determinant(m)) < 1e-12
+const unit = (value: number) => Math.abs(value - 1) < 1e-9
 
 const same = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id))
@@ -81,14 +137,16 @@ export class ShapePoses {
     }
 
     const corners = editor.getShapeGeometry(shape).boundsVertices
-    return Box.FromPoints(placed(editor, this.shown.get(), shape).applyToPoints(corners))
+    return Box.FromPoints(painted_at(editor, this.shown.get(), shape).applyToPoints(corners))
   }
 
   // A point of the page in the terms of a shape's own x and y: those of the group it is in, where
   // this screen shows that group.
   within(editor: Editor, id: string, point: VecLike): { x: number; y: number } {
     const parent = editor.getShapeParent(id as TLShapeId)
-    const at = parent === undefined ? Mat.Identity() : placed(editor, this.shown.get(), parent)
+    const poses = this.shown.get()
+    const shown = parent === undefined ? Mat.Identity() : painted_at(editor, poses, parent)
+    const at = parent !== undefined && flat(shown) ? editor.getShapePageTransform(parent) : shown
     const { x, y } = Mat.applyToPoint(Mat.Inverse(at), point)
     return { x, y }
   }
@@ -111,8 +169,11 @@ export class ShapePoses {
 
       if (id === undefined || shape.type === 'group' || editor.isShapeHidden(shape)) continue
 
-      const back = Mat.Inverse(moved_by(editor, this.shown.get(), shape))
-      const under = Mat.applyToPoint(back, point)
+      const { by } = moved_by(editor, this.shown.get(), shape)
+
+      if (flat(by)) continue
+
+      const under = Mat.applyToPoint(Mat.Inverse(by), point)
 
       if (editor.isPointInShape(shape, under, { hitInside: true, margin })) return id
     }
@@ -135,7 +196,9 @@ export class ShapePoses {
       for (const [id, elements] of painted) {
         if (moved.get().has(id)) continue
 
-        for (const element of elements) element.style.translate = element.style.rotate = ''
+        for (const { style } of elements) style.translate = style.rotate = style.scale = ''
+
+        for (const { style } of elements) style.filter = ''
 
         painted.delete(id)
       }
@@ -145,13 +208,16 @@ export class ShapePoses {
 
         if (shape === undefined) continue
 
-        const by = moved_by(editor, poses, shape)
+        const { by, rotation, x, y } = moved_by(editor, poses, shape)
+        const opacity = faded(editor, poses, shape)
         const elements = painted.get(id) ?? found(id)
         painted.set(id, elements)
 
-        for (const element of elements) {
-          element.style.translate = `${by.e}px ${by.f}px`
-          element.style.rotate = `${by.rotation()}rad`
+        for (const { style } of elements) {
+          style.translate = `${by.e}px ${by.f}px`
+          style.rotate = `${rotation}rad`
+          style.scale = unit(x) && unit(y) ? '' : `${x} ${y}`
+          style.filter = opacity === 1 ? '' : `opacity(${opacity})`
         }
       }
     }

@@ -36,6 +36,7 @@ import {
   render_shapes_listed_max,
 } from '../shared/board_render'
 import { revisions_retained_max } from '../server/native_edit_revision'
+import { try_calls_listed_max, try_seconds_default, try_seconds_max } from './script_try'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
 const ids_max = render_ids_count_max
@@ -79,6 +80,7 @@ export const commands = [
   'whiteboard-picture',
   'whiteboard-show',
   'whiteboard-render',
+  'script-try',
   'agent-host',
   'install',
   'pair',
@@ -119,9 +121,15 @@ An edit changes the shared drawing as one step the person's Undo takes back, and
 a second. Locked shapes and script shapes cannot be edited, and the Mac's screen makes no
 edits: so a script goes on a group or a shape of its own, never on one it is to move or
 rewrite. A group is a shape of type group with empty props, and its x, y is where 0, 0 is for
-the shapes whose parentId it is: x, y are always those an edit sets, in every call. Find
-shapes by their text in the scene, since new ids are minted on add, or set the script in a
-second edit that holds the ids the first one minted. Timers work.
+the shapes whose parentId it is: x, y are always those an edit sets, in every call.
+To move, turn, stretch or fade a shape as it goes, pose it: that is that screen's alone, and
+costs no edit. Edit it once, where it comes to rest: that is kept, and every screen shows it.
+So an edit's opacity is the drawing's own, and a pose's is for a fade.
+New ids are minted on add, so name the shapes a script needs in their meta, in the same edit
+as the script, as "meta": {"name": "knob"}, and find them by that:
+shapes.find((s) => s.meta.name === 'knob'). Their text finds them too. Timers work.
+Try a script before it goes on the board, with script-try: it runs seconds of it in well under
+one, with the taps and drags you list, and says each call it made and anything it threw.
 A script that hides its own shape has its stop shown in that shape's place, and only that stops
 it. Use it for what sounds, or goes on while the person does something else. The stop begins
 at that shape's size and opens to the right for the words put by the shape with board.label,
@@ -140,11 +148,13 @@ Example, a tap counter:
     if (button && id === button.id) board.label(id, 'Taps: ' + ++n)
   })
 Example, a knob dragged along a line: it follows the finger, its value is under it, and where
-it is let go is saved. The saved place is the value, so both screens agree on it:
+it is let go is saved. The saved place is the value, so both screens agree on it. The knob
+and the line are added in the script's own edit, with meta.name "knob" and "line":
   let knob, line
   const value = (x) => Math.round((x + knob.w / 2 - line.x) / line.w * 100)
   board.on('scene', (shapes) => {
-    knob = shapes.find((s) => s.text === 'Knob'); line = shapes.find((s) => s.text === 'Line')
+    const named = (name) => shapes.find((s) => s.meta.name === name)
+    knob = named('knob'); line = named('line')
     if (!knob || !line) return
     board.grab([knob.id, line.id])
     board.label(knob.id, value(knob.x) + '%')
@@ -155,6 +165,19 @@ it is let go is saved. The saved place is the value, so both screens agree on it
     board.pose({id: knob.id, x: to})
     board.label(knob.id, value(to) + '%')
     if (phase === 'end') board.edit({update: [{id: knob.id, x: to}]})
+  })
+Example, a string pulled from a fixed end: a line shape named "string", drawn along its own x
+axis from 0, 0 to its length, turns and stretches so that its far end is under the finger:
+  let string
+  board.on('scene', (shapes) => {
+    string = shapes.find((s) => s.meta.name === 'string')
+    if (string) board.grab(string.id)
+  })
+  board.on('drag', ({phase, x, y}) => {
+    if (phase === 'end' || phase === 'cancel') return board.pose({id: string.id})
+    const dx = x - string.x, dy = y - string.y
+    const scale = {x: Math.hypot(dx, dy) / string.w, y: 1}
+    board.pose({id: string.id, rotation: Math.atan2(dy, dx), scale})
   })
 Example, a shape that plays three notes when tapped and says which is sounding:
   const notes = [[262, 'C'], [330, 'E'], [392, 'G']], beat = 0.5
@@ -245,6 +268,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-picture Give the board a PNG to show on the canvas
   whiteboard-show   Put a range of a file on the canvas as a block of text
   whiteboard-render See some shapes or an area as a PNG, with the box each is drawn in
+  script-try        Try a drawing's script on this Mac before it goes on the board
 
 Agents a board starts (set up once on the Mac):
   install     Set up the agents a board can start, and pair your iPad
@@ -701,6 +725,10 @@ Use empty adds, updates and deletes arrays for a controls-only edit.
 
 ${script_help}
 
+A dashed or dotted line shape is dashed one piece at a time: each piece between two of its
+points begins and ends on a dash. So a curve of many short pieces draws nearly solid. Give a
+dashed curve few points, far apart, with "spline": "cubic" to round it.
+
 If request_id is omitted the file bytes identify the request. Retrying the same edit does not
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read
 the scene again before editing; do not blindly retry stale record hashes.`,
@@ -776,4 +804,38 @@ At most ${ids_max} ids, and an area at most ${extent_max} units a side. An id th
 hold is refused with unknown_shapes and missing, and an area with nothing in it with
 area_empty (exit 3). With no Mac page open one is opened, as fetch does; with --no-open that
 is stage_closed (exit 4).`,
+  'script-try': `Usage: tldraw-sync script-try --scene <scene.json> [--edit <edit.json>]
+    --shape <id> [--source <file>] [--touches <touches.json>] [--seconds <n>] --json
+Try a script on this Mac before it goes on the board, or after you change it. The drawing is
+the file whiteboard-scene wrote, with the edit file laid over it as written: its
+shape:new-<key> ids stay as they are, so a drawing and its script are tried before either is
+written, and nothing is written. The script is the file --source names, or else
+meta.script.source of --shape in the edit file. A script that is only in the scene file is
+never run here: it may be anyone's, and here nothing stands between it and this Mac.
+
+It runs as the iPad runs it, in the same harness, each call checked by the same rules, on a
+clock of its own: --seconds of it pass in well under one, and the same files give the same
+calls. It runs ${try_seconds_default} s unless told, and at most ${try_seconds_max}. setTimeout,
+setInterval, performance.now() and Date.now() keep that clock. The scene it hears is as the
+iPad tells it, but w and h come from each shape's props: text is not measured here, and its
+height is a guess from its lines. Every shape is shown that the script does not hide. An edit
+is made here as the iPad makes it, and the script hears the new scene.
+
+--touches names a JSON list of what the person does, in seconds from the start:
+  [{"at": 0.5, "tap": "shape:new-play"},
+   {"at": 1, "drag": {"id": "shape:new-knob", "phase": "start", "x": 120, "y": 40}},
+   {"at": 1.2, "drag": {"id": "shape:new-knob", "phase": "end", "x": 180, "y": 40}}]
+A tap reaches any shape the script has not hidden, and a drag only what it grabs, with x, y as
+the script hears them. A touch that cannot be made is refused.
+
+JSON reports script_tried, or script_threw with exit 1 when the script throws:
+  calls      each call it made, in order, with ms, its time; an edit with its result
+  refused    each call or touch not taken, and why
+  errors     what it threw, with ms
+  logs       what it wrote with console.log
+  summary    calls by kind, poses_per_second, edits kept and refused, and ended: "end"
+             for board.end(), "failed" for a throw, or null when it ran on
+Past ${try_calls_listed_max} calls the rest are counted in calls_unlisted. A promise
+that fails on its own, outside a handler or timer that returns it, fails the script on the
+iPad but is not seen here.`,
 }

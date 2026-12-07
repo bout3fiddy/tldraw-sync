@@ -15,7 +15,7 @@
 //   board.on('scene', (shapes) => …)     the shapes now, and again whenever they change
 //   board.on('drag', ({ id, phase, x, y }) => …)  a finger dragged from a shape it grabs
 //   board.grab(ids)                      the shapes a finger can drag, on this screen only
-//   board.pose([{ id, x, y, rotation }]) where shapes are shown, on this screen only
+//   board.pose([{ id, x, y, rotation, scale, opacity }])  how shapes are shown, on this screen
 //   board.hide(ids)  board.show(ids)     on this screen only
 //   board.label(id, text)                words beside a shape, on this screen only; null clears
 //   board.look(ids, line)                glide this screen's view to these shapes, or to a
@@ -43,6 +43,20 @@ export const script_ids_max = 256
 export const script_poses_max = 256
 export const script_text_length_max = 2000
 export const script_scene_shapes_max = 2000
+
+// A shape's meta, as a script is told it, is at most this many bytes of JSON: its keys are kept
+// in order while they fit, and the rest are left out. So a scene of many shapes stays bounded.
+export const script_meta_bytes_max = 2048
+
+// A pose stretches a shape at most this many times, either way.
+export const script_scale_max = 1000
+
+// Why an edit a script asked for was not made, as the script is answered.
+export const script_edit_refused = {
+  shapes: 'a shape is missing, locked or a script',
+  rate: 'too many edits: wait and try again',
+  screen: 'this screen does not edit',
+} as const
 
 // A tone is one pitch a person can hear, begun within ten minutes and at most half a minute
 // long. A script holds a bounded number waiting or sounding; more are not taken.
@@ -97,13 +111,67 @@ export type ScriptEdit = {
   readonly add: readonly ShapeAdd[]
 }
 
-// Where a shape is shown on one screen, in the terms of an edit. What it leaves out is as the
-// drawing has it, so one that gives only an id puts the shape back.
+// How a shape is shown on one screen, in the terms of an edit. What it leaves out is as the
+// drawing has it, so one that gives only an id puts the shape back. A scale is about the corner
+// the shape turns about, along the shape's own sides; an opacity is of what the drawing shows.
 export type Pose = {
   readonly id: string
   readonly x?: number
   readonly y?: number
   readonly rotation?: number
+  readonly scale?: number | { readonly x: number; readonly y: number }
+  readonly opacity?: number
+}
+
+// Whether a pose puts its shape back as the drawing has it.
+export function pose_back(pose: Pose): boolean {
+  const { x, y, rotation, scale, opacity } = pose
+  assert(typeof pose.id === 'string', 'a pose names a shape')
+  assert(opacity === undefined || (opacity >= 0 && opacity <= 1), 'a pose is read before use')
+  return [x, y, rotation, scale, opacity].every((value) => value === undefined)
+}
+
+// A shape as a script is told it. x, y, rotation and parent are those an edit sets; w and h are
+// the box it takes on the page; meta is the shape's own, without its script.
+export type SceneShape = {
+  readonly id: string
+  readonly type: string
+  readonly parent: string
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly rotation: number
+  readonly text: string
+  readonly shown: boolean
+  readonly meta: Readonly<Record<string, unknown>>
+}
+
+const byte_length = (text: string) => new TextEncoder().encode(text).length
+
+// A shape's meta as a script is told it: all but the script, in at most
+// `script_meta_bytes_max` bytes. A key that does not fit is left out, and those after it are
+// still given if they fit.
+export function script_meta(meta: unknown): Record<string, unknown> {
+  const held = meta !== null && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
+  const told: Record<string, unknown> = {}
+  let bytes = 2
+
+  for (const [key, value] of Object.entries(held)) {
+    if (key === script_key) continue
+
+    const json = JSON.stringify(value)
+    const entry = json === undefined ? null : byte_length(JSON.stringify(key) + json) + 2
+
+    if (entry === null || bytes + entry > script_meta_bytes_max) continue
+
+    told[key] = JSON.parse(json)
+    bytes += entry
+  }
+
+  assert(bytes <= script_meta_bytes_max, 'a meta told is bounded')
+  assert(!(script_key in told), 'a script is not told its own text')
+  return told
 }
 
 // A finger on a shape the script grabs: the shape, and where the finger is, in the terms of that
@@ -168,9 +236,30 @@ function change_valid(value: unknown): value is ShapeChange {
   )
 }
 
+const stretch = (value: unknown) => within(value, -script_scale_max, script_scale_max)
+
+function scale_valid(value: unknown): boolean {
+  const sides = value as { x?: unknown; y?: unknown } | null
+  assert(script_scale_max >= 1, 'a pose may stretch a shape')
+
+  if (value === undefined || typeof value === 'number') return stretch(value)
+
+  if (sides === null || typeof sides !== 'object' || !keys_only(sides, ['x', 'y'])) return false
+
+  return finite(sides.x) && finite(sides.y) && stretch(sides.x) && stretch(sides.y)
+}
+
 function pose_valid(value: unknown): value is Pose {
+  const pose = value as Pose | null
   assert(script_poses_max <= script_ids_max, 'a script poses no more shapes than it may name')
-  return change_valid(value) && keys_only(value, ['id', 'x', 'y', 'rotation'])
+  assert(value !== undefined, 'a pose to check is given')
+
+  if (pose === null || typeof pose !== 'object') return false
+
+  if (!keys_only(pose, ['id', 'x', 'y', 'rotation', 'scale', 'opacity'])) return false
+
+  const placed = change_valid({ id: pose.id, x: pose.x, y: pose.y, rotation: pose.rotation })
+  return placed && scale_valid(pose.scale) && within(pose.opacity, 0, 1)
 }
 
 function add_valid(value: unknown): value is ShapeAdd {
@@ -327,7 +416,9 @@ export const script_api: readonly Row[] = [
     help: told(
       "board.on('scene', (shapes) => {})",
       `now and on every change: ${heard}`,
-      'rotation, text, shown}]',
+      "rotation, text, shown, meta}]. meta is the shape's own, without",
+      `its script, in at most ${script_meta_bytes_max} bytes: a key that does not fit is`,
+      'left out',
     ),
   },
   {
@@ -349,10 +440,14 @@ export const script_api: readonly Row[] = [
   {
     names: ['pose'],
     help: told(
-      'board.pose([{id, x, y, rotation}])',
-      'show shapes there, on that screen only, as often as it draws.',
-      'Nothing is saved. {id} alone puts one back, as a stop does, and',
-      'as a saved place does. x, y is the corner a shape turns about',
+      'board.pose([{id, x, y, rotation, scale, opacity}])',
+      '',
+      'show shapes so, on that screen only, as often as it draws.',
+      'Nothing is saved. {id} alone puts one back, as a stop does,',
+      'and as a saved place does. x, y is the corner a shape turns',
+      'about and grows from. scale is a number, or {x, y} to stretch',
+      "along the shape's own sides; opacity, 0 to 1, is of what the",
+      'drawing shows. A finger finds a shape where and as it is shown',
     ),
   },
   {
