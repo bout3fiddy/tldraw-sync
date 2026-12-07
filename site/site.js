@@ -352,7 +352,7 @@ const playing = new IntersectionObserver((entries) => {
     else video.pause()
   }
 }, { threshold: 0.35 })
-const recordings = $$('.tile video, .crew video')
+const recordings = $$('.tile video, .crew video, .pocket video')
 recordings.forEach((video) => playing.observe(video))
 
 // A tap on a tile grows its board out of it, over the page; a tap outside, or Escape, shrinks it
