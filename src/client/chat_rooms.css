@@ -44,7 +44,7 @@
 }
 
 .chat__switch-others > span + span {
-  margin-left: -6px;
+  margin-left: -8px;
 }
 
 .chat__switch-others .chat__disc {
@@ -55,6 +55,11 @@
 .chat__switch-others .chat__disc svg {
   width: 12px;
   height: 12px;
+}
+
+/* One at work has a wider outline of moss, to hold the ring that turns round its disc. */
+.chat__switch-others > [data-working='true'] {
+  box-shadow: 0 0 0 3px var(--moss);
 }
 
 .chat__switch .chat__agent-unread {

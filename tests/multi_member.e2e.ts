@@ -237,8 +237,16 @@ test('each agent has its own conversation: the lane on screen is read and writte
       expect(ack(1, readers[1]!.lines[0]!.id, 'working')).toBe('acknowledged')
       await expect(beside).toHaveAttribute('data-working', 'true')
       await expect(pill).toHaveAttribute('data-working', 'false')
+
+      // Its disc stays filled, so the person never sees another through its ring.
+      const clear = 'rgba(0, 0, 0, 0)'
+      await expect(beside.locator('.chat__disc')).not.toHaveCSS('background-color', clear)
       await chats_open(ipad)
       await expect(room(ipad, 'Second')).toHaveAttribute('data-working', 'true')
+      await expect(room(ipad, 'Second').locator('.chat__disc')).not.toHaveCSS(
+        'background-color',
+        clear,
+      )
       await expect(room(ipad, 'Second')).toHaveAccessibleName(/^Second\W+working/)
       await expect(room(ipad, 'Agent')).toHaveAttribute('data-working', 'false')
       await ipad.screenshot({ path: test.info().outputPath('working.png') })
