@@ -37,6 +37,41 @@ import {
 } from '../shared/board_render'
 import { revisions_retained_max } from '../server/native_edit_revision'
 import { try_calls_listed_max, try_seconds_default, try_seconds_max } from './script_try'
+import {
+  DefaultColorStyle,
+  DefaultDashStyle,
+  DefaultFillStyle,
+  DefaultFontStyle,
+  DefaultSizeStyle,
+  GeoShapeGeoStyle,
+} from '@tldraw/tlschema'
+import '../shared/card_geo' // the card is one of the geo values listed
+
+// The values tldraw takes for each style, as its schema has them, one style a line.
+const style_values = Object.entries({
+  color: DefaultColorStyle,
+  fill: DefaultFillStyle,
+  dash: DefaultDashStyle,
+  size: DefaultSizeStyle,
+  font: DefaultFontStyle,
+  geo: GeoShapeGeoStyle,
+})
+  .map(([name, style]) => wrapped(`  ${name}: `, style.values))
+  .join('\n')
+
+// Words after a lead, in lines of at most 96 characters, each later line set under the first.
+function wrapped(lead: string, words: readonly string[]): string {
+  const lines = [lead]
+
+  for (const word of words) {
+    const last = lines.length - 1
+
+    if (lines[last]!.length + word.length + 1 > 96) lines.push(' '.repeat(lead.length) + word)
+    else lines[last] += (lines[last]!.endsWith(' ') ? '' : ' ') + word
+  }
+
+  return lines.join('\n')
+}
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
 const ids_max = render_ids_count_max
@@ -698,6 +733,8 @@ may be a list of {"x", "y"}. For example:
 For a card in the board's style, a rectangle with round corners and words inside, use a geo
 shape with "geo": "card". Words an edit writes do not make a geo shape or a card taller, as a
 person's typing does: give it the h its words need, and check with whiteboard-render.
+The styles tldraw takes, in props:
+${style_values}
 An update needs id and type, and what changes: the rest is kept from the record at its
 base_hash. Its props merge with the record's props; meta, when given, replaces meta whole.
 

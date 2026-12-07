@@ -72,20 +72,21 @@ const labels_max = 64
 // shape under it is taken away, however the frames fall.
 const blend_ms = 460
 
-// The shapes of the page, as a script is told them. Positions are those an edit sets.
+// The shapes of the page, as a script is told them. Positions are those an edit sets, and the
+// size is the shape's own, before it turns: what a pose's scale stretches.
 export function scene_of(editor: Editor): SceneShape[] {
   const shapes = editor.getCurrentPageShapes().slice(0, script_scene_shapes_max)
   assert(shapes.length <= script_scene_shapes_max, 'a script is told a bounded scene')
   return shapes.map((shape) => {
-    const box = editor.getShapePageBounds(shape)
+    const own = editor.getShapeGeometry(shape).bounds
     return {
       id: shape.id,
       type: shape.type,
       parent: shape.parentId,
       x: shape.x,
       y: shape.y,
-      w: Math.round(box?.w ?? 0),
-      h: Math.round(box?.h ?? 0),
+      w: Math.round(own.w),
+      h: Math.round(own.h),
       rotation: shape.rotation,
       text: editor.getShapeUtil(shape).getText(shape) ?? '',
       shown: !editor.isShapeHidden(shape),
