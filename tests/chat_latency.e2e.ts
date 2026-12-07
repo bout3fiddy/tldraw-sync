@@ -104,6 +104,66 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
   })
 })
 
+// A tray with more than its room scrolls within its moss, and fades at an end that holds more
+// rather than cut a line at its rim: the person found a scrolled tray cut its top line off at
+// the edge, where its foot left room under the last. An end with nothing beyond does not fade.
+test('a tray that scrolls fades at an end that holds more, not cutting its lines', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    await chat_send(ipad, 'Tidy the tray.')
+    const [event] = bound('poll').events
+    const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
+    expect(told('--state', 'received')).toBe('success')
+    const many = 24
+
+    for (let index = 1; index <= many; index++) {
+      expect(told('--state', 'working', '--message', `Step ${index} of the tidy`)).toBe('success')
+    }
+
+    const tray = ipad.getByRole('region', { name: 'At work' })
+    await tray.getByRole('button', { name: `Show ${many} steps` }).click()
+    await expect(tray.locator('.chat__task-steps li')).toHaveCount(many)
+    const moss = tray.locator('.chat__tray')
+    const held = tray.locator('.chat__tray-window')
+    const mask = (one: Locator) =>
+      one.evaluate((node) => {
+        const style = getComputedStyle(node)
+        return style.maskImage || style.getPropertyValue('-webkit-mask-image')
+      })
+    const ends = async (before: boolean, after: boolean) => {
+      await expect(held).toHaveAttribute('data-before', String(before))
+      await expect(held).toHaveAttribute('data-after', String(after))
+    }
+
+    // The moss stands still and whole; only the window in it scrolls, and only it fades.
+    const room = await held.evaluate((one) => ({
+      shown: one.clientHeight,
+      whole: one.scrollHeight,
+      tray: one.parentElement!.scrollHeight - one.parentElement!.clientHeight,
+    }))
+    expect(room.whole).toBeGreaterThan(room.shown)
+    expect(room.shown).toBeLessThanOrEqual(400)
+    expect(room.tray).toBe(0)
+    expect(['none', '']).toContain(await mask(moss))
+    await ends(false, true)
+    const at_top = await mask(held)
+
+    await held.evaluate((one) => one.scrollTo({ top: (one.scrollHeight - one.clientHeight) / 2 }))
+    await ends(true, true)
+    expect(await mask(held)).not.toBe(at_top)
+    await ipad.screenshot({ path: test.info().outputPath('tray-scrolled.png'), animations: 'disabled' })
+
+    await held.evaluate((one) => one.scrollTo({ top: one.scrollHeight }))
+    await ends(true, false)
+
+    // More steps while it is open keep it measured: nothing waits below the newest yet.
+    expect(told('--state', 'working', '--message', 'One more step')).toBe('success')
+    await expect(tray.locator('.chat__task-steps li')).toHaveCount(many + 1)
+    await ends(true, true)
+  })
+})
+
 // Four requests in hand at once: the freshest stands whole in the tray and the rest fold to
 // one line that opens them all, each row named by the person's words.
 test('several requests at work stand in one tray, the rest folded', async ({ browser }) => {

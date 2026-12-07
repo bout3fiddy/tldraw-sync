@@ -4,8 +4,9 @@
 // named by the person's own words for the request, so two in the hands of one agent never look
 // alike, and under them the agent says what it is doing. Up to three stand whole; with more,
 // the freshest stands and the rest fold to one line that opens them all. The tray scrolls when
-// it holds more than its room. An agent gone quiet is told by its disc, which rests paler and
-// stops breathing; no line says for how long.
+// it holds more than its room, within its own edge, and fades at an end that holds more, so no
+// line is cut off against its rim. An agent gone quiet is told by its disc, which rests paler
+// and stops breathing; no line says for how long.
 
 import { useState, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
@@ -16,6 +17,7 @@ import { AgentDisc } from './agent_disc'
 import type { Answer, Entry, Mine } from './chat_thread'
 import { counted, StopButton, Typed, use_now, work_silence } from './chat_work'
 import { icon_fold } from './icons'
+import { use_scroll_ends } from './scroll_ends'
 
 const no_steps: readonly WorkStep[] = []
 
@@ -88,11 +90,12 @@ type DockProps = {
 
 function WorkDock({ answers, titles, agents, stop, time_of }: DockProps) {
   const [all, all_set] = useState(false)
+  const folds = answers.length > tray_whole_max
+  const held = use_scroll_ends<HTMLDivElement>('y', `${answers.length > 0}:${folds}`)
   assert(answers.every(work_docked), 'only work not yet written stands in the tray')
 
   if (answers.length === 0) return null
 
-  const folds = answers.length > tray_whole_max
   const freshest = answers.reduce((a, b) => (moved_ms(b) > moved_ms(a) ? b : a))
   const shown = folds && !all ? [freshest] : answers
   const folded = answers.filter((answer) => !shown.includes(answer))
@@ -110,10 +113,12 @@ function WorkDock({ answers, titles, agents, stop, time_of }: DockProps) {
     <section className="chat__dock" aria-label="At work">
       <div className="chat__lane">
         <div className="chat__tray">
-          <ul className="chat__tray-list">{shown.map(row)}</ul>
-          {folds && (
-            <TrayFold folded={folded} agents={agents} open={all} press={() => all_set(!all)} />
-          )}
+          <div className="chat__tray-window scroll-ends" {...held.props}>
+            <ul className="chat__tray-list">{shown.map(row)}</ul>
+            {folds && (
+              <TrayFold folded={folded} agents={agents} open={all} press={() => all_set(!all)} />
+            )}
+          </div>
         </div>
       </div>
     </section>

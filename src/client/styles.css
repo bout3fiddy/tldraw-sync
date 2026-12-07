@@ -1137,6 +1137,35 @@ button {
   background: var(--green);
 }
 
+/* A scroller fades at whichever end holds more than it shows (scroll_ends.ts says which), so
+   what is out of sight is known to be there and nothing meets its edge cut off. The fade is a
+   mask, so it is the colour of whatever lies behind; a scroller may keep a clear band at its
+   rim before the fade begins. */
+.scroll-ends {
+  --ends-way: to bottom;
+  --ends-clear: 0px;
+  --ends-fade: 28px;
+  --before: #000;
+  --after: #000;
+  --ends-mask: linear-gradient(
+    var(--ends-way),
+    var(--before) var(--ends-clear),
+    #000 calc(var(--ends-clear) + var(--ends-fade)),
+    #000 calc(100% - var(--ends-clear) - var(--ends-fade)),
+    var(--after) calc(100% - var(--ends-clear))
+  );
+  -webkit-mask-image: var(--ends-mask);
+  mask-image: var(--ends-mask);
+}
+
+.scroll-ends[data-before='true'] {
+  --before: transparent;
+}
+
+.scroll-ends[data-after='true'] {
+  --after: transparent;
+}
+
 .chat__scroll {
   flex: 1 1 0;
   min-height: 0;
@@ -1977,13 +2006,25 @@ button.chat__asked-head {
 }
 
 .chat__tray {
+  display: flex;
+  flex-direction: column;
   max-height: min(44vh, 400px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
   border-radius: calc(24px * var(--turn));
   corner-shape: var(--corner);
   background: var(--moss);
+}
+
+/* The tray stays still and its rows scroll in a window as large as it. Where more waits above
+   or below, the rows fade out and are gone a little short of its rim, so the top keeps the
+   room the foot has and no line meets the edge cut off. The fade is the window's, so the moss
+   stays whole. */
+.chat__tray-window {
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  --ends-clear: 12px;
+  --ends-fade: 28px;
 }
 
 .chat__tray-list {
