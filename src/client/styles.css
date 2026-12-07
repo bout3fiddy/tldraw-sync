@@ -923,6 +923,12 @@ button {
   pointer-events: auto;
 }
 
+/* Touched, it is gone from sight at once, yet still takes the tap: the iPad's own Paste comes up
+   in its place, and only that one is on screen (`hold_paste.tsx`). */
+.hold-paste--tap[data-touched='true'] {
+  opacity: 0;
+}
+
 /* A ring round the held finger says the hold was taken, and fades away on its own: a CSS
    animation the iPad runs while it holds the page still under its own Paste, so nothing of the
    board's stands beside that one. */

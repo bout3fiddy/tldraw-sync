@@ -13,6 +13,10 @@
 // clipboard must be asked for in the lift itself, which is what makes it the person's asking;
 // asked a moment later, the iPad sometimes refused it. So the ring fades away on its own, by a
 // CSS animation the iPad runs while the page is held still, rather than being taken away.
+//
+// Where the iPad refuses the lift, the board's Paste stays to be tapped, and the tap asks. That
+// Paste steps out of sight as the finger touches it, before the tap asks: taken away in the tap
+// itself, it stayed drawn beside the iPad's own, and the person saw two again.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
@@ -96,6 +100,8 @@ export function HoldPaste({ editor, session, notice_show }: Props) {
       type="button"
       className="hold-paste hold-paste--tap"
       style={style}
+      onPointerDown={(event) => (event.currentTarget.dataset.touched = 'true')}
+      onPointerCancel={(event) => delete event.currentTarget.dataset.touched}
       onClick={() => paste.current(offer, false)}
     >
       Paste

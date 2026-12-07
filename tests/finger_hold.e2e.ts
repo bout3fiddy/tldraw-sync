@@ -147,7 +147,7 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
     // has faded by its own CSS animation, no Paste of the board's in sight.
     await page.evaluate(() => {
       type Asked = { in_lift: boolean; shown: string[]; pastes: number }
-      const state = { lifting: false, asked: [] as Asked[] }
+      const state = { lifting: false, refuse_lift: false, asked: [] as Asked[] }
       addEventListener('pointerup', () => (state.lifting = true), true)
       addEventListener('pointerup', () => (state.lifting = false))
       const read = navigator.clipboard.read.bind(navigator.clipboard)
@@ -155,10 +155,20 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
         const shown = [...document.querySelectorAll('.hold-ring')].map(
           (ring) => getComputedStyle(ring).opacity,
         )
+        // A Paste of the board's in sight as the clipboard is asked for stays beside the iPad's.
         const pastes = [...document.querySelectorAll('button, [role="status"]')].filter(
-          (one) => one.textContent === 'Paste' && one.className !== 'hold-ring',
+          (one) =>
+            one.textContent === 'Paste' &&
+            one.className !== 'hold-ring' &&
+            getComputedStyle(one).opacity !== '0',
         ).length
         state.asked.push({ in_lift: state.lifting, shown, pastes })
+
+        // As the person's iPad does: a lifted finger is refused at once.
+        if (state.lifting && state.refuse_lift) {
+          return Promise.reject(new DOMException('Refused', 'NotAllowedError'))
+        }
+
         return read()
       }
       Object.assign(window, { paste_asking: state })
@@ -190,6 +200,28 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
     await page.touchscreen.tap(600, 300)
     await expect(paste).toHaveCount(0)
     await expect(pictures).toHaveCount(1)
+
+    // The iPad that refuses the lift takes the tap. The board's Paste is out of sight from the
+    // moment the finger touches it, before the tap asks for the clipboard: taken away only as
+    // the tap asked, it stayed drawn beside the iPad's own Paste, and the person saw two.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    await page.evaluate(() => {
+      const state = (window as any).paste_asking
+      state.asked = []
+      state.refuse_lift = true
+    })
+    await finger_rest(page, { x: 200, y: 900 })
+    await expect(paste).toBeVisible()
+    await paste.tap()
+    await expect(pictures).toHaveCount(2)
+    await expect(paste).toHaveCount(0)
+    const tapped = await page.evaluate(() =>
+      (window as any).paste_asking.asked.map(({ in_lift, pastes }: any) => ({ in_lift, pastes })),
+    )
+    expect(tapped).toEqual([
+      { in_lift: true, pastes: 0 },
+      { in_lift: false, pastes: 0 },
+    ])
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
 
