@@ -47,6 +47,7 @@ import {
 } from '../shared/board_picture'
 import { BoardEvents, type HandoffCut } from './board_events'
 import { BoardTakes } from './board_takes'
+import { VoiceEarly } from './voice_early'
 import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
@@ -83,6 +84,9 @@ export class Board {
   // Talk while sketching: what was said beside what was drawn (`board_takes.ts`).
   readonly takes: BoardTakes
 
+  // A voice message's sound as it is recorded, for an ear to hear early (`voice_early.ts`).
+  readonly early: VoiceEarly
+
   private constructor(
     private readonly environment: BoardEnvironment,
     snapshot: RoomSnapshot,
@@ -115,6 +119,7 @@ export class Board {
     this.clock_saved = this.room.getCurrentDocumentClock()
     this.session = environment.session ?? board_default_id
     this.takes = new BoardTakes(environment.disk, environment.time)
+    this.early = new VoiceEarly(() => environment.time.now_ms())
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
     const upgraded = this.clock_saved !== clock_read

@@ -29,7 +29,12 @@ export type VoiceDraft = {
   seconds: number
   audio: string
   peaks?: number[]
+  // The draft its sound was sent in as it was recorded (`server/voice_early.ts`), for an ear
+  // that heard it then.
+  early?: string
 }
+
+export const voice_early_pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export type VoiceRef = Omit<VoiceDraft, 'audio'> & { bytes: number; sha256: string }
 
 export function voice_container(bytes: Uint8Array): VoiceType | null {
@@ -53,10 +58,15 @@ export const voice_peaks_valid = (peaks: unknown): peaks is number[] =>
   peaks.length <= voice_peaks_max &&
   peaks.every((peak) => Number.isInteger(peak) && peak >= 0 && peak <= voice_peak_max)
 
-const drawn_valid = (value: { peaks?: unknown }, keys: number) =>
-  value.peaks === undefined
-    ? Object.keys(value).length === keys
-    : Object.keys(value).length === keys + 1 && voice_peaks_valid(value.peaks)
+const drawn_valid = (value: { peaks?: unknown; early?: unknown }, keys: number) => {
+  const drawn = value.peaks !== undefined
+  const early = value.early !== undefined
+  return (
+    Object.keys(value).length === keys + Number(drawn) + Number(early) &&
+    (!drawn || voice_peaks_valid(value.peaks)) &&
+    (!early || (typeof value.early === 'string' && voice_early_pattern.test(value.early)))
+  )
+}
 
 // Loudness sampled while recording, each from 0 to 1, as the few steps that are kept: the
 // loudest moment of each stretch.

@@ -4,9 +4,12 @@
 // with, and a picture attached while speaking goes with it as one message.
 
 import { expect, test } from '@playwright/test'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 import {
   answers,
   board_linked,
@@ -298,5 +301,63 @@ test('the recording row opens with the press, before a slow microphone has', asy
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+  })
+})
+
+// The agent's ear is handed a voice message while it is said, as a recording it can read, and
+// the message, once sent, names it: an ear that heard the start hears only what came after.
+// The stand-in ear writes down each file it was given and says which it heard.
+const ear_stand_in = (given: string) => `#!/bin/sh
+while read -r file; do
+  name=$(basename "$file")
+  if command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -v error -i "$file" -f null - >/dev/null 2>&1 || name="$name undecodable"
+  fi
+  echo "$name" >> '${given}'
+  echo "heard \${name%%.*}"
+done
+`
+
+test('a voice message reaches the ear while it is said, and names it when sent', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad }) => {
+    const given = path.join(root, 'given')
+    const program = path.join(root, 'stand-in-ear')
+    fs.writeFileSync(program, ear_stand_in(given), { mode: 0o755 })
+    const hearing = ['--transcriber', program, '--transcriber-stays']
+    const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl', ...hearing]
+    const ear = spawn(process.env.BUN ?? 'bun', args, {
+      env: { ...process.env, BOARD_DATA_DIR: root },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const lines = createInterface({ input: ear.stdout })[Symbol.asyncIterator]()
+    const files = () => (fs.existsSync(given) ? fs.readFileSync(given, 'utf8').trim() : '')
+
+    try {
+      await chat_open(ipad)
+      await ipad.getByRole('button', { name: 'Record a voice message' }).click()
+      const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+      await expect.poll(() => loud.count()).toBeGreaterThan(8)
+
+      // Not sent yet, and heard already, as it grows: each file one the ear could read.
+      const so_far = /^voice-([0-9a-f-]{36})-so-far\.webm$/m
+      await expect.poll(files, { timeout: 15_000 }).toMatch(so_far)
+      await ipad.waitForTimeout(1500)
+      const draft = files().match(so_far)![1]!
+      expect(files().split('\n').length).toBeGreaterThan(1)
+      expect(files()).not.toContain('undecodable')
+
+      // Sent, the message is whole and names the recording; the ear is handed it by that name.
+      await ipad.getByRole('button', { name: 'Send recording' }).click()
+      const line = JSON.parse(String((await lines.next()).value))
+      expect(line.voice.early).toBe(draft)
+      expect(line.transcript).toBe(`heard voice-${draft}`)
+      expect(files().split('\n').at(-1)).toBe(`voice-${draft}.webm`)
+      await expect(mine(ipad, 'Voice')).toHaveCount(1)
+    } finally {
+      ear.kill('SIGTERM')
+      await once(ear, 'close')
+    }
   })
 })

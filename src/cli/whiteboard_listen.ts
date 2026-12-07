@@ -10,6 +10,7 @@ import { data_directory } from './board_process'
 import { help_commands } from './help'
 import {
   ear_open,
+  voice_early_hear,
   hearer_each,
   hearer_staying,
   transcriber_usable,
@@ -165,7 +166,7 @@ async function listen(
     const { signal } = controller
     const open = hears?.stays ? hearer_staying : hearer_each
     const hearer = hears === null ? null : open(hears.program, signal)
-    const dial = () => attempt_stream(binding, signal, write, hearer)
+    const dial = () => attempt_stream(binding, signal, write, hearer, hears?.stays === true)
     const result = await listen_retry(signal, dial)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
@@ -185,6 +186,8 @@ async function attempt_stream(
   signal: AbortSignal,
   write: WriteLine,
   hearer: Hearer | null,
+  // A transcriber that stays may be handed voice messages as they are recorded.
+  staying = false,
 ) {
   // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
   // on each dial; never send the binding to a different generation or via a redirect.
@@ -225,6 +228,8 @@ async function attempt_stream(
   const stop = () => hearing.abort()
   signal.addEventListener('abort', stop, { once: true })
   const takes = hearer === null ? null : takes_hear(binding, port, hearer, hearing.signal)
+  const early =
+    hearer === null || !staying ? null : voice_early_hear(binding, port, hearer, hearing.signal)
   const inline: Inline = (line) => take_inlined(line, binding, port, signal)
 
   try {
@@ -233,7 +238,7 @@ async function attempt_stream(
   } finally {
     stop()
     signal.removeEventListener('abort', stop)
-    await takes
+    await Promise.all([takes, early])
   }
 }
 

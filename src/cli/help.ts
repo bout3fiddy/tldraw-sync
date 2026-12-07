@@ -480,6 +480,13 @@ one for the whole: the person sees words at once, and you get the better ones. A
 such a take has take in its line, and takes when the person sent several: see whiteboard-take
 --help.
 
+A transcriber that stays is also handed each voice message while it is still being recorded,
+about once a second, as voice-<draft>-so-far with the recorder's extension: all of it so far.
+What it prints for these is not used. Once sent, the message is heard as voice-<draft>, the same
+<draft>, and its line has voice.early set to it. A transcriber that keeps what it heard of the
+draft, cut at the speaker's pauses, need hear only the last words then: the words are ready
+soon after Send. Hear voice-<draft> whole if you did not keep the draft.
+
 Answering quickly. The person waits at a screen, so aim for first words within two seconds.
 If you are a large model whose turns take longer, do not read this stream yourself. Give it
 to your smallest fast model, with no tools: it answers what it can at once through

@@ -12,6 +12,7 @@ import { BoardRegistry } from './board_registry'
 import { voice_decode } from './crop_images'
 import { whiteboard_route } from './http_whiteboard'
 import { wake_frame } from './local_wake'
+import { early_kept_ms, VoiceEarly } from './voice_early'
 
 // The first bytes of each container, then sound the board never looks at.
 const webm = (seed: number, length = 64) =>
@@ -126,4 +127,71 @@ test('only a bounded recording of this board, in a known container, is taken', a
   expect(voice_decode(spoken, session)?.ref.type).toBe('audio/mp4')
   expect((await visit('event/voice', { ...body, voice: spoken, text: 'and this' })).ok).toBe(true)
   registry.close()
+})
+
+test('a recording reaches the listener while it is said, and its message names it', async () => {
+  const { body, visit, session, binding, registry } = setup()
+  const draft = '0190a0b0-0000-4000-8000-0000000000aa'
+  const sound = (seed: number) => Buffer.alloc(24, seed).toString('base64')
+  const piece = (n: number, audio: string, id = draft) =>
+    visit('voice/early', { draft: id, n, audio })
+  const hear = (heard = '', pieces = 0, wait = false) =>
+    visit(`voice/hear?draft=${heard}&pieces=${pieces}${wait ? '&wait=1' : ''}`)
+
+  // The first piece opens a recording; each after follows the last kept.
+  expect((await piece(0, sound(1))).status).toBe(400)
+  expect((await piece(0, webm(1), 'not-a-draft')).status).toBe(400)
+  expect((await piece(0, webm(1))).status).toBe(200)
+  expect((await piece(2, sound(3))).status).toBe(409)
+  expect((await piece(1, sound(2))).status).toBe(200)
+
+  // The listener is handed it whole so far, and nothing more until it grows.
+  const first = await hear()
+  expect(first.headers.get('x-voice-draft')).toBe(draft)
+  expect(first.headers.get('x-voice-pieces')).toBe('2')
+  expect(first.headers.get('content-type')).toBe('audio/webm')
+  const whole = Buffer.concat([Buffer.from(webm(1), 'base64'), Buffer.from(sound(2), 'base64')])
+  expect(Buffer.from(await first.arrayBuffer())).toEqual(whole)
+  expect((await hear(draft, 2)).status).toBe(204)
+  const held = hear(draft, 2, true)
+  expect((await piece(2, sound(3))).status).toBe(200)
+  expect((await held).headers.get('x-voice-pieces')).toBe('3')
+
+  // The message itself is whole, and names the draft its sound came in as, for the ear.
+  const early = { ...body, voice: { ...body.voice, early: draft } }
+  const sent = await (await visit('event/voice', early)).json()
+  expect(sent.voice.early).toBe(draft)
+  expect((await hear()).status).toBe(204)
+  expect((await piece(3, sound(4))).status).toBe(409)
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') throw Error('No test room')
+
+  const event = lookup.board.events.stream_next(new Set())!
+  const line = JSON.parse(request_line(request_frame(session, binding.owner, event), binding)!)
+  expect(line.voice.early).toBe(draft)
+  const odd = { ...body, request_id: '00000000-0000-7100-8000-000000000002' }
+  const named = (early: unknown) =>
+    visit('event/voice', { ...odd, voice: { ...body.voice, early } })
+  expect((await named('nope')).status).toBe(400)
+  expect((await named(7)).status).toBe(400)
+  registry.close()
+})
+
+test('a board keeps the sound of a few recordings, for a few minutes', () => {
+  let now = 0
+  const early = new VoiceEarly(() => now)
+  const start = new Uint8Array(Buffer.from(webm(1), 'base64'))
+  const drafts = [1, 2, 3, 4, 5].map((n) => `0190a0b0-0000-4000-8000-00000000000${n}`)
+
+  for (const draft of drafts) expect(early.put(draft, 0, start)).toBe('kept')
+
+  // The oldest went to make room; the newest is the one handed on.
+  expect(early.put(drafts[0]!, 1, start)).toBe('order')
+  expect(early.hear(null, 0)?.id).toBe(drafts[4])
+  expect(early.put(drafts[1]!, 1, start)).toBe('kept')
+  expect(early.hear(null, 0)?.id).toBe(drafts[1])
+  now += early_kept_ms + 1
+  expect(early.hear(null, 0)).toBeNull()
+  expect(early.put(drafts[1]!, 2, start)).toBe('order')
 })

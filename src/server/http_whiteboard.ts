@@ -55,6 +55,7 @@ import { native_edit_route, native_revert_route, native_scene_route } from './ht
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 import { picture_route } from '../shared/board_picture'
 import { picture_put_route } from './http_picture'
+import { early_host_route, early_page_route } from './voice_early'
 import {
   agent_end_route,
   agent_start_route,
@@ -231,17 +232,38 @@ function voice_route({ registry, session, url, request }: ScopedRequest, member:
   })
 }
 
-// Talk while sketching, for the board's own agent and its listener.
+// What a page sends of what is said: a take's pieces, or a voice message's as it is recorded.
+function page_sound({ registry, session, url, request, action }: ScopedRequest, early: boolean) {
+  assert(early === (action === 'voice/early'), 'early sound is named so')
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  assert(lookup.board.session === session, 'sound stays on its board')
+  return early
+    ? early_page_route(lookup.board, request)
+    : take_page_route(action, lookup.board, url, request)
+}
+
+const sound_host_actions: readonly string[] = [...take_host_actions, 'voice/hear']
+
+// Talk while sketching, and voice messages as they are recorded, for the board's listener.
 function take_hosted({ registry, session, url, request, action }: ScopedRequest) {
-  assert(take_host_actions.some((known) => known === action), 'only a take is routed here')
+  const early = action === 'voice/hear'
+  assert(early || take_host_actions.some((known) => known === action), 'sound is routed here')
 
   if (url.searchParams.get('session') !== session) return denied(request)
 
+  if (early && request.method !== 'GET') return denied(request)
+
   const lookup = registry.board(session)
-  assert(lookup.kind !== 'board' || lookup.board.session === session, 'a take stays on its board')
-  return lookup.kind === 'board'
-    ? take_host_route(action, lookup.board, url, request)
-    : lookup_error(lookup)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  assert(lookup.board.session === session, 'sound stays on its board')
+  return early
+    ? early_host_route(lookup.board, url, request)
+    : take_host_route(action, lookup.board, url, request)
 }
 
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
@@ -260,7 +282,7 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   if (action === 'voice' && request.method === 'GET') return voice_route(scoped, member.id)
 
-  if (take_host_actions.some((known) => known === action)) return take_hosted(scoped)
+  if (sound_host_actions.includes(action)) return take_hosted(scoped)
 
   if (action === 'say') {
     if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
@@ -363,7 +385,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const reverting = action === native_route_revert && request.method === 'POST'
   const stopping = posting && (action === 'event/stop' || action === 'event/choose')
 
-  const taking = take_page_actions.some((known) => known === action)
+  const early = posting && action === 'voice/early'
+  const taking = early || take_page_actions.some((known) => known === action)
   const agenting = posting && (action === 'agent/start' || action === 'agent/end')
 
   if (!notifying && !reading && !reverting && !taking && !stopping && !agenting) return null
@@ -374,12 +397,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   if (agenting) return agent_route(visit)
 
   // A take is the page's own: it is kept whether or not an agent is linked to hear it.
-  if (taking) {
-    const lookup = registry.board(session)
-    return lookup.kind === 'board'
-      ? take_page_route(action, lookup.board, url, request)
-      : lookup_error(lookup)
-  }
+  // So is the sound of a voice message being recorded.
+  if (taking) return page_sound(visit, early)
 
   // A reader may ask to be held until the chat changes. It is answered as any reader is, by
   // the rules as they stand when the wait ends: a board unlinked meanwhile shows nothing.
@@ -720,6 +739,9 @@ async function crop_submit_route(
     const lookup = registry.board(session)
 
     if (lookup.kind !== 'board') return lookup_error(lookup)
+
+    // Sent, a voice message is heard whole; the sound that came before it is let go.
+    if (heard?.ref.early) lookup.board.early.forget(heard.ref.early)
 
     return event_submit(fields, lookup.board, registry, decoded)
   } finally {

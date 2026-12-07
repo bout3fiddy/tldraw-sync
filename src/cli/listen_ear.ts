@@ -21,6 +21,7 @@ import {
 } from '../shared/whiteboard'
 import { api_request } from './board_client'
 import { voice_fetch } from './whiteboard_voice'
+import { voice_early_pattern } from '../shared/chat_voice'
 import { binding_headers } from './whiteboard_scope'
 
 // A long recording on a cold transcriber. Past it the line goes out without words.
@@ -151,7 +152,7 @@ export function ear_open(
   }
 
   return async (line) => {
-    const request = JSON.parse(line) as { id: string; state: string; voice?: { type: string } }
+    const request = JSON.parse(line) as { id: string; state: string; voice?: Said }
 
     // A request already in hand was heard when it was taken: its agent has the words.
     if (!request.voice || request.state === 'working') return line
@@ -162,7 +163,8 @@ export function ear_open(
     if (sound === null) return line
 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-ear-'))
-    const file = path.join(directory, `said.${extensions[sound.type] ?? 'audio'}`)
+    const name = `${said_name(request.voice)}.${extensions[sound.type] ?? 'audio'}`
+    const file = path.join(directory, name)
 
     try {
       fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
@@ -178,3 +180,95 @@ export function ear_open(
     }
   }
 }
+
+type Said = { type: string; early?: unknown }
+
+// A recording heard as it was made is named for its draft, so the ear finds what it heard of
+// it then and hears only the rest.
+function said_name(voice: Said | undefined): string {
+  const early = voice?.early
+  return typeof early === 'string' && voice_early_pattern.test(early) ? `voice-${early}` : 'said'
+}
+
+// The board holds a question for a few seconds; one that cannot be asked is asked again
+// after this long, and one that does not know of early sound, seldom.
+const early_retry_ms = 1000
+const early_unknown_ms = 30_000
+
+// Hands the ear each voice message as it is recorded, grown since it last heard it, for as
+// long as the listener is connected. What the ear makes of it is not used here: it keeps it,
+// and the message, once sent, is heard in a moment. It ends when `signal` does.
+export async function voice_early_hear(
+  binding: Binding,
+  port: number,
+  hearer: Hearer,
+  signal: AbortSignal,
+): Promise<void> {
+  assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
+  const route = `${whiteboard_path}voice/hear?${board_query(binding.session)}`
+  const base = `http://127.0.0.1:${port}${route}`
+  let heard = { draft: '', pieces: 0 }
+
+  while (!signal.aborted) {
+    const url = `${base}&wait=1&draft=${heard.draft}&pieces=${heard.pieces}`
+    const sound = await early_ask(url, binding, signal)
+
+    if (typeof sound === 'number') {
+      await rested(sound, signal)
+      continue
+    }
+
+    if (sound === null) continue
+
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-early-'))
+    const name = `voice-${sound.draft}-so-far.${extensions[sound.type] ?? 'audio'}`
+    const file = path.join(directory, name)
+
+    try {
+      fs.writeFileSync(file, sound.bytes, { mode: 0o600, flag: 'wx' })
+      await hearer(file)
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
+
+    heard = { draft: sound.draft, pieces: sound.pieces }
+  }
+}
+
+async function early_ask(url: string, binding: Binding, signal: AbortSignal) {
+  let reply: Response
+
+  try {
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+    const headers = binding_headers(binding)
+    reply = await fetch(url, { headers, redirect: 'error', signal: bounded })
+  } catch {
+    return signal.aborted ? null : early_retry_ms
+  }
+
+  if (reply.status === 204) return null
+
+  const draft = reply.headers.get('x-voice-draft') ?? ''
+  const pieces = Number(reply.headers.get('x-voice-pieces'))
+  const type = reply.headers.get('content-type') ?? ''
+
+  if (!reply.ok || !voice_early_pattern.test(draft) || !Number.isSafeInteger(pieces)) {
+    await reply.body?.cancel()
+    return reply.status === 404 ? early_unknown_ms : early_retry_ms
+  }
+
+  const bytes = Buffer.from(await reply.arrayBuffer())
+  assert(bytes.length > 0, 'the board sends sound or no content')
+  return { draft, pieces, type, bytes }
+}
+
+const rested = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })

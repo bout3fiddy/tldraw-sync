@@ -1,8 +1,10 @@
 // Recording what the person says, with the browser's own recorder. A page may use the
 // microphone only where the browser calls it secure: on the Mac itself, or over https. The
-// recording is kept as the browser wrote it, bounded in length and in bytes, and leaves the
-// device only when the person sends it. It may be paused and gone on with: every part is the
-// one recording, and only the time spoken counts toward its length.
+// recording is kept as the browser wrote it, bounded in length and in bytes. Its sound also
+// goes to the board a second at a time as it is recorded, so the agent's ear can hear it
+// before it is sent (`server/voice_early.ts`); the message is the whole of it, sent once. It
+// may be paused and gone on with: every part is the one recording, and only the time spoken
+// counts toward its length.
 
 import type { PointerEvent } from 'react'
 import {
@@ -14,6 +16,10 @@ import {
   voice_seconds_max,
   type VoiceDraft,
 } from '../shared/chat_voice'
+import { piece_bytes_max } from '../shared/take'
+import { board_query } from '../shared/board_session'
+import { whiteboard_path } from '../shared/whiteboard'
+import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
 
 // Written for the person recording: each says what to do next.
@@ -237,8 +243,48 @@ export const prime_events = {
   onPointerCancel: microphone_unprime,
 } as const
 
+// The recording's sound, sent to the board piece by piece as it is recorded, in order and one
+// at a time. A piece the board does not take ends the sending: the message is then heard
+// whole once it is sent, as it always could be.
+function voice_early(session: string) {
+  const draft = crypto.randomUUID()
+  const url = `${whiteboard_path}voice/early?${board_query(session)}`
+  let count = 0
+  let broken = false
+  let chain = Promise.resolve()
+  const send = async (blob: Blob, n: number) => {
+    if (broken) return
+
+    const audio = bytes_base64(new Uint8Array(await blob.arrayBuffer()))
+    const response = await page_write(url, {
+      method: 'POST',
+      body: JSON.stringify({ draft, n, audio }),
+      headers: { 'content-type': 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => null)
+    broken ||= response?.ok !== true
+  }
+  return {
+    add(blob: Blob) {
+      if (broken || blob.size === 0 || blob.size > piece_bytes_max) return
+
+      const n = count++
+      chain = chain.then(() => send(blob, n))
+    },
+    // The draft a message names, when the board has had some of it.
+    named: () => (count > 0 && !broken ? draft : undefined),
+  }
+}
+
 // What was recorded, as the draft a message carries, or why it cannot be one.
-async function voice_draft(session: string, parts: Blob[], seconds: number, levels: number[]) {
+async function voice_draft(
+  session: string,
+  parts: Blob[],
+  seconds: number,
+  levels: number[],
+  early: string | undefined,
+) {
   const data = new Uint8Array(await new Blob(parts).arrayBuffer())
   const type = voice_container(data)
 
@@ -250,7 +296,8 @@ async function voice_draft(session: string, parts: Blob[], seconds: number, leve
 
   const length = Math.min(Math.max(seconds, 0.1), voice_seconds_max)
   const drawn = levels.length > 0 && { peaks: voice_peaks(levels) }
-  const draft = { session, type, seconds: length, audio: bytes_base64(data), ...drawn }
+  const heard = early !== undefined && { early }
+  const draft = { session, type, seconds: length, audio: bytes_base64(data), ...drawn, ...heard }
 
   if (!voice_draft_valid(draft, session)) throw new VoiceError('Cannot send this recording.')
 
@@ -289,8 +336,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
   const { stream, session_back } = await microphone_taken()
   const options = { mimeType: format, audioBitsPerSecond: voice_bits_per_second }
   const recorder = new MediaRecorder(stream, options)
-  const parts: Blob[] = []
-  const pauses: number[] = []
+  const [parts, pauses, early] = [[] as Blob[], [] as number[], voice_early(session)]
   let bytes = 0
   const clock = spoken_clock()
   const { levels, dead, stop } = meter(stream, clock.live)
@@ -322,6 +368,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
   recorder.ondataavailable = (event) => {
     parts.push(event.data)
     bytes += event.data.size
+    early.add(event.data)
 
     // Stop while what is recorded still fits, with a second's worth to spare.
     if (bytes > voice_bytes_max - 2 * (voice_bits_per_second / 8)) full()
@@ -336,7 +383,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
     await ended
     release()
-    return voice_draft(session, parts, seconds, levels)
+    return voice_draft(session, parts, seconds, levels, early.named())
   }
   const cancel = () => {
     recorder.ondataavailable = null
