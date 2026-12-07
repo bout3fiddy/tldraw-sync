@@ -1456,16 +1456,9 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  /* Words fade over 28px where they leave the thread: under the head and above the composer. */
-  --thread-fade: linear-gradient(
-    to bottom,
-    transparent,
-    #000 28px,
-    #000 calc(100% - 28px),
-    transparent
-  );
-  -webkit-mask-image: var(--thread-fade);
-  mask-image: var(--thread-fade);
+  /* Words fade over 28px where they leave the thread, under the head or above the composer,
+     only at an end with more beyond it (use_follow says which): the first words of a thread
+     and its newest are never faded. The fade is .scroll-ends. */
 }
 
 .chat__lane {
@@ -2725,12 +2718,6 @@ button.chat__asked-head {
   color: var(--lead);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Where a browser cuts the hint without the dots, its end fades out instead of stopping dead. */
-.chat__field:placeholder-shown {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 
 .chat__field:disabled {

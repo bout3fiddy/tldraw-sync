@@ -129,6 +129,8 @@ type Measured = {
   answer_px: number
   code_frame_px: number
   code_scroll_px: number
+  code_inset_px: { left: number; right: number }
+  code_painted_over: string
   clearance_px: number
   lead_px: number
   body_px: number
@@ -171,6 +173,10 @@ async function read(page: Page, name: string) {
   expect(measured.answer_px, name).toBeLessThanOrEqual(measured.measure_px + 1)
   expect(measured.code_frame_px, name).toBeLessThanOrEqual(measured.answer_px + 1)
   expect(measured.code_scroll_px, name).toBeGreaterThan(0)
+  // A line longer than the well is cut hard inside it: nothing fades or paints over its edge.
+  expect(measured.code_inset_px.left, name).toBeGreaterThanOrEqual(16)
+  expect(measured.code_inset_px.right, name).toBeGreaterThanOrEqual(16)
+  expect(['none', 'normal'], name).toContain(measured.code_painted_over)
   expect(measured.clearance_px, name).toBeGreaterThanOrEqual(40)
   expect(measured.body_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
   expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
@@ -203,6 +209,11 @@ function measure(): Measured {
     answer_px: Math.max(...answers.map((answer) => answer.getBoundingClientRect().width)),
     code_frame_px: code.parentElement!.getBoundingClientRect().width,
     code_scroll_px: code.scrollWidth - code.clientWidth,
+    code_inset_px: {
+      left: code.getBoundingClientRect().left - code.parentElement!.getBoundingClientRect().left,
+      right: code.parentElement!.getBoundingClientRect().right - code.getBoundingClientRect().right,
+    },
+    code_painted_over: getComputedStyle(code.parentElement!, '::after').content,
     clearance_px:
       one('.chat__foot').getBoundingClientRect().top - last.getBoundingClientRect().bottom,
     lead_px: font_px(lead),
@@ -280,13 +291,10 @@ async function colours(page: Page) {
 async function code_keys(page: Page) {
   const scroller = page.locator('.chat__answer').nth(1).locator('.chat-code__scroll')
   await expect(scroller).toHaveAttribute('tabindex', '0')
-  await expect(scroller.locator('..')).toHaveAttribute('data-more', 'true')
   await scroller.focus()
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
-  await scroller.evaluate((element) => (element.scrollLeft = element.scrollWidth))
-  await expect(scroller.locator('..')).toHaveAttribute('data-more', 'false')
   await scroller.evaluate((element) => (element.scrollLeft = 0))
 }
 

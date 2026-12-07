@@ -243,12 +243,12 @@ function Breakable({ text }: { text: string }) {
 }
 
 // Code keeps its shape: it scrolls sideways in its own sheet, never the chat. Scrollable, it
-// takes the keyboard focus, and a fade at the right says there is more.
+// takes the keyboard focus. A line cut at the well's inner edge says there is more.
 function CodeBlock({ language, text }: { language: string | null; text: string }) {
   const tokens = useMemo(() => code_tokens(text, language), [text, language])
   const scroller = use_code_scroll()
   return (
-    <div className="chat-code" data-more="false">
+    <div className="chat-code">
       <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
         <code>
           {tokens.map((token, index) =>
@@ -270,26 +270,17 @@ function use_code_scroll() {
   const scroller = useRef<HTMLPreElement>(null)
   useEffect(() => {
     const element = scroller.current
-    const frame = element?.parentElement
 
-    if (!element || !frame) return
+    if (!element) return
 
     const update = () => {
-      const overflow_px = element.scrollWidth - element.clientWidth
-      const scrollable = overflow_px > 1
-      frame.dataset.more = String(scrollable && element.scrollLeft < overflow_px - 1)
-
-      if (scrollable) element.tabIndex = 0
+      if (element.scrollWidth - element.clientWidth > 1) element.tabIndex = 0
       else element.removeAttribute('tabindex')
     }
     update()
-    element.addEventListener('scroll', update, { passive: true })
     const observer = new ResizeObserver(update)
     observer.observe(element)
-    return () => {
-      element.removeEventListener('scroll', update)
-      observer.disconnect()
-    }
+    return () => observer.disconnect()
   }, [])
   return scroller
 }

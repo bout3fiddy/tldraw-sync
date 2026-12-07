@@ -131,10 +131,12 @@
   outline-offset: 2px;
 }
 
-/* Code: a bone well that scrolls sideways by itself, never the chat. */
+/* Code: a bone well that scrolls sideways by itself, never the chat. A line longer than the
+   well is cut hard, 16px inside its sides: the well keeps its whole shape, and nothing is
+   painted over its edge. The scroller keeps the well's height, so its bar runs along the foot. */
 .chat-code {
-  position: relative;
   min-width: 0;
+  padding: 0 16px;
   border-radius: var(--radius);
   corner-shape: var(--corner);
   background: var(--blotter);
@@ -142,7 +144,7 @@
 
 .chat-code__scroll {
   margin: 0;
-  padding: 14px 16px;
+  padding: 14px 0;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -155,27 +157,18 @@
   touch-action: pan-x pan-y;
 }
 
-:where(:root:not([data-pressed])) .chat-code__scroll:focus-visible {
+/* With the keys, the ring is round the whole well. */
+.chat-code__scroll:focus-visible {
+  outline: none;
+}
+
+:where(:root:not([data-pressed])) .chat-code:has(> .chat-code__scroll:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
 .chat-code__scroll > code {
   font: inherit;
-}
-
-/* More to the right: the code fades into the sheet at the edge. */
-.chat-code[data-more='true']::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 36px;
-  border-radius: 0 var(--radius) var(--radius) 0;
-  corner-shape: var(--corner);
-  background: linear-gradient(to right, rgb(255 255 255 / 0), var(--sheet));
-  pointer-events: none;
 }
 
 .chat-code__keyword {
