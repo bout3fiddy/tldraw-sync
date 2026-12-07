@@ -99,6 +99,16 @@ const capabilities = [
       'See whiteboard-edit --help.',
     ].join(' '),
   },
+  {
+    name: 'see what you drew',
+    argv: 'render',
+    how: [
+      'Render the shapes you drew, or the area you are working in, as a PNG with the box each',
+      'shape is drawn in, its words wrapped. Look before you answer: overlaps show in the boxes',
+      'as in the picture. This is part of an edit the person asked for; a picture of the whole',
+      'board still needs their say. See whiteboard-render --help.',
+    ].join(' '),
+  },
 ]
 
 const working_at = (ack: string[]) =>
@@ -193,6 +203,7 @@ export function directives(file = '<private-file>') {
       scene: argv('whiteboard-scene', ...binding, '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
       show: show_argv(binding),
+      render: argv('whiteboard-render', ...binding, '--shapes', '<shape-ids>', '--json'),
     },
   }
   const version = String(workflow.version)

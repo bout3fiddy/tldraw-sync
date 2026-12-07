@@ -33,6 +33,7 @@ const webkit_journeys = [
   '**/chat_latency.e2e.ts',
   '**/chat_video.e2e.ts',
   '**/motion.e2e.ts',
+  '**/render.e2e.ts',
 ]
 
 export default defineConfig({

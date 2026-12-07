@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { whiteboard_protocol } from '../shared/whiteboard'
-import { test_pen_draw } from '../simulation/test_pen'
+import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
+import { png_blank } from '../shared/png'
 import { port_any, port_free } from './board_process'
 import { port_pick } from './commands'
 
@@ -185,6 +186,106 @@ test('capture follows home, but explicit retired targets never do', async () => 
   expect(next).not.toBe(id)
   expect((await run('status')).session).toBe(next)
 }, 60_000)
+
+// A linked board with one square, and a stage that answers as the Mac page does: a picture
+// for shapes, nothing in an area. Each request it heard is kept.
+async function render_board() {
+  const board = await daemon()
+  const { dir, run, origin, port } = board
+  const file = path.join(dir, 'render-binding')
+  const linked = await run('whiteboard-link', '--protocol', protocol, '--owner', 'r', '--out', file)
+  expect(linked.code).toBe('linked')
+  const session = String(linked.session)
+  const render = (...args: string[]) => run('whiteboard-render', '--binding', file, ...args)
+  const drawn = async () => (await run('status', '--session', session)).shapes_count === 1
+  await test_pen_draw(port, 'shape:pen-r', drawn, session)
+  const png = Buffer.from(png_blank()).toString('base64')
+  const box = { id: 'shape:pen-r', type: 'geo', x: 0, y: 0, w: 10, h: 10 }
+  const heard: Json[] = []
+  const answer = (id: string, body: Json) =>
+    fetch(`${origin}/api/render?session=${session}&request=${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const stage = (data: unknown) => {
+    const asked = data as Json
+    heard.push(asked)
+    const bounds = { x: -32, y: -32, w: 74, h: 74 }
+    const { document_hash } = asked
+    const picture = { document_hash, bounds, scale: 2, shapes: [box], shapes_count: 1, png }
+    void answer(asked.id, asked.area ? { error: 'nothing_there' } : picture)
+  }
+  const stage_open = () => test_stage_open(port, session, stage)
+  return { board, linked, session, render, box, heard, answer, stage_open }
+}
+
+test('whiteboard-render asks the open stage and saves its picture with the boxes', async () => {
+  const { board, session, render, box, heard, answer, stage_open } = await render_board()
+  expect(await render()).toMatchObject({ code: 'usage_error', exit_code: 1 })
+  expect((await render('--area', '0,0,0,1')).code).toBe('usage_error')
+
+  // An id the board does not hold is told by the board, with no stage asked.
+  expect(await render('--shapes', 'shape:pen-r,shape:gone', '--no-open')).toMatchObject({
+    code: 'unknown_shapes',
+    missing: ['shape:gone'],
+  })
+  expect(await render('--shapes', 'shape:pen-r', '--no-open')).toMatchObject({
+    code: 'stage_closed',
+    exit_code: 4,
+  })
+  const close = await stage_open()
+
+  try {
+    const out = path.join(board.dir, 'out', 'render.png')
+    expect(await render('--shapes', 'shape:pen-r', '--out', out)).toEqual({
+      status: 'success',
+      code: 'render_saved',
+      path: out,
+      session,
+      document_hash: (await board.run('status', '--session', session)).document_hash,
+      bounds: { x: -32, y: -32, w: 74, h: 74 },
+      scale: 2,
+      width: 64,
+      height: 64,
+      shapes: [box],
+      shapes_count: 1,
+    })
+    expect(fs.readFileSync(out)).toEqual(Buffer.from(png_blank()))
+    expect(heard).toMatchObject([{ type: 'render', shapes: ['shape:pen-r'] }])
+    const empty = await render('--area=-500,-500,10,10')
+    expect(empty).toMatchObject({ code: 'area_empty', exit_code: 3 })
+
+    // An answer comes once: a late one, or one to a request never made, finds nothing waiting.
+    expect((await answer(heard[0]!.id, { error: 'nothing_there' })).status).toBe(404)
+    expect((await answer('not-a-request', { error: 'nothing_there' })).status).toBe(400)
+  } finally {
+    close()
+  }
+}, 30_000)
+
+test('whiteboard-render opens the board stage when none is open, as fetch does', async () => {
+  const { board, linked, render, stage_open } = await render_board()
+  const opened = path.join(board.dir, 'opened')
+  const opener = '#!/bin/sh\nprintf "%s" "$1" > "$BOARD_DATA_DIR/opened"\n'
+
+  for (const name of ['open', 'xdg-open']) fs.writeFileSync(path.join(board.dir, name), opener)
+
+  const rendering = render('--shapes', 'shape:pen-r')
+
+  for (let n = 0; n < 100 && !fs.existsSync(opened); n++) await Bun.sleep(50)
+
+  expect(fs.readFileSync(opened, 'utf8')).toBe(linked.stage_url)
+  const close = await stage_open()
+
+  try {
+    const saved = await rendering
+    expect(saved).toMatchObject({ code: 'render_saved', width: 64, height: 64 })
+    expect(fs.readFileSync(saved.path)).toEqual(Buffer.from(png_blank()))
+  } finally {
+    close()
+  }
+}, 30_000)
 
 async function assignment_pair(board: Awaited<ReturnType<typeof daemon>>, owner: string) {
   const file = path.join(board.dir, owner)

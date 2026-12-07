@@ -23,6 +23,7 @@ import {
   type Box,
 } from './stage_follow'
 import { preview_cache } from './stage_preview_cache'
+import { render_start } from './stage_render'
 import type { NativeViewChoice } from './native_view_choice'
 
 // Total space kept clear around the drawing, across both sides of each axis.
@@ -56,11 +57,15 @@ export function stage_mount(
   const navigation_stop = navigation_start(editor, following)
   const fit_stop = fit_start(editor, following)
   const upload_stop = upload_start(editor, session, views, image_hash)
+
+  // A host may ask to see some shapes or one area: rendered here, as the image is.
+  const render_stop = render_start(editor, session, views)
   return () => {
     hand_stop()
     navigation_stop()
     fit_stop()
     upload_stop()
+    render_stop()
   }
 }
 

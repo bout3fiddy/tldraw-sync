@@ -15,7 +15,12 @@ const applied_check_interval_ms = 10
 type Connected = { store: TLStore; close: () => void }
 
 // One page's connection to a board session, loaded and in sync.
-async function client_connect(port: number, role: Role, session: string): Promise<Connected> {
+async function client_connect(
+  port: number,
+  role: Role,
+  session: string,
+  heard?: (data: unknown) => void,
+): Promise<Connected> {
   assert(/^[0-9a-z]{1,16}$/.test(session), 'a board session is an id')
   assert(port > 0, 'a running board has a port')
   const store = createTLStore({ schema: createTLSchema() })
@@ -35,6 +40,7 @@ async function client_connect(port: number, role: Role, session: string): Promis
     didCancel: () => false,
     onLoad: () => loaded.resolve(),
     onSyncError: (reason) => loaded.reject(new Error(reason)),
+    ...(heard && { onCustomMessageReceived: heard }),
   })
   await loaded.promise
   return {
@@ -73,9 +79,14 @@ export async function test_pen_draw(
 
 // Connects a stage to the given board session and returns how to disconnect it. While it is
 // connected the board counts a stage as open. It renders nothing: a test that needs an image
-// or a draft's picture sends one itself, as the Mac page would.
-export async function test_stage_open(port: number, session = 'default'): Promise<() => void> {
-  const stage = await client_connect(port, 'stage', session)
+// or a draft's picture sends one itself, as the Mac page would, and hears what the board asks
+// of a stage with `heard`.
+export async function test_stage_open(
+  port: number,
+  session = 'default',
+  heard?: (data: unknown) => void,
+): Promise<() => void> {
+  const stage = await client_connect(port, 'stage', session, heard)
   assert(typeof stage.close === 'function', 'a connected stage can be disconnected')
   return stage.close
 }

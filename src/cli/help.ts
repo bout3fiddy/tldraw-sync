@@ -7,6 +7,8 @@ import {
 } from '../shared/board_script'
 import {
   board_name_length_max,
+  image_edge_pixels_max,
+  image_scale_max,
   project_depth_max,
   native_view_controls_bytes_max,
   port_default,
@@ -27,8 +29,16 @@ import {
   block_stored_bytes_max,
 } from '../shared/board_block'
 import { block_rows_default, block_rows_max, block_rows_min } from '../shared/block_window'
+import {
+  render_extent_units_max,
+  render_ids_count_max,
+  render_margin_units,
+  render_shapes_listed_max,
+} from '../shared/board_render'
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
+const ids_max = render_ids_count_max
+const extent_max = render_extent_units_max
 const take_minutes = take_seconds_max / 60
 
 export const commands = [
@@ -67,6 +77,7 @@ export const commands = [
   'whiteboard-edit',
   'whiteboard-picture',
   'whiteboard-show',
+  'whiteboard-render',
   'agent-host',
   'install',
   'pair',
@@ -232,6 +243,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-edit   Apply one reversible edit
   whiteboard-picture Give the board a PNG to show on the canvas
   whiteboard-show   Put a range of a file on the canvas as a block of text
+  whiteboard-render See some shapes or an area as a PNG, with the box each is drawn in
 
 Agents a board starts (set up once on the Mac):
   install     Set up the agents a board can start, and pair your iPad
@@ -632,7 +644,8 @@ The controls are shared; each screen chooses its own values. No document record 
 Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes it back in one step.
 With --dry-run the board decides the edit against the scene as it stands and writes nothing:
 edit_checked means it would be written now, and a refusal reads as it would for the edit. Run
-the same file again without the flag to apply it.
+the same file again without the flag to apply it. To see what an edit drew, give the ids it
+minted to whiteboard-render --shapes.
 
 Which to use. Take the first line that does the job:
   change the drawing now, once               adds, updates, deletes. No script
@@ -720,4 +733,23 @@ JSON reports block_shown with shape, the id of the new text shape, its label, la
 and last line, rows (the lines in view, or null for all), x and y, and the revision as
 sequence. The iPad's Undo takes it back in one step. If the scene changed while the command
 ran it is refused as a conflict: run it again.`,
+  'whiteboard-render': `Usage: tldraw-sync whiteboard-render --binding <file>
+    (--shapes <id,id,…> | --area=<x,y,w,h>) [--out <png>] [--no-open] --json
+See what you drew. Rendering the shapes you drew, or the area you are working in, is part of
+an edit the person asked for. A picture of the whole board still needs their say: see fetch.
+
+--shapes draws those shapes and whatever lies around them, ${render_margin_units} page units out.
+--area draws that part of the page. The Mac page draws it with the canvas itself, at up to
+${image_scale_max} pixels a page unit and ${image_edge_pixels_max} pixels a side.
+
+JSON reports path, bounds (the page area shown), scale (pixels per page unit), width and
+height in pixels, and shapes: each shape in the picture as {id, type, x, y, w, h}, the box it
+is drawn in, in page units. A text shape's h is its height once its words wrap: check it
+against what lies below. Pixel (px, py) is at page (bounds.x + px / scale, bounds.y + py /
+scale). Up to ${render_shapes_listed_max} shapes are listed; shapes_count counts them all.
+
+At most ${ids_max} ids, and an area at most ${extent_max} units a side. An id the board does not
+hold is refused with unknown_shapes and missing, and an area with nothing in it with
+area_empty (exit 3). With no Mac page open one is opened, as fetch does; with --no-open that
+is stage_closed (exit 4).`,
 }

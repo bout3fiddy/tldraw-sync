@@ -50,6 +50,8 @@ import { authorized } from './whiteboard_keys'
 import { device_code_route, device_pair_route } from './http_agents'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
+import { path_render } from '../shared/board_render'
+import { render_answer_route } from './http_render'
 import {
   json_no_store,
   session_create_route,
@@ -448,11 +450,8 @@ function board_route(
   }
 
   if (pathname.startsWith(whiteboard_path)) {
-    const result = whiteboard_route(
-      request, registry, id, options.machine_key, local,
-      options.prepare_binding,
-      options.wake,
-    )
+    const { machine_key: key, prepare_binding, wake } = options
+    const result = whiteboard_route(request, registry, id, key, local, prepare_binding, wake)
     return result.catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
@@ -471,6 +470,8 @@ function board_route(
   }
 
   if (pathname === path_picture) return picture_page_route(request, url, id, options)
+
+  if (pathname === path_render) return render_answer_route(request, url, registry, id)
 
   if (method !== 'GET') return text(405, 'Method not allowed.')
 

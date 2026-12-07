@@ -58,6 +58,8 @@ import { native_edit_route, native_revert_route, native_scene_route } from './ht
 import { native_route_edit, native_route_revert, native_route_scene } from '../shared/native_scene'
 import { picture_route } from '../shared/board_picture'
 import { picture_put_route } from './http_picture'
+import { render_route as render_action } from '../shared/board_render'
+import { render_route } from './http_render'
 import { early_host_route, early_page_route } from './voice_early'
 import {
   agent_end_route,
@@ -307,6 +309,12 @@ const carried_routes = new Map([
   [video_action, video_get_route],
 ])
 
+// A picture handed to the board, or one asked of its stage.
+const posted_routes = new Map([
+  [picture_route, picture_put_route],
+  [render_action, render_route],
+])
+
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const member = registry.member_for_owner(session, owner)
@@ -356,9 +364,9 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     return json_no_store({ session, owner, protocol: whiteboard_protocol })
   }
 
-  if (action === picture_route && request.method === 'POST') {
-    return picture_put_route(request, registry, session, current)
-  }
+  const posted = posted_routes.get(action)
+
+  if (posted && request.method === 'POST') return posted(request, registry, session, current)
 
   if (action === native_route_edit && request.method === 'POST') {
     return native_edit_route(request, registry, session, current, member)

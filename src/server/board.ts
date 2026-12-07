@@ -50,6 +50,8 @@ import { BoardTakes } from './board_takes'
 import { VoiceEarly } from './voice_early'
 import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
 import { BoardVideos } from './board_videos'
+import { BoardRenders, type RenderResult } from './board_renders'
+import type { RenderAnswer, RenderAsk } from '../shared/board_render'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
@@ -92,6 +94,9 @@ export class Board {
   // The videos sent ahead of the messages that name them (`board_videos.ts`).
   readonly videos: BoardVideos
 
+  // The pictures hosts are waiting for a stage to render (`board_renders.ts`).
+  private readonly renders: BoardRenders
+
   private constructor(
     private readonly environment: BoardEnvironment,
     snapshot: RoomSnapshot,
@@ -126,6 +131,7 @@ export class Board {
     this.takes = new BoardTakes(environment.disk, environment.time)
     this.early = new VoiceEarly(() => environment.time.now_ms())
     this.videos = new BoardVideos(environment.disk, environment.time, () => events.videos_open())
+    this.renders = new BoardRenders(environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
     const upgraded = this.clock_saved !== clock_read
@@ -309,7 +315,8 @@ export class Board {
   idle(): boolean {
     assert(!this.closed, 'only open rooms can be considered for eviction')
     assert(this.waiters.length <= fetch_waiters_count_max, 'waiting image readers are bounded')
-    return this.sessions.size === 0 && this.waiters.length === 0 && this.native.idle()
+    const waiting = this.waiters.length > 0 || !this.renders.idle()
+    return this.sessions.size === 0 && !waiting && this.native.idle()
   }
 
   sessions_count(role: Role): number {
@@ -409,6 +416,44 @@ export class Board {
       this.waiters.push(waiter)
       assert(this.waiters.length <= fetch_waiters_count_max, 'waiters are bounded')
     })
+  }
+
+  // Asks every open stage to render what a host named, and waits for the first answer.
+  render(ask: RenderAsk): Promise<RenderResult> {
+    assert(!this.closed, 'only an open board renders')
+    const request = {
+      ...ask,
+      type: 'render' as const,
+      id: crypto.randomUUID(),
+      document_hash: this.document_state().hash,
+    }
+    return this.renders.ask(request, (message) => {
+      let reached = 0
+
+      for (const [session_id, session] of this.sessions) {
+        if (session.role !== 'stage') continue
+
+        this.room.sendCustomMessage(session_id, message)
+        reached += 1
+      }
+
+      assert(reached <= this.sessions.size, 'a request reaches only open stages')
+      return reached
+    })
+  }
+
+  render_answer(id: string, answer: RenderAnswer): boolean {
+    assert(!this.closed, 'only an open board takes an answer')
+    assert(typeof id === 'string', 'an answer names its request')
+    return this.renders.answer(id, answer)
+  }
+
+  // The ids of those named that are not shapes of this board.
+  shapes_missing(ids: readonly string[]): string[] {
+    assert(!this.closed, 'only an open board is asked what it holds')
+    const missing = ids.filter((id) => this.room.getRecord(id)?.typeName !== 'shape')
+    assert(missing.length <= ids.length, 'only named ids are missing')
+    return missing
   }
 
   image_current(): ImageResult {
@@ -579,6 +624,7 @@ export class Board {
       waiter.resolve({ kind: 'stale', reason: 'busy' })
     }
 
+    this.renders.close()
     this.sessions.clear()
     this.room.close()
     assert(this.waiters.length === 0, 'no image fetch is left waiting')

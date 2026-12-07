@@ -4,6 +4,7 @@ import { download_crop } from './whiteboard_crop'
 import { download_voice } from './whiteboard_voice'
 import { download_video } from './whiteboard_video'
 import { download_take } from './whiteboard_take'
+import { render_command } from './whiteboard_render'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
@@ -77,7 +78,9 @@ export type BoardFlags = Partial<
     | 'y'
     | 'rows'
     | 'to'
-    | 'wait',
+    | 'wait'
+    | 'shapes'
+    | 'area',
     string
   >
 > & { readonly stream?: boolean; readonly dry_run?: boolean }
@@ -102,6 +105,7 @@ const bound_commands = new Map<string, (binding: Binding, options: Options) => P
   ['whiteboard-voice', download_voice],
   ['whiteboard-video', download_video],
   ['whiteboard-take', download_take],
+  ['whiteboard-render', render_command],
   ['whiteboard-say', (binding, options) => say(binding, options)],
   ['whiteboard-ask', (binding, options) => ask(binding, options)],
 ])

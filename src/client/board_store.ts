@@ -20,6 +20,7 @@ import * as sync_core from '@tldraw/sync-core'
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
 import { after_paint } from './after_paint'
 import { reconnect_watch } from './reconnect_watch'
+import { render_heard } from './stage_render'
 import { StagedSocket } from './staged_socket'
 import { page_generation } from './page_generation'
 import { assert } from '../shared/assert'
@@ -131,7 +132,12 @@ export function use_board_store(role: Role, session: string) {
       return staged
     }
   }, [uri, role, loading])
-  const board = useSync({ connect, assets: asset_store, users })
+  // The board speaks to a stage over this connection only to ask it to render something.
+  const heard = useMemo(
+    () => (data: unknown) => (role === 'stage' ? render_heard(session, data) : undefined),
+    [role, session],
+  )
+  const board = useSync({ connect, assets: asset_store, users, onCustomMessageReceived: heard })
   const store = board.status === 'synced-remote' ? board.store : null
 
   // Known before the canvas first renders: what it mounts asks whether the drawing is whole.
