@@ -324,19 +324,33 @@ async function copies(page: Page) {
   expect(await selected('.chat-code__scroll', 0)).toBe(code)
 }
 
-// Under the well, at its right, a full touch target covering none of the code: one press puts
-// the code on the clipboard exactly as sent, and ticks. Over plain HTTP, with no clipboard API,
-// it is copied as a selection is.
+// In the well, at its top right beside the first line, a full touch target covering none of
+// the code: one press puts the code on the clipboard exactly as sent, and ticks. Over plain
+// HTTP, with no clipboard API, it is copied as a selection is.
 async function code_copy(page: Page) {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  const held = page.locator('.chat__answer').nth(1).locator('.chat-code-held')
+  const held = page.locator('.chat__answer').nth(1).locator('.chat-code')
   const copy = held.locator('.chat-code__copy')
   await expect(copy).toHaveAccessibleName('Copy code')
-  const well = (await held.locator('.chat-code').boundingBox())!
+  const well = (await held.boundingBox())!
+  const lines = (await held.locator('.chat-code__scroll').boundingBox())!
   const box = (await copy.boundingBox())!
-  expect(box.y).toBeGreaterThanOrEqual(well.y + well.height)
+  const line = await held.locator('.chat-code__scroll').evaluate((element) => {
+    const style = getComputedStyle(element)
+    return parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2
+  })
+  expect(box.y).toBeGreaterThanOrEqual(well.y)
+  expect(Math.abs(box.y + box.height / 2 - (lines.y + line))).toBeLessThan(1)
   expect(box.x + box.width).toBeLessThanOrEqual(well.x + well.width)
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+  expect(lines.x + lines.width).toBeLessThanOrEqual(box.x)
+  const reach = await copy.evaluate((element) => {
+    const shown = element.getBoundingClientRect()
+    const [x, y] = [shown.left + shown.width / 2, shown.top + shown.height / 2]
+    const touched = (dx: number, dy: number) =>
+      document.elementFromPoint(x + dx, y + dy) === element
+    return [touched(-21, 0), touched(21, 0), touched(0, -21), touched(0, 21)]
+  })
+  expect(reach).toEqual([true, true, true, true])
 
   const pasted = () =>
     page.evaluate(() => (window as { kept_clipboard?: Clipboard }).kept_clipboard!.readText())

@@ -34,10 +34,10 @@ const hostile = [
 
 test('hostile text renders as text: no element, handler, frame or image is made', () => {
   const drawn = renderToStaticMarkup(<AnswerText text={hostile} />)
-  // The chat's own copy under the code block carries its own mark; nothing else is drawn.
+  // The chat's own copy in the code block carries its own mark; nothing else is drawn.
   const mark = String.raw`<svg [^>]*><path d="[^"<>]*"><\/path><\/svg>`
-  const button = String.raw`<button [^>]*>${mark}<\/button>`
-  const copy = new RegExp(String.raw`<div class="chat-code__foot">${button}<\/div>`, 'g')
+  const button = String.raw`<button [^>]*class="chat-code__copy"[^>]*>`
+  const copy = new RegExp(String.raw`${button}${mark}<\/button>`, 'g')
   expect(drawn.match(copy)?.length).toBe(1)
   const html = drawn.replace(copy, '')
   expect(html).not.toMatch(/<(script|img|iframe|style|object|embed|svg|math|form|input)\b/i)
@@ -81,6 +81,28 @@ test("a link to the board's own address opens in place; any other opens apart", 
     if (kept === undefined) delete (globalThis as { location?: unknown }).location
     else Object.defineProperty(globalThis, 'location', kept)
   }
+})
+
+// On 2026-12-08 a long bare address broke mid-name across lines on a phone. Goal: an address
+// as its own words shows its place in two parts for the line to cut between, and is named and
+// opened by the whole of it; a link with its own words shows those.
+test('a bare address shows its place, named and opened by the whole address', () => {
+  const address = 'https://pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw#pair=x'
+  const html = renderToStaticMarkup(
+    <AnswerText text={`Reload: ${address} or [the reference](https://a.example/x/y).`} />,
+  )
+  const links = html.match(/<a [^>]*>.*?<\/a>/g) ?? []
+  expect(links.length).toBe(2)
+  expect(links[0]).toContain(`href="${address}"`)
+  expect(links[0]).toContain(`title="${address}"`)
+  expect(links[0]).toContain(`aria-label="${address}"`)
+  expect(links[0]).toContain(
+    '<span class="chat-text__link-start">pnmgcjutgde9.tldraw-sync.com/s/7592756392000006</span>' +
+      '<span class="chat-text__link-end">/draw</span>',
+  )
+  expect(links[1]).not.toContain('aria-label=')
+  expect(links[1]).not.toContain('data-address')
+  expect(text_of(links[1]!)).toBe('the reference')
 })
 
 test('code keeps its exact text, indentation and blank lines, coloured or not', () => {

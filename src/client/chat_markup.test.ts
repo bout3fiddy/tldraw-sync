@@ -5,6 +5,7 @@
 
 import { expect, test } from 'bun:test'
 import {
+  address_shown,
   leaves_text,
   link_href,
   markup_blocks,
@@ -257,6 +258,50 @@ test('only absolute web and mail addresses become links', () => {
     '',
   ]
   expect(refused.map(link_href)).toEqual(refused.map(() => null))
+})
+
+// On 2026-12-08 a long bare address broke mid-name across lines on a phone: "tldraw-" then
+// "sync.com". Goal: an address that is its own link's words is shown as its host and path, in
+// two parts the line cuts between, the end short enough to stay whole; words stay words.
+test('a bare address is shown as its place, its end kept short and whole', () => {
+  const link = (text: string) => ({ text, href: link_href(text)! })
+  const board = 'https://pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw'
+  expect(address_shown(link(board))).toEqual({
+    start: 'pnmgcjutgde9.tldraw-sync.com/s/7592756392000006',
+    end: '/draw',
+  })
+  expect(address_shown(link('https://a.example/docs/?q=1#top'))).toEqual({
+    start: 'a.example',
+    end: '/docs',
+  })
+  expect(address_shown(link('http://localhost:50041'))).toEqual({
+    start: 'localhost:50041',
+    end: '',
+  })
+  expect(address_shown(link('HTTPS://A.example/Path/To'))).toEqual({
+    start: 'A.example/Path',
+    end: '/To',
+  })
+
+  // A last part too long to keep whole gives way too, keeping its own end.
+  const long = 'https://github.example/o/r/blob/main/src/a_very_long_file_name_for_testing.ts'
+  expect(address_shown(link(long))).toEqual({
+    start: 'github.example/o/r/blob/main/src/a_very_long_',
+    end: 'file_name_for_testing.ts',
+  })
+
+  // Every address keeps its host and path whole across the two parts.
+  for (const text of ['https://a.example', 'https://a.example/x/y/', 'https://a.example/x?y']) {
+    const shown = address_shown(link(text))!
+    expect(shown.end.length).toBeLessThanOrEqual(24)
+    expect(`${shown.start}${shown.end}`).toBe(text.slice(8).split('?')[0]!.replace(/\/$/, ''))
+  }
+
+  // Words, mail and an address written without its slashes are shown as written.
+  expect(address_shown({ text: 'the reference', href: 'https://a.example/x' })).toBeNull()
+  expect(address_shown({ text: 'https://b.example/x', href: 'https://a.example/x' })).toBeNull()
+  expect(address_shown(link('mailto:someone@example.com'))).toBeNull()
+  expect(address_shown(link('https:a.example/x'))).toBeNull()
 })
 
 test('hostile text stays text: no unsafe link survives the parse', () => {

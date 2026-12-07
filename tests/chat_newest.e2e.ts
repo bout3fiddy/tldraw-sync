@@ -8,11 +8,16 @@ import { answers, board_linked, chat_send } from './whiteboard_board'
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// Which ends of the thread fade: only one with more beyond it.
-const ends = async (page: Page, before: boolean, after: boolean) => {
-  const thread = page.locator('.chat__scroll')
-  await expect(thread).toHaveAttribute('data-before', String(before))
-  await expect(thread).toHaveAttribute('data-after', String(after))
+// Neither end of the thread fades, with more beyond it or not: words are cut clean under the
+// head and above the field.
+const unfaded = async (page: Page) => {
+  const masks = await page
+    .locator('.chat__scroll')
+    .evaluate((thread) => [
+      getComputedStyle(thread).maskImage,
+      getComputedStyle(thread).webkitMaskImage,
+    ])
+  expect(masks.filter((mask) => mask !== undefined && mask !== 'none')).toEqual([])
 }
 
 // How far the thread's last words are below what is in sight.
@@ -41,12 +46,12 @@ test('a reader scrolled up is taken to the newest message by one press', async (
     // At the newest words nothing is offered, and they do not fade into the composer.
     await expect.poll(() => gap(ipad)).toBeLessThan(48)
     await expect(stone).toHaveCount(0)
-    await ends(ipad, true, false)
+    await unfaded(ipad)
 
     // Scrolled to the top, the stone waits above the field, a full touch target, round.
     await ipad.locator('.chat__scroll').evaluate((thread) => thread.scrollTo({ top: 0 }))
     await expect(stone).toHaveAccessibleName('Go to newest message')
-    await ends(ipad, false, true)
+    await unfaded(ipad)
     const box = (await stone.boundingBox())!
     const well = (await ipad.locator('.chat__composer').boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)

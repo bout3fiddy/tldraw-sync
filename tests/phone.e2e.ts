@@ -68,6 +68,14 @@ function blur_px(locator: Locator) {
   })
 }
 
+// The masks an element is painted through: none, for one that never fades.
+function masks(locator: Locator) {
+  return locator.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return [style.maskImage, style.webkitMaskImage].filter((one) => one && one !== 'none')
+  })
+}
+
 // The drawer's top, once it has come to rest.
 async function rested_top(page: Page) {
   await expect
@@ -139,15 +147,11 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
             },
           ],
           [
-            'no shade, a clean foot to the thread, and a line to a chat in the list',
+            'no shade, a thread cut clean at both ends, and a line to a chat in the list',
             async () => {
               await chat_open(page)
               expect(await blur_px(drawer(page))).toBe(0)
-              const thread = page.locator('.chat__scroll')
-              const foot = await thread.evaluate((one) =>
-                getComputedStyle(one).getPropertyValue('--ends-fade-after').trim(),
-              )
-              expect(foot).toBe('0px')
+              expect(await masks(page.locator('.chat__scroll'))).toEqual([])
               const chats = page.locator('[aria-controls="chat-rooms"]')
               await chats.click()
               const rows = page.locator('.chat__room')
@@ -274,3 +278,96 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
     }
   })
 })
+
+// An answer pulled up on a phone. On 2026-12-08 the person saw words smear under the chat's
+// head, Copy alone on a row below its code, and a long address broken mid-name across lines.
+const address = 'https://pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw'
+const glide = 'const glide = row.animate([{ translate: `0 ${from_px}px` }, { translate: "0 0" }])'
+const pulled_up = [
+  'The rows glide into place now.',
+  '',
+  ...Array.from({ length: 6 }, (_, n) => `- **Row ${n + 1}:** the others make room for it.`),
+  '',
+  'The change is in `src/client/rail_drag.ts`:',
+  '',
+  '```ts',
+  glide,
+  '```',
+  '',
+  `Reload the board to see it:\n${address}`,
+].join('\n')
+
+test('an answer on a phone reads to its edges, cut clean', async ({ browser }) => {
+  await board_linked(browser, async ({ bound, session, origin }) => {
+    const key = '00000000-0000-7000-8000-000000000041'
+    expect(bound('say', '--idempotency-key', key, '--message', pulled_up).code).toBe('message_sent')
+    const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
+
+    try {
+      await chat_open(page)
+      await grip(page).click()
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+      expect(await rested_top(page)).toBe(0)
+      const answer = page.locator('.chat__answer').filter({ hasText: 'glide into place' })
+      const link = answer.getByRole('link', { name: address, exact: true })
+      await expect(link).toBeVisible()
+
+      // Words under the head are cut clean: the thread is painted through no mask.
+      const thread = page.locator('.chat__scroll')
+      await thread.evaluate((one) => (one.scrollTop = one.scrollHeight / 3))
+      expect(await masks(thread)).toEqual([])
+
+      // On the phone the address is too long for the line: its middle gives way, its end stays.
+      await read_to_edges(page, answer, link, 'phone')
+      const start = link.locator('.chat-text__link-start')
+      expect(await start.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeGreaterThan(0)
+      await expect(link.locator('.chat-text__link-end')).toBeInViewport({ ratio: 1 })
+
+      await page.setViewportSize(ipad_portrait)
+      await chat_open(page)
+      await read_to_edges(page, answer, link, 'ipad')
+    } finally {
+      await page.context().close()
+    }
+  })
+})
+
+// The code's Copy is in its well, beside the first line and over none of the code, a full touch
+// target; the address is one line within the answer, named and opened by the whole of it.
+async function read_to_edges(page: Page, answer: Locator, link: Locator, size: string) {
+  const well = answer.locator('.chat-code')
+  const copy = well.getByRole('button', { name: 'Copy code' })
+  await copy.scrollIntoViewIfNeeded()
+  const [held, code, stone] = await Promise.all([
+    box(well),
+    box(well.locator('.chat-code__scroll')),
+    box(copy),
+  ])
+  expect(stone.x + stone.width, size).toBeLessThanOrEqual(held.x + held.width)
+  expect(stone.y, size).toBeGreaterThanOrEqual(held.y)
+  expect(stone.y + stone.height, size).toBeLessThan(code.y + code.height)
+  expect(code.x + code.width, size).toBeLessThanOrEqual(stone.x)
+  const reach = await copy.evaluate((element) => {
+    const shown = element.getBoundingClientRect()
+    const [x, y] = [shown.left + shown.width / 2, shown.top + shown.height / 2]
+    const touched = (dx: number, dy: number) =>
+      document.elementFromPoint(x + dx, y + dy) === element
+    return [touched(-21, 0), touched(21, 0), touched(0, -21), touched(0, 21)]
+  })
+  expect(reach, size).toEqual([true, true, true, true])
+
+  await expect(link).toHaveAttribute('href', address)
+  await expect(link).toHaveAttribute('title', address)
+  await expect(link).toHaveText('pnmgcjutgde9.tldraw-sync.com/s/7592756392000006/draw')
+  await link.scrollIntoViewIfNeeded()
+  const [line, words] = await Promise.all([box(link), box(answer)])
+  const line_px = await link.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight))
+  expect(line.height, size).toBeLessThan(line_px * 1.5)
+  expect(line.x, size).toBeGreaterThanOrEqual(words.x)
+  expect(line.x + line.width, size).toBeLessThanOrEqual(words.x + words.width + 0.5)
+  const sideways = await page
+    .locator('.chat__scroll')
+    .evaluate((thread) => thread.scrollWidth - thread.clientWidth)
+  expect(sideways, size).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: test.info().outputPath(`${size}-answer.png`) })
+}

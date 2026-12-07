@@ -1477,11 +1477,9 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  /* With more above (use_follow says), words fade gently over two lines under the head. Above
-     the composer they are cut clean: the way back to the newest says there is more below, and
-     what was said last is never washed out. The fade is .scroll-ends. */
-  --ends-fade-before: 3.5rem;
-  --ends-fade-after: 0px;
+  /* Nothing fades at either end: words pass under the head cut clean, as a bubble does, and
+     what was said last is never washed out above the composer. The way back to the newest
+     says there is more below. */
 }
 
 .chat__lane {

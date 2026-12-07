@@ -21,6 +21,7 @@ import { comments_parse, type ShapeComment } from '../shared/shape_comments'
 import { take_named } from '../shared/take'
 import { code_tokens } from './chat_code'
 import {
+  address_shown,
   markup_blocks,
   reference_pieces,
   slip_leaves,
@@ -212,22 +213,37 @@ function LeafView({ leaf }: { leaf: Leaf }) {
         </code>
       )
     case 'link':
-      return (
-        <a
-          className="chat-text__link"
-          href={leaf.href}
-          title={leaf.href}
-          {...(link_own(leaf.href) ? {} : { target: '_blank' })}
-          rel="noopener noreferrer nofollow"
-          referrerPolicy="no-referrer"
-          onKeyDown={keys_kept}
-        >
-          {leaf.text}
-        </a>
-      )
+      return <LinkView text={leaf.text} href={leaf.href} />
     default:
       return unreachable(leaf)
   }
+}
+
+// A link that is its own address shows its place on one line, the middle giving way on a
+// narrow thread, and is named by the whole address. A link with its own words shows those.
+function LinkView({ text, href }: { text: string; href: string }) {
+  const shown = address_shown({ text, href })
+  return (
+    <a
+      className="chat-text__link"
+      href={href}
+      title={href}
+      {...(link_own(href) ? {} : { target: '_blank' })}
+      rel="noopener noreferrer nofollow"
+      referrerPolicy="no-referrer"
+      onKeyDown={keys_kept}
+      {...(shown === null ? {} : { 'aria-label': href, 'data-address': true })}
+    >
+      {shown === null ? (
+        text
+      ) : (
+        <>
+          <span className="chat-text__link-start">{shown.start}</span>
+          {shown.end !== '' && <span className="chat-text__link-end">{shown.end}</span>}
+        </>
+      )}
+    </a>
+  )
 }
 
 // A link to this board's own address opens in place. From an icon on the home screen a new
@@ -258,28 +274,26 @@ function Breakable({ text }: { text: string }) {
 }
 
 // Code keeps its shape: it scrolls sideways in its own sheet, never the chat. Scrollable, it
-// takes the keyboard focus. A line cut at the well's inner edge says there is more. Under the
-// well, at its right, one press copies the whole of it.
+// takes the keyboard focus. A line cut at the well's inner edge says there is more. In the
+// well, at its top right beside the first line, one press copies the whole of it.
 function CodeBlock({ language, text }: { language: string | null; text: string }) {
   const tokens = useMemo(() => code_tokens(text, language), [text, language])
   const scroller = use_code_scroll()
   return (
-    <div className="chat-code-held">
-      <div className="chat-code">
-        <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
-          <code>
-            {tokens.map((token, index) =>
-              token.kind === 'plain' ? (
-                token.text
-              ) : (
-                <span key={index} className={`chat-code__${token.kind}`}>
-                  {token.text}
-                </span>
-              ),
-            )}
-          </code>
-        </pre>
-      </div>
+    <div className="chat-code">
+      <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
+        <code>
+          {tokens.map((token, index) =>
+            token.kind === 'plain' ? (
+              token.text
+            ) : (
+              <span key={index} className={`chat-code__${token.kind}`}>
+                {token.text}
+              </span>
+            ),
+          )}
+        </code>
+      </pre>
       <CodeCopy text={text} code={scroller} />
     </div>
   )
@@ -313,18 +327,16 @@ function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement
     })
   }
   return (
-    <div className="chat-code__foot">
-      <button
-        type="button"
-        className="chat-code__copy"
-        data-copied={copied}
-        aria-label={copied ? 'Copied' : 'Copy code'}
-        onClick={press}
-        onKeyDown={keys_kept}
-      >
-        {copied ? icon_copied : icon_copy}
-      </button>
-    </div>
+    <button
+      type="button"
+      className="chat-code__copy"
+      data-copied={copied}
+      aria-label={copied ? 'Copied' : 'Copy code'}
+      onClick={press}
+      onKeyDown={keys_kept}
+    >
+      {copied ? icon_copied : icon_copy}
+    </button>
   )
 }
 

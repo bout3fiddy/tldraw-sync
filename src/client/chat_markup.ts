@@ -547,6 +547,32 @@ export function link_href(raw: string): string | null {
   return url.href
 }
 
+// A path's last part longer than this is cut too, so the end kept whole never fills a narrow
+// thread by itself.
+const address_end_length_max = 24
+
+// A web address as a link shows it, in two parts: where the thread is too narrow for both,
+// the start gives way, cut with an ellipsis, and the end is kept.
+export type AddressShown = { readonly start: string; readonly end: string }
+
+// A link whose words are its own web address shows its host and path as written, without
+// the scheme, query or fragment, split where the path's last part begins: the middle of a
+// long address gives way, and the host and the end, which tell links apart, stay. A link
+// with its own words, or to mail, shows those: null.
+export function address_shown(link: { text: string; href: string }): AddressShown | null {
+  assert(link.href.length > 0, 'a link has an address')
+
+  if (link_href(link.text) !== link.href || !/^https?:\/\//i.test(link.text)) return null
+
+  const written = link.text.replace(/^https?:\/\//i, '')
+  const place = (written.split(/[?#]/, 1)[0] ?? '').replace(/\/+$/, '')
+  assert(place.length > 0, 'a web address names a host')
+  const cut = Math.max(place.lastIndexOf('/'), place.length - address_end_length_max, 0)
+  const shown = { start: place.slice(0, cut), end: place.slice(cut) }
+  assert(shown.end.length <= address_end_length_max, 'the end kept whole is short')
+  return shown.start === '' ? { start: shown.end, end: '' } : shown
+}
+
 // The words of a person's own message: technical names stand out; nothing else is read as
 // markup, because the person typed exactly what they meant.
 export function slip_leaves(text: string): Leaf[] {

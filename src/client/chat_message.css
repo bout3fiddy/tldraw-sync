@@ -126,17 +126,48 @@
   unicode-bidi: isolate;
 }
 
+/* An address shown as its place keeps to one line no wider than the words around it: its start
+   gives way, cut with an ellipsis, and its end stays. Too long for what is left of a line, it
+   starts the next. Its underline runs under the whole of it, the ellipsis too, so it reads as
+   one link: where a link's own underline lies, 3px under the serif's baseline, which is 0.24em
+   below the middle of its line. */
+.chat-text__link[data-address='true'] {
+  --underline: color-mix(in srgb, currentColor 45%, transparent);
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: top;
+  white-space: nowrap;
+  text-decoration: none;
+  background: linear-gradient(var(--underline), var(--underline)) 0 calc(50% + 0.24em + 3px) /
+    100% 1px no-repeat;
+}
+
+.chat-text__link-start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-text__link-end {
+  flex: none;
+}
+
 :where(:root:not([data-pressed])) .chat-text__link:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
 /* Code: a bone well that scrolls sideways by itself, never the chat. A line longer than the
-   well is cut hard, 16px inside its sides: the well keeps its whole shape, and nothing is
-   painted over its edge. The scroller keeps the well's height, so its bar runs along the foot. */
+   well is cut hard, 16px inside its left and clear of the copy at its right: the well keeps its
+   whole shape, and nothing is painted over its edge or under the copy. The scroller keeps the
+   well's height, so its bar runs along the foot. */
 .chat-code {
+  --code-line: 1.375rem;
+  --code-pad: 14px;
+  --copy-size: 36px;
+  --copy-inset: 6px;
+  position: relative;
   min-width: 0;
-  padding: 0 16px;
+  padding: 0 calc(var(--copy-size) + 2 * var(--copy-inset)) 0 16px;
   border-radius: var(--radius);
   corner-shape: var(--corner);
   background: var(--blotter);
@@ -144,14 +175,14 @@
 
 .chat-code__scroll {
   margin: 0;
-  padding: 14px 0;
+  padding: var(--code-pad) 0;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   color: var(--ink);
   font-family: var(--type-mono);
   font-size: 0.9375rem;
-  line-height: 1.375rem;
+  line-height: var(--code-line);
   white-space: pre;
   tab-size: 4;
   touch-action: pan-x pan-y;
@@ -171,33 +202,34 @@
   font: inherit;
 }
 
-/* The well with its copy under it, at its right: below the code, so it covers none of it,
-   and where a long block is read to its end. The mark's right edge is on the line where the
-   code is cut. */
-.chat-code-held {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.chat-code__foot {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: -8px;
-}
-
+/* The copy: a small round stone in the well's top right, level with the first line, in the
+   room the code keeps clear for it, so it covers none of the code however far it scrolls. Its
+   touch reaches past the stone to a full target. */
 .chat-code__copy {
+  position: absolute;
+  top: calc(var(--code-pad) + var(--code-line) / 2 - var(--copy-size) / 2);
+  right: var(--copy-inset);
   display: grid;
   place-items: center;
-  width: var(--control);
-  height: var(--control);
-  margin: 0 calc(16px - (var(--control) - 20px) / 2) 0 0;
+  width: var(--copy-size);
+  height: var(--copy-size);
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: transparent;
-  color: var(--lead);
+  background: var(--sheet);
+  color: var(--ink);
   cursor: pointer;
+}
+
+.chat-code__copy::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--copy-size) - var(--control)) / 2);
+}
+
+.chat-code__copy svg {
+  width: 18px;
+  height: 18px;
 }
 
 .chat-code__copy:active,
@@ -235,6 +267,10 @@
 
   .chat-text__quote {
     border-left-color: CanvasText;
+  }
+
+  .chat-text__link[data-address='true'] {
+    text-decoration: underline;
   }
 }
 

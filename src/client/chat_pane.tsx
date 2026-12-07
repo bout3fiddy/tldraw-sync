@@ -110,7 +110,7 @@ export function ChatPane(props: ChatProps) {
   return (
     <div className="chat" ref={root}>
       <ChatHead {...view} />
-      <div className="chat__scroll scroll-ends" ref={follow.scroller}>
+      <div className="chat__scroll" ref={follow.scroller}>
         {startable_here(props) && entries.length === 0 && (
           <AgentsStart
             startable={chat.startable}
@@ -271,7 +271,7 @@ function ChatEmpty({ role }: { role: Role }) {
 
 // Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
 // Then it says the reader is away from the newest, whether an answer has come in below since,
-// and how to go back there. It marks which ends of the thread hold more, for their fade.
+// and how to go back there.
 function use_follow(count: number, lane: string | null, answered: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -292,10 +292,8 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
     // Only the reader's own move up the thread stops the following. Words that grow under
     // the last line are followed: an answer set in its type after it arrives, a picture loaded.
     let top = element.scrollTop
-    const ends = () => ends_marked(element)
     const scrolled = () => {
       const gap = element.scrollHeight - element.scrollTop - element.clientHeight
-      ends()
 
       if (gap < 48) following.current = true
       else if (element.scrollTop < top - 1) following.current = false
@@ -307,18 +305,13 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
     }
     const grown = new ResizeObserver(() => {
       if (following.current) element.scrollTop = element.scrollHeight
-
-      ends()
     })
-    const sized = new ResizeObserver(ends)
     const lane = element.querySelector('.chat__lane')
     assert(lane !== null, 'a thread holds its lane')
     grown.observe(lane)
-    sized.observe(element)
     element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
       grown.disconnect()
-      sized.disconnect()
       element.removeEventListener('scroll', scrolled)
     }
   }, [])
@@ -339,13 +332,6 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
   }
 
   return { scroller, away, fresh, newest }
-}
-
-// Marks which ends of a thread hold more than it shows, for .scroll-ends to fade.
-function ends_marked(thread: HTMLElement) {
-  const gap = thread.scrollHeight - thread.scrollTop - thread.clientHeight
-  thread.dataset.before = String(thread.scrollTop > 1)
-  thread.dataset.after = String(gap > 1)
 }
 
 // The way back to the newest message, above the field while the reader is scrolled away from
