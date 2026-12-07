@@ -11,7 +11,7 @@ import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { canvas_editor } from './canvas_editor'
 import { handwriting_history } from './handwriting'
 import { looped_ink_history } from './looped_ink'
-import { board_menu, views_close, views_open } from './one_canvas'
+import { fit_drawing, views_close, views_open } from './one_canvas'
 import {
   action_ms,
   command,
@@ -125,7 +125,7 @@ async function open_drawing(page: Page, url: string) {
   page.setDefaultTimeout(action_ms)
   page.setDefaultNavigationTimeout(navigation_ms)
   await page.goto(url)
-  await board_menu(page, 'Fit drawing')
+  await fit_drawing(page)
   await expect(painted(page, 'shape:scene-house')).toBeVisible()
   // A pen put down while the canvas is still gliding into place stops it there, short of the
   // drawing. A person waits the moment it takes; so does this.
@@ -289,7 +289,7 @@ test('Pencil ink stays in its creation view through switches, sync, redo and rel
 
     await choose(ipad, radio(ipad, 'WINTER'))
     await ipad.reload()
-    await board_menu(ipad, 'Fit drawing')
+    await fit_drawing(ipad)
     await expect(painted(ipad, summer.id)).toBeVisible()
     await expect(painted(ipad, winter.id)).toHaveCount(0)
     await choose(ipad, radio(ipad, 'WINTER'))

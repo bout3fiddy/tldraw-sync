@@ -55,8 +55,13 @@ async function pairing_controls_absent(page: Page) {
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const row = page.locator('li', { has: page.locator('[aria-current="page"]') })
   await row.getByRole('button', { name: /^Actions for / }).click()
-  await expect(row.getByRole('menuitem', { name: 'Fit drawing' })).toBeVisible()
+  await expect(row.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /pair/i })).toHaveCount(0)
+
+  // Pictures and talk while sketching have their own ways in, and Fit is on the canvas, so the
+  // board's menu holds none of them, as the person asked.
+  const gone = /fit drawing|add picture|paste picture|talk while sketching/i
+  await expect(page.getByRole('menuitem', { name: gone })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await row.getByRole('button', { name: /^Actions for / }).press('Escape')
   await expect(page.getByRole('complementary', { name: 'Boards' })).toBeHidden()

@@ -1,5 +1,5 @@
-// The board's own menu: the actions for the board on screen, beside Rename and Delete in the
-// list of boards. Fit lives here.
+// The board's own menu: actions the board on screen offers, beside Rename and Delete in the
+// list of boards.
 
 import { createContext, useContext, useEffect } from 'react'
 

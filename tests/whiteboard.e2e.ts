@@ -112,7 +112,8 @@ function canvas_problems(seen: CanvasSeen): string[] {
     if (boards.left > 24 || boards.top > 24) problems.push('Boards is not top left')
   }
 
-  if (seen.tools.length !== 4) problems.push(`${seen.tools.length} tools, not 4`)
+  // Pen, Eraser, Undo, Redo and Fit, which the person asked for on the canvas itself.
+  if (seen.tools.length !== 5) problems.push(`${seen.tools.length} tools, not 5`)
 
   if (seen.key !== null) problems.push('the canvas legend is back')
 
@@ -261,7 +262,7 @@ test('the one canvas check passes the design and names each old fault', () => {
     top,
     bottom: top + height,
   })
-  const tools = [527, 575, 633, 681].map((top) => target(20, top, 44, 44))
+  const tools = [527, 575, 633, 681, 739].map((top) => target(20, top, 44, 44))
   const sound: CanvasSeen = {
     screen,
     footers_count: 0,
@@ -287,10 +288,10 @@ test('the one canvas check passes the design and names each old fault', () => {
   ).toEqual(['a band lies under the canvas', 'the canvas does not fill the screen'])
 
   // Clear back on the strip; the tools short of the pen.
-  expect(canvas_problems({ ...sound, tools: [...tools, target(20, 740, 44, 44)] })).toEqual([
-    '5 tools, not 4',
+  expect(canvas_problems({ ...sound, tools: [...tools, target(20, 797, 44, 44)] })).toEqual([
+    '6 tools, not 5',
   ])
-  expect(canvas_problems({ ...sound, tools: tools.slice(1) })).toEqual(['3 tools, not 4'])
+  expect(canvas_problems({ ...sound, tools: tools.slice(1) })).toEqual(['4 tools, not 5'])
   expect(canvas_problems({ ...sound, chat: [target(80, 20, 112, 44)] })).toEqual([
     'Chat is not top right',
   ])

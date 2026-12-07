@@ -67,6 +67,15 @@ export const icon_eraser = drawn([
 ])
 export const icon_undo = drawn(['M9 6L4.5 10.5 9 15', 'M5 10.5h9a5 5 0 010 10h-3'])
 export const icon_redo = drawn(['M15 6l4.5 4.5L15 15', 'M19 10.5h-9a5 5 0 000 10h3'])
+
+// The whole drawing brought into view: the screen's four corners about a stroke.
+export const icon_fit = drawn([
+  'M4.5 9V6.5a2 2 0 012-2H9',
+  'M15 4.5h2.5a2 2 0 012 2V9',
+  'M19.5 15v2.5a2 2 0 01-2 2H15',
+  'M9 19.5H6.5a2 2 0 01-2-2V15',
+  'M8.5 14C11 8.5 13 15.5 15.5 10',
+])
 export const icon_chat = drawn([chat_path], 22)
 
 // The view switch: the chosen answer's tick and the step controls.

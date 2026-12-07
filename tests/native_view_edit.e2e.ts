@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { marker_write } from './native_marker'
-import { board_menu, views_close, views_open } from './one_canvas'
+import { fit_drawing, views_close, views_open } from './one_canvas'
 import { board_linked, stroke, type Linked } from './whiteboard_board'
 
 type Json = Record<string, any>
@@ -148,7 +148,7 @@ test('one CLI revision moves four Open USD pages into TIPs with their navigation
     const { ipad, stage } = board
     const cli = host(board)
     const before = seed(board, cli)
-    await board_menu(ipad, 'Fit drawing')
+    await fit_drawing(ipad)
     await choose(ipad, 'Open USD section', 'TIPs')
     await expect(painted(ipad, before, 'TIPs I')).toBeVisible()
     const controls = topic_controls(before, tips).map((c: Json) =>
@@ -253,7 +253,7 @@ test('last topic is reachable and ink keeps every active condition', async ({ br
     expect(result.code, result.message).toBe('edit_written')
     const written = cli.read()
     expect(written.view_controls.controls).toEqual(controls)
-    await board_menu(ipad, 'Fit drawing')
+    await fit_drawing(ipad)
     const last = painted(ipad, written, 'Last topic')
     const choose_last = async () => {
       await views_open(ipad)
@@ -298,7 +298,7 @@ test('last topic is reachable and ink keeps every active condition', async ({ br
     await expect(drawn).toBeVisible()
     await expect.poll(() => ink_record()?.meta.view).toEqual({ visible_when })
     await ipad.reload()
-    await board_menu(ipad, 'Fit drawing')
+    await fit_drawing(ipad)
     await expect(drawn).toHaveCount(0)
     await choose_last()
     await expect(drawn).toBeVisible()

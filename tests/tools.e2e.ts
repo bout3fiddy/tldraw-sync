@@ -9,7 +9,7 @@
 // Run: bun run build && npx playwright test tests/tools.e2e.ts
 
 import { expect, test, type Page } from '@playwright/test'
-import { at_rest, board_menu } from './one_canvas'
+import { at_rest, fit_drawing } from './one_canvas'
 import { marker_write } from './native_marker'
 import {
   action_ms,
@@ -60,7 +60,7 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
     try {
       await mac.goto(`${board.origin}/s/${board.session}/draw`)
       await expect(surface(mac)).toBeVisible()
-      await step('the strip floats with only its four tools', () => strip_only(mac))
+      await step('the strip floats with its four tools and Fit', () => strip_only(mac))
       await step('the agent adds a coloured native shape', async () => {
         marker_write(board.root, board.bound, 'Keep', 360)
         await mac.reload()
@@ -77,12 +77,14 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
 })
 
 // Four tools in a frame at the left, over the canvas, which keeps the whole screen: no band
-// across the top, no ink wells and no Delete beside them.
+// across the top, no ink wells and no Delete beside them. Under them stands Fit, which the
+// person asked for on the canvas itself, idle while there is nothing drawn to fit.
 async function strip_only(mac: Page) {
   const labels = await strip(mac)
     .getByRole('button')
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
-  expect(labels).toEqual(['Pen', 'Eraser', 'Undo', 'Redo'])
+  expect(labels).toEqual(['Pen', 'Eraser', 'Undo', 'Redo', 'Fit drawing'])
+  await expect(tool(mac, 'Fit drawing')).toBeDisabled()
   await expect(mac.getByRole('group', { name: 'Inks' })).toHaveCount(0)
   await expect(mac.getByRole('button', { name: / ink$/ })).toHaveCount(0)
   await expect(mac.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
@@ -127,7 +129,7 @@ async function drawing(page: Page, { origin, session }: Linked): Promise<Json[]>
 async function history(board: Linked, mac: Page) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
-  await board_menu(mac, 'Fit drawing')
+  await fit_drawing(mac)
   await at_rest(mac, '.surface .tl-shape')
   await mouse_stroke(mac, await beside_print(mac))
   await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
@@ -264,7 +266,7 @@ async function pencil(board: Linked) {
   const status = () => board.cli('status', '--session', board.session)
   const before = status()
   await held(ipad, true, false)
-  await board_menu(ipad, 'Fit drawing')
+  await fit_drawing(ipad)
   await at_rest(ipad, '.surface .tl-shape')
   const from = await beside_print(ipad)
   await stroke(ipad, from, { x: 20, y: 10 })

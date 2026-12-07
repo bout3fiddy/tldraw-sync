@@ -62,6 +62,12 @@ export async function board_menu(page: Page, item: string | RegExp) {
   await expect(rail).toBeHidden()
 }
 
+// The round at the foot of the tool strip that brings the whole drawing into view.
+export async function fit_drawing(page: Page) {
+  const tools = page.getByRole('navigation', { name: 'Drawing tools' })
+  await tools.getByRole('button', { name: 'Fit drawing' }).click()
+}
+
 // The pill beside the board's name that opens the list of the drawing's views, and closes it.
 export const views_pill = (page: Page) =>
   page.getByRole('button', { name: /Views of this drawing$/ })

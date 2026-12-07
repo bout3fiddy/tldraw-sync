@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { at_rest, board_menu, views_close, views_open, views_pill } from './one_canvas'
+import { at_rest, fit_drawing, views_close, views_open, views_pill } from './one_canvas'
 import {
   action_ms, chat_open, command, ipad_portrait, navigation_ms, sketch_open, soon, start_disposable,
   step,
@@ -75,7 +75,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     await step('the Mac and the iPad both open the drawing at rest', async () => {
       await stage.goto(stage_url)
       await ipad.goto(`${origin}/s/${session}/draw`)
-      await board_menu(ipad, 'Fit drawing')
+      await fit_drawing(ipad)
       await view_is(stage, summer)
       await view_is(ipad, summer)
       const records = await shapes(origin, session)
@@ -151,7 +151,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       await ipad.mouse.click(canvas.x + 200, canvas.y + canvas.height - 120)
       await expect(views_pill(ipad)).toHaveAttribute('aria-expanded', 'false')
       await sketch_open(ipad)
-      await board_menu(ipad, 'Fit drawing')
+      await fit_drawing(ipad)
       await view_is(ipad, summer)
     })
 
@@ -242,7 +242,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
       const row = ipad.locator('li', { has: ipad.locator('[aria-current="page"]') })
       await row.getByRole('button', { name: /^Actions for / }).click()
-      await expect(row.getByRole('menuitem', { name: 'Fit drawing' })).toBeEnabled()
+      await expect(row.getByRole('menuitem', { name: 'Rename' })).toBeEnabled()
       await expect(
         row.getByRole('menuitem', { name: /clear|replace|revision|my ink/i }),
       ).toHaveCount(0)
@@ -251,7 +251,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
 
     await step('a reload shows the iPad the drawing at rest, with the edit', async () => {
       await ipad.reload()
-      await board_menu(ipad, 'Fit drawing')
+      await fit_drawing(ipad)
       await view_is(ipad, summer)
       expect((await shapes(origin, session)).get('shape:scene-house')!.x).not.toBe(house!.x)
       expect((await shapes(origin, session)).get('shape:scene-sun')).toEqual(sun)
@@ -290,7 +290,7 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     const origin = new URL(listed.find((board) => board.id === session)!.stage_url).origin
     await interrupt_second_pen_lift(ipad)
     await ipad.goto(`${origin}/s/${session}/draw`)
-    await board_menu(ipad, 'Fit drawing')
+    await fit_drawing(ipad)
     await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
     const pill = views_pill(ipad)
     const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')

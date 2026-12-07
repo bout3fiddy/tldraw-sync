@@ -8,7 +8,6 @@ import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
 import { PlaceGo, PlaceWash, use_place_go } from './place_go'
-import { use_board_menu } from './board_menu'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
@@ -22,18 +21,16 @@ import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { pair_listen } from './chat_delivery'
 import { Notice, use_notice } from './notice'
-import { canvas_pictures_install, picture_add, picture_choose } from './canvas_pictures'
+import { canvas_pictures_install } from './canvas_pictures'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
 import { HoldPaste, paste_asked } from './hold_paste'
-import { PasteBox } from './paste_box'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
 import { view_render_expect, view_render_install } from './view_render_batches'
-import { camera_fit } from './surface_fit'
 import { view_keep_install } from './view_keep'
-import { pen_ink_set, talk_start, ToolStrip } from './tool_strip'
+import { drawing_fit, pen_ink_set, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
@@ -103,7 +100,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
       </Surface>
       {notice && <Notice floating text={notice} />}
       {logging && <UndoLogPanel log={log} />}
-      <DrawingMenu editor={editor} session={session} take={take} notice_show={notice_show} />
+      <CanvasPaste editor={editor} session={session} notice_show={notice_show} />
       <DrawChat
         chat={chat}
         comments={comments}
@@ -136,7 +133,8 @@ function use_fit_pending(chat_open: boolean, editor: Editor | null) {
     if (!fit_pending || chat_open) return
 
     fit_pending_set(false)
-    fit(editor)
+
+    if (editor) drawing_fit(editor)
   }, [fit_pending, chat_open, editor])
   return fit_pending_set
 }
@@ -263,58 +261,17 @@ function DrawChat({
 
 const lost_text = 'Lost the Mac. Keep drawing: strokes sync when it is back.'
 
-function fit(editor: Editor | null) {
-  const box = editor?.getCurrentPageBounds()
+// A finger held on the canvas lets out Paste, where the page may ask for the clipboard.
+function CanvasPaste({ editor, session, notice_show }: PasteProps) {
+  if (editor === null || !paste_asked()) return null
 
-  if (editor && box) camera_fit(editor, box)
+  return <HoldPaste editor={editor} session={session} notice_show={notice_show} />
 }
 
-type MenuProps = {
+type PasteProps = {
   editor: Editor | null
   session: string
-  take: TalkTake
   notice_show: (text: string) => void
-}
-
-function DrawingMenu({ editor, session, take, notice_show }: MenuProps) {
-  const [pasting, pasting_set] = useState(false)
-  const talking = useValue('talking', () => take.phase.get() !== 'idle', [take])
-  const empty = useValue('empty', () => !editor?.getCurrentPageShapeIds().size, [editor])
-  const items = useMemo(
-    () => [
-      { label: 'Fit drawing', run: () => fit(editor), disabled: empty },
-      {
-        label: 'Add picture',
-        run: () => editor && picture_choose(editor, session, notice_show),
-        disabled: editor === null,
-      },
-      { label: 'Paste picture', run: () => pasting_set(true), disabled: editor === null },
-
-      // What holding the pen does, for keys and for hands that cannot hold.
-      {
-        label: 'Talk while sketching',
-        run: () => editor && talk_start(editor, take),
-        disabled: editor === null || talking || take.ability === 'none',
-      },
-    ],
-    [editor, empty, session, take, talking, notice_show],
-  )
-  use_board_menu(items)
-
-  if (editor === null) return null
-
-  return (
-    <>
-      {paste_asked() && <HoldPaste editor={editor} session={session} notice_show={notice_show} />}
-      {pasting && (
-        <PasteBox
-          onPicture={(file) => void picture_add(editor, session, file, notice_show)}
-          onNothing={() => notice_show('There is no picture to paste. Copy one first.')}
-          onClose={() => pasting_set(false)}
-        />
-      )}
-    </>
-  )
 }
 
 function use_draw_mount(

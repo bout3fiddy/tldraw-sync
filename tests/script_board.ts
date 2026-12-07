@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { marker_write } from './native_marker'
-import { board_menu } from './one_canvas'
+import { fit_drawing } from './one_canvas'
 import type { Linked } from './whiteboard_board'
 
 export type Json = Record<string, any>
@@ -76,7 +76,7 @@ export const box_of = async (of: Locator) => {
 
 // Fitting the drawing moves the view for a moment. A place is read, and tapped, once it rests.
 export async function fit(page: Page, scene: Json) {
-  await board_menu(page, 'Fit drawing')
+  await fit_drawing(page)
   await expect(painted(page, scene, 'Script')).toBeVisible()
   let was: number[] = []
   const rests = async () => {

@@ -871,7 +871,7 @@ button {
   padding: 6px;
 }
 
-/* Undo and redo stand a little apart from the tools that are held. */
+/* Undo and redo stand a little apart from the tools that are held, and Fit apart from them. */
 .strip__space {
   height: 6px;
 }
@@ -897,47 +897,6 @@ button {
 .strip__button:disabled {
   color: var(--ink-quiet);
   cursor: default;
-}
-
-/* A field to paste a picture into, let down under the top edge from the board's menu. */
-
-.paste {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + var(--edge) + var(--control) + 20px);
-  left: 50%;
-  z-index: 400;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  box-sizing: border-box;
-  width: min(22rem, calc(100% - 2rem));
-  padding: var(--frame);
-  border-radius: var(--round);
-  background: var(--sheet);
-  box-shadow: var(--lift);
-  font-family: var(--type);
-  transform: translateX(-50%);
-}
-
-.paste__field {
-  flex: 1;
-  min-width: 0;
-  height: var(--control);
-  padding: 0 16px;
-  overflow: hidden;
-  border-radius: var(--round);
-  background: var(--blotter);
-  color: transparent;
-  line-height: var(--control);
-  white-space: nowrap;
-  caret-color: var(--green);
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.paste__field::before {
-  color: var(--lead);
-  content: 'Press and hold here, then Paste';
 }
 
 /* Paste, let out just above a finger held on the canvas. */
@@ -1015,20 +974,6 @@ button {
   55% {
     opacity: 1;
   }
-}
-
-.paste__close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--round);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
 }
 
 /* Pairing an iPad, on the Mac stage: one instrument at the top right, beside Chat. Pressed,

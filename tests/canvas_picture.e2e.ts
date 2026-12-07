@@ -7,7 +7,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
-import { board_menu } from './one_canvas'
 import { board_linked, stroke } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -76,25 +75,18 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
 
     for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(1)
 
-    // The person adds a screenshot from the pad's menu. It is drawn again as pixels and kept.
-    const chooser = ipad.waitForEvent('filechooser')
-    await board_menu(ipad, 'Add picture')
-    const screenshot = { name: 'IMG_0042.PNG', mimeType: 'image/png' }
-    await (await chooser).setFiles({ ...screenshot, buffer: screen_quarters(2360, 1640) })
-
-    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(2)
-
-    // A pasted or dropped file takes the same way; what is not a picture is said so.
+    // The person drops or pastes a screenshot. It is drawn again as pixels and kept; what is
+    // not a picture is said so.
     const editor = await canvas_editor(ipad)
     await editor.evaluate(async (editor, base64) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-      const picture = new File([bytes], 'pasted.png', { type: 'image/png' })
+      const picture = new File([bytes], 'IMG_0042.PNG', { type: 'image/png' })
       const words = new File(['not a picture'], 'notes.pdf', { type: 'application/pdf' })
       await editor.putExternalContent({ type: 'files', files: [picture, words] })
-    }, screen_quarters(320, 200).toString('base64'))
+    }, screen_quarters(2360, 1640).toString('base64'))
     await expect(ipad.getByText('Only pictures can go on the board.')).toBeVisible()
 
-    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(3)
+    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(2)
 
     // A real paste on the page reaches the canvas, though tldraw's own interface is hidden.
     const pasted = (selector: string) =>
@@ -111,28 +103,10 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
       )
     expect(await pasted('body')).toBe(true)
 
-    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(4)
+    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(3)
 
-    // By touch there is no paste on a canvas: the menu lets down a field that takes one. What
-    // is not a picture is said so, and the field stays for another try.
-    await board_menu(ipad, 'Paste picture')
-    const box = ipad.getByRole('textbox', { name: 'Press and hold here, then Paste' })
-    await expect(box).toBeFocused()
-    await box.evaluate((field) => {
-      const transfer = new DataTransfer()
-      transfer.setData('text/plain', 'words')
-      const init = { clipboardData: transfer, bubbles: true, cancelable: true }
-      field.dispatchEvent(new ClipboardEvent('paste', init))
-    })
-    await expect(ipad.getByText('There is no picture to paste. Copy one first.')).toBeVisible()
-    await expect(box).toHaveText('')
-    expect(await pasted('.paste__field')).toBe(true)
-    await expect(box).toHaveCount(0)
-
-    for (const page of [ipad, stage]) await expect.poll(() => shown(page)).toBe(5)
-
-    const five = ['image', 'image', 'image', 'image', 'image']
-    expect(await held(origin, session)).toEqual(five)
+    const pictures = ['image', 'image', 'image']
+    expect(await held(origin, session)).toEqual(pictures)
     await expect.poll(() => colours(stage, origin, session)).toBe('red and blue')
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
@@ -152,9 +126,9 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
         editor.deleteShapes([drawn.id])
         return editor.getCurrentPageShapes().map((shape) => shape.type)
       }, alone)
-    expect(await rub(false)).toEqual(five)
-    five.pop()
-    expect(await rub(true)).toEqual(five)
+    expect(await rub(false)).toEqual(pictures)
+    pictures.pop()
+    expect(await rub(true)).toEqual(pictures)
 
     // And by hand: the eraser pressed where pictures lie, with no ink among them, takes them,
     // as it takes every line it crosses.
@@ -167,12 +141,12 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
       return { x: frame.left + centre.x, y: frame.top + centre.y }
     })
     await stroke(ipad, spot, { x: 6, y: 6 })
-    five.length = 0
+    pictures.length = 0
     await expect
       .poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().map((s) => s.type)))
-      .toEqual(five)
-    await editor.evaluate((editor) => editor.setCurrentTool('draw'))
-    await expect.poll(() => held(origin, session)).toEqual(five)
+      .toEqual(pictures)
+    await editor.evaluate((editor) => void editor.setCurrentTool('draw'))
+    await expect.poll(() => held(origin, session)).toEqual(pictures)
 
     // A page that offers an image from elsewhere, or an embedded page, has them left out:
     // the board never holds them, and the page comes to agree.
@@ -190,6 +164,6 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     await expect
       .poll(() => editor.evaluate((editor) => editor.getAssets().map((asset) => asset.id)))
       .not.toContain('asset:outside')
-    expect(await held(origin, session)).toEqual(five)
+    expect(await held(origin, session)).toEqual(pictures)
   })
 })

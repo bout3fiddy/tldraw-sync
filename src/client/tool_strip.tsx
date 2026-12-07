@@ -10,7 +10,8 @@
 import { useContext, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import { icon_eraser, icon_pen, icon_redo, icon_undo } from './icons'
+import { icon_eraser, icon_fit, icon_pen, icon_redo, icon_undo } from './icons'
+import { camera_fit } from './surface_fit'
 import { use_press_hold } from './press_hold'
 import { TalkBoard, TalkRunning } from './talk_board'
 import type { TalkTake } from './talk_take'
@@ -56,6 +57,7 @@ export function ToolStrip() {
   const tool = useValue('tool', () => editor.getCurrentToolId(), [editor])
   const undo_possible = useValue('undo', () => editor.getCanUndo(), [editor])
   const redo_possible = useValue('redo', () => editor.getCanRedo(), [editor])
+  const empty = useValue('empty', () => editor.getCurrentPageShapeIds().size === 0, [editor])
   const take = useContext(TalkBoard)?.take ?? null
   return (
     <div className="toolside">
@@ -94,9 +96,21 @@ export function ToolStrip() {
         <StripButton label="Redo" disabled={!redo_possible} onPress={() => editor.redo()}>
           {icon_redo}
         </StripButton>
+        <div className="strip__space" />
+        <StripButton label="Fit drawing" disabled={empty} onPress={() => drawing_fit(editor)}>
+          {icon_fit}
+        </StripButton>
       </nav>
     </div>
   )
+}
+
+// The whole drawing brought into view, wherever the person has wandered.
+export function drawing_fit(editor: Editor): void {
+  const box = editor.getCurrentPageBounds()
+  assert(box !== undefined || editor.getCurrentPageShapeIds().size === 0, 'shapes have bounds')
+
+  if (box) camera_fit(editor, box)
 }
 
 // Takes up the pen, if it is not held, and starts a take with it.

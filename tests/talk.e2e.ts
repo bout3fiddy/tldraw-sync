@@ -22,7 +22,6 @@ import {
   press_to_shown,
   say,
 } from './microphone_fake'
-import { board_menu } from './one_canvas'
 import {
   answers,
   board_linked,
@@ -621,13 +620,6 @@ test('a press shows at once, and several takes held are sent as one message', as
       await stop.tap()
       await expect(talking).toHaveCount(0)
       await ipad.setViewportSize(tall)
-
-      // The board's menu starts a take too, for hands that cannot hold, and takes up the pen.
-      await pen.tap()
-      await expect(pen).toHaveAttribute('aria-pressed', 'false')
-      await board_menu(ipad, 'Talk while sketching')
-      await expect(talking).toHaveAccessibleName('Talking')
-      await expect(pen).toHaveAttribute('aria-pressed', 'true')
     } finally {
       await heard.stop()
     }
