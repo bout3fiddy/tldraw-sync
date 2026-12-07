@@ -12,7 +12,7 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
-import { device_pair, pair_heard } from './chat_delivery'
+import { device_pair, device_token, pair_heard } from './chat_delivery'
 import './styles.css'
 
 const root = document.getElementById('root')
@@ -36,15 +36,23 @@ if (native) {
   window.addEventListener('hashchange', device_paired)
 }
 
-// An address from `tldraw-sync pair` carries a one-time code: it pairs this device with the
-// Mac, so it can start, end and allow agents. The code is taken out of the address at once.
+// An address from `tldraw-sync pair` carries a code: it pairs this device with the Mac, so it
+// can start, end and allow agents. The code stays in the address while this page is open: an
+// icon saved to the home screen from here keeps its own storage, apart from the browser's, and
+// pairs itself with the same code when it first opens. A page already paired takes it out.
 function device_paired(): void {
   const code = /^#device=([0-9a-f]{32})$/.exec(location.hash)?.[1]
 
   if (code === undefined) return
 
-  history.replaceState(history.state, '', location.pathname + location.search)
+  const code_out = () => {
+    history.replaceState(history.state, '', location.pathname + location.search)
+  }
+
+  if (device_token() !== null) return code_out()
+
   const heard = (paired: boolean) => {
+    if (!paired) code_out()
     document.documentElement.setAttribute('data-device', paired ? 'paired' : 'refused')
     pair_heard(paired)
   }

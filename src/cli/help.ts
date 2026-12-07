@@ -637,6 +637,7 @@ there. The board keeps the address and the certificate up to date by itself.`,
   pair: `Usage: tldraw-sync pair
 Pair one of your devices with this Mac, so it can start, end and allow agents from a board.
 Prints a QR code and an address good for one device for ten minutes; scan it or open it there.
+Add the page it opens to the Home Screen and the icon is paired too.
 Anyone who can open a board can still read it, draw and talk to its agents without pairing.`,
   'whiteboard-next': `Usage: tldraw-sync whiteboard-next --spool <dir>
 Print the oldest request that whiteboard-listen --spool <dir> has kept, as its one JSON line,

@@ -2,7 +2,9 @@
 // who can open a board's link may read it, draw and talk to its agents; starting an agent, ending
 // one or answering what one asks before it acts is more, so a device is paired for it once. The
 // Mac mints a code (`tldraw-sync pair`), good for one device for a few minutes; the device trades
-// it for a token it keeps. Only a digest of each token is kept here.
+// it for a token it keeps. Only a digest of each token is kept here. An icon saved to the home
+// screen keeps its own storage, apart from the browser it was saved from, so a code pairs a few
+// times: the browser that opens it, and the icon that opens it again.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert } from '../shared/assert'
@@ -11,13 +13,14 @@ import { envelope_decode, envelope_encode, StorageError, type Disk } from './sto
 export const device_code_ms = 10 * 60_000
 export const devices_max = 32
 const codes_max = 4
+export const code_pairs_max = 3
 const token_pattern = /^[0-9a-f]{64}$/
 const code_pattern = /^[0-9a-f]{32}$/
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 
 export class Devices {
-  private readonly codes = new Map<string, number>()
+  private readonly codes = new Map<string, { until: number; pairs: number }>()
 
   private constructor(
     private readonly disk: Disk,
@@ -52,26 +55,34 @@ export class Devices {
   code(now_ms: number): string {
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'a code is minted at a time')
 
-    for (const [code, until] of this.codes) if (until <= now_ms) this.codes.delete(code)
+    for (const [code, { until }] of this.codes) if (until <= now_ms) this.codes.delete(code)
 
     if (this.codes.size >= codes_max) this.codes.delete(this.codes.keys().next().value!)
 
     const code = randomBytes(16).toString('hex')
-    this.codes.set(code, now_ms + device_code_ms)
+    this.codes.set(code, { until: now_ms + device_code_ms, pairs: 0 })
     assert(this.codes.size <= codes_max, 'few codes wait at a time')
     return code
   }
 
-  // The token a device keeps, for a code still good; the code is then spent.
+  // The token a device keeps, for a code still good; after its last pairing the code is spent.
   pair(code: unknown, now_ms: number): string | null {
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'a pairing happens at a time')
 
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
 
-    const until = this.codes.get(code)
-    this.codes.delete(code)
+    const minted = this.codes.get(code)
 
-    if (until === undefined || until <= now_ms) return null
+    if (minted === undefined || minted.until <= now_ms) {
+      this.codes.delete(code)
+      return null
+    }
+
+    const pairs = minted.pairs + 1
+    assert(pairs <= code_pairs_max, 'a code pairs only a few times')
+
+    if (pairs === code_pairs_max) this.codes.delete(code)
+    else this.codes.set(code, { until: minted.until, pairs })
 
     const token = randomBytes(32).toString('hex')
     const digests = [...this.digests, digest(token)].slice(-devices_max)

@@ -8,7 +8,7 @@ import { registry_environment_simulated } from '../simulation/simulated_registry
 import { VirtualTime } from '../simulation/virtual_time'
 import { agents_parse, type AgentConfig } from './agents_config'
 import { BoardRegistry } from './board_registry'
-import { Devices, device_code_ms } from './devices'
+import { Devices, code_pairs_max, device_code_ms } from './devices'
 import { agents_serve, device_code_route, device_pair_route } from './http_agents'
 import { whiteboard_route } from './http_whiteboard'
 
@@ -122,11 +122,18 @@ test('a paired device may end an agent; the agent leaves and what it said stays'
   const { now_ms, advance, registry, session, devices, route, chat } = await board()
   expect(typeof registry.change_members(key, session, 'Quill')).toBe('object')
 
-  // A code from the Mac pairs one device once, within its minutes.
+  // A code from the Mac pairs one device, within its minutes: its browser, and the icon saved
+  // from it, which keeps its own storage. A few times, then it is spent.
   const code = devices.code(now_ms())
   expect(devices.pair(code.replace(/.$/, code.endsWith('0') ? '1' : '0'), now_ms())).toBeNull()
   const token = devices.pair(code, now_ms())!
   expect(token).toMatch(/^[0-9a-f]{64}$/)
+  const icon = devices.pair(code, now_ms())!
+  expect(icon).toMatch(/^[0-9a-f]{64}$/)
+  expect(icon).not.toBe(token)
+  for (let pairs = 2; pairs < code_pairs_max; pairs++) {
+    expect(devices.pair(code, now_ms())).not.toBeNull()
+  }
   expect(devices.pair(code, now_ms())).toBeNull()
   const late = devices.code(now_ms())
   advance(device_code_ms)
@@ -143,7 +150,7 @@ test('a paired device may end an agent; the agent leaves and what it said stays'
   registry.close()
 })
 
-test('device codes come only from the Mac with its key; pairing spends the code', async () => {
+test('device codes come only from the Mac with its key; its pairings spend the code', async () => {
   await board()
   expect(device_code_route(false, true).status).toBe(403)
   expect(device_code_route(true, false).status).toBe(403)
@@ -157,6 +164,9 @@ test('device codes come only from the Mac with its key; pairing spends the code'
   expect((await pair({ code: 'nope' })).status).toBe(403)
   const { token } = await (await pair({ code })).json()
   expect(token).toMatch(/^[0-9a-f]{64}$/)
+  for (let pairs = 1; pairs < code_pairs_max; pairs++) {
+    expect((await pair({ code })).status).toBe(200)
+  }
   expect((await pair({ code })).status).toBe(403)
 })
 

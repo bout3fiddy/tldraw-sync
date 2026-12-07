@@ -545,7 +545,7 @@ function receipt_checked(value: unknown, send: Send): Receipt {
 export const device_key = 'tldraw-sync.device'
 const device_header = 'x-board-device'
 
-function device_token(): string | null {
+export function device_token(): string | null {
   try {
     return window.localStorage.getItem(device_key)
   } catch {

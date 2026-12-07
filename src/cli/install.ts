@@ -145,7 +145,8 @@ export async function pair_main(): Promise<number> {
     (url): url is string => typeof url === 'string' && /^https?:\/\//.test(url),
   )!
   const pairing = pairing_device(draw, code)
-  say('Scan with the iPad camera, or open this address on it, within ten minutes:')
+  say('Scan with the iPad camera, or open this address on it, within ten minutes.')
+  say('Add the page it opens to the Home Screen and the icon is paired too:')
   say('')
   say(pairing_terminal(pairing))
   say(pairing.url)

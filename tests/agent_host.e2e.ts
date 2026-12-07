@@ -97,13 +97,28 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(code).toBeDefined()
     await ipad.goto(`${origin}/s/${session}/draw#device=${code}`)
     await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
-    expect(new URL(ipad.url()).hash).toBe('')
     const told = (words: string) => ipad.getByRole('status').filter({ hasText: words })
     await expect(told('This device is paired with the Mac.')).toBeVisible()
 
-    // A link already used says so, and the device stays paired.
-    await ipad.goto(`${origin}/s/${session}/draw#device=${code}`)
-    await expect(told('That pairing link is used or too old.')).toBeVisible()
+    // The code stays in the address, so an icon saved to the home screen from here, with its
+    // own storage, pairs itself when it opens. On 2026-12-08 the person's icons never did.
+    expect(new URL(ipad.url()).hash).toBe(`#device=${code}`)
+    const icon = await ipad.context().browser()!.newPage()
+    await icon.goto(ipad.url())
+    await expect(icon.locator('html')).toHaveAttribute('data-device', 'paired')
+    await icon.close()
+
+    // A code not good says so, and goes from the address.
+    const stranger = await ipad.context().browser()!.newPage()
+    await stranger.goto(`${origin}/s/${session}/draw#device=${'f'.repeat(32)}`)
+    await expect(stranger.getByRole('status').filter({ hasText: 'used or too old' })).toBeVisible()
+    expect(new URL(stranger.url()).hash).toBe('')
+    await stranger.close()
+
+    // Opened again where it is paired, the code goes from the address and nothing is said.
+    await ipad.reload()
+    await expect.poll(() => new URL(ipad.url()).hash).toBe('')
+    await expect(ipad.locator('html')).not.toHaveAttribute('data-device')
     await chat_open(ipad)
 
     // Paired, Start starts it: it joins under the name it chose, named by the pill at the head.
