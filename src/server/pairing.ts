@@ -34,12 +34,13 @@ export function pairing_board(pairing: Pairing, draw_path: string): Pairing {
   return pairing_encode(`${origin}${draw_path}`)
 }
 
-// A one-time address that pairs a device with this Mac, apart from any board's address: the
-// code rides in the fragment, which never reaches a server log.
+// A short-lived address that pairs a device with this Mac, apart from any board's address. The
+// code rides in the query: an icon saved to the home screen from the page keeps it there, and
+// pairs too. The person's icons lost it after the #. No request is logged with its address.
 export function pairing_device(draw_url: string, code: string): Pairing {
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
-  assert(!draw_url.includes('#'), 'a draw address has no fragment of its own')
-  return pairing_encode(`${draw_url}#device=${code}`)
+  assert(!draw_url.includes('#') && !draw_url.includes('?'), 'a draw address is a plain path')
+  return pairing_encode(`${draw_url}?device=${code}`)
 }
 
 // One board's QR on one network: exactly the draw address a person could type. It enrolls

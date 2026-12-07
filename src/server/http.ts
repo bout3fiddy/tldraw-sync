@@ -375,6 +375,9 @@ function route(
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
 
   if (page === '/index.html') {
+    // Whether a page, an icon saved to the home screen above all, opens with its pairing code.
+    if (url.searchParams.has('device')) console.error('pairing: a page opened with a code')
+
     // Over https the canvas needs the key: the board's own https port, or Tailscale's front.
     const secure = url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
     return new Response(secure ? fronted_html : native_html, {

@@ -93,16 +93,18 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
       encoding: 'utf8',
     })
     expect(paired.status).toBe(0)
-    const code = /#device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
+    const code = /\?device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
     expect(code).toBeDefined()
-    await ipad.goto(`${origin}/s/${session}/draw#device=${code}`)
+    await ipad.goto(`${origin}/s/${session}/draw?device=${code}`)
     await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
     const told = (words: string) => ipad.getByRole('status').filter({ hasText: words })
     await expect(told('This device is paired with the Mac.')).toBeVisible()
 
-    // The code stays in the address, so an icon saved to the home screen from here, with its
-    // own storage, pairs itself when it opens. On 2026-12-08 the person's icons never did.
-    expect(new URL(ipad.url()).hash).toBe(`#device=${code}`)
+    // The code stays in the address, in its query, so an icon saved to the home screen from
+    // here, with its own storage, pairs itself when it opens. On 2026-12-08 the person's icons
+    // never did, first with no code at all, then with one after the #.
+    expect(new URL(ipad.url()).searchParams.get('device')).toBe(code)
+    expect(new URL(ipad.url()).hash).toBe('')
     const icon = await ipad.context().browser()!.newPage()
     await icon.goto(ipad.url())
     await expect(icon.locator('html')).toHaveAttribute('data-device', 'paired')
@@ -113,13 +115,14 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await stranger.goto(`${origin}/s/${session}/draw#device=${'f'.repeat(32)}`)
     await expect(stranger.getByRole('status').filter({ hasText: 'used or too old' })).toBeVisible()
     expect(new URL(stranger.url()).hash).toBe('')
+    expect(new URL(stranger.url()).search).toBe('')
     await stranger.close()
 
     // Opened where it is already paired, nothing is said and the code stays for an icon: the
     // person's browser was paired before their icon was saved.
     await ipad.reload()
     await expect(ipad.locator('.tl-canvas')).toBeVisible()
-    expect(new URL(ipad.url()).hash).toBe(`#device=${code}`)
+    expect(new URL(ipad.url()).searchParams.get('device')).toBe(code)
     await expect(ipad.locator('html')).not.toHaveAttribute('data-device')
     await chat_open(ipad)
 

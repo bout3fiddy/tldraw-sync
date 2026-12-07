@@ -175,14 +175,19 @@ export async function device_pair_route(request: Request) {
   const token = state?.devices.pair(code, state.now_ms()) ?? null
   assert(token === null || /^[0-9a-f]{64}$/.test(token), 'a token is 256 bits of hex')
 
+  console.error(token === null ? 'pairing: a code refused' : 'pairing: a device paired')
+
   if (token === null) return json_error(403, 'pair_refused', 'That code is spent or too old.')
 
   assert(state !== null && state.devices.paired(token), 'a token given out is known')
   return json_no_store({ token })
 }
 
-export const unpaired = () =>
-  json_error(403, 'unpaired', 'Pair this device with the Mac first: run tldraw-sync pair there.')
+export const unpaired = () => {
+  console.error('pairing: a device not paired asked to start, end or allow an agent')
+  const words = 'Pair this device with the Mac first: run tldraw-sync pair there.'
+  return json_error(403, 'unpaired', words)
+}
 
 // The host runs on its own, apart from the board: a board restarted leaves its agents running.
 function host_launch(session: string, agent: string, chat?: string) {

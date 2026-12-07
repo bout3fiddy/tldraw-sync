@@ -39,21 +39,28 @@ if (native) {
 // An address from `tldraw-sync pair` carries a code: it pairs this device with the Mac, so it
 // can start, end and allow agents. The code stays in the address while this page is open: an
 // icon saved to the home screen from here keeps its own storage, apart from the browser's, and
-// pairs itself with the same code when it first opens. A page already paired leaves it there
-// for that icon, and a code refused goes.
+// pairs itself with the same code when it first opens. It is kept in the query, not after the
+// #, which the person's saved icons lost. A page already paired leaves it for that icon, and a
+// code refused goes.
 function device_paired(): void {
-  const code = /^#device=([0-9a-f]{32})$/.exec(location.hash)?.[1]
+  const query = new URLSearchParams(location.search)
+  const found = [query.get('device'), /^#device=(.*)$/.exec(location.hash)?.[1]]
+  const code = found.find((one): one is string => one != null && /^[0-9a-f]{32}$/.test(one))
 
   if (code === undefined) return
 
-  const code_out = () => {
-    history.replaceState(history.state, '', location.pathname + location.search)
+  const address = (kept: string | null) => {
+    if (kept === null) query.delete('device')
+    else query.set('device', kept)
+    const search = query.toString()
+    history.replaceState(history.state, '', location.pathname + (search === '' ? '' : `?${search}`))
   }
+  address(code)
 
   if (device_token() !== null) return
 
   const heard = (paired: boolean) => {
-    if (!paired) code_out()
+    if (!paired) address(null)
     document.documentElement.setAttribute('data-device', paired ? 'paired' : 'refused')
     pair_heard(paired)
   }
