@@ -126,26 +126,39 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
 
     // Held with words on the clipboard: Paste is shown, and lifting says there is no picture.
     await page.evaluate(() => navigator.clipboard.writeText('words'))
-    await finger_rest(page, at, undefined, () => expect(offered).toBeVisible())
+    const ring = page.locator('.hold-ring')
+    await finger_rest(page, at, undefined, async () => {
+      await expect(offered).toBeVisible()
+      await ring.evaluate((one) =>
+        one.getAnimations().forEach((animation) => {
+          animation.pause()
+          animation.currentTime = 260
+        }),
+      )
+      await page.screenshot({ path: test.info().outputPath('hold-ring.png') })
+    })
     await expect(page.getByText('There is no picture to paste. Copy one first.')).toBeVisible()
     await expect(offered).toHaveCount(0)
     await expect(pictures).toHaveCount(0)
 
     // Held with a picture copied: lifting the finger is the asking, with nothing else to tap.
-    // WebKit holds the page still while its own Paste is up, so the board's must be gone from
-    // the screen, frames drawn without it, before the clipboard is asked for.
+    // WebKit holds the page still while its own Paste is up, so whatever the board shows as it
+    // asks stays on screen: the clipboard is asked for in the lift itself, and the board's ring
+    // has faded by its own CSS animation, no Paste of the board's in sight.
     await page.evaluate(() => {
-      const state = { frames: 0, lifted: -1, asked: [] as { shown: number; frames: number }[] }
-      const tick = () => {
-        state.frames += 1
-        requestAnimationFrame(tick)
-      }
-      requestAnimationFrame(tick)
-      addEventListener('pointerup', () => (state.lifted = state.frames), true)
+      type Asked = { in_lift: boolean; shown: string[]; pastes: number }
+      const state = { lifting: false, asked: [] as Asked[] }
+      addEventListener('pointerup', () => (state.lifting = true), true)
+      addEventListener('pointerup', () => (state.lifting = false))
       const read = navigator.clipboard.read.bind(navigator.clipboard)
       navigator.clipboard.read = () => {
-        const shown = document.querySelectorAll('.hold-paste').length
-        state.asked.push({ shown, frames: state.frames - state.lifted })
+        const shown = [...document.querySelectorAll('.hold-ring')].map(
+          (ring) => getComputedStyle(ring).opacity,
+        )
+        const pastes = [...document.querySelectorAll('button, [role="status"]')].filter(
+          (one) => one.textContent === 'Paste' && one.className !== 'hold-ring',
+        ).length
+        state.asked.push({ in_lift: state.lifting, shown, pastes })
         return read()
       }
       Object.assign(window, { paste_asking: state })
@@ -156,15 +169,15 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })])
     }, screen_quarters(320, 200).toString('base64'))
     await finger_rest(page, at, undefined, () =>
-      page.screenshot({ path: test.info().outputPath('hold-paste.png') }).then(() => undefined),
+      ring.evaluate((one) =>
+        Promise.all(one.getAnimations().map((animation) => animation.finished)).then(() => {}),
+      ),
     )
     await expect(pictures).toHaveCount(1)
     await expect(offered).toHaveCount(0)
     await expect(paste).toHaveCount(0)
     const asked = await page.evaluate(() => (window as any).paste_asking.asked)
-    expect(asked).toHaveLength(1)
-    expect(asked[0].shown).toBe(0)
-    expect(asked[0].frames).toBeGreaterThanOrEqual(2)
+    expect(asked).toEqual([{ in_lift: true, shown: ['0'], pastes: 0 }])
     const box = (await pictures.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - at.x)).toBeLessThan(4)
     expect(Math.abs(box.y + box.height / 2 - at.y)).toBeLessThan(4)

@@ -1,12 +1,18 @@
 // Paste a picture where a finger is held on the canvas. A page on a secure link may ask for
-// the clipboard itself, so a finger held still is shown one small Paste beside it, and lifting
-// the finger asks: the picture lands where the finger was. The iPad still shows its own Paste
-// for what another app copied; no page can answer that for the person, so that one is the only
-// Paste there is to tap, and the board's is gone from the screen before the iPad's comes. Sliding
-// the finger away instead of lifting it asks for nothing. On a plain http link the page may not
-// ask, and nothing here is shown: the board's menu keeps its field for that.
+// the clipboard itself, so a finger held still is shown a ring round it, and lifting the finger
+// asks: the picture lands where the finger was. The iPad still shows its own Paste for what
+// another app copied; no page can answer that for the person, so that one is the only Paste
+// there is, and the board shows none of its own beside it. Sliding the finger away instead of
+// lifting it asks for nothing. On a plain http link the page may not ask, and nothing here is
+// shown: the board's menu keeps its field for that.
 //
-// It is never a menu: it takes no touch, and is gone when the finger lifts or moves.
+// The ring is never a menu: it takes no touch, and is gone when the finger lifts or moves.
+//
+// WebKit holds the page still while its own Paste is up, so what the page showed as it asked
+// stays on screen: a Paste of the board's stood beside the iPad's, and the person saw two. The
+// clipboard must be asked for in the lift itself, which is what makes it the person's asking;
+// asked a moment later, the iPad sometimes refused it. So the ring fades away on its own, by a
+// CSS animation the iPad runs while the page is held still, rather than being taken away.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
@@ -23,12 +29,6 @@ const pencil_quiet_ms = 1500
 const refusal_at_once_ms = 150
 const offer_ms = 5000
 
-// WebKit holds the page still while its own Paste is up, so whatever the page showed as it asked
-// stays on screen beside it: the person saw two Pastes. The board's is taken away first and drawn
-// gone, and the clipboard asked for after, in one timer: WebKit still takes a lifted finger or a
-// tap as the person's asking in a timer under a second, though not in a frame callback.
-const drawn_gone_ms = 90
-
 // `tap` is false while the finger that is offered Paste is still down.
 type Offer = { left: number; top: number; page: { x: number; y: number }; tap: boolean }
 type Props = { editor: Editor; session: string; notice_show: (text: string) => void }
@@ -44,21 +44,19 @@ export function HoldPaste({ editor, session, notice_show }: Props) {
   // Asks for the clipboard. Called as the finger lifts or taps, which is what lets a page ask.
   const paste = useRef((_: Offer, _lifted: boolean) => {})
   paste.current = (asked, lifted) => {
+    const began = performance.now()
     offer_set(null)
-    window.setTimeout(() => {
-      const began = performance.now()
-      void clipboard_picture().then((picture) => {
-        const at_once = performance.now() - began < refusal_at_once_ms
+    void clipboard_picture().then((picture) => {
+      const at_once = performance.now() - began < refusal_at_once_ms
 
-        if (picture === 'refused') {
-          return lifted && at_once ? offer_set({ ...asked, tap: true }) : undefined
-        }
+      if (picture === 'refused') {
+        return lifted && at_once ? offer_set({ ...asked, tap: true }) : undefined
+      }
 
-        if (picture === null) return notice_show('There is no picture to paste. Copy one first.')
+      if (picture === null) return notice_show('There is no picture to paste. Copy one first.')
 
-        void picture_add(editor, session, picture, notice_show, asked.page)
-      })
-    }, drawn_gone_ms)
+      void picture_add(editor, session, picture, notice_show, asked.page)
+    })
   }
   useEffect(() => {
     const lifted = (asked: Offer) => paste.current(asked, true)
@@ -86,8 +84,8 @@ export function HoldPaste({ editor, session, notice_show }: Props) {
 
   if (!offer.tap) {
     return (
-      <span className="hold-paste" role="status" style={style}>
-        Paste
+      <span className="hold-ring" role="status" style={style}>
+        <span className="visually-hidden">Paste</span>
       </span>
     )
   }

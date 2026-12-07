@@ -964,6 +964,59 @@ button {
   pointer-events: auto;
 }
 
+/* A ring round the held finger says the hold was taken, and fades away on its own: a CSS
+   animation the iPad runs while it holds the page still under its own Paste, so nothing of the
+   board's stands beside that one. */
+.hold-ring {
+  position: absolute;
+  z-index: 400;
+  width: 76px;
+  height: 76px;
+  border: 2px solid var(--green);
+  border-radius: 50%;
+  background: rgb(47 93 70 / 0.1);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  animation: hold-ring 600ms ease-out forwards;
+}
+
+@keyframes hold-ring {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+
+  30%,
+  55% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hold-ring {
+    animation-name: hold-ring-still;
+  }
+}
+
+@keyframes hold-ring-still {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  20%,
+  55% {
+    opacity: 1;
+  }
+}
+
 .paste__close {
   display: grid;
   flex: none;
