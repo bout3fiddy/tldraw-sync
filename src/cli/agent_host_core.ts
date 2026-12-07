@@ -39,6 +39,27 @@ export const carried_message = 'Carried on with your next message; the answer is
 // Said of a request in a turn that the person stopped from a later one.
 export const stopped_along_message = 'Stopped, with the message after it.'
 
+// Why a listener stopped decides what comes after it. Ended on the board, or the board it
+// joined gone, the agent's work there is over. Anything else, such as a request its code could
+// not read once the board was updated, and a fresh listener takes over, running the code as it
+// is now: the agent stays. Listeners that keep stopping are started again less and less often.
+export const relisten_ms_first = 1000
+export const relisten_ms_max = 60_000
+const listener_reasons_final = ['binding_rejected', 'generation_changed']
+
+export type ListenerGone = { code: number | null; reason: string; ran_ms: number }
+
+export function relisten_after(gone: ListenerGone, waited_ms: number): number | null {
+  assert(gone.ran_ms >= 0, 'a listener ran for a while')
+  assert(waited_ms >= 0 && waited_ms <= relisten_ms_max, 'the last wait was within its bounds')
+
+  if (gone.code === 0 || listener_reasons_final.includes(gone.reason)) return null
+
+  if (gone.ran_ms >= relisten_ms_max || waited_ms === 0) return relisten_ms_first
+
+  return Math.min(waited_ms * 2, relisten_ms_max)
+}
+
 const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const brief_steps_max = 12
 const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']

@@ -116,6 +116,24 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(ipad.getByRole('button', { name: /^Show 1 step/ })).toBeVisible()
     await shot(ipad, '4-answered')
 
+    // Its listener stopping for anything but End leaves it on the board: a fresh listener takes
+    // over and the next message is answered. Fern was lost to one that could not read a voice
+    // message the board had since learnt to send.
+    const listening = () =>
+      spawnSync('pgrep', ['-f', `whiteboard-listen --binding ${root}`], { encoding: 'utf8' })
+        .stdout.trim()
+        .split('\n')
+        .filter(Boolean)
+    const [first_listener] = listening()
+    expect(first_listener).toBeDefined()
+    process.kill(Number(first_listener), 'SIGKILL')
+    await expect.poll(listening, { timeout: joined_ms }).not.toContain(first_listener)
+    await expect.poll(() => listening().length, { timeout: joined_ms }).toBe(1)
+    await expect(agent).toBeVisible({ timeout: joined_ms })
+    await field(ipad).fill('still there')
+    await send_button(ipad).click()
+    await expect(answers(ipad, /You said: still there/)).toBeVisible({ timeout: joined_ms })
+
     // A long step is stopped from its line, at once, and the request says so.
     await field(ipad).fill('slow: take your time')
     await send_button(ipad).click()

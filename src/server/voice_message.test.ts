@@ -82,6 +82,12 @@ test('a recording is saved with its request and served to its agent until answer
   const frame = request_frame(session, binding.owner, event)
   expect(JSON.parse(request_line(frame, binding)!).voice).toEqual(sent.voice)
   expect(frame.includes(body.voice.audio)).toBe(false)
+
+  // A board newer than its listener may say more of the recording than the listener knows: the
+  // listener reads the request still, passing on only what it knows, and listens on.
+  const newer = JSON.parse(frame)
+  newer.voice = { ...newer.voice, heard_from: 'later' }
+  expect(JSON.parse(request_line(JSON.stringify(newer), binding)!).voice).toEqual(sent.voice)
   expect(JSON.parse(wake_frame(session, event))).toMatchObject({ version: 2, voice: sent.voice })
   expect(chat_item(event)).toMatchObject({ voiced: 2.5, text: null })
   const served = await fetch()

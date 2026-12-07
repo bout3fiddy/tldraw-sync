@@ -29,6 +29,8 @@ import {
   type DeskAction,
   type HostAction,
   type HostRequest,
+  type ListenerGone,
+  relisten_after,
 } from './agent_host_core'
 import { api_request, board_find } from './board_client'
 import { cli_entry, data_directory } from './board_process'
@@ -38,6 +40,7 @@ import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 
 const naming_wait_ms = 45_000
+const said_tail_chars = 400
 const ack_tries = 3
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
@@ -137,6 +140,7 @@ class AgentHost {
   private claude: ChildProcess | null = null
   private desk: { process: ChildProcess; core: DeskCore } | null = null
   private listener: ChildProcess | null = null
+  private relisten_waited_ms = 0
   private binding: Binding | null = null
   private named: (name: string) => void = () => {}
   private ending = false
@@ -268,11 +272,37 @@ class AgentHost {
       transcriber === undefined ? [] : ['--transcriber', transcriber, '--transcriber-stays']
     const argv = [cli_entry, 'whiteboard-listen', '--binding', this.binding_file, '--jsonl']
     const listener = spawn(process.execPath, [...argv, ...hearing], {
-      stdio: ['pipe', 'pipe', this.log_fd],
+      stdio: ['pipe', 'pipe', 'pipe'],
     })
+    const born_ms = Date.now()
+    let said = ''
     this.listener = listener
     lines(listener.stdout!, (line) => this.request(line as HostRequest))
-    listener.on('exit', (code) => this.end(0, `listener exited ${code}: ended on the board`))
+    // What it says goes in the log, and the last of it is why it stopped.
+    listener.stderr!.on('data', (chunk: Buffer) => {
+      fs.writeSync(this.log_fd, chunk)
+      said = (said + chunk.toString('utf8')).slice(-said_tail_chars)
+    })
+    listener.on('close', (code) => {
+      const reason = said.trim().split('\n').pop() ?? ''
+      this.listener_gone({ code, reason, ran_ms: Date.now() - born_ms })
+    })
+  }
+
+  private listener_gone(gone: ListenerGone) {
+    if (this.ending) return
+
+    const after_ms = relisten_after(gone, this.relisten_waited_ms)
+    const why = `listener exited ${gone.code} ${gone.reason}`.trim()
+
+    if (after_ms === null) return this.end(0, `${why}: ended on the board`)
+
+    this.log(`${why}: listening again in ${after_ms} ms`)
+    this.listener = null
+    this.relisten_waited_ms = after_ms
+    setTimeout(() => {
+      if (!this.ending) this.listen()
+    }, after_ms)
   }
 
   // A request goes straight to Claude when it is free, and by the desk when it is busy.

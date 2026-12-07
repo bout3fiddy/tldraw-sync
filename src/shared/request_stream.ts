@@ -64,6 +64,38 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
   return frame
 }
 
+// What this listener knows of each thing a request carries. A board newer than the listener
+// may say more of them: the listener keeps what it knows and drops the rest, so it reads the
+// request still, where it had refused the whole frame and stopped listening.
+const carried_keys = {
+  crop: ['session', 'width', 'height', 'bytes', 'sha256'],
+  video: ['session', 'type', 'bytes', 'sha256', 'seconds'],
+  voice: ['session', 'type', 'seconds', 'bytes', 'sha256', 'peaks', 'early'],
+} as const
+
+function known(carried: unknown, keys: readonly string[]): unknown {
+  if (!carried || typeof carried !== 'object' || Array.isArray(carried)) return carried
+
+  const said = carried as Record<string, unknown>
+  const kept = Object.fromEntries(keys.filter((key) => key in said).map((key) => [key, said[key]]))
+  assert(Object.keys(kept).length <= keys.length, 'only what is known is kept')
+  return kept
+}
+
+function carried_known<T extends Record<string, unknown>>(value: T): T {
+  const { crop, crops, video, voice } = value
+  const pictures = Array.isArray(crops)
+    ? crops.map((picture) => known(picture, carried_keys.crop))
+    : crops
+  return {
+    ...value,
+    crop: known(crop, carried_keys.crop),
+    crops: pictures,
+    video: known(video, carried_keys.video),
+    voice: known(voice, carried_keys.voice),
+  } as T
+}
+
 // Whitelist the output fields, even from a local peer. In particular, never forward an answer,
 // credential or scene metadata from a frame received on a words-only request.
 export function request_line(frame: unknown, binding: Binding): string | null {
@@ -79,6 +111,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
 
   if (!value || typeof value !== 'object') return null
 
+  value = carried_known(value)
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
   const { include_sketch, sketch_hash, selection, selected_shapes, asked_by } = value
 

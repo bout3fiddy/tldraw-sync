@@ -7,6 +7,9 @@ import {
   carried_message,
   HostCore,
   name_from,
+  relisten_after,
+  relisten_ms_first,
+  relisten_ms_max,
   step_text,
   stopped_along_message,
   type HostAction,
@@ -142,4 +145,30 @@ test('steps and answers fit what the board takes', () => {
   expect(answer_text('', false)).toBe('Done.')
   expect(answer_text('a\x00b\r\nc', false)).toBe('ab\nc')
   expect([...answer_text('🌱'.repeat(5000), false)]).toHaveLength(4000)
+})
+
+test('a listener that stops is started again unless the agent was ended on the board', () => {
+  const gone = (code: number | null, reason: string, ran_ms = 5 * 3600_000) => ({
+    code,
+    reason,
+    ran_ms,
+  })
+  // Ended on the board, its board gone, or stopped by the host: the agent's work is over.
+  expect(relisten_after(gone(1, 'binding_rejected'), 0)).toBeNull()
+  expect(relisten_after(gone(1, 'generation_changed'), 0)).toBeNull()
+  expect(relisten_after(gone(0, ''), 0)).toBeNull()
+
+  // A frame its code could not read, a board upgraded under it, a crash: listen again.
+  expect(relisten_after(gone(1, 'invalid_frame'), 0)).toBe(relisten_ms_first)
+  expect(relisten_after(gone(1, 'upgrade_required'), 0)).toBe(relisten_ms_first)
+  expect(relisten_after(gone(null, ''), 0)).toBe(relisten_ms_first)
+
+  // One that keeps stopping is started less and less often, and never less than once a minute;
+  // one that ran a good while starts the count again.
+  let waited = 0
+
+  for (let stops = 0; stops < 12; stops++) waited = relisten_after(gone(1, 'retry', 10), waited)!
+
+  expect(waited).toBe(relisten_ms_max)
+  expect(relisten_after(gone(1, 'invalid_frame', relisten_ms_max), waited)).toBe(relisten_ms_first)
 })
