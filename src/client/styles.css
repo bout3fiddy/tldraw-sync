@@ -68,6 +68,23 @@
      type, wider as the reader's text grows. */
   --lane: 720px;
   --measure: 31em;
+  /* Motion, one set for the whole board: a quick answer to a touch, a standard change of
+     place, and an opening, which travels furthest. What arrives or opens settles into place;
+     what leaves gathers speed as it goes. Where the reader asks for stillness all are 0ms,
+     and motion.tsx reads the same, so nothing waits on motion that does not run. */
+  --quick: 160ms;
+  --standard: 220ms;
+  --open: 280ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-away: cubic-bezier(0.4, 0, 0.9, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --standard: 0ms;
+    --open: 0ms;
+  }
 }
 
 @supports (corner-shape: squircle) {
@@ -438,7 +455,19 @@ button {
   box-shadow:
     -1px 0 0 rgb(38 35 30 / 0.12),
     -12px 0 28px rgb(38 35 30 / 0.06);
-  animation: drawer-arrive 160ms ease-out both;
+  translate: var(--pull, none);
+  transition: translate var(--standard) var(--ease);
+  animation: drawer-arrive var(--standard) var(--ease) backwards;
+}
+
+/* Taken along by a pull on its edge, it follows the finger; let go, it goes back. Put away, it
+   slides off to the right from wherever it is. */
+.drawer[data-pulling] {
+  transition: none;
+}
+
+.drawer[data-leaving] {
+  animation: drawer-leave var(--standard) var(--ease-away) forwards;
 }
 
 /* Keep the drag target on the drawer, clear of both the canvas and the composer. */
@@ -475,8 +504,14 @@ button {
 
 @keyframes drawer-arrive {
   from {
-    transform: translateX(24px);
+    transform: translateX(32px);
     opacity: 0;
+  }
+}
+
+@keyframes drawer-leave {
+  to {
+    translate: 100%;
   }
 }
 
@@ -669,8 +704,8 @@ button {
   .switch__track,
   .switch__thumb {
     transition:
-      background-color 120ms ease-out,
-      left 120ms ease-out;
+      background-color var(--quick) var(--ease),
+      left var(--quick) var(--ease);
   }
 }
 
@@ -1135,6 +1170,100 @@ button {
 .chat__standing[data-present='true']::before {
   border-color: var(--green);
   background: var(--green);
+}
+
+/* The regions motion.tsx moves. They take no room of their own in a column of flex, and keep
+   the margins of what they hold inside, so their height is all of it. What a fold holds rises
+   into view as it opens and fades as it closes. What is leaving takes no touch. */
+.fold,
+.grow {
+  flex: none;
+  min-width: 0;
+}
+
+.fold__in,
+.grow__in {
+  display: flow-root;
+}
+
+/* For what sits in a column of flex, as the work line in an answer does. */
+.grow--column > .grow__in {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat__answer > .grow--column > .grow__in {
+  gap: 10px;
+}
+
+/* For what stands on what is below it, as the tray on the composer: it rises from its foot. */
+.grow--from-foot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.fold__in {
+  transition: opacity var(--open) var(--ease);
+}
+
+@starting-style {
+  .fold[data-open='true'] > .fold__in {
+    opacity: 0;
+  }
+}
+
+.fold[data-open='false'] > .fold__in {
+  opacity: 0;
+  transition: opacity var(--standard) var(--ease-away);
+}
+
+[data-leaving] {
+  pointer-events: none;
+}
+
+.presence {
+  display: contents;
+}
+
+/* A small panel opening from a control grows out of it and fades in, and goes back the same
+   way: the attach menu from its button below, the views of a drawing from the pill above. */
+.attachment__menu,
+.attachment__inspect,
+.views__place {
+  animation: pop-arrive var(--quick) var(--ease) backwards;
+}
+
+.attachment__menu,
+.attachment__inspect {
+  transform-origin: bottom left;
+}
+
+.views__place {
+  transform-origin: top left;
+}
+
+.presence[data-leaving] > :is(.attachment__menu, .attachment__inspect, .views__place) {
+  animation: pop-leave var(--quick) var(--ease-away) forwards;
+}
+
+@keyframes pop-arrive {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes pop-leave {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+/* A row's menu in the list of boards opens under the row, the whole width of it. */
+.fold.rail__menu-fold {
+  flex: 0 0 100%;
 }
 
 /* A scroller fades at whichever end holds more than it shows (scroll_ends.ts says which), so
@@ -1667,7 +1796,7 @@ button {
 }
 
 /* The line names its agent itself, so the heading above it steps aside. */
-.chat__answer:has(> .chat__work) > .chat__from {
+.chat__answer:has(> .grow > .grow__in > .chat__work) > .chat__from {
   display: none;
 }
 
@@ -2138,38 +2267,6 @@ button.chat__asked-head {
   outline-offset: 2px;
 }
 
-/* Steps open and close by growing and shrinking under the row, the tray with them, and once
-   closed are gone from sight and touch. */
-.chat__task-more {
-  display: grid;
-  grid-template-rows: 0fr;
-  visibility: hidden;
-}
-
-.chat__task-more[data-open='true'] {
-  grid-template-rows: 1fr;
-  visibility: visible;
-}
-
-.chat__task-more > div {
-  min-height: 0;
-  overflow: hidden;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .chat__task-more {
-    transition:
-      grid-template-rows 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      visibility 0s 280ms;
-  }
-
-  .chat__task-more[data-open='true'] {
-    transition:
-      grid-template-rows 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      visibility 0s;
-  }
-}
-
 .chat__task-steps {
   padding: 0 8px 12px 46px;
 }
@@ -2228,7 +2325,7 @@ button.chat__asked-head {
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__task {
-    animation: chat-dock-arrives 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: chat-dock-arrives var(--open) var(--ease);
   }
 }
 
@@ -2856,6 +2953,23 @@ button.chat__asked-head {
   inset: 0;
   z-index: 590;
   background: rgb(29 29 29 / 0.12);
+  animation: scrim-arrive var(--standard) var(--ease) backwards;
+}
+
+.rail-scrim[data-leaving] {
+  animation: scrim-leave var(--standard) var(--ease-away) forwards;
+}
+
+@keyframes scrim-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scrim-leave {
+  to {
+    opacity: 0;
+  }
 }
 
 .rail {
@@ -2878,7 +2992,29 @@ button.chat__asked-head {
 }
 
 .shell[data-rail='open'] .rail {
-  animation: rail-arrive 160ms ease-out both;
+  animation: rail-arrive var(--standard) var(--ease) backwards;
+}
+
+/* Lying over the board, it follows a finger that pulls it away to the left, goes back if let
+   go short, and slides away from wherever it is when put away. */
+.rail[data-pulls='true'] {
+  translate: var(--pull, none);
+  transition: translate var(--standard) var(--ease);
+  touch-action: pan-y;
+}
+
+.rail[data-pulling] {
+  transition: none;
+}
+
+.rail[data-leaving] {
+  animation: rail-leave var(--standard) var(--ease-away) forwards;
+}
+
+@keyframes rail-leave {
+  to {
+    translate: calc(-100% - 32px);
+  }
 }
 
 .rail__header {
@@ -3230,7 +3366,7 @@ button.chat__asked-head {
   flex: none;
   place-items: center;
   color: var(--lead);
-  transition: transform 180ms ease-out;
+  transition: transform var(--quick) var(--ease);
 }
 
 .rail__project-fold[aria-expanded='false'] .rail__project-caret {
@@ -3369,15 +3505,8 @@ button.chat__asked-head {
 
 @keyframes rail-arrive {
   from {
-    transform: translateX(-8px);
+    transform: translateX(-24px);
     opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .drawer,
-  .shell[data-rail='open'] .rail {
-    animation: none;
   }
 }
 
@@ -3412,6 +3541,6 @@ button.chat__asked-head {
   :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button, .chat__agent):active,
   :is(.chat__add, .chat__voice, .chat__send):active > :is(svg, img, span) {
     transform: scale(0.96);
-    transition: transform 180ms ease-out;
+    transition: transform var(--quick) var(--ease);
   }
 }

@@ -76,7 +76,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__switch-caret {
-    transition: transform 180ms ease;
+    transition: transform var(--quick) var(--ease);
   }
 }
 

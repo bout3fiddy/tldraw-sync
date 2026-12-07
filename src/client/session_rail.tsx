@@ -1,12 +1,21 @@
 // The list of boards, down the left edge, like the conversations of a chat app: a new board at
 // the top, then every board, the one on screen marked. It stays out of the way of the canvas.
 // Closed, it is one small button in the corner; open, it lies over the board until a board is
-// chosen or the canvas is touched. On a wide screen it can be pinned open beside the board.
+// chosen, the canvas is touched or it is pulled away to the left, and it slides away as it
+// came. On a wide screen it can be pinned open beside the board.
 //
 // Every board is a real link, so a board opens in a tab or window of its own with the usual
 // modifier click, and two boards can be watched side by side.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { assert } from '../shared/assert'
 import {
   board_default_id,
@@ -49,6 +58,8 @@ import { BoardList } from './rail_reorder'
 import { BoardActions } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
+import { use_presence } from './motion'
+import { pull_listen } from './pull'
 
 type ShellProps = {
   role: Role
@@ -99,6 +110,8 @@ export function SessionShell(props: ShellProps) {
   )
 
   const mode = docked ? 'docked' : open ? 'open' : 'closed'
+  const presence = use_presence<HTMLElement>(shown)
+  const lies_over = !empty && !docked
   return (
     <div className="shell" data-rail={mode}>
       <BoardMenuContext.Provider value={menu_set}>
@@ -112,9 +125,13 @@ export function SessionShell(props: ShellProps) {
         )}
         <div className="headline__slot" ref={slot_set} />
       </div>
-      {shown && !empty && !docked && <div className="rail-scrim" onPointerDown={close} />}
-      {shown && (
+      {presence.mounted && lies_over && (
+        <div className="rail-scrim" onPointerDown={close} {...presence.props} />
+      )}
+      {presence.mounted && (
         <Rail
+          node={presence.ref}
+          leaving={presence.props}
           role={role}
           sessions={sessions}
           active={active}
@@ -174,6 +191,9 @@ function Title({ name, project }: { name: string; project: string | null }) {
 }
 
 type RailProps = {
+  // The list itself, and what it carries while it leaves.
+  node: RefObject<HTMLElement>
+  leaving: object
   role: Role
   sessions: SessionsState
   active: string | null
@@ -190,11 +210,12 @@ type RailProps = {
 
 function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
-  const rail = useRef<HTMLElement>(null)
+  const rail = props.node
   const making = use_making(sessions, stand, onChoose)
   const { creating, naming, naming_set, problem, problem_set, create, name_project } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
   use_rail_focus(rail, docked, empty)
+  const away = use_rail_away(rail, !docked && !empty, props.onClose)
 
   return (
     <aside
@@ -202,9 +223,8 @@ function Rail(props: RailProps) {
       ref={rail}
       className="rail"
       aria-label="Boards"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && !docked && !empty) props.onClose()
-      }}
+      {...props.leaving}
+      {...away}
     >
       {empty ? (
         <header className="rail__header"><h2 className="rail__title">Boards</h2></header>
@@ -260,6 +280,27 @@ function Rail(props: RailProps) {
 }
 
 // Opened as a drawer, the list takes the focus, on the board shown, and Escape gives it back.
+// Lying over the board, the list is put away by Escape, or pulled away to the left with a
+// finger, unless the finger has lifted a board to move it. What the list itself carries for it.
+function use_rail_away(rail: RefObject<HTMLElement>, over: boolean, close: () => void) {
+  const closing = useRef(close)
+  closing.current = close
+  useEffect(() => {
+    const element = rail.current
+
+    if (!over || element === null) return
+
+    const held = () => element.querySelector('[data-held]') !== null
+    return pull_listen(element, -1, () => closing.current(), held)
+  }, [rail, over])
+  return {
+    'data-pulls': over,
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === 'Escape' && over) close()
+    },
+  }
+}
+
 function use_rail_focus(rail: RefObject<HTMLElement>, docked: boolean, empty: boolean) {
   useEffect(() => {
     if (docked && !empty) return

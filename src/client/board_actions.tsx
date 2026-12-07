@@ -3,6 +3,7 @@ import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
 import { icon_actions, icon_delete, icon_rename, icon_step_next } from './icons'
+import { Fold } from './motion'
 
 type Props = {
   session: BoardSession
@@ -44,7 +45,7 @@ export function BoardActions({ session, extra, onRename, onRemove, onError, onEx
       >
         {icon_actions}
       </button>
-      {open && (
+      <Fold open={open} className="rail__menu-fold">
         <ActionMenu
           session={session}
           extra={extra}
@@ -64,7 +65,7 @@ export function BoardActions({ session, extra, onRename, onRemove, onError, onEx
             confirm_set(session)
           }}
         />
-      )}
+      </Fold>
       {confirm && (
         <DeleteDialog
           session={confirm}

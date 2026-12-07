@@ -31,7 +31,7 @@
 }
 
 .strip__pen[data-phase='idle'] {
-  transition: transform 160ms ease-out;
+  transition: transform var(--quick) var(--ease);
 }
 
 /* Held a moment, the pen swells under the finger: it is about to listen. */
@@ -121,11 +121,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .strip__talk {
-    animation: talk-grow 180ms ease-out;
+    animation: talk-grow var(--quick) var(--ease);
   }
 
   .strip:has(.strip__pen:not([data-phase='idle'])) {
-    animation: talk-room 180ms ease-out;
+    animation: talk-room var(--quick) var(--ease);
   }
 }
 

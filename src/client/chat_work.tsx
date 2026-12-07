@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
 import { icon_done, icon_fold } from './icons'
+import { Grow } from './motion'
 
 // A step older than this, with none after it, is silence.
 export const work_quiet_ms = 2 * 60_000
@@ -112,11 +113,15 @@ export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
   if (steps.length === 0 && stop === undefined) return <>{children}</>
 
   if (open && steps.length > 0) {
-    return <Steps steps={steps} time_of={time_of} live close={() => open_set(false)} />
+    return (
+      <Grow className="grow--column">
+        <Steps steps={steps} time_of={time_of} live close={() => open_set(false)} />
+      </Grow>
+    )
   }
 
   return (
-    <>
+    <Grow className="grow--column">
       <div
         className="chat__work"
         data-quiet={silent !== null}
@@ -138,7 +143,7 @@ export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
         {stop !== undefined && <StopButton stop={stop} />}
       </div>
       {silent !== null && <p className="chat__quiet">No word for {silent} min</p>}
-    </>
+    </Grow>
   )
 }
 
@@ -166,23 +171,34 @@ export function StopButton({ stop }: { stop: () => void }) {
 
 type DoneProps = { steps: readonly WorkStep[]; ended_ms: number; time_of: (ms: number) => string }
 
-// Under an answer: how much work it took, opening into the steps.
+// Under an answer: how much work it took, opening into the steps; the height glides between.
 export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
   const [open, open_set] = useState(false)
 
   if (steps.length === 0) return null
 
-  if (open) {
-    return <Steps steps={steps} time_of={time_of} live={false} close={() => open_set(false)} />
-  }
+  return (
+    <Grow className="grow--column">
+      {open ? (
+        <Steps steps={steps} time_of={time_of} live={false} close={() => open_set(false)} />
+      ) : (
+        <DoneCount steps={steps} ended_ms={ended_ms} open={() => open_set(true)} />
+      )}
+    </Grow>
+  )
+}
 
+type CountProps = Omit<DoneProps, 'time_of'> & { open: () => void }
+
+// The quiet line over an answer: ticked, how much work it took, and a caret that opens it.
+function DoneCount({ steps, ended_ms, open }: CountProps) {
   return (
     <button
       type="button"
       className="chat__work-count chat__work-count--done"
       aria-expanded="false"
       aria-label={`Show ${work_summary(steps, ended_ms)}`}
-      onClick={() => open_set(true)}
+      onClick={open}
       onKeyDown={(event) => event.stopPropagation()}
     >
       <span className="chat__work-tick">{icon_done}</span>

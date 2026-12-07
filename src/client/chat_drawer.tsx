@@ -1,12 +1,15 @@
 // The board's chat, opened from one button at the top right of the canvas. It slides over the
 // right of the canvas without stopping it: the sketch keeps its camera, the iPad keeps
 // drawing, and the stage keeps rendering the image agents fetch. An answer not yet read here
-// is a violet square on the button. Each device remembers whether its chat was open.
+// is a violet square on the button. Each device remembers whether its chat was open. Its edge
+// sets its width, and pulled on past the narrowest, takes the chat with the finger and, let
+// go far or fast enough, puts it away.
 
 import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
 import { icon_chat } from './icons'
 import { ChatSize, use_chat_width } from './chat_resize'
+import { use_presence } from './motion'
 
 export const chat_drawer_id = 'board-chat'
 
@@ -103,10 +106,12 @@ export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
 
 type DrawerProps = { role: Role; open: boolean; onClose: () => void; children: ReactNode }
 
+// It slides in as it opens and away as it closes, from wherever a pull on its edge has it.
 export function ChatDrawer({ role, open, onClose, children }: DrawerProps) {
   const width = use_chat_width(role)
+  const presence = use_presence<HTMLElement>(open)
 
-  if (!open) return null
+  if (!presence.mounted) return null
 
   const key_down = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape') return
@@ -115,9 +120,16 @@ export function ChatDrawer({ role, open, onClose, children }: DrawerProps) {
     onClose()
   }
   return (
-    <aside id={chat_drawer_id} className="drawer" aria-label="Chat" onKeyDown={key_down}>
+    <aside
+      ref={presence.ref}
+      id={chat_drawer_id}
+      className="drawer"
+      aria-label="Chat"
+      onKeyDown={key_down}
+      {...presence.props}
+    >
       {children}
-      <ChatSize {...width} controls={chat_drawer_id} />
+      <ChatSize {...width} controls={chat_drawer_id} close={onClose} />
     </aside>
   )
 }

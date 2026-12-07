@@ -86,7 +86,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     await expect(close).toBeVisible()
     expect(await turned(close)).toBe('none')
     // The steps grow into place rather than appear at once; measured once they have.
-    const opening = place.locator('.chat__task-more')
+    const opening = place.locator('.fold')
     expect(await opening.evaluate((one) => one.getAnimations().length)).toBeGreaterThan(0)
     await settled(opening)
     await squircle_inside(close, tray.locator('.chat__tray'))
@@ -133,7 +133,7 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
     const tray = ipad.getByRole('region', { name: 'At work' })
     await tray.getByRole('button', { name: `Show ${many} steps` }).click()
     await expect(tray.locator('.chat__task-steps li')).toHaveCount(many)
-    await settled(tray.locator('.chat__task-more'))
+    await settled(tray.locator('.chat__task .fold'))
     const moss = tray.locator('.chat__tray')
     const held = tray.locator('.chat__tray-window')
     const mask = (one: Locator) =>

@@ -12,6 +12,7 @@ import { AgentDisc } from './agent_disc'
 import { AnswerText } from './chat_message'
 import type { Asked } from './chat_thread'
 import { icon_fold } from './icons'
+import { Fold } from './motion'
 
 type Props = { asked: Asked; agents: readonly string[]; time_of: (ms: number) => string }
 
@@ -69,7 +70,7 @@ export function AskedLine({ asked, agents, time_of }: Props) {
           <span className="chat__asked-caret">{icon_fold}</span>
         </span>
       </button>
-      {open && (
+      <Fold open={open}>
         <ol className="chat__asked-said" onClick={close_on_touch(() => open_set(false))}>
           <li>
             <time>{time_of(asked.at_ms)}</time>
@@ -82,7 +83,7 @@ export function AskedLine({ asked, agents, time_of }: Props) {
             <Answer name={asked.failed ? null : asked.to} reply={asked.reply} />
           </li>
         </ol>
-      )}
+      </Fold>
     </li>
   )
 }

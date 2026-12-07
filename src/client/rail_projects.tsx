@@ -35,6 +35,7 @@ import {
   icon_step_next,
 } from './icons'
 import { mark_words, RailMark } from './rail_mark'
+import { Fold } from './motion'
 import { project_href } from './rail_stand'
 
 type SectionProps = {
@@ -111,8 +112,9 @@ export function ProjectSection(props: SectionProps) {
           onProblem={onProblem}
         />
       </div>
-      {open && empty && <p className="rail__problem">No boards in this project yet.</p>}
-      {open && !empty && children}
+      <Fold open={open}>
+        {empty ? <p className="rail__problem">No boards in this project yet.</p> : children}
+      </Fold>
     </section>
   )
 }
@@ -177,7 +179,7 @@ function ProjectActions({ project, sessions, onRename, onDeleted, onProblem }: A
       >
         {icon_actions}
       </button>
-      {open && (
+      <Fold open={open} className="rail__menu-fold">
         <div
           role="menu"
           className="rail__menu"
@@ -199,7 +201,7 @@ function ProjectActions({ project, sessions, onRename, onDeleted, onProblem }: A
             onDelete={() => confirm_set(true)}
           />
         </div>
-      )}
+      </Fold>
       {confirm && (
         <ProjectDeleteDialog
           project={project}

@@ -17,6 +17,12 @@ const camera = (page: Page) =>
 
 async function split(page: Page, width: number) {
   await expect(edge(page)).toHaveAttribute('aria-valuenow', String(width))
+  // Measured at rest: let go past the narrowest, the chat glides back to its place first.
+  await expect
+    .poll(() =>
+      drawer(page).evaluate((one) => one.getAnimations().some((motion) => motion.playState === 'running')),
+    )
+    .toBe(false)
   const chat = (await drawer(page).boundingBox())!
   const canvas = (await page.locator('.surface .tl-container').boundingBox())!
   const grip = (await edge(page).boundingBox())!
@@ -58,11 +64,21 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   await expect(page.locator('.chat__standing:not([data-present]), .chat__caption')).toHaveCount(0)
 }
 
-async function mouse_drag(page: Page, to_x: number) {
+// A drag of the edge to `to_x`, at once or, given `step_ms`, slowly in small steps.
+async function mouse_drag(page: Page, to_x: number, step_ms = 0) {
   const box = (await edge(page).boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, 300)
+  const from_x = box.x + box.width / 2
+  await page.mouse.move(from_x, 300)
   await page.mouse.down()
-  await page.mouse.move(to_x, 300, { steps: 4 })
+
+  if (step_ms === 0) await page.mouse.move(to_x, 300, { steps: 4 })
+
+  for (let x = from_x; step_ms > 0 && x !== to_x; ) {
+    x = Math.abs(to_x - x) <= 8 ? to_x : x + Math.sign(to_x - x) * 8
+    await page.mouse.move(x, 300)
+    await page.waitForTimeout(step_ms)
+  }
+
   await page.mouse.up()
 }
 
@@ -99,7 +115,9 @@ export async function resize_chat({ ipad, cli, session }: Linked) {
   await mouse_drag(ipad, 10)
   await split(ipad, 720)
   await expect(edge(ipad)).toBeFocused()
-  await mouse_drag(ipad, 1190)
+  // Drawn a little past the narrowest and let go slowly, it stays at the narrowest: drawn far
+  // past, or flung, the chat is put away instead (motion.e2e.ts).
+  await mouse_drag(ipad, 480 + 400 + 40, 30)
   await split(ipad, 320)
   expect((await ipad.locator('.surface').boundingBox())?.width).toBe(880)
   await edge(ipad).press('ArrowLeft')

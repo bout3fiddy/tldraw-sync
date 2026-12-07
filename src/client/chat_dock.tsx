@@ -8,7 +8,7 @@
 // line is cut off against its rim. An agent gone quiet is told by its disc, which rests paler
 // and stops breathing; no line says for how long.
 
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 import { take_words, takes_named } from '../shared/take'
 import type { WorkStep } from '../shared/whiteboard'
@@ -17,6 +17,7 @@ import { AgentDisc } from './agent_disc'
 import type { Answer, Entry, Mine } from './chat_thread'
 import { counted, StopButton, Typed, use_now, work_silence } from './chat_work'
 import { icon_fold } from './icons'
+import { Fold, glide_from } from './motion'
 import { use_scroll_ends } from './scroll_ends'
 
 const no_steps: readonly WorkStep[] = []
@@ -52,6 +53,38 @@ export function work_split(
   assert(entries.length + answers.length >= shown.length, 'every entry stands somewhere')
   const props = { answers, titles, agents, stop, time_of }
   return { entries, tray: <WorkDock {...props} /> }
+}
+
+// When an answer's first words come, its row leaves the tray and the answer stands in the
+// thread: the answer glides there from where the row stood, so the eye follows one thing from
+// the tray into the thread. `docked` is the answers in the tray now; `pane` holds both.
+// Called after anything that scrolls the thread for the same change, so the answer is measured
+// where it ends.
+export function use_tray_handoff(pane: RefObject<HTMLElement>, docked: readonly string[]) {
+  const rows = useRef(new Map<string, DOMRect>())
+  const was = useRef<readonly string[]>([])
+  useLayoutEffect(() => {
+    const root = pane.current
+
+    if (root === null) return
+
+    for (const key of was.current) {
+      const from = rows.current.get(key)
+      const to = root.querySelector(`.chat__log > [data-key="${CSS.escape(key)}"]`)
+
+      if (docked.includes(key) || from === undefined || !(to instanceof HTMLElement)) continue
+
+      glide_from(to, from)
+    }
+
+    rows.current.clear()
+
+    for (const row of root.querySelectorAll<HTMLElement>('.chat__task[data-key]')) {
+      rows.current.set(row.dataset.key!, row.getBoundingClientRect())
+    }
+
+    was.current = docked
+  })
 }
 
 // The person's own words for a request, as its row is named: the first line they wrote, or
@@ -172,6 +205,7 @@ function Task({ answer, title, agents, stop, time_of }: TaskProps) {
   return (
     <li
       className="chat__task"
+      data-key={answer.key}
       data-work={answer.at_work ? 'working' : 'taken'}
       data-quiet={quiet}
       aria-busy="true"
@@ -191,13 +225,9 @@ function Task({ answer, title, agents, stop, time_of }: TaskProps) {
         {steps.length > 0 && <StepsToggle steps={steps} open={open} press={toggle} />}
         {request !== undefined && <StopButton stop={() => stop(request)} />}
       </div>
-      {steps.length > 0 && (
-        <div className="chat__task-more" data-open={open}>
-          <div>
-            <TaskSteps steps={steps} time_of={time_of} close={() => open_set(false)} />
-          </div>
-        </div>
-      )}
+      <Fold open={open && steps.length > 0}>
+        <TaskSteps steps={steps} time_of={time_of} close={() => open_set(false)} />
+      </Fold>
     </li>
   )
 }

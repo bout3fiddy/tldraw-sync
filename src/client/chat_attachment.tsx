@@ -13,6 +13,7 @@ import { selection_preview } from './crop_capture'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
 import { pictures_full, pictures_of, selection_capture, SendError } from './chat_delivery'
 import { icon_delete } from './icons'
+import { Presence } from './motion'
 import type { ChatProps } from './chat_pane'
 
 export type Attachment = ReturnType<typeof use_attachment>
@@ -197,7 +198,7 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
           <Paperclip weight="regular" />
         )}
       </button>
-      {panel === 'menu' && (
+      <Presence show={panel === 'menu'}>
         <Choices
           canvas={role === 'draw'}
           count={count}
@@ -207,8 +208,8 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
           crop={() => show('crop')}
           picture={pick}
         />
-      )}
-      {panel === 'inspect' && (
+      </Presence>
+      <Presence show={panel === 'inspect'}>
         <Inspect
           picture={picture}
           label={label}
@@ -226,7 +227,7 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
             finish()
           }}
         />
-      )}
+      </Presence>
       {panel === 'crop' && editor && (
         <CropDialog
           editor={editor}

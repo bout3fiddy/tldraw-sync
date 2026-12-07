@@ -10,6 +10,7 @@ import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
 import { icon_agent, icon_plus } from './icons'
+import { Fold } from './motion'
 import { use_press_hold } from './press_hold'
 import './chat_agents.css'
 
@@ -113,7 +114,7 @@ type CrewProps = {
 
 // Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
 // its own. Holding an agent brings up End for it, which asks first; touching the chat opens the
-// list of chats. One sheet is open at a time.
+// list of chats. One sheet is open at a time, and each opens and closes as a fold.
 export function AgentsCrew(props: CrewProps) {
   const { agents, startable, starting, actions } = props
   const [open, open_set] = useState<{ end: string } | 'start' | 'chats' | null>(null)
@@ -155,22 +156,28 @@ export function AgentsCrew(props: CrewProps) {
           )}
         </div>
       </div>
-      {actions && ending !== null && (
-        <EndSheet
-          agent={ending}
-          agents={agents}
-          keep={() => show(null)}
-          end={() => done(actions.end(ending))}
-        />
-      )}
-      {actions && open === 'start' && (
-        <StartSheet
-          startable={startable}
-          cancel={() => show(null)}
-          start={(name) => done(actions.start(name))}
-        />
-      )}
-      {open === 'chats' && props.chats?.(() => show(null))}
+      <Fold open={actions !== undefined && ending !== null}>
+        {actions && ending !== null && (
+          <EndSheet
+            agent={ending}
+            agents={agents}
+            keep={() => show(null)}
+            end={() => done(actions.end(ending))}
+          />
+        )}
+      </Fold>
+      <Fold open={actions !== undefined && open === 'start'}>
+        {actions && (
+          <StartSheet
+            startable={startable}
+            cancel={() => show(null)}
+            start={(name) => done(actions.start(name))}
+          />
+        )}
+      </Fold>
+      <Fold open={open === 'chats' && props.chats !== undefined}>
+        {props.chats?.(() => show(null))}
+      </Fold>
       {told && <p className="chat__start-note">{told}</p>}
     </>
   )

@@ -90,9 +90,9 @@
   .chat__crew-button,
   .chat__crew-button svg {
     transition:
-      transform 180ms ease,
-      background-color 180ms ease,
-      color 180ms ease;
+      transform var(--quick) var(--ease),
+      background-color var(--quick) var(--ease),
+      color var(--quick) var(--ease);
   }
 }
 
@@ -254,7 +254,7 @@
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
-  transition: transform 160ms ease;
+  transition: transform var(--quick) var(--ease);
 }
 
 .chat__agent[data-holding='true'] {

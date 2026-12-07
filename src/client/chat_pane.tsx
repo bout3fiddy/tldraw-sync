@@ -42,7 +42,8 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { Typed, WorkDone, WorkLine } from './chat_work'
-import { work_docked, work_split } from './chat_dock'
+import { use_tray_handoff, work_docked, work_split } from './chat_dock'
+import { Grow, rise_in } from './motion'
 import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
 import { ChatSwitch, ChatsSheet, room_name, room_when } from './chat_rooms'
 import type { AgentActions } from './chat_state'
@@ -102,6 +103,8 @@ export function ChatPane(props: ChatProps) {
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
   const follow = use_follow(entries.length * 100_000 + growth, lane, last?.type === 'answer')
   const root = use_keyboard_inset()
+  use_tray_handoff(root, shown.filter(work_docked).map((entry) => entry.key))
+  const turned = use_turn(lane)
   const view = { ...props, rooms, room, named }
   const carry = carry_here(props, room)
 
@@ -119,7 +122,7 @@ export function ChatPane(props: ChatProps) {
         {chat.items !== null && entries.length === 0 && !startable_here(props) && (
           <ChatEmpty role={props.role} />
         )}
-        <div className="chat__lane">
+        <div className="chat__lane" ref={turned}>
           <ol className="chat__log" role="log" aria-label="Messages">
             {entries.map((entry, index) => (
               <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...view} />
@@ -128,7 +131,7 @@ export function ChatPane(props: ChatProps) {
         </div>
       </div>
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
-      {tray}
+      <Grow className="grow--from-foot">{tray}</Grow>
       {carry !== null ? (
         <AgentsStart
           key={carry.chat}
@@ -142,6 +145,19 @@ export function ChatPane(props: ChatProps) {
       )}
     </div>
   )
+}
+
+// Turned to another chat, what it holds comes in from a little below rather than at once.
+function use_turn(lane: string | null) {
+  const shown = useRef<HTMLDivElement>(null)
+  const was = useRef(lane)
+  useLayoutEffect(() => {
+    const turned = was.current !== lane
+    was.current = lane
+
+    if (turned && shown.current !== null) rise_in(shown.current)
+  }, [lane])
+  return shown
 }
 
 // The chat as it is read: its chats, the one open, and the names its agents are drawn by.
@@ -564,6 +580,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
   return (
     <li
       className="chat__answer"
+      data-key={answer.key}
       data-failed={answer.failed}
       data-unread={answer.unread}
       data-writing={answer.writing === true}

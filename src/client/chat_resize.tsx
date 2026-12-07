@@ -1,7 +1,10 @@
-// Only this local preference changes during a resize. The editor and chat stay mounted.
+// Only this local preference changes during a resize. The editor and chat stay mounted. Pulled
+// on past the narrowest, the edge takes the whole chat along with the finger (pull.ts), and
+// a pull far or fast enough puts the chat away; a resize alone never does.
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
+import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
 
 const width_default_px = 440
 const width_min_px = 320
@@ -46,7 +49,9 @@ export function use_chat_width(role: Role): Preference {
 
 // Measure the board, not the window: the docked list has already taken its share. A temporary
 // clamp (including rotation) never replaces the person's preferred width in storage.
-export function ChatSize({ preferred, save, controls }: Preference & { controls: string }) {
+type SizeProps = Preference & { controls: string; close: () => void }
+
+export function ChatSize({ preferred, save, controls, close }: SizeProps) {
   const [preview, preview_set] = useState<number | null>(null)
   const [room, room_set] = useState(0)
   const handle = useRef<HTMLDivElement>(null)
@@ -77,7 +82,7 @@ export function ChatSize({ preferred, save, controls }: Preference & { controls:
     save(value)
     preview_set(null)
   }
-  const events = use_edge_events(width, maximum, preview_set, commit)
+  const events = use_edge_events(width, maximum, preview_set, commit, close)
 
   return (
     <div
@@ -97,16 +102,62 @@ export function ChatSize({ preferred, save, controls }: Preference & { controls:
   )
 }
 
+type Drag = { id: number; x: number; width: number; pull: Pull }
+type Shown = { preview: (width: number | null) => void; commit: (width: number) => void }
+
+const drawer_of = (edge: HTMLElement) => {
+  const found = edge.closest<HTMLElement>('.drawer')
+  assert(found !== null, 'the chat edge belongs to the drawer')
+  return found
+}
+
+// One move of a drag on the edge, or its lift (`end`): the width under the finger, and past
+// the narrowest, the chat taken along; let go, the width kept, or the chat put away.
+function edge_move(
+  event: PointerEvent<HTMLDivElement>,
+  start: Drag,
+  end: boolean,
+  max: number,
+  shown: Shown,
+  close: () => void,
+) {
+  const drawer = drawer_of(event.currentTarget)
+  const wanted = start.width + start.x - event.clientX
+  const next = clamp(wanted, max)
+  // How far past the narrowest the finger has taken the chat.
+  const away = width_min_px - wanted
+
+  if (!end) {
+    // The speed is the moves', not the lift's, which comes where the last move left the finger.
+    start.pull = pull_move(start.pull, event.clientX, event.timeStamp)
+    shown.preview(next)
+    return pull_show(drawer, away > 0 ? away : 0)
+  }
+
+  if (pull_away(away, start.pull.speed)) {
+    shown.preview(null)
+    return close()
+  }
+
+  pull_show(drawer, null)
+
+  if (next === start.width) return shown.preview(null)
+
+  shown.commit(next)
+}
+
 function use_edge_events(
   width: number,
   max: number,
   preview: (width: number | null) => void,
   commit: (width: number) => void,
+  close: () => void,
 ) {
-  const drag = useRef<{ id: number; x: number; width: number } | null>(null)
-  const cancel = () => {
+  const drag = useRef<Drag | null>(null)
+  const cancel = (edge: HTMLElement) => {
     drag.current = null
     preview(null)
+    pull_show(drawer_of(edge), null)
   }
   const track = (event: PointerEvent<HTMLDivElement>, end: boolean) => {
     const start = drag.current
@@ -116,18 +167,11 @@ function use_edge_events(
     event.stopPropagation()
 
     // A rotation or software keyboard may hide the edge mid-gesture.
-    if (!event.currentTarget.offsetWidth) return cancel()
+    if (!event.currentTarget.offsetWidth) return cancel(event.currentTarget)
 
-    const next = clamp(start.width + start.x - event.clientX, max)
+    if (end) drag.current = null
 
-    if (end) {
-      if (next === start.width) return cancel()
-
-      drag.current = null
-      commit(next)
-    } else {
-      preview(next)
-    }
+    edge_move(event, start, end, max, { preview, commit }, close)
   }
 
   return {
@@ -138,12 +182,17 @@ function use_edge_events(
       event.stopPropagation()
       event.currentTarget.focus({ preventScroll: true })
       event.currentTarget.setPointerCapture(event.pointerId)
-      drag.current = { id: event.pointerId, x: event.clientX, width }
+      drag.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        width,
+        pull: pull_start(event.clientX, event.timeStamp),
+      }
     },
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => track(event, false),
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => track(event, true),
     onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => {
-      if (drag.current?.id === event.pointerId) cancel()
+      if (drag.current?.id === event.pointerId) cancel(event.currentTarget)
     },
     onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
       const next = {

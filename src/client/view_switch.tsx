@@ -24,6 +24,7 @@ import { useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { icon_check_small, icon_fold, icon_step_back, icon_step_next } from './icons'
+import { Presence } from './motion'
 import { TitleSlotContext } from './title_slot'
 
 // The least the list keeps between itself and the canvas's edges.
@@ -71,7 +72,9 @@ export function SwitchPlaced({ editor, choice }: { editor: Editor; choice: Switc
         list_id={list_id}
         press={() => (open ? close() : open_set(true))}
       />
-      {open && <SwitchList editor={editor} choice={choice} id={list_id} close={close} />}
+      <Presence show={open}>
+        <SwitchList editor={editor} choice={choice} id={list_id} close={close} />
+      </Presence>
     </div>
   )
   return (
@@ -128,7 +131,7 @@ function SwitchList({ editor, choice, id, close }: ListProps) {
   const [left, left_set] = useState(0)
   const right = useValue('canvas right', () => editor.getViewportScreenBounds().maxX, [editor])
   useLayoutEffect(() => {
-    const anchor = list.current?.parentElement
+    const anchor = list.current?.closest('.views')
     assert(list.current !== null && anchor != null, 'the list hangs from the pill')
     const pill = anchor.getBoundingClientRect().left
     const room = right - edge_px - pill - list.current.offsetWidth
