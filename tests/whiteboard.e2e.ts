@@ -469,15 +469,13 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
 
   const status = ['--state', 'working', '--message', 'Reading the sketch']
   expect(bound('ack', '--event', drawn.id, ...status).status).toBe('success')
-  // What the agent is doing is written in its line just above the composer, one for each
-  // request in hand, and nothing says it is working. The one only taken has a line with no
-  // words.
+  // What the agent is doing is written in its row just above the composer: one row for the
+  // agent, however many requests it has in hand, and nothing says it is working.
   const place = ipad.locator('.chat__task')
-  await expect(place).toHaveCount(2)
-  await expect(place.first()).toHaveAttribute('data-work', 'working')
-  await expect(place.first().getByRole('status')).toHaveText('Reading the sketch')
-  await expect(place.last()).toHaveAttribute('data-work', 'taken')
-  await expect(place.last().getByRole('status')).toHaveAccessibleName('Thinking')
+  await expect(place.locator('.chat__task-line')).toHaveText(/ · 2 messages · 1 step$/)
+  await expect(place).toHaveCount(1)
+  await expect(place).toHaveAttribute('data-work', 'working')
+  await expect(place.getByRole('status')).toHaveText('Reading the sketch')
   await expect(ipad.getByText('Agent is working')).toHaveCount(0)
   await expect(mine(ipad, question).locator('.chat__receipt')).not.toContainText('working')
   const reply = (id: string, message: string) =>

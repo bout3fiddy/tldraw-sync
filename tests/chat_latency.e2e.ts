@@ -41,9 +41,10 @@ test('an agent’s receipt and answer reach both chats as they are given', async
   })
 })
 
-// What the agent says it is doing stands in one tray just above the composer, a row named by
-// the person's words, as they asked, so they see it without scrolling up. It opens into every
-// step with its time, closes again by a caret, and folds to a count over the answer.
+// What the agent says it is doing stands in one tray just above the composer, a row that says
+// what it is doing now, so the person sees it without scrolling up; before its first step, the
+// person's words name it. Opened by its caret, it shows the message it is on and then every
+// step with its time; it closes again, and the steps fold to a count over the answer.
 test('an agent’s steps are one row in the tray that opens into the list', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Fix the paste while recording.')
@@ -52,44 +53,50 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     expect(told('--state', 'received')).toBe('success')
     const tray = ipad.getByRole('region', { name: 'At work' })
     const place = tray.locator('.chat__task')
+    const title = place.locator('.chat__task-title')
+    const under = place.locator('.chat__task-line')
     await expect(place).toHaveCount(1)
-    await expect(place.locator('.chat__task-title')).toHaveText('Fix the paste while recording.')
-    await expect(place.locator('.chat__work-count')).toHaveCount(0)
+    await expect(title).toHaveText('Fix the paste while recording.')
+    await expect(under).not.toContainText('step')
     expect(told('--state', 'working', '--message', 'Reading the composer')).toBe('success')
     const line = place.getByRole('status', { name: 'Reading the composer' })
     await expect(line).toBeVisible()
+    await expect(title).toHaveText('Reading the composer')
+    await expect(under).toHaveText(/ · 1 step$/)
     await expect(ipad.getByRole('log', { name: 'Messages' }).getByRole('status')).toHaveCount(0)
     const composer = (await ipad.locator('.chat__composer').boundingBox())!
     const docked = (await tray.locator('.chat__tray').boundingBox())!
     expect(composer.y - (docked.y + docked.height)).toBeGreaterThanOrEqual(0)
     expect(composer.y - (docked.y + docked.height)).toBeLessThan(24)
-    const count = place.getByRole('button', { name: 'Show 1 step' })
-    await expect(count).toHaveText(/^1 step/)
-    // The tray opens upwards, so the caret that opens it points up.
+    // The tray opens upwards, so the caret that opens the row points up.
     const turned = (button: Locator) =>
       button.locator('svg').evaluate((one) => getComputedStyle(one).transform)
-    expect(await turned(count)).toBe('matrix(-1, 0, 0, -1, 0, 0)')
+    expect(await turned(place.getByRole('button', { name: 'Show 1 message' }))).toBe(
+      'matrix(-1, 0, 0, -1, 0, 0)',
+    )
     expect(told('--state', 'working', '--message', 'Running the browser tests')).toBe('success')
     await expect(place.getByRole('status', { name: 'Running the browser tests' })).toBeVisible()
     await expect(line).toHaveCount(0)
     await ipad.screenshot({ path: test.info().outputPath('line.png') })
 
-    // Touching the row opens the steps under it, and the count turns to a caret that closes
-    // them: a squircle inside the tray, not a circle against its corner.
+    // Touching the row opens it under its head: the message it is on, then the words that open
+    // its steps, and the caret turns down to close it.
     await place.getByRole('status').click()
+    await expect(place.locator('.chat__task-asks li')).toHaveText([
+      'Fix the paste while recording.',
+    ])
+    const hide = place.getByRole('button', { name: 'Hide 1 message' })
+    expect(await turned(hide)).toBe('none')
+    await place.getByRole('button', { name: 'Show 2 steps' }).click()
     const list = place.locator('.chat__task-steps li')
     await expect(list).toHaveText([
       /^\d\d:\d\dReading the composer$/,
       /^\d\d:\d\dRunning the browser tests$/,
     ])
-    const close = place.getByRole('button', { name: 'Hide 2 steps' })
-    await expect(close).toBeVisible()
-    expect(await turned(close)).toBe('none')
     // The steps grow into place rather than appear at once; measured once they have.
-    const opening = place.locator('.fold')
+    const opening = place.locator('.chat__task-steps-fold')
     expect(await opening.evaluate((one) => one.getAnimations().length)).toBeGreaterThan(0)
     await settled(opening)
-    await squircle_inside(close, tray.locator('.chat__tray'))
     const stop = place.getByRole('button', { name: 'Stop' })
     await squircle_inside(stop, tray.locator('.chat__tray'), true)
     expect(told('--state', 'working', '--message', 'Committing')).toBe('success')
@@ -98,6 +105,8 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     await place.getByRole('button', { name: 'Hide 3 steps' }).click()
     await expect(place.locator('.chat__task-steps')).toBeHidden()
     await expect(place.getByRole('button', { name: 'Show 3 steps' })).toBeVisible()
+    await hide.click()
+    await expect(place.locator('.chat__task-asks')).toBeHidden()
 
     // Answered, the steps fold to a count under the answer, and still open, with the caret.
     expect(told('--state', 'updated', '--message', 'Pasting no longer stops it.')).toBe('success')
@@ -131,9 +140,11 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
     }
 
     const tray = ipad.getByRole('region', { name: 'At work' })
+    await tray.getByRole('button', { name: 'Show 1 message' }).click()
     await tray.getByRole('button', { name: `Show ${many} steps` }).click()
     await expect(tray.locator('.chat__task-steps li')).toHaveCount(many)
-    await settled(tray.locator('.chat__task .fold'))
+    await settled(tray.locator('.chat__task-fold'))
+    await settled(tray.locator('.chat__task-steps-fold'))
     const moss = tray.locator('.chat__tray')
     const held = tray.locator('.chat__tray-window')
     const mask = (one: Locator) =>
@@ -195,9 +206,10 @@ test('a tray of one row that fits does not fade once the row has arrived', async
   })
 })
 
-// Four requests in hand at once: the freshest stands whole in the tray and the rest fold to
-// one line that opens them all, each row named by the person's words.
-test('several requests at work stand in one tray, the rest folded', async ({ browser }) => {
+// Four requests in the hands of one agent at once, as when the person steers it while it works:
+// one row in the tray, saying what the agent did last, with one Stop; opened, it lists the
+// messages oldest first and then its steps, from all four, in the order they were taken.
+test('several requests to one agent stand as one row in the tray', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     const words = ['Add videos', 'Tidy the rail', 'Rename the stage', 'Check the paste']
 
@@ -214,22 +226,21 @@ test('several requests at work stand in one tray, the rest folded', async ({ bro
 
     const tray = ipad.getByRole('region', { name: 'At work' })
     const rows = tray.locator('.chat__task')
+    await expect(rows.locator('.chat__task-line')).toHaveText(/ · 4 messages · 4 steps$/)
     await expect(rows).toHaveCount(1)
-    await expect(rows.locator('.chat__task-title')).toHaveText('Check the paste')
-    const fold = tray.getByRole('button', { name: '3 more at work' })
-    await expect(fold).toHaveAttribute('aria-expanded', 'false')
     await expect(rows.locator('.chat__status')).toHaveText('Step for Check the paste')
+    await expect(tray.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(1)
+    await expect(tray.getByRole('button', { name: /more at work$/ })).toHaveCount(0)
     await ipad.screenshot({
       path: test.info().outputPath('tray-folded.png'),
       animations: 'disabled',
     })
-    await fold.click()
-    await expect(rows.locator('.chat__task-title')).toHaveText(words)
-    // Unfolded, what each says it is doing stands whole at once; it is not typed out again.
-    await expect(rows.locator('.chat__status')).toHaveText(words.map((one) => `Step for ${one}`), {
-      timeout: 200,
-    })
-    await expect(tray.getByRole('button', { name: 'Show fewer' })).toBeVisible()
+    await tray.getByRole('button', { name: 'Show 4 messages' }).click()
+    await expect(rows.locator('.chat__task-asks li')).toHaveText(words)
+    await tray.getByRole('button', { name: 'Show 4 steps' }).click()
+    await expect(rows.locator('.chat__task-steps li span')).toHaveText(
+      words.map((one) => `Step for ${one}`),
+    )
     await ipad.screenshot({ path: test.info().outputPath('tray-all.png'), animations: 'disabled' })
 
     // The tray keeps to its room and scrolls the rest.

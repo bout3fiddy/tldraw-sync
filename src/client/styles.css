@@ -2298,9 +2298,10 @@ button.chat__asked-head {
 }
 
 /* The tray: what the agents are doing, just above the composer and as wide as it, one row for
-   each request in hand, so the person sees it without scrolling up. Rows are parted by space,
-   not lines. What sits inside the tray turns as a squircle inside it, never a circle against
-   its corner, and the tray scrolls when it holds more than its room. */
+   each agent at work however many messages it has in hand, so the person sees it without
+   scrolling up. Rows are parted by space, not lines. What sits inside the tray turns as a
+   squircle inside it, never a circle against its corner, and the tray scrolls when it holds
+   more than its room. */
 .chat__dock {
   flex: none;
   padding: 6px calc(env(safe-area-inset-right) + 12px) 8px 12px;
@@ -2354,13 +2355,15 @@ button.chat__asked-head {
 }
 
 .chat__task-title,
-.chat__task-line {
+.chat__task-line,
+.chat__task-asks li {
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* What the agent is doing now heads its row, in its own words as they come. */
 .chat__task-title {
   color: var(--ink);
   font-size: 15px;
@@ -2368,55 +2371,53 @@ button.chat__asked-head {
   line-height: 21px;
 }
 
-.chat__task-line {
-  display: flex;
-  min-width: 0;
-  color: var(--lead);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.chat__task-who {
-  flex: none;
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.chat__task-who::after {
-  content: '·';
-  margin: 0 6px;
-  color: var(--lead);
-  font-weight: 400;
-}
-
-.chat__task-line .chat__status {
-  flex: 1 1 0;
-  min-width: 0;
+.chat__task-title .chat__status {
   min-height: 0;
-  overflow: hidden;
+  color: inherit;
+  font: inherit;
+}
+
+/* Before its first step it has said nothing: the person's words stand there, with no line
+   being written after them. */
+.chat__task[data-told='false'] .chat__task-title .chat__status::after {
+  content: none;
+}
+
+.chat__task-line {
   color: var(--lead);
   font-size: 14px;
   line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.chat__task .chat__work-count {
-  justify-content: flex-end;
-  min-width: 52px;
+/* The caret that opens the row. The tray stands on the composer, so the row opens upwards:
+   the caret points up, and down once it is open, as the fold's does. */
+.chat__task-open {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  min-height: var(--control);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lead);
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
-/* The tray stands on the composer, so its steps open upwards: the caret that opens them points
-   up, and the one that closes them down, as the fold's does. */
-.chat__task .chat__work-count svg,
+.chat__task-open svg,
 .chat__tray-caret svg {
   transform: rotate(180deg);
 }
 
-/* Stop, and the caret that closes open steps: squircles set inside the tray as far from its
-   side as from its top, so their corners turn about the tray's own. */
-.chat__task .chat__work-stop,
-.chat__task-close {
+.chat__task-open[aria-expanded='true'] svg {
+  transform: none;
+}
+
+/* Stop: a squircle set inside the tray as far from its side as from its top, so its corners
+   turn about the tray's own, and touched a little beyond what is seen. */
+.chat__task .chat__work-stop {
+  position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -2434,13 +2435,62 @@ button.chat__asked-head {
   touch-action: manipulation;
 }
 
-.chat__task-close:focus-visible {
+.chat__task .chat__work-stop::before {
+  content: '';
+  position: absolute;
+  inset: calc((36px - var(--control)) / 2);
+}
+
+/* Opened: the messages in hand, a line each, set under the words clear of the disc, and the
+   words that open the steps under them. */
+.chat__task-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0 8px 4px 46px;
+}
+
+.chat__task-asks {
+  display: grid;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__task-asks li {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* A control as tall as a finger, though its words are one line: it reaches past them. */
+.chat__task-count {
+  min-height: var(--control);
+  margin: -7px 0 -8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  font: 600 14px / 22px var(--type);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__task-open:focus-visible,
+.chat__task-count:focus-visible {
+  border-radius: calc(8px * var(--turn));
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
 
 .chat__task-steps {
-  padding: 0 8px 12px 46px;
+  align-self: stretch;
+  padding: 4px 0 8px;
 }
 
 .chat__task-steps ol {
