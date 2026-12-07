@@ -20,7 +20,9 @@ import { picture_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
-import { icon_close_small, icon_send } from './icons'
+import { film_length, video_among, type Arriving } from './chat_film'
+import type { VideoRef } from '../shared/chat_video'
+import { icon_close_small, icon_film, icon_retry, icon_send } from './icons'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -37,7 +39,7 @@ export function ChatComposer(props: ChatProps) {
   const { composer_props, role, chat } = props
   const ready = composer_ready(composer, composer_props)
   const attachment = use_attachment(props)
-  const drop = use_picture_drop(attachment)
+  const drop = use_picture_drop(attachment, composer.film.choose)
   const voice = use_voice(props)
   const talk = use_talk_draft(props)
   const caption = caption_text(props) ?? talk.caption ?? voice.caption
@@ -85,8 +87,7 @@ export function ChatComposer(props: ChatProps) {
           onKeyDown={(event) => event.stopPropagation()}
           {...drop.events}
         >
-          <PictureRows {...props} />
-          <VoiceTake voice={voice} />
+          <Held {...props} voice={voice} />
           <div className="chat__plate">
             <ChatAttachment {...props} attachment={attachment} />
             <Field {...named} {...field} onPaste={drop.paste} />
@@ -153,8 +154,9 @@ function Last({ composer, voice, talk, ready }: LastProps) {
   // The microphone stays beside words already typed: a message to one agent begins with its
   // name, and is spoken like any other.
   const speakable = voice.ability !== 'none' && (voice.open || !going)
+  const filmed = !!composer.video || composer.film.arriving !== null
   const content =
-    words || going || taken || !!composer.selection || !!composer.crop || voice.open
+    words || going || taken || !!composer.selection || !!composer.crop || filmed || voice.open
   const press = taken ? () => talk_send(talk, voice) : voice.open ? voice.send : composer.send
   const held_back = taken ? talk.blocked : voice.open ? voice.blocked : !ready
   return (
@@ -171,6 +173,18 @@ function Last({ composer, voice, talk, ready }: LastProps) {
           <span className="chat__send-plate">{icon_send}</span>
         </button>
       )}
+    </>
+  )
+}
+
+// What is held for the message, each in rows of its own above the field: the pictures, a video
+// and a recording.
+function Held(props: ChatProps & { voice: Voice }) {
+  return (
+    <>
+      <PictureRows {...props} />
+      <VideoTake composer={props.composer} />
+      <VoiceTake voice={props.voice} />
     </>
   )
 }
@@ -222,6 +236,60 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
       </button>
     </div>
   )
+}
+
+// The message's video, in a row of its own as a picture's is: a frame of it where this browser
+// can play it, how far it has gone to the Mac while it goes, and why it did not get there.
+function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
+  const { arriving, frame_of, retry, remove } = composer.film
+  const video = composer.video ?? composer.pending?.video
+
+  if (arriving === null && video === undefined) return null
+
+  const frame = arriving ? arriving.frame : frame_of(video!.sha256)
+  const failed = arriving?.state === 'failed'
+  const quiet = 'chat__voice chat__voice--quiet'
+  return (
+    <div
+      className="chat__take chat__take--picture chat__take--video"
+      role="group"
+      aria-label="Video"
+      data-state={arriving?.state ?? 'kept'}
+    >
+      <span className="chat__film">
+        {frame && <img src={frame} alt="" />}
+        <span className="chat__film-mark">{icon_film}</span>
+      </span>
+      <span className="chat__take-label" role={failed ? 'alert' : undefined}>
+        {film_label(arriving, video)}
+      </span>
+      {arriving?.state === 'arriving' && (
+        <progress className="chat__film-sent" max={1} value={arriving.progress} aria-label="Sent" />
+      )}
+      {failed && (
+        <button type="button" className={quiet} aria-label="Send video again" onClick={retry}>
+          {icon_retry}
+        </button>
+      )}
+      <button
+        type="button"
+        className={quiet}
+        aria-label="Remove video"
+        disabled={composer.busy || !!composer.pending}
+        onClick={remove}
+      >
+        {icon_close_small}
+      </button>
+    </div>
+  )
+}
+
+function film_label(arriving: Arriving | null, video: VideoRef | undefined): string {
+  if (arriving?.state === 'failed') return arriving.message
+
+  if (arriving) return `Video · ${Math.round(arriving.progress * 100)}%`
+
+  return video?.seconds === undefined ? 'Video' : `Video · ${film_length(video.seconds)}`
 }
 
 // The arrow keys choose among the names. With the list open, Down and Up move the mark that
@@ -316,19 +384,29 @@ function Field(props: FieldProps) {
   )
 }
 
-// A picture pasted into the field or dropped on the composer is attached, as one chosen from
-// the menu is. Words pasted are words: only a clipboard that holds an image is taken.
-function use_picture_drop(attachment: Attachment) {
+// A picture or a video pasted into the field or dropped on the composer is attached, as one
+// chosen from the menu is. Words pasted are words: only a clipboard that holds an image or a
+// video is taken.
+function use_picture_drop(attachment: Attachment, film: (video: File) => void) {
   const [over, over_set] = useState(false)
   const carries_file = (event: DragEvent) => event.dataTransfer.types.includes('Files')
+  const taken = (files: FileList) => {
+    const picked = picture_among(files)
+    const video = picked === null ? video_among(files) : null
+
+    if (video !== null && !attachment.blocked) return film(video)
+
+    void attachment.chosen(picked)
+  }
   const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const picked = picture_among(event.clipboardData.files)
+    const files = event.clipboardData.files
+    const held = picture_among(files) ?? video_among(files)
 
     // A spreadsheet or a slide copies its words with a picture of them: the words are meant.
-    if (picked === null || event.clipboardData.getData('text/plain') !== '') return
+    if (held === null || event.clipboardData.getData('text/plain') !== '') return
 
     event.preventDefault()
-    void attachment.chosen(picked)
+    taken(files)
   }
   const events = {
     onDragOver: (event: DragEvent) => {
@@ -344,7 +422,7 @@ function use_picture_drop(attachment: Attachment) {
       if (!carries_file(event)) return
 
       event.preventDefault()
-      void attachment.chosen(picture_among(event.dataTransfer.files))
+      taken(event.dataTransfer.files)
     },
   }
   return { over, paste, events }

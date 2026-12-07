@@ -16,6 +16,7 @@ import {
 } from './chat_delivery'
 import { thread_entries } from './chat_thread'
 import {
+  film_key,
   thumbs_added,
   thumbs_bounded,
   thumbs_length_max,
@@ -140,6 +141,14 @@ test('only thumbnails this page could have written are read back', () => {
   ]) {
     expect(thumbs_read(JSON.stringify({ ...kept, ...bad }))).toEqual(kept)
   }
+})
+
+test('a sent video is remembered by one frame, kept beside its request’s pictures', () => {
+  const kept = { [id(1)]: [thumb()], [film_key(id(1))]: [thumb(64)] }
+  expect(thumbs_read(JSON.stringify(kept))).toEqual(kept)
+  const bad = { [film_key(id(2))]: [thumb(), thumb()], [`${id(3)}:audio`]: [thumb()] }
+  expect(thumbs_read(JSON.stringify({ ...kept, ...bad }))).toEqual(kept)
+  expect(thumbs_added({}, film_key(id(4)), [thumb()])).toEqual({ [film_key(id(4))]: [thumb()] })
 })
 
 test('the oldest thumbnails are let go first, by count and by length', () => {

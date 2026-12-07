@@ -55,6 +55,7 @@ export const commands = [
   'whiteboard-attach',
   'whiteboard-crop',
   'whiteboard-voice',
+  'whiteboard-video',
   'whiteboard-take',
   'whiteboard-poll',
   'whiteboard-listen',
@@ -169,7 +170,10 @@ whiteboard-crop before the terminal ACK. When the request has pictures_count, it
 many pictures: crop is the first and crops the rest, in order. Save each with --picture <n>
 before answering. A request with voice is something the person said:
 save it with whiteboard-voice before the terminal ACK, transcribe it yourself, and answer in
-text. Without a crop, voice or selection, include_sketch false means words only. None
+text. A request with video carries something the person filmed or chose: save it with
+whiteboard-video before the terminal ACK and look at it with the tools you have, for example
+frames cut with ffmpeg. Without a crop, voice, video or selection, include_sketch false means
+words only. None
 authorizes a scene read, fetch or edit. Only a separate explicit request grants
 broader access.
 Text whose first line is "Talked while sketching: take <id>" is a take: the person talked
@@ -216,6 +220,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-attach   Confirm a legacy takeover; to add a participant use whiteboard-join
   whiteboard-crop   Save just the PNG attached to a delivered, unfinished event
   whiteboard-voice  Save the voice recording of a delivered, unfinished event
+  whiteboard-video  Save the video of a delivered, unfinished event
   whiteboard-take   Save what a person said while sketching, with the shapes they drew
   whiteboard-poll   Read outstanding durable requests once
   whiteboard-listen Stay attached to a board and read requests as JSON Lines
@@ -318,6 +323,17 @@ new private file before the terminal ACK and compare its sha256. The board does 
 turn it into words with whatever you have (for example whisper or ffmpeg plus a speech model),
 treat those words as the request, with any text sent beside it, and answer in text. If you
 cannot transcribe, say so in the answer. The recording expires on completion or interruption.`,
+  'whiteboard-video': `Usage:
+       tldraw-sync whiteboard-video --binding <file> --event <id> --out <file>
+A request whose video field is set carries something the person filmed, or chose from their
+library: video gives type (video/mp4, video/quicktime or video/webm), bytes, sha256 and, when
+their device could read it, seconds. Save it to a new private file before the terminal ACK: it
+is written as it arrives and kept only if it is whole and matches sha256. The board does not
+play, transcode or cut it. Look at it with the tools you have, for example frames with
+  ffmpeg -i <file> -vf fps=1 frame-%03d.png
+or its sound with a transcriber. Treat what you see, with any text sent beside it, as the
+request, and answer in text. If you cannot look at it, say so in the answer. The video expires
+on completion or interruption.`,
   'whiteboard-take': `Usage:
        tldraw-sync whiteboard-take --binding <file> --take <id> --out <file>
 A person can talk while they sketch. What they say is cut into phrases at their pauses, and
@@ -507,9 +523,9 @@ When finished, send SIGTERM and wait for exit. Closing stdout may go unnoticed u
 write. Reads and cancellation do not acknowledge events.
 Keep one listener per binding. Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
-request_id, text, include_sketch, crop, voice, take, takes or selection and selected_shapes;
-crops and pictures_count when a message carries more than one picture; sketch_hash only
-for legacy shared sketches.
+request_id, text, include_sketch, crop, voice, video, take, takes or selection and
+selected_shapes; crops and pictures_count when a message carries more than one picture;
+sketch_hash only for legacy shared sketches.
 arrived_at_ms is when the line reached this listener, by this machine's clock like
 created_at_ms. With a transcriber, a recording's line has heard_ms: how long fetching and
 transcribing it took. Time after arrived_at_ms + heard_ms is the agent's own.

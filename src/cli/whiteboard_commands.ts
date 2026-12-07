@@ -2,6 +2,7 @@ import { status_focused } from '../shared/agent_marks'
 import { membership_command } from './whiteboard_members'
 import { download_crop } from './whiteboard_crop'
 import { download_voice } from './whiteboard_voice'
+import { download_video } from './whiteboard_video'
 import { download_take } from './whiteboard_take'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
@@ -15,6 +16,7 @@ import { board_sessions_count_max, document_hash_pattern, path_sessions } from '
 import { board_id_pattern, board_query } from '../shared/board_session'
 import {
   event_message_valid,
+  event_carried_here,
   event_request_complete,
   event_state_terminal,
   event_states,
@@ -97,6 +99,7 @@ const upgrade = () =>
 const bound_commands = new Map<string, (binding: Binding, options: Options) => Promise<Outcome>>([
   ['whiteboard-crop', download_crop],
   ['whiteboard-voice', download_voice],
+  ['whiteboard-video', download_video],
   ['whiteboard-take', download_take],
   ['whiteboard-say', (binding, options) => say(binding, options)],
   ['whiteboard-ask', (binding, options) => ask(binding, options)],
@@ -685,9 +688,8 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       (text !== undefined && (!request_text_valid(text) || !text.length)) ||
       (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
       !selection_delivery_valid(event.selection, event.selected_shapes, include_sketch, session) ||
-      (event.crop && event.crop.session !== session) ||
+      !event_carried_here(event, String(session)) ||
       (event.crops && !event.crop) ||
-      (event.voice && event.voice.session !== session) ||
       !event_request_complete(event) ||
       (asked_by !== undefined && !member_label_valid(asked_by))
     )
@@ -708,6 +710,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       ...(event.crop && { crop: event.crop }),
       ...(event.crops && { crops: event.crops, pictures_count: 1 + event.crops.length }),
       ...(event.voice && { voice: event.voice }),
+      ...(event.video && { video: event.video }),
       ...(selection && { selection, selected_shapes }),
       ...(asked_by !== undefined && { asked_by }),
     })

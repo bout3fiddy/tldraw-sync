@@ -1,5 +1,6 @@
 import { assert } from '../shared/assert'
 import { image_size_bytes_max } from '../shared/constants'
+import { video_bytes_max } from '../shared/chat_video'
 import type { BoardLookupFailure } from './board_registry'
 
 type Body = { ok: true; value: unknown } | { ok: false; response: Response }
@@ -76,14 +77,20 @@ function too_large_error(size_bytes_max: number): Response {
 }
 
 // Drain before responding so a refused upload receives the error rather than a connection reset.
-export async function body_discard(request: Request): Promise<void> {
+// A refused video is drained as far as it said it goes: the browser is sending it regardless.
+export async function body_discard(
+  request: Request,
+  size_bytes_max = image_size_bytes_max,
+): Promise<void> {
+  assert(size_bytes_max > 0 && size_bytes_max <= video_bytes_max, 'a drain is bounded')
+
   if (request.body === null) return
 
   const reader = request.body.getReader()
   let size_bytes = 0
 
   try {
-    while (size_bytes <= image_size_bytes_max) {
+    while (size_bytes <= size_bytes_max) {
       const chunk = await reader.read()
 
       if (chunk.done) return

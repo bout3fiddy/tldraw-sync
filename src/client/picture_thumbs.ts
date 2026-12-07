@@ -1,6 +1,7 @@
 // Small copies of the pictures this device sent, kept on this device beside the board's chat
 // so a sent message can show what went with it. The board keeps a picture only until its
-// request ends, and never serves one to a page: another device shows the word instead.
+// request ends, and never serves one to a page: another device shows the word instead. A video
+// sent is remembered by one frame of it, kept apart under its request's id.
 
 import { useCallback, useRef, useState } from 'react'
 import { assert } from '../shared/assert'
@@ -30,6 +31,12 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 export const thumbs_key = (session: string) => `tldraw-sync.thumbs.${session}`
 
+// Where the frame of a request's video is kept, beside its pictures.
+export const film_key = (request_id: string) => `${request_id}:video`
+const thumb_key_valid = (key: string, urls: readonly unknown[]) =>
+  request_id_pattern.test(key) ||
+  (key.endsWith(':video') && request_id_pattern.test(key.slice(0, -6)) && urls.length === 1)
+
 const thumbs_length = (thumbs: Thumbs) =>
   Object.values(thumbs).reduce((total, urls) => total + urls.join('').length, 0)
 
@@ -48,9 +55,9 @@ export function thumbs_read(raw: string | null): Thumbs {
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {}
 
   const kept = Object.entries(saved).filter(
-    ([request_id, urls]) =>
-      request_id_pattern.test(request_id) &&
+    ([key, urls]) =>
       Array.isArray(urls) &&
+      thumb_key_valid(key, urls) &&
       urls.length > 0 &&
       urls.length <= pictures_count_max &&
       urls.every(preview_valid),
@@ -70,11 +77,11 @@ export function thumbs_bounded(thumbs: Thumbs): Thumbs {
   return Object.fromEntries(entries)
 }
 
-export function thumbs_added(thumbs: Thumbs, request_id: string, urls: readonly string[]): Thumbs {
-  assert(request_id_pattern.test(request_id), 'thumbnails belong to a request')
+export function thumbs_added(thumbs: Thumbs, key: string, urls: readonly string[]): Thumbs {
+  assert(thumb_key_valid(key, urls), 'thumbnails belong to a request, or its video')
   assert(urls.length > 0 && urls.length <= pictures_count_max, 'one for each picture')
-  const { [request_id]: _, ...rest } = thumbs
-  return thumbs_bounded({ ...rest, [request_id]: urls })
+  const { [key]: _, ...rest } = thumbs
+  return thumbs_bounded({ ...rest, [key]: urls })
 }
 
 function thumbs_stored(storage: () => Store, session: string): Thumbs {
@@ -144,8 +151,13 @@ export function use_thumbs(session: string, storage: () => Store) {
     },
     [session, storage],
   )
+  // A video's frame is already small: it was drawn so (`chat_film.ts`).
   const keep = useCallback(
-    async (request_id: string, pictures: readonly CropDraft[]) => {
+    async (request_id: string, pictures: readonly CropDraft[], frame?: string) => {
+      if (frame !== undefined && preview_valid(frame)) {
+        write(thumbs_added(current.current, film_key(request_id), [frame]))
+      }
+
       const urls = pictures.length > 0 ? await thumbs_make(pictures) : null
 
       if (urls !== null) write(thumbs_added(current.current, request_id, urls))
@@ -154,9 +166,9 @@ export function use_thumbs(session: string, storage: () => Store) {
   )
   const forget = useCallback(
     (request_id: string) => {
-      const { [request_id]: gone, ...rest } = current.current
+      const { [request_id]: gone, [film_key(request_id)]: filmed, ...rest } = current.current
 
-      if (gone !== undefined) write(rest)
+      if (gone !== undefined || filmed !== undefined) write(rest)
     },
     [write],
   )

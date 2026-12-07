@@ -59,6 +59,7 @@ import {
 } from './http_sessions'
 import { project_paths, projects_route } from './http_projects'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
+import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
@@ -142,13 +143,17 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     port: options.port,
     hostname: options.hostname,
 
-    // The largest body any route accepts is an image upload.
-    maxRequestBodySize: image_size_bytes_max,
+    // The largest body any route accepts is a video, which is written to disk as it arrives.
+    // Any other body larger than an image is refused before a route sees it (`body_oversized`),
+    // and each route refuses one larger than its own limit, by its Content-Length, before
+    // reading a byte of it (`body_read`, `image_put`).
+    maxRequestBodySize: Math.max(image_size_bytes_max, video_bytes_max),
     fetch: (request, server) => {
-      return guard(
-        () => work.run(() => route(request, server, options, page, fronted)),
-        () => text(500, 'Internal error.'),
-      )
+      const routed = () =>
+        body_oversized(request)
+          ? body_refused(request)
+          : route(request, server, options, page, fronted)
+      return guard(() => work.run(routed), () => text(500, 'Internal error.'))
     },
     websocket: {
       maxPayloadLength: sync_message_size_bytes_max,
@@ -818,6 +823,25 @@ function static_response(static_files: StaticFiles, pathname: string, request: R
 }
 
 // Every plain-text response is an error, and says what to do about it.
+// Only a video may be larger than an image, as every body was bounded by an image before videos
+// came. Checked before anything else, and without waiting, so no route ever sees such a body.
+function body_oversized(request: Request): boolean {
+  const declared = Number(request.headers.get('content-length') ?? 0)
+
+  if (!(declared > image_size_bytes_max)) return false
+
+  return new URL(request.url).pathname !== `${whiteboard_path}${video_route}`
+}
+
+// Read to its end first, as the server's own limit is, so the connection is clean for the next
+// request on it. That end is bounded by the server's limit.
+async function body_refused(request: Request): Promise<Response> {
+  const declared = Number(request.headers.get('content-length'))
+  assert(declared > image_size_bytes_max, 'only an oversized body is refused here')
+  await body_discard(request, Math.min(declared, video_bytes_max))
+  return text(413, 'The request body is too large.')
+}
+
 function text(status: number, message: string): Response {
   assert(status >= 400, 'text responses are errors')
   assert(status < 600, 'status is an HTTP status')

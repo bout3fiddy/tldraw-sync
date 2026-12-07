@@ -93,6 +93,9 @@ export const icon_agent = glyph(Asterisk, 20)
 export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)
 export const icon_stop = <Stop size={18} weight="fill" aria-hidden="true" focusable="false" />
+
+// The mark on a video's tile, over a frame of it or alone.
+export const icon_film = <Play size={12} weight="fill" aria-hidden="true" focusable="false" />
 export const icon_pause = glyph(Pause, 18)
 export const icon_fold = glyph(CaretDown, 14)
 export const icon_done = glyph(Check, 14)

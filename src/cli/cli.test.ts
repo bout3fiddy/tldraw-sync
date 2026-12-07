@@ -500,6 +500,65 @@ test('explicit relink distinguishes a deleted board from a rejected host key', a
   expect((await run('session-list')).sessions.map((s: Json) => s.id)).toEqual(['default'])
 }, 30_000)
 
+test('whiteboard-video saves a delivered video whole, and never one unlike its hash', async () => {
+  const { dir, origin, session, bound } = await host_link()
+  const head = Buffer.from('\0\0\0\x18ftypisom', 'latin1')
+  const bytes = Buffer.concat([head, Buffer.alloc(300_000, 7)])
+  const visit = (action: string, type: string, body: Blob | string) =>
+    fetch(`${origin}/api/whiteboard/${action}?session=${session}`, {
+      method: 'POST',
+      headers: { 'content-type': type },
+      body,
+    })
+  const kept = await visit('video', 'video/mp4', new Blob([new Uint8Array(bytes)]))
+  expect(kept.status).toBe(200)
+  const video = { session, ...(await kept.json()).video }
+  const message = {
+    kind: 'sketch_notify',
+    include_sketch: false,
+    request_id: '00000000-0003-7aaa-8000-000000000003',
+    text: 'Why does it wobble?',
+    video,
+  }
+  expect((await visit('event/v2', 'application/json', JSON.stringify(message))).status).toBe(200)
+  const [event] = (await bound('poll', '--protocol', protocol)).events
+  expect(event.video).toEqual(video)
+
+  const out = path.join(dir, 'private', 'film.mp4')
+  expect(await bound('video', '--event', event.id, '--out', out)).toMatchObject({
+    code: 'video_saved',
+    path: out,
+    bytes: bytes.length,
+    sha256: video.sha256,
+  })
+  expect(fs.readFileSync(out).equals(bytes)).toBe(true)
+  expect(fs.statSync(out).mode & 0o777).toBe(0o600)
+  expect((await bound('video', '--event', event.id, '--out', out)).exit_code).toBe(1)
+  expect(fs.readFileSync(out).equals(bytes)).toBe(true)
+
+  // The board's copy no longer matches its hash: nothing is saved.
+  const [stored] = [...new Bun.Glob(`**/videos/${video.sha256}`).scanSync({ cwd: dir })]
+  const file = path.join(dir, stored!)
+  const changed = Buffer.from(bytes)
+  changed[1000] = 8
+  fs.writeFileSync(file, changed)
+  const other = path.join(dir, 'private', 'other.mp4')
+  const refused = await bound('video', '--event', event.id, '--out', other)
+  expect(refused).toMatchObject({ code: 'video_unavailable', exit_code: 1 })
+  expect(fs.existsSync(other)).toBe(false)
+
+  // Answered, the video goes from the board.
+  expect((await bound('ack', '--event', event.id, '--state', 'received')).code).toBe('acknowledged')
+  const answer = ['--message', 'The hinge wobbles.']
+  expect((await bound('ack', '--event', event.id, '--state', 'updated', ...answer)).state).toBe(
+    'updated',
+  )
+  expect(fs.existsSync(file)).toBe(false)
+  expect((await bound('video', '--event', event.id, '--out', other)).code).toBe(
+    'video_unavailable',
+  )
+}, 30_000)
+
 test('protocol 4 host links, polls, answers and reopens its private native room', async () => {
   const { dir, run, origin, start, file, args, session, binding, bound } = await host_link()
   const poll = () => bound('poll', '--protocol', protocol)

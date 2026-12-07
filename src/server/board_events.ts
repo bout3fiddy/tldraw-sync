@@ -1,9 +1,10 @@
 import { addressed_to } from '../shared/addressed'
 import { createHash } from 'node:crypto'
 import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { chat_waiters_max, document_hash_pattern } from '../shared/constants'
 import { pictures_count_max } from '../shared/chat_crop'
+import { video_same, type VideoRef } from '../shared/chat_video'
 import {
   event_kind_retired,
   event_kinds_stored,
@@ -74,6 +75,7 @@ const event_keys = new Set([
   'crop',
   'crops',
   'voice',
+  'video',
   'shapes_count',
   'revision_sent',
   'revision_answered',
@@ -132,6 +134,10 @@ export class BoardEvents {
     private log = empty_log,
     private images: CropImages = new Map(),
   ) {}
+
+  // Videos a handoff let go of when the journal was opened. Their files go with the next
+  // journal write, as the handoff itself is written then: an inspection never removes one.
+  private videos_released = new Set<string>()
 
   // Readers holding a question until the conversation changes. Nothing durable: a restart
   // answers them all by closing their connections.
@@ -309,6 +315,30 @@ export class BoardEvents {
     return { bytes, ref: event.voice }
   }
 
+  // The video of a request, for the member it was delivered to, until it is answered.
+  video_of(id: string, member = 'initial'): VideoRef | null {
+    const event = this.events.find((e) => e.id === id && lane(e) === member)
+
+    if (!event?.video || event.unpolled || terminal(event.state)) return null
+
+    assert(lane(event) === member, 'only the claim holder can see the video')
+    assert(event.include_sketch === false, 'a video goes without the sketch')
+    return event.video
+  }
+
+  // The videos that open requests name, by hash: each is kept while one does.
+  videos_open(events: readonly BoardEvent[] = this.events): Set<string> {
+    const named = new Set<string>()
+
+    for (const event of events) {
+      if (event.video && !terminal(event.state)) named.add(event.video.sha256)
+    }
+
+    assert(named.size <= events_count_max, 'a request names at most one video')
+    assert([...named].every((hash) => hash.length === 64), 'a video is named by its sha256')
+    return named
+  }
+
   latest(): BoardEvent | undefined {
     const last = this.events.at(-1)
     assert((last === undefined) === (this.events.length === 0), 'only empty journals lack a tail')
@@ -411,6 +441,10 @@ export class BoardEvents {
       'a cut interrupts exposed work',
     )
     assert(next.every(event_valid), 'the next journal write can persist every archived receipt')
+    const kept = this.videos_open(next)
+
+    for (const hash of this.videos_open()) if (!kept.has(hash)) this.videos_released.add(hash)
+
     this.events = next
     const images = new Map(this.images)
 
@@ -602,6 +636,8 @@ export class BoardEvents {
     if (pictures_named(request) !== pictures_named(prior)) return 'conflict'
 
     if (request.voice?.sha256 !== prior.voice?.sha256) return 'conflict'
+
+    if (!video_same(request.video, prior.video)) return 'conflict'
 
     if (!selection_equal(request.selection, prior.selection)) return 'conflict'
 
@@ -910,11 +946,34 @@ export class BoardEvents {
     }
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
+    const released = this.videos_open()
+    const kept = this.videos_open(next)
     this.events = next
     this.images = crops
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
     this.changed()
+
+    for (const hash of this.videos_released) released.add(hash)
+
+    this.videos_released = new Set()
+    this.videos_remove([...released].filter((hash) => !kept.has(hash)))
+  }
+
+  // The files of videos no open request names any more. One that cannot be removed now is
+  // left for the board's sweep: the request it went with has ended either way.
+  private videos_remove(hashes: readonly string[]): void {
+    assert(hashes.length <= events_count_max, 'a write ends at most every request')
+    const open = this.videos_open()
+    assert(hashes.every((hash) => !open.has(hash)), 'only a video let go goes')
+
+    for (const hash of hashes) {
+      try {
+        this.disk.video_remove(hash)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+      }
+    }
   }
 }
 
@@ -944,6 +1003,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
     ...(request.crop && { crop: request.crop }),
     ...(request.crops && { crops: request.crops }),
     ...(request.voice && { voice: request.voice }),
+    ...(request.video && { video: request.video }),
     ...(request.selection && {
       selection: request.selection,
       selected_shapes: context?.selected_shapes,
@@ -1136,8 +1196,13 @@ function event_valid(value: unknown): value is BoardEvent {
     event_request_complete(e) &&
     (!e.crop ||
       (e.kind === 'sketch_notify' &&
-        (e.voice !== undefined || e.sketch_hash === e.crop.sha256.slice(0, 16)))) &&
+        (e.voice !== undefined ||
+          e.video !== undefined ||
+          e.sketch_hash === e.crop.sha256.slice(0, 16)))) &&
     (!e.voice || (e.kind === 'sketch_notify' && e.sketch_hash === e.voice.sha256.slice(0, 16))) &&
+    (!e.video ||
+      (e.kind === 'sketch_notify' &&
+        (e.voice !== undefined || e.sketch_hash === e.video.sha256.slice(0, 16)))) &&
     selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch) &&
     (e.request_id === undefined ||
       Buffer.byteLength(
@@ -1191,6 +1256,7 @@ function asked_valid(asked: Asked, event: BoardEvent): boolean {
     event.text !== undefined &&
     !event.crop &&
     !event.voice &&
+    !event.video &&
     !event.selection
   )
 }

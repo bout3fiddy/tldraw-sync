@@ -2821,6 +2821,92 @@ button.chat__asked-head {
   white-space: nowrap;
 }
 
+/* A video, held or sent: a frame of it, or a plain tile where the browser could draw none,
+   marked as a video by the play mark either way. It is never played on the board. */
+.chat__film {
+  display: grid;
+  position: relative;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 32px;
+  overflow: hidden;
+  color: var(--lead);
+  background: var(--blotter);
+  border-radius: calc(10px * var(--turn));
+  corner-shape: var(--corner);
+  box-shadow: var(--lift-low);
+}
+
+/* A disc, so the mark reads over any frame. */
+.chat__film-mark {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--lead);
+  background: var(--sheet);
+}
+
+.chat__film img + .chat__film-mark {
+  color: #fff;
+  background: rgb(38 35 30 / 0.55);
+}
+
+.chat__film-mark svg {
+  width: 12px;
+  height: 12px;
+  margin-left: 1px;
+}
+
+.chat__take--picture .chat__film img,
+.chat__film img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.chat__filmed .chat__film {
+  width: 48px;
+  height: 48px;
+}
+
+/* How far a video has gone to the Mac: a thin line, filled in evergreen. */
+.chat__film-sent {
+  flex: 0 0 64px;
+  height: 4px;
+  margin-right: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--wash);
+  accent-color: var(--green);
+  appearance: none;
+}
+
+.chat__film-sent::-webkit-progress-bar {
+  background: var(--wash);
+}
+
+.chat__film-sent::-webkit-progress-value {
+  background: var(--green);
+}
+
+.chat__film-sent::-moz-progress-bar {
+  background: var(--green);
+}
+
+.chat__take--video[data-state='failed'] .chat__take-label {
+  color: var(--rose);
+  white-space: normal;
+}
+
 /* In the thread the strip is the same one, smaller. Where the bubble is narrow the strip gives
    way, cut at its end. A recording kept without its strip is named instead. */
 .chat__said {

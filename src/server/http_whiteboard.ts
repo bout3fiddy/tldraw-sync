@@ -15,6 +15,9 @@ import {
 } from '../shared/chat_crop'
 import { crop_decode, pictures_deliverable, pictures_level, voice_decode } from './crop_images'
 import type { VoiceRef } from '../shared/chat_voice'
+import { video_ref_valid, video_route as video_action, type VideoRef } from '../shared/chat_video'
+import type { Selection } from '../shared/chat_selection'
+import { video_put_route } from './http_video'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import {
@@ -91,6 +94,7 @@ export function event_public(event: BoardEvent) {
     ...(event.crop && { crop: event.crop }),
     ...(event.crops && { crops: event.crops }),
     ...(event.voice && { voice: event.voice }),
+    ...(event.video && { video: event.video }),
     ...(event.selection && { selection: event.selection }),
     ...(event.asked && { asked_by: event.asked.by.label }),
   }
@@ -245,6 +249,36 @@ function page_sound({ registry, session, url, request, action }: ScopedRequest, 
     : take_page_route(action, lookup.board, url, request)
 }
 
+// The video of a request, as it was sent, for the member it was delivered to. It is read from
+// the disk as it goes out, never held whole.
+function video_get_route({ registry, session, url, request }: ScopedRequest, member: string) {
+  if (url.searchParams.get('session') !== session) return denied(request)
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  const board = lookup.board
+  const video = board.events.video_of(url.searchParams.get('event') ?? '', member)
+  const blob = video === null ? null : board.videos.blob(video)
+
+  if (video === null || blob === null) {
+    return json_error(404, 'no_video', 'No active delivered video for this event.')
+  }
+
+  assert(video.session === board.session, 'a video cannot cross board scope')
+  assert(blob.size === video.bytes, 'the video served is the one committed')
+  return new Response(blob, {
+    headers: {
+      'content-type': video.type,
+      'cache-control': 'no-store',
+      'x-video-sha256': video.sha256,
+      'content-length': String(video.bytes),
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
 const sound_host_actions: readonly string[] = [...take_host_actions, 'voice/hear']
 
 // Talk while sketching, and voice messages as they are recorded, for the board's listener.
@@ -266,6 +300,13 @@ function take_hosted({ registry, session, url, request, action }: ScopedRequest)
     : take_host_route(action, lookup.board, url, request)
 }
 
+// What a delivered request carries, each for the member it reached.
+const carried_routes = new Map([
+  ['crop', crop_route],
+  ['voice', voice_route],
+  [video_action, video_get_route],
+])
+
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const member = registry.member_for_owner(session, owner)
@@ -278,9 +319,9 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   if (owner === null || !member || !current()) return denied(request)
 
-  if (action === 'crop' && request.method === 'GET') return crop_route(scoped, member.id)
+  const carried = carried_routes.get(action)
 
-  if (action === 'voice' && request.method === 'GET') return voice_route(scoped, member.id)
+  if (carried && request.method === 'GET') return carried(scoped, member.id)
 
   if (sound_host_actions.includes(action)) return take_hosted(scoped)
 
@@ -372,6 +413,24 @@ type ScopedRequest = {
   local?: boolean
 }
 
+// A reader may ask to be held until the chat changes. It is answered as any reader is, by the
+// rules as they stand when the wait ends: a board unlinked meanwhile shows nothing.
+function chat_visit({ request, url, registry, session }: ScopedRequest) {
+  assert(request.method === 'GET', 'the chat is read here, never written')
+  assert(url.searchParams.get('session') === session, 'a page reads its own board’s chat')
+  const read = () => {
+    if (registry.managed(session)) return chat_route(url, registry, session)
+
+    if (!registry.members(session).length) return unlinked(request, agents_offer(registry, session))
+
+    return chat_route(url, registry, session)
+  }
+
+  if (url.searchParams.get('wait') !== '1') return read()
+
+  return chat_held(request, url, registry, session, read)
+}
+
 // What anyone who can open the board's link may do, from an iPad or the Mac stage: send a
 // request, read the chat it sends to, and take back an agent revision of the drawing the page
 // already edits. The page names its board in the address; no credential is asked for or
@@ -389,7 +448,11 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const taking = early || take_page_actions.some((known) => known === action)
   const agenting = posting && (action === 'agent/start' || action === 'agent/end')
 
-  if (!notifying && !reading && !reverting && !taking && !stopping && !agenting) return null
+  // A video is sent ahead of the message that names it, as anyone who may send one does.
+  const filming = posting && action === video_action
+  const visiting = notifying || reading || reverting || taking || stopping || agenting
+
+  if (!visiting && !filming) return null
 
   if (url.searchParams.get('session') !== session) return denied(request)
 
@@ -400,21 +463,7 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   // So is the sound of a voice message being recorded.
   if (taking) return page_sound(visit, early)
 
-  // A reader may ask to be held until the chat changes. It is answered as any reader is, by
-  // the rules as they stand when the wait ends: a board unlinked meanwhile shows nothing.
-  const read = () => {
-    if (registry.managed(session)) return chat_route(url, registry, session)
-
-    if (!registry.members(session).length) return unlinked(request, agents_offer(registry, session))
-
-    return chat_route(url, registry, session)
-  }
-
-  if (reading && url.searchParams.get('wait') === '1') {
-    return chat_held(request, url, registry, session, read)
-  }
-
-  if (reading) return read()
+  if (reading) return chat_visit(visit)
 
   if (!registry.members(session).length) return unlinked(request)
 
@@ -435,6 +484,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
     return (choosing ? choose_route : stop_route)(request, registry, session, current)
   }
+
+  if (filming) return video_put_route(request, registry, session, current)
 
   if (notifying && crop) return crop_submit_route(request, registry, session, current, action)
 
@@ -706,7 +757,7 @@ async function crop_submit_route(
 
     if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) return invalid()
 
-    const { crop, crops, voice, ...fields } = body.value as Record<string, unknown>
+    const { crop, crops, voice, video, ...fields } = body.value as Record<string, unknown>
     const spoken = action === 'event/voice'
     const strings = ['kind', 'request_id', 'text']
 
@@ -743,11 +794,15 @@ async function crop_submit_route(
     // Sent, a voice message is heard whole; the sound that came before it is let go.
     if (heard?.ref.early) lookup.board.early.forget(heard.ref.early)
 
-    return event_submit(fields, lookup.board, registry, decoded)
+    // A video was sent ahead: the message names it, as words alone would.
+    const named = video === undefined ? fields : { ...fields, video }
+    return event_submit(named, lookup.board, registry, decoded)
   } finally {
     crop_uploading = false
   }
 }
+
+const video_missing = 'The Mac no longer has this video. Remove it and choose it again.'
 
 const pictures_too_large =
   'These pictures are too large to send together. Remove one, or send it in its own message.'
@@ -790,6 +845,7 @@ const send_fields = new Set([
   'sketch_hash',
   'include_sketch',
   'selection',
+  'video',
 ])
 
 // What a request carries beside its words: `png` is the recording when there is one, with
@@ -834,18 +890,16 @@ function event_submit(
     return json_error(400, 'invalid_text', 'Use up to 4000 Unicode characters without controls.')
   }
 
-  const selection = value?.selection
+  const attached = send_attached(value, sketch, session)
 
-  if (
-    selection !== undefined &&
-    (sketch || !selection_valid(selection) || selection.session !== session)
-  ) {
-    return json_error(400, 'invalid_selection', 'Attach a valid selection from this board.')
-  }
+  if (attached instanceof Response) return attached
 
   if (Object.keys(value ?? {}).some((k) => !send_fields.has(k))) return invalid()
 
-  if (!sketch && !selection && !crop && (typeof text !== 'string' || text.trim() === '')) {
+  const { selection, video } = attached
+  const carried = crop !== undefined || video !== undefined
+
+  if (!sketch && !selection && !carried && (typeof text !== 'string' || text.trim() === '')) {
     return json_error(400, 'text_required', 'Write a message, or attach a selection.')
   }
 
@@ -855,6 +909,7 @@ function event_submit(
     crop: crop?.ref,
     ...(crop?.crops && { crops: crop.crops }),
     voice: crop?.voice,
+    ...(video !== undefined && { video }),
     selection,
     ...(text ? { text } : {}),
     ...(include_sketch === undefined ? {} : { include_sketch }),
@@ -866,6 +921,33 @@ function event_submit(
   if (typeof event !== 'string' && event.unpolled) registry.requests_ready(session)
 
   return event_response(event, sketch, hash, request_id, text)
+}
+
+// What a Send names beside its words, each of this board and never with the sketch: shapes,
+// or a video sent ahead of it. Or why it cannot be queued.
+function send_attached(
+  value: Record<string, unknown> | null,
+  sketch: boolean,
+  session: string,
+): Response | { selection?: Selection; video?: VideoRef } {
+  const { selection, video } = value ?? {}
+
+  if (
+    selection !== undefined &&
+    (sketch || !selection_valid(selection) || selection.session !== session)
+  ) {
+    return json_error(400, 'invalid_selection', 'Attach a valid selection from this board.')
+  }
+
+  const alone = !sketch && selection === undefined
+
+  if (video !== undefined && (!alone || !video_ref_valid(video, session))) {
+    return json_error(400, 'invalid_video', 'Attach a video sent to this board, without shapes.')
+  }
+
+  assert(selection === undefined || !sketch, 'shapes go without the sketch')
+  assert(video === undefined || !sketch, 'a video goes without the sketch')
+  return { selection, video }
 }
 
 function event_response(
@@ -892,6 +974,8 @@ function event_response(
   if (event === 'full') return json_error(409, 'events_full', 'The agent queue is full.')
 
   if (event === 'syncing') return json_error(409, 'syncing', 'Ink is syncing. Tap again to send.')
+
+  if (event === 'video_missing') return json_error(409, event, video_missing)
 
   assert(event.kind === 'sketch_notify', 'the acknowledged event is the notification that was sent')
   assert(!sketch || event.sketch_hash === hash, 'the acknowledged event matches the tap')

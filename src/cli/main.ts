@@ -79,6 +79,7 @@ const options_by_command = {
     picture: string_option,
   },
   'whiteboard-voice': { ...bound, out: string_option, event: string_option },
+  'whiteboard-video': { ...bound, out: string_option, event: string_option },
   'whiteboard-take': { ...bound, out: string_option, take: string_option },
   'whiteboard-scene': { ...bound, out: string_option },
   'whiteboard-edit': { ...bound, file: string_option, 'dry-run': { type: 'boolean' } },

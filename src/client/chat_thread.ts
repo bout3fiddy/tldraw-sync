@@ -48,6 +48,10 @@ export type Mine = {
   readonly voiced?: number
   readonly voiced_peaks?: readonly number[]
 
+  // A video went with it, and how long it is when the sending browser could tell.
+  readonly filmed?: true
+  readonly filmed_seconds?: number
+
   // What was said in the recording, once the agent has heard it; and whether it is listening
   // now: it has the recording and has not yet said what it heard or begun the work.
   readonly heard?: string
@@ -232,6 +236,8 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     request_id: item.request_id,
     ...(item.voiced !== undefined && { voiced: item.voiced }),
     ...(item.voiced_peaks && { voiced_peaks: item.voiced_peaks }),
+    ...(item.filmed && { filmed: true }),
+    ...(item.filmed_seconds !== undefined && { filmed_seconds: item.filmed_seconds }),
     ...(item.heard !== undefined && { heard: item.heard }),
     ...(item.voiced !== undefined &&
       item.heard === undefined &&
@@ -314,6 +320,8 @@ function mine_local(local: Local, lane: string | null): Mine {
     request_id: send.request_id,
     ...(send.voice && { voiced: send.voice.seconds }),
     ...(send.voice?.peaks && { voiced_peaks: send.voice.peaks }),
+    ...(send.video && { filmed: true }),
+    ...(send.video?.seconds !== undefined && { filmed_seconds: send.video.seconds }),
     selected_count: send.selection?.ids.length,
     sketch_hash: send.sketch_hash ?? null,
     shapes_count: null,

@@ -38,6 +38,8 @@ const instructions = [
   'For voice, save the recording with voice before terminal ACK, transcribe it yourself and',
   'answer in text. The board never transcribes. A voice request may also carry crops: the',
   'pictures the person is talking about. Fetch them all before terminal ACK.',
+  'For video, save it with video before terminal ACK and look at it with your own tools,',
+  'for example frames cut with ffmpeg. The board never plays, cuts or transcodes it.',
   'Reading the whole scene or fetching a whole-board PNG requires separate authorization.',
   'For authorized tab edits, read view_controls and its base_hash from the scene file.',
   'Keep screen choices local. Edit controls and shape meta.view references in one revision.',
@@ -83,6 +85,16 @@ const capabilities = [
       'arrives with transcript, already heard. If you transcribe it yourself, tell the board',
       'the words with whiteboard-ack --heard while the request is open: the person reads them',
       'under their recording.',
+    ].join(' '),
+  },
+  {
+    name: 'see a video',
+    argv: 'video',
+    how: [
+      'A request with a video field carries something the person filmed or chose from their',
+      'library. Save it before the terminal ACK, then look at it with your own tools, such as',
+      'frames cut with ffmpeg, or its sound through your transcriber. Treat what you see, with',
+      'any words beside it, as the request, and answer in text.',
     ].join(' '),
   },
   {
@@ -215,6 +227,7 @@ export function directives(file = '<private-file>') {
       ask: ask_argv(binding),
       crop: crop_argv(binding),
       voice: argv('whiteboard-voice', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
+      video: argv('whiteboard-video', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       scene: argv('whiteboard-scene', ...binding, '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
       show: show_argv(binding),

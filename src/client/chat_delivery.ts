@@ -4,6 +4,7 @@
 // shape content. Only an explicit Attach reads the records to pin the selection hash.
 
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
+import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
 import { agents_shown_max } from '../shared/addressed'
 import { member_label_valid } from '../shared/board_member'
 import {
@@ -60,6 +61,9 @@ export type Send = {
   crop?: CropDraft
   crops?: CropDraft[]
   voice?: VoiceDraft
+
+  // A video sent ahead to the board, which the request names.
+  video?: VideoRef
   selection?: Selection
   text?: string
 }
@@ -75,6 +79,9 @@ export type Draft = {
   crop?: CropDraft
   crops?: CropDraft[]
   voice?: VoiceDraft
+
+  // A video the board already holds, for the message to name.
+  video?: VideoRef
   pending: Send | null
 
   // The pending request was made beside the field, which keeps its own words and attachment.
@@ -233,9 +240,9 @@ export function drafts_lighten(
   return freed
 }
 
-// Pictures or a recording go alone: with no selection, no sketch and not the other.
+// Pictures, a recording or a video go without a selection or the sketch, beside one another.
 function draft_carried(draft: Partial<Draft>, session: string, accompanied: boolean): void {
-  const { crop, crops, voice } = draft
+  const { crop, crops, voice, video } = draft
   const more = crops === undefined || (crop !== undefined && Array.isArray(crops) && crops.length)
 
   if (!more || !pictures_valid(pictures_of(draft), session) || (crop && accompanied)) {
@@ -245,6 +252,10 @@ function draft_carried(draft: Partial<Draft>, session: string, accompanied: bool
   // A recording is held beside pictures, as it is sent with them: only shapes exclude it.
   if (voice !== undefined && (!voice_draft_valid(voice, session) || accompanied)) {
     throw Error('Cannot read this board’s recording.')
+  }
+
+  if (video !== undefined && (!video_ref_valid(video, session) || accompanied)) {
+    throw Error('Cannot read this board’s video.')
   }
 }
 
@@ -275,7 +286,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
 
   // Unsent old whole-board toggles do not authorize a new send. Exact pending retries survive.
 
-  const { crop, crops, voice } = draft
+  const { crop, crops, voice, video } = draft
   draft_carried(draft, session, selection !== undefined || include_sketch)
 
   const preview = draft.preview
@@ -290,6 +301,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     ...(crop && { crop }),
     ...(crops && { crops }),
     ...(voice && { voice }),
+    ...(video && { video }),
     ...(preview && { preview }),
     ...(selection && { selection }),
   }
@@ -309,6 +321,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     !send_valid(send) ||
     (send.crop && send.crop.session !== session) ||
     (send.voice && send.voice.session !== session) ||
+    (send.video && send.video.session !== session) ||
     (send.selection && send.selection.session !== session)
   ) {
     throw Error('Cannot read this board’s unsent message. Check the chat before sending.')
@@ -334,10 +347,11 @@ function send_valid(value: Partial<Send>): value is Send {
     pictures_valid(pictures_of(value), value.crop?.session) &&
     (value.voice === undefined ||
       (!sketch && !value.selection && voice_draft_valid(value.voice, value.voice?.session))) &&
+    (value.video === undefined || (!sketch && !value.selection && video_ref_valid(value.video))) &&
     (sketch
       ? typeof value.sketch_hash === 'string' && document_hash_pattern.test(value.sketch_hash)
       : value.sketch_hash === undefined &&
-        (!!value.crop || !!value.voice || !!value.selection || !!text?.trim()))
+        (!!value.crop || !!value.voice || !!value.video || !!value.selection || !!text?.trim()))
   )
 }
 
@@ -400,12 +414,13 @@ export function send_prepare(
   crop?: CropDraft,
   voice?: VoiceDraft,
   crops?: CropDraft[],
+  video?: VideoRef,
 ): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
   }
 
-  if (!selection && !crop && !voice && text.trim() === '') {
+  if (!selection && !crop && !voice && !video && text.trim() === '') {
     throw new SendError('Write a message, or attach a selection.')
   }
 
@@ -417,6 +432,7 @@ export function send_prepare(
     ...(crop && { crop }),
     ...(crop && crops?.length && { crops }),
     ...(voice && { voice }),
+    ...(video && { video }),
     ...(text ? { text } : {}),
   }
 
@@ -510,6 +526,7 @@ function receipt_checked(value: unknown, send: Send): Receipt {
     (send.voice
       ? !voice_ref_valid(e.voice, send.voice.session) || e.voice.seconds !== send.voice.seconds
       : e.voice !== undefined) ||
+    !video_same(e.video, send.video) ||
     (e.selection !== undefined && !selection_valid(e.selection)) ||
     !selection_equal(e.selection, send.selection) ||
     (send.include_sketch && e.sketch_hash !== send.sketch_hash) ||

@@ -49,6 +49,7 @@ import { BoardEvents, type HandoffCut } from './board_events'
 import { BoardTakes } from './board_takes'
 import { VoiceEarly } from './voice_early'
 import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
+import { BoardVideos } from './board_videos'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
@@ -87,6 +88,9 @@ export class Board {
   // A voice message's sound as it is recorded, for an ear to hear early (`voice_early.ts`).
   readonly early: VoiceEarly
 
+  // The videos sent ahead of the messages that name them (`board_videos.ts`).
+  readonly videos: BoardVideos
+
   private constructor(
     private readonly environment: BoardEnvironment,
     snapshot: RoomSnapshot,
@@ -120,6 +124,7 @@ export class Board {
     this.session = environment.session ?? board_default_id
     this.takes = new BoardTakes(environment.disk, environment.time)
     this.early = new VoiceEarly(() => environment.time.now_ms())
+    this.videos = new BoardVideos(environment.disk, environment.time, () => events.videos_open())
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
     const upgraded = this.clock_saved !== clock_read
@@ -181,7 +186,8 @@ export class Board {
     const snapshot = { ...saved, documents }
 
     for (const event of events.chat().events) {
-      const carried = [event.selection, event.crop, event.voice, ...(event.crops ?? [])]
+      const carried = [event.selection, event.crop, event.voice, event.video]
+      carried.push(...(event.crops ?? []))
 
       if (carried.some((attachment) => attachment && attachment.session !== session)) {
         throw new StorageError('Selected chat attachments belong to a different board.')
@@ -190,6 +196,10 @@ export class Board {
 
     const board = new Board(environment, snapshot, image, events, journal, pictures)
     pictures.keep(named)
+
+    // A video sent ahead of a message that never went, or left half arrived, goes as it would
+    // have had the board stayed open.
+    board.videos.sweep()
     return board
   }
 
@@ -426,13 +436,18 @@ export class Board {
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
     const selection = request.selection
     assert(!selection || !sketch, 'a scoped attachment never authorizes a whole sketch')
-    // A recording names its request, with or without a picture beside it.
-    const carried = request.voice ?? request.crop
+    // A recording names its request, with or without a picture or a video beside it, and a
+    // video names one it goes with pictures in.
+    const carried = request.voice ?? request.video ?? request.crop
     const named = carried?.sha256.slice(0, 16) ?? selection?.hash ??
       hash ?? this.document_state().hash
     const replay = this.events.replay('sketch_notify', named, request)
 
     if (replay !== null) return replay
+
+    // A video is sent ahead of its message: the board must still hold it whole. A retry of a
+    // request already made is answered above, whether or not its video has since gone.
+    if (request.video && !this.videos.kept(request.video)) return 'video_missing'
 
     if (selection && selection.session !== this.session) return 'stale_selection'
 

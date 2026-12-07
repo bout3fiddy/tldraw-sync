@@ -43,6 +43,8 @@ import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
+import { use_film, type Film } from './chat_film'
+import type { VideoRef } from '../shared/chat_video'
 import { on_return } from './reconnect_watch'
 
 export type Chat = {
@@ -485,8 +487,15 @@ function use_composer(props: ComposerProps) {
 
   use_pending_settled(props.chat.items, busy, draft, keep)
   const { thumbs, ...thumbs_kept } = use_thumbs(session, thumbs_store)
+  const editable = () => !locked.current && initial.readable && !draft.current.pending
+  const attached = (next: Draft) => {
+    keep(next)
+    refusal_set(null)
+  }
+  const carried = composer_carried(draft, editable, attached, () => film.drop())
+  const film = use_film(session, () => editable() && props.linked, carried.video_set)
   const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
-  const flight = { props, draft, keep, locked, field_sent, thumbs_kept, ...sets }
+  const flight = { props, draft, keep, locked, field_sent, thumbs_kept, film, ...sets }
   const send = () => void composer_send(flight)
   const send_led = (lead: string) => composer_send_led(flight, lead)
   const retry = () => void composer_retry(flight)
@@ -496,18 +505,13 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
-  const editable = () => !locked.current && initial.readable && !draft.current.pending
-  const carried = composer_carried(draft, editable, (next) => {
-    keep(next)
-    refusal_set(null)
-  })
   type Begun = (request_id: string) => void
   const aside = (text: string, selection: Selection | undefined, begun: Begun) =>
     initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
   const acts = { send, send_led, retry, change, aside, returned_set, thumbs, ...carried }
-  return { ...shown, readable, stored, busy, refusal, locals, returned, ...acts }
+  return { ...shown, readable, stored, busy, refusal, locals, returned, film, ...acts }
 }
 
 // What is attached to the draft and how it changes. Nothing changes while a message is on
@@ -516,9 +520,15 @@ function composer_carried(
   draft: { current: Draft },
   editable: () => boolean,
   keep: (next: Draft) => void,
+  film_drop: () => void,
 ) {
+  // Shapes take the place of a video too, even one still on its way.
   const attach = (fields: Pick<Draft, 'selection' | 'preview'>) => {
-    if (editable()) keep(draft_attached(draft.current, fields))
+    if (!editable()) return
+
+    if (fields.selection) film_drop()
+
+    keep(draft_attached(draft.current, fields))
   }
 
   // One more picture for the message, after those it holds. Throws a `SendError` that says
@@ -538,15 +548,27 @@ function composer_carried(
   const voice_set = (voice: Draft['voice']) => {
     if (editable()) keep(draft_voiced(draft.current, voice))
   }
-  return { attach, picture_add, picture_remove, voice_set }
+
+  // A video arrives while the field is free, or while a message made beside it is sent: that
+  // one never takes what the field holds.
+  const video_set = (video: VideoRef | undefined) => {
+    const { pending, aside } = draft.current
+
+    if (pending !== null && !aside) return
+
+    keep({ ...draft.current, selection: undefined, preview: undefined, video })
+  }
+  return { attach, picture_add, picture_remove, voice_set, video_set }
 }
 
-// Shapes take the place of whatever was attached, and go without a recording, as a request
-// must. With no shapes, nothing is attached: a recording stays, for pictures to go beside.
+// Shapes take the place of whatever was attached, and go without a recording or a video, as a
+// request must. With no shapes, nothing is attached: a recording or a video stays, for
+// pictures to go beside.
 function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview'>): Draft {
   const { selection, preview } = fields
   const voice = selection ? undefined : draft.voice
-  return { ...draft, selection, preview, crop: undefined, crops: undefined, voice }
+  const video = selection ? undefined : draft.video
+  return { ...draft, selection, preview, crop: undefined, crops: undefined, voice, video }
 }
 
 function draft_voiced(draft: Draft, voice: Draft['voice']): Draft {
@@ -621,16 +643,19 @@ type Flight = {
 
   // Small copies of a request's pictures, kept on this device for the thread to show.
   thumbs_kept: {
-    keep: (request_id: string, pictures: readonly CropDraft[]) => Promise<void>
+    keep: (request_id: string, pictures: readonly CropDraft[], frame?: string) => Promise<void>
     forget: (request_id: string) => void
   }
+
+  // The message's video, which must have arrived before the message goes.
+  film: Pick<Film, 'arriving' | 'frame_of'>
 }
 
 // A pinned selection is a complete message even without words or a live editor selection.
 export function composer_ready(composer: Composer, props: ComposerProps): boolean {
   const { online, linked } = props
   const words = composer.text.trim() !== ''
-  const content = !!composer.crop || !!composer.voice || !!composer.selection || words
+  const held = !!composer.crop || !!composer.voice || !!composer.video || !!composer.selection
   return (
     linked &&
     online &&
@@ -639,7 +664,8 @@ export function composer_ready(composer: Composer, props: ComposerProps): boolea
     composer.readable &&
     !composer.busy &&
     composer.pending === null &&
-    content
+    composer.film.arriving === null &&
+    (held || words)
   )
 }
 
@@ -653,13 +679,19 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   if (locked.current || !online || !linked || current.pending !== null) return null
 
+  // A recording or takes may be sent while a video is still on its way: they wait for it.
+  if (flight.film.arriving !== null) {
+    flight.refusal_set(film_waiting[flight.film.arriving.state])
+    return null
+  }
+
   let request: Send
 
   try {
-    const { text, selection, crop, voice, crops } = current
+    const { text, selection, crop, voice, crops, video } = current
     const said = lead === undefined ? text : words_join(lead, text.trim())
     const words = lane_addressed(said, props.chat.agents, props.lane)
-    request = send_prepare(words, selection, crop, voice, crops)
+    request = send_prepare(words, selection, crop, voice, crops, video)
   } catch (error) {
     if (!(error instanceof SendError)) throw error
 
@@ -668,7 +700,7 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   }
 
   // The request holds the pictures from here on: a device keeps one copy of each, not two.
-  const held = { crop: undefined, crops: undefined, voice: undefined }
+  const held = { crop: undefined, crops: undefined, voice: undefined, video: undefined }
   const sending = { ...current, ...held, pending: request }
 
   // Strict: a request that cannot be saved cannot be retried, so it is not sent.
@@ -683,9 +715,15 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   flight.field_sent.current = current.text
   flight.keep(sending)
-  void flight.thumbs_kept.keep(request.request_id, pictures_of(request))
+  const frame = request.video && flight.film.frame_of(request.video.sha256)
+  void flight.thumbs_kept.keep(request.request_id, pictures_of(request), frame)
   return composer_fly(flight, request, true)
 }
+
+const film_waiting = {
+  arriving: 'The video is still on its way to the Mac.',
+  failed: 'The video did not arrive. Send it again, or remove it.',
+} as const
 
 // Whether the message led by these lines is the board's, or waits to be sent again.
 async function composer_send_led(flight: Flight, lead: string): Promise<boolean> {
@@ -848,6 +886,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
       crop: request.crop,
       crops: request.crops,
       voice: request.voice,
+      video: request.video,
       preview: request.selection ? current.preview : undefined,
     })
     flight.thumbs_kept.forget(request.request_id)
@@ -863,6 +902,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     crop: undefined,
     crops: undefined,
     voice: undefined,
+    video: undefined,
     preview: undefined,
   })
 }

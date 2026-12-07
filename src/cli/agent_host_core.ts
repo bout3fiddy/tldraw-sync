@@ -28,6 +28,7 @@ export type HostRequest = {
   include_sketch?: boolean
   crop?: unknown
   voice?: unknown
+  video?: unknown
   selection?: unknown
   asked_by?: string
 }
@@ -298,6 +299,9 @@ export function request_words(request: HostRequest): string {
   }
 
   if (request.crop !== undefined) carried.push('pictures')
+
+  // Something the person filmed or chose: saved with whiteboard-video, and seen with its tools.
+  if (request.video !== undefined) carried.push('a video')
 
   if (request.selection !== undefined) carried.push('a selection of shapes')
   else if (request.include_sketch !== false && request.crop === undefined)

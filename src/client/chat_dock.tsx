@@ -63,11 +63,13 @@ export function task_title(mine: Mine): string {
     ? 'Talked while sketching'
     : mine.voiced !== undefined
       ? 'Voice message'
-      : mine.cropped
-        ? 'Picture'
-        : mine.include_sketch || mine.selected_count
-          ? 'Sketch'
-          : 'Message'
+      : mine.filmed
+        ? 'Video'
+        : mine.cropped
+          ? 'Picture'
+          : mine.include_sketch || mine.selected_count
+            ? 'Sketch'
+            : 'Message'
   const title = first || sent
   assert(title.length > 0, 'a row is always named')
   return title

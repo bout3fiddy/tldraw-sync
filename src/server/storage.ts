@@ -7,9 +7,11 @@ import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
+import { video_bytes_max, video_hash_pattern, video_head_bytes } from '../shared/chat_video'
 
-// A board's pictures are files of their own beside its named files, each named by the sha256
-// of its bytes: the name is the check, so they carry no envelope.
+// A board's pictures and videos are files of their own beside its named files, each named by
+// the sha256 of its bytes: the name is the check, so they carry no envelope. A video is too
+// large to hold whole: it is written as it arrives, under a name of its own until it is whole.
 export type Disk = {
   read(name: FileName): Uint8Array | null
   write_atomic(name: FileName, bytes: Uint8Array): void
@@ -17,6 +19,26 @@ export type Disk = {
   picture_read(hash: string): Uint8Array | null
   picture_write(hash: string, bytes: Uint8Array): void
   picture_remove(hash: string): void
+  video_files(): VideoFile[]
+  video_info(hash: string): (VideoFile & { head: Uint8Array }) | null
+  video_blob(hash: string): Blob | null
+  video_upload(now_ms: number): Promise<VideoUpload>
+  video_remove(name: string): void
+}
+
+// A kept video is named by its hash; one still arriving, or left by a crash while it did, by
+// a random name ending `.part`.
+export type VideoFile = { name: string; bytes: number; modified_ms: number }
+export const video_part_pattern = /^[a-f0-9]{32}\.part$/
+export const video_name_valid = (name: string) =>
+  video_hash_pattern.test(name) || video_part_pattern.test(name)
+
+// A video on its way to the disk. Once whole it is kept under its hash, dated `now_ms`, or
+// thrown away; either ends it.
+export type VideoUpload = {
+  write(chunk: Uint8Array): Promise<void>
+  keep(hash: string, now_ms: number): Promise<void>
+  discard(): Promise<void>
 }
 
 // A board's files live in one directory: the data directory itself for the default board,
@@ -168,6 +190,7 @@ export function disk_open(directory: string): Disk {
 
   return {
     ...pictures_open(path.join(directory, pictures_directory)),
+    ...videos_open(path.join(directory, videos_directory)),
     read(name) {
       assert(file_names.includes(name), 'file name is known')
       const file = path.join(directory, name)
@@ -295,6 +318,144 @@ function pictures_open(directory: string): Pictures {
   }
 }
 
+// A board's videos, in a directory of their own beside its pictures, made with the first and
+// never followed if it is a link. Only names that are a sha256, or a partial's, are read,
+// listed or removed in it. A video arrives in chunks: each is written as it comes, without
+// holding up the board's other work, and the file is synced before it is renamed into place.
+export const videos_directory = 'videos'
+type Videos = Pick<
+  Disk,
+  'video_files' | 'video_info' | 'video_blob' | 'video_upload' | 'video_remove'
+>
+
+function videos_open(directory: string): Videos {
+  assert(path.isAbsolute(directory), 'videos live under the data directory')
+  assert(path.basename(directory) === videos_directory, 'videos have their own directory')
+  const present = () => {
+    const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+
+    if (stat && !stat.isDirectory()) throw new StorageError('Unsafe videos directory.')
+
+    return stat !== undefined
+  }
+  const file_of = (name: string) => {
+    assert(video_name_valid(name), 'a video is named by its sha256, or as a partial')
+    return path.join(directory, name)
+  }
+
+  // Anything but a plain file of a video's size is not one the board wrote: it is left alone.
+  const stat_of = (name: string): VideoFile | null => {
+    const stat = present() ? fs.lstatSync(file_of(name), { throwIfNoEntry: false }) : undefined
+
+    if (!stat?.isFile() || stat.size > video_bytes_max) return null
+
+    return { name, bytes: stat.size, modified_ms: stat.mtimeMs }
+  }
+
+  return {
+    video_files: () =>
+      present()
+        ? fs.readdirSync(directory).filter(video_name_valid).flatMap((name) => stat_of(name) ?? [])
+        : [],
+    video_info(hash) {
+      assert(video_hash_pattern.test(hash), 'only a kept video is read')
+      const file = stat_of(hash)
+
+      if (file === null) return null
+
+      const head = file_head(file_of(hash))
+      assert(head.length <= file.bytes, 'the first bytes are of this file')
+      return { ...file, head }
+    },
+    video_blob(hash) {
+      assert(video_hash_pattern.test(hash), 'only a kept video is served')
+      const file = stat_of(hash)
+      const blob = file === null ? null : Bun.file(file_of(hash))
+      assert(blob === null || blob.name === file_of(hash), 'a video is served from its own file')
+      return blob
+    },
+    async video_upload() {
+      if (!present()) fs.mkdirSync(directory, { mode: 0o700 })
+
+      const random = crypto.getRandomValues(new Uint8Array(16))
+      const name = `${Buffer.from(random).toString('hex')}.part`
+      assert(video_part_pattern.test(name), 'a video arrives under a partial name')
+      const handle = await fs.promises.open(file_of(name), 'wx', 0o600)
+      assert(present(), 'a video arrives into the videos directory')
+      return video_upload_open(directory, name, handle)
+    },
+    video_remove(name) {
+      const file = file_of(name)
+      assert(path.dirname(file) === directory, 'a video is removed from its own directory')
+
+      if (stat_of(name) === null) return
+
+      fs.rmSync(file, { force: true })
+      assert(!fs.existsSync(file), 'the video is gone')
+    },
+  }
+}
+
+// The first bytes of a file, which name its container. Never through a link.
+function file_head(file: string): Uint8Array {
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
+  const descriptor = fs.openSync(file, flags)
+
+  try {
+    const head = new Uint8Array(video_head_bytes)
+    const read = fs.readSync(descriptor, head, 0, head.length, 0)
+    assert(read <= head.length, 'no more is read than asked for')
+    return head.subarray(0, read)
+  } finally {
+    fs.closeSync(descriptor)
+  }
+}
+
+function video_upload_open(
+  directory: string,
+  name: string,
+  handle: fs.promises.FileHandle,
+): VideoUpload {
+  assert(video_part_pattern.test(name), 'a video arrives under a partial name')
+  const part = path.join(directory, name)
+  assert(path.dirname(part) === directory, 'a partial lies in the videos directory')
+  let open = true
+  let size_bytes = 0
+  const close = async () => {
+    if (!open) return
+
+    open = false
+    await handle.close()
+  }
+
+  return {
+    async write(chunk) {
+      assert(open, 'a video is written only while it arrives')
+      size_bytes += chunk.byteLength
+      assert(size_bytes <= video_bytes_max, 'the caller stops a video past its bound')
+
+      for (let at = 0; at < chunk.byteLength; ) {
+        at += (await handle.write(chunk, at)).bytesWritten
+      }
+    },
+    async keep(hash, now_ms) {
+      assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
+      await handle.sync()
+      await close()
+      await fs.promises.utimes(part, now_ms / 1000, now_ms / 1000)
+      await fs.promises.rename(part, path.join(directory, hash))
+      directory_sync(directory)
+      assert(!open, 'a kept video is closed')
+    },
+    async discard() {
+      await close()
+      await fs.promises.rm(part, { force: true })
+      assert(!open, 'a discarded video is closed')
+      assert(!fs.existsSync(part), 'a discarded partial is gone')
+    },
+  }
+}
+
 // Only registered board files under real session directories are ours. Never recurse or
 // follow a directory symlink, and leave unrelated contents in place. The daemon exclusively
 // owns the storage tree. A crash may leave any prefix of the unlinks already completed.
@@ -318,6 +479,7 @@ export function session_storage(root: string) {
       [
         'sessions',
         pictures_directory,
+        videos_directory,
         'whiteboard.key',
         'takeover.key',
         'bindings',
@@ -367,6 +529,7 @@ function session_files_remove(directory: string): void {
 
 function board_files_unlink(directory: string): void {
   pictures_unlink(path.join(directory, pictures_directory))
+  videos_unlink(path.join(directory, videos_directory))
 
   for (const name of board_file_names) {
     for (const suffix of ['', '.tmp']) {
@@ -397,6 +560,28 @@ function pictures_unlink(directory: string): void {
     const hash = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name
 
     if (picture_hash_pattern.test(hash)) fs.rmSync(path.join(directory, name), { force: true })
+  }
+
+  try {
+    fs.rmdirSync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error
+  }
+}
+
+// A deleted board's videos go with it, and any still arriving: as its pictures do, only files
+// named as videos are removed, and the directory only once it is empty.
+function videos_unlink(directory: string): void {
+  assert(path.basename(directory) === videos_directory, 'only a videos directory is emptied')
+  assert(path.isAbsolute(directory), 'the directory is named in full')
+  const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
+
+  if (!stat) return
+
+  if (!stat.isDirectory()) throw new StorageError('Unsafe videos directory.')
+
+  for (const name of fs.readdirSync(directory)) {
+    if (video_name_valid(name)) fs.rmSync(path.join(directory, name), { force: true })
   }
 
   try {

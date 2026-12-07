@@ -4,6 +4,7 @@ import { assert } from './assert'
 import { document_hash_pattern } from './constants'
 import {
   delivery_text,
+  event_carried_here,
   event_request_complete,
   event_state_terminal,
   request_id_pattern,
@@ -35,6 +36,7 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
   assert(!event.selection || event.selection.session === session, 'stream only this board’s shapes')
   assert(!event.crop || event.crop.session === session, 'stream only this board’s crop reference')
   assert(!event.voice || event.voice.session === session, 'stream only this board’s recording')
+  assert(!event.video || event.video.session === session, 'stream only this board’s video')
   const sketch_hash = include_sketch === false ? undefined : event.sketch_hash
   const frame = JSON.stringify({
     protocol: whiteboard_protocol,
@@ -51,6 +53,7 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     crop: event.crop,
     crops: event.crops,
     voice: event.voice,
+    video: event.video,
     selection: event.selection,
     selected_shapes: event.selected_shapes,
 
@@ -98,8 +101,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     (text !== undefined && !request_text_valid(text)) ||
     (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
     !event_request_complete(value) ||
-    (value.crop && value.crop.session !== session) ||
-    (value.voice && value.voice.session !== session) ||
+    !event_carried_here(value, session) ||
     (asked_by !== undefined && !member_label_valid(asked_by))
   )
     return null
@@ -127,6 +129,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     crops: value.crops,
     pictures_count: value.crops ? 1 + value.crops.length : undefined,
     voice: value.voice,
+    video: value.video,
     selection,
     selected_shapes,
     asked_by,

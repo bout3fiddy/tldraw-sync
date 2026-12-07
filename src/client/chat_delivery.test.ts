@@ -115,6 +115,25 @@ test('words alone take no canvas; a board selection alone is a complete request'
   expect(() => draft_load('default', stores)).toThrow()
 })
 
+test('a video already on the Mac is a complete request, kept in the draft by its hash', () => {
+  const video = { session, type: 'video/quicktime' as const, bytes: 9, sha256: 'b'.repeat(64) }
+  const filmed = send_prepare('', undefined, undefined, undefined, undefined, video)
+  expect(filmed).toMatchObject({ include_sketch: false, video })
+  expect(filmed).not.toHaveProperty('text')
+  const draft = { text: 'and this', include_sketch: false, video, pending: null }
+  draft_save(session, stores, draft)
+  expect(draft_load(session, stores)).toEqual(draft)
+  draft_save(session, stores, { ...draft, video: undefined, pending: filmed })
+  expect(draft_load(session, stores).pending).toEqual(filmed)
+
+  // Another board's video, or one beside shapes, is not this board's draft.
+  local.set(draft_key('default'), JSON.stringify(draft))
+  expect(() => draft_load('default', stores)).toThrow()
+  const selection = { session, ids: ['shape:left'], hash: 'a'.repeat(16) }
+  local.set(draft_key(session), JSON.stringify({ ...draft, selection }))
+  expect(() => draft_load(session, stores)).toThrow()
+})
+
 // A device's storage with room for `quota` characters, as Safari's has for a few million.
 function storage_small(quota: number) {
   const held = new Map<string, string>()

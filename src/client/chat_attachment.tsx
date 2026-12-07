@@ -7,6 +7,7 @@ import { Crop } from '@phosphor-icons/react/dist/csr/Crop'
 import { Selection } from '@phosphor-icons/react/dist/csr/Selection'
 import { Image } from '@phosphor-icons/react/dist/csr/Image'
 import { picture_among, picture_draft, PictureError } from './picture_attach'
+import { video_among } from './chat_film'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
 import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
@@ -154,7 +155,15 @@ function use_picture(
     }
   }
   const pick = () => file.current?.click()
-  return { file, pick, chosen, add, preparing, blocked }
+
+  // A video goes to the board at once, and is held for the message as it arrives.
+  const filmed = (picked: File) => {
+    if (blocked) return
+
+    composer.film.choose(picked)
+    panel.finish()
+  }
+  return { file, pick, chosen, filmed, add, preparing, blocked }
 }
 
 // A picture held for the message is seen in its own row: on the button the clip stays a clip.
@@ -166,7 +175,7 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
 
   return (
     <div ref={root} className="attachment" onMouseDown={(e) => e.preventDefault()}>
-      <PictureInput file={file} chosen={chosen} />
+      <PictureInput file={file} chosen={chosen} filmed={attachment.filmed} />
       <button
         type="button"
         className="chat__add"
@@ -232,20 +241,26 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
 type PictureInputProps = {
   file: React.RefObject<HTMLInputElement>
   chosen: (picked: File | null) => Promise<void>
+  filmed: (picked: File) => void
 }
 
-function PictureInput({ file, chosen }: PictureInputProps) {
+// The device's own library offers its pictures and its videos side by side.
+function PictureInput({ file, chosen, filmed }: PictureInputProps) {
   return (
     <input
       ref={file}
       type="file"
-      accept="image/*"
+      accept="image/*,video/*"
       className="attachment__file"
       tabIndex={-1}
-      aria-label="Picture to attach"
+      aria-label="Picture or video to attach"
       onChange={(e) => {
         const picked = picture_among(e.target.files)
+        const video = picked === null ? video_among(e.target.files) : null
         e.target.value = ''
+
+        if (video !== null) return filmed(video)
+
         void chosen(picked)
       }}
     />
@@ -356,7 +371,7 @@ function Choices({ canvas, count, label, error, select, crop, picture }: Choices
           <Image weight="regular" />
         </span>
         <span>
-          Add a picture<small>A screenshot or photo</small>
+          Add a picture<small>A screenshot, photo or video</small>
         </span>
       </button>
       {error && <span role="alert">{error}</span>}

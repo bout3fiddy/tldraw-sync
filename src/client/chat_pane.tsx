@@ -10,7 +10,8 @@
 // A question the agent asks stays in the thread, where it was asked. A line also stands under
 // a recording while it is being heard.
 
-import type { Thumbs } from './picture_thumbs'
+import { film_key, type Thumbs } from './picture_thumbs'
+import { film_length } from './chat_film'
 import { Wave } from './chat_voice'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
@@ -36,7 +37,7 @@ import { work_docked, work_split } from './chat_dock'
 import { AgentsCrew, AgentsStart, QuestionCard, use_end_hold } from './chat_agents'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
-import { icon_boards, icon_newest, icon_retry } from './icons'
+import { icon_boards, icon_film, icon_newest, icon_retry } from './icons'
 
 export type ChatProps = {
   role: Role
@@ -515,6 +516,24 @@ function PicturesSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
   )
 }
 
+// The video that went with a message, which is not played here: a frame of it where this
+// device sent it and still has the frame, a plain tile anywhere else, and its length.
+function VideoSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
+  const frame = mine.request_id === null ? undefined : thumbs[film_key(mine.request_id)]?.[0]
+  const seconds = mine.filmed_seconds
+  const length = seconds === undefined ? null : film_length(seconds)
+  const label = length === null ? 'Video' : `Video · ${length}`
+  return (
+    <span className="chat__sketch chat__filmed" role="img" aria-label={label}>
+      <span className="chat__film">
+        {frame && <img src={frame} alt="" />}
+        <span className="chat__film-mark">{icon_film}</span>
+      </span>
+      {length !== null && <span className="chat__length">{length}</span>}
+    </span>
+  )
+}
+
 function MineMessage({ mine, composer, composer_props, chat, lane }: ChatProps & { mine: Mine }) {
   // In a lane the agent's name is not repeated before every message sent to it.
   const words = mine.text === null ? null : lane_words(mine.text, chat.agents, lane)
@@ -524,6 +543,7 @@ function MineMessage({ mine, composer, composer_props, chat, lane }: ChatProps &
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
       <div className="chat__slip">
         {mine.cropped && <PicturesSent mine={mine} thumbs={composer.thumbs} />}
+        {mine.filmed && <VideoSent mine={mine} thumbs={composer.thumbs} />}
         {mine.voiced !== undefined && (
           <span className="chat__sketch chat__said">
             {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}

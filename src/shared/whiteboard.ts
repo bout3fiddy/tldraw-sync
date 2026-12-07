@@ -7,6 +7,7 @@ import { assert } from './assert'
 
 import { crop_ref_valid, crops_valid, pictures_count_max, type CropRef } from './chat_crop'
 import { voice_ref_valid, type VoiceRef } from './chat_voice'
+import { video_ref_valid, type VideoRef } from './chat_video'
 import type { Selection } from './chat_selection'
 import type { DocumentRecord } from './document_hash'
 
@@ -71,6 +72,9 @@ export type BoardEvent = {
   // The second to tenth pictures of the message. Only beside `crop`, which is the first.
   crops?: CropRef[]
   voice?: VoiceRef
+
+  // A video the person filmed or chose, kept as a file of its own until the request ends.
+  video?: VideoRef
   selection?: Selection
   selected_shapes?: DocumentRecord[]
   shapes_count?: number
@@ -111,7 +115,7 @@ export const reply_text_valid = (value: unknown): value is string =>
 
 export type EventRequest = Pick<
   BoardEvent,
-  'request_id' | 'text' | 'include_sketch' | 'selection' | 'crop' | 'crops' | 'voice'
+  'request_id' | 'text' | 'include_sketch' | 'selection' | 'crop' | 'crops' | 'voice' | 'video'
 >
 
 export const events_count_max = 64
@@ -232,21 +236,26 @@ export const delivery_text = (event: BoardEvent) =>
     ? 'Selected shapes attached. If unavailable, ask for an updated host. Do not fetch the board.'
     : event.text
 
-// Words alone need words. A request with a recording, a picture, a selection or a legacy
-// sketch may have none. A recording or a picture goes without a sketch or a selection, and
-// a recording may have pictures beside it: what the person is talking about. More pictures
-// than one are the first and the rest.
+// Words alone need words. A request with a recording, a picture, a video, a selection or a
+// legacy sketch may have none. A recording, a picture or a video goes without a sketch or a
+// selection, and each may go beside the others: what the person is talking about. More
+// pictures than one are the first and the rest.
 export function event_request_complete(request: EventRequest): boolean {
   const alone = !request.selection && request.include_sketch === false
-  const { crop, crops } = request
+  const { crop, crops, video } = request
+  const filmed = video === undefined || video_ref_valid(video)
   const pictured =
     crop === undefined
       ? crops === undefined
       : crop_ref_valid(crop) && (crops === undefined || crops_valid(crops, crop))
 
-  if (request.voice !== undefined) return voice_ref_valid(request.voice) && pictured && alone
+  if (request.voice !== undefined) {
+    return voice_ref_valid(request.voice) && pictured && filmed && alone
+  }
 
-  if (crop !== undefined || crops !== undefined) return pictured && alone
+  if (crop !== undefined || crops !== undefined) return pictured && filmed && alone
+
+  if (video !== undefined) return filmed && alone
 
   if (request.selection !== undefined) return request.include_sketch === false
 
@@ -254,6 +263,10 @@ export function event_request_complete(request: EventRequest): boolean {
 
   return typeof request.text === 'string' && request.text.trim().length > 0
 }
+
+// Whether the recording, first picture and video a request carries are all of this board.
+export const event_carried_here = (event: Partial<EventRequest>, session: string) =>
+  [event.crop, event.voice, event.video].every((carried) => !carried || carried.session === session)
 
 // The pictures of a request in the order they were attached. The first is `crop`.
 export function event_pictures(event: Pick<BoardEvent, 'crop' | 'crops'>): CropRef[] {

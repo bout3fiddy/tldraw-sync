@@ -3,6 +3,7 @@
 // through its binding. Public status contains no conversation text.
 
 import { voice_peaks_valid } from './chat_voice'
+import { video_seconds_valid } from './chat_video'
 import { pictures_count_max } from './chat_crop'
 import { member_label_valid, member_valid, type BoardMember } from './board_member'
 import { selection_count_max } from './chat_selection'
@@ -61,6 +62,11 @@ export type ChatItem = {
   // A recording went with the request: its length in seconds.
   readonly voiced?: number
   readonly voiced_peaks?: readonly number[]
+
+  // A video went with the request, and its length in seconds when the sending page could read
+  // it. Its bytes are only ever the agent's.
+  readonly filmed?: true
+  readonly filmed_seconds?: number
   readonly selected_count?: number
   readonly text: string | null
 
@@ -175,6 +181,8 @@ export function chat_item(event: BoardEvent): ChatItem {
     ...(event.crops && { pictures_count: 1 + event.crops.length }),
     ...(event.voice && { voiced: event.voice.seconds }),
     ...(event.voice?.peaks && { voiced_peaks: event.voice.peaks }),
+    ...(event.video && { filmed: true }),
+    ...(event.video?.seconds !== undefined && { filmed_seconds: event.video.seconds }),
     ...(event.selection && { selected_count: event.selection.ids.length }),
     text: event.text ?? null,
     sketch_hash: sketch ? event.sketch_hash : null,
@@ -275,6 +283,10 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       (typeof item.voiced === 'number' && item.voiced > 0 && !item.include_sketch)) &&
     (item.voiced_peaks === undefined ||
       (item.voiced !== undefined && voice_peaks_valid(item.voiced_peaks))) &&
+    (item.filmed === undefined ||
+      (item.filmed === true && !item.include_sketch && item.selected_count === undefined)) &&
+    (item.filmed_seconds === undefined ||
+      (item.filmed === true && video_seconds_valid(item.filmed_seconds))) &&
     (item.cropped === undefined ||
       (item.cropped === true && !item.include_sketch && item.selected_count === undefined)) &&
     (item.pictures_count === undefined ||

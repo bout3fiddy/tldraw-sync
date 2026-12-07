@@ -5,13 +5,26 @@
 
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
-import { board_file_names, file_names, type Disk, type FileName } from '../server/storage'
+import {
+  board_file_names,
+  file_names,
+  video_name_valid,
+  type Disk,
+  type FileName,
+  type VideoFile,
+  type VideoUpload,
+} from '../server/storage'
+import { video_hash_pattern, video_head_bytes } from '../shared/chat_video'
+
+type Video = { chunks: Uint8Array[]; bytes: number; modified_ms: number }
 
 export class SimulatedCrash extends Error {}
 
 export class SimulatedDisk implements Disk {
   private readonly files = new Map<FileName, Uint8Array>()
   private readonly pictures = new Map<string, Uint8Array>()
+  private readonly videos = new Map<string, Video>()
+  private uploads_count = 0
   write_fault_armed = false
 
   // When set, a faulted write is the process dying, not one failed call: nothing can be read
@@ -31,6 +44,7 @@ export class SimulatedDisk implements Disk {
     for (const name of board_file_names) this.files.delete(name)
 
     this.pictures.clear()
+    this.videos.clear()
   }
 
   // Pictures fail as files do: a write that faults stores nothing.
@@ -64,6 +78,58 @@ export class SimulatedDisk implements Disk {
     if (this.dead) throw new SimulatedCrash()
 
     this.pictures.delete(hash)
+  }
+
+  // Videos are kept in memory, whole once kept. Nothing simulated sends one: tests do.
+  video_files(): VideoFile[] {
+    if (this.dead) throw new SimulatedCrash()
+
+    return [...this.videos].map(([name, { bytes, modified_ms }]) => ({ name, bytes, modified_ms }))
+  }
+
+  video_info(hash: string) {
+    assert(video_hash_pattern.test(hash), 'a video is named by its sha256')
+    const video = this.videos.get(hash)
+
+    if (video === undefined) return null
+
+    const first = Buffer.concat(video.chunks.slice(0, video_head_bytes))
+    const head = new Uint8Array(first.subarray(0, video_head_bytes))
+    return { name: hash, bytes: video.bytes, modified_ms: video.modified_ms, head }
+  }
+
+  video_blob(hash: string): Blob | null {
+    assert(video_hash_pattern.test(hash), 'a video is named by its sha256')
+    const video = this.videos.get(hash)
+    return video === undefined ? null : new Blob(video.chunks as BlobPart[])
+  }
+
+  async video_upload(now_ms: number): Promise<VideoUpload> {
+    if (this.dead) throw new SimulatedCrash()
+
+    // Counted, not drawn at random, so that a run names its partials the same way each time.
+    this.uploads_count += 1
+    const name = `${this.uploads_count.toString(16).padStart(32, '0')}.part`
+    const video: Video = { chunks: [], bytes: 0, modified_ms: now_ms }
+    this.videos.set(name, video)
+    return {
+      write: async (chunk) => {
+        video.chunks.push(chunk.slice())
+        video.bytes += chunk.byteLength
+      },
+      keep: async (hash, kept_ms) => {
+        assert(this.videos.delete(name), 'a partial is kept once')
+        this.videos.set(hash, { ...video, modified_ms: kept_ms })
+      },
+      discard: async () => void this.videos.delete(name),
+    }
+  }
+
+  video_remove(name: string): void {
+    assert(video_name_valid(name), 'a video is named by its sha256, or as a partial')
+    if (this.dead) throw new SimulatedCrash()
+
+    this.videos.delete(name)
   }
 
   read(name: FileName): Uint8Array | null {
