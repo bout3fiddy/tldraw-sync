@@ -2293,30 +2293,31 @@ button.chat__asked-head {
   touch-action: manipulation;
 }
 
-/* An agent at work: its disc stays filled, and a ring in its own colour turns round the disc's
-   edge, for a reader who has not asked for stillness. */
-[data-working='true'] > .chat__disc {
-  position: relative;
-}
-
-[data-working='true'] > .chat__disc::before {
-  position: absolute;
-  inset: -3px;
-  border: 2px solid var(--agent);
-  border-radius: 50%;
-  content: '';
-}
-
+/* An agent at work: its disc swells a little and glows in its own colour, then settles, over
+   and over, with no edge to get in the way. Held still for a reader who asks for stillness, the
+   glow stays, faint. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-working='true'] > .chat__disc::before {
-    border-top-color: transparent;
-    animation: chat-ring-turns 1.2s linear infinite;
+  [data-working='true'] > .chat__disc {
+    animation: chat-disc-pulses 1.6s ease-in-out infinite;
   }
 }
 
-@keyframes chat-ring-turns {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  [data-working='true'] > .chat__disc {
+    box-shadow: 0 0 6px 2px color-mix(in srgb, var(--agent) 40%, transparent);
+  }
+}
+
+@keyframes chat-disc-pulses {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 0%, transparent);
+  }
+
+  50% {
+    transform: scale(1.1);
+    box-shadow: 0 0 8px 3px color-mix(in srgb, var(--agent) 55%, transparent);
   }
 }
 

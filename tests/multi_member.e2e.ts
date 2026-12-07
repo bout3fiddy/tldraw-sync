@@ -229,8 +229,8 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(mine(ipad, 'for the first agent')).toHaveCount(1)
       expect(texts(1)).toHaveLength(2)
 
-      // An agent that says it is working turns a ring round its creature, beside the pill and
-      // in the list, and no longer once it answers. Its answer waits in its own chat, counted
+      // An agent that says it is working pulses, beside the pill and in the list, and no longer
+      // once it answers. Its answer waits in its own chat, counted
       // on the pill until it is read.
       const beside = pill.locator('.chat__switch-others > span')
       await expect(beside).toHaveAttribute('data-working', 'false')
@@ -238,9 +238,13 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(beside).toHaveAttribute('data-working', 'true')
       await expect(pill).toHaveAttribute('data-working', 'false')
 
-      // Its disc stays filled, so the person never sees another through its ring.
+      // Its disc stays filled, so the person never sees another through it, and pulses, with no
+      // ring round it to get in the way.
       const clear = 'rgba(0, 0, 0, 0)'
-      await expect(beside.locator('.chat__disc')).not.toHaveCSS('background-color', clear)
+      const disc = beside.locator('.chat__disc')
+      await expect(disc).not.toHaveCSS('background-color', clear)
+      await expect(disc).toHaveCSS('animation-name', 'chat-disc-pulses')
+      expect(await disc.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
       await chats_open(ipad)
       await expect(room(ipad, 'Second')).toHaveAttribute('data-working', 'true')
       await expect(room(ipad, 'Second').locator('.chat__disc')).not.toHaveCSS(
