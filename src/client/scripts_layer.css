@@ -29,7 +29,7 @@
   border: 0;
   border-radius: var(--round);
   background: var(--sheet);
-  box-shadow: var(--lift);
+  box-shadow: var(--lift-near);
   color: var(--green);
   cursor: pointer;
   pointer-events: auto;
@@ -182,7 +182,7 @@
   overflow: hidden;
   border-radius: var(--round);
   background: var(--sheet);
-  box-shadow: var(--lift);
+  box-shadow: var(--lift-near);
   color: var(--ink);
   font-size: 13px;
   line-height: 18px;

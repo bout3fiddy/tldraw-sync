@@ -229,6 +229,30 @@
   font-weight: 600;
 }
 
+/* On a phone the list is narrow: each chat is one line, its creature, name and time, and the
+   last words wait in the chat itself. */
+@media (max-width: 720px) {
+  .chat__room {
+    min-height: var(--control);
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .chat__room-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat__room-line {
+    display: none;
+  }
+
+  .chat__room-when {
+    min-width: 0;
+  }
+}
+
 /* An earlier chat, carried on: where the field would be, who has left and the agents that can
    be added to it, on the blotter. */
 .chat__start.chat__carry {

@@ -59,6 +59,15 @@ async function middle(page: Page) {
   }
 }
 
+// The widest blur of any layer of an element's shadow.
+function blur_px(locator: Locator) {
+  return locator.evaluate((element) => {
+    const layer = /(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/g
+    const layers = getComputedStyle(element).boxShadow.matchAll(layer)
+    return Math.max(0, ...[...layers].map((layer) => Number(layer[3])))
+  })
+}
+
 // The drawer's top, once it has come to rest.
 async function rested_top(page: Page) {
   await expect
@@ -127,6 +136,31 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               expect(Math.abs(after.y - before.y)).toBeLessThan(1)
               expect(Math.abs(after.x - before.x)).toBeLessThan(1)
               await page.screenshot({ path: test.info().outputPath('phone-half.png') })
+            },
+          ],
+          [
+            'no shade, a clean foot to the thread, and a line to a chat in the list',
+            async () => {
+              await chat_open(page)
+              expect(await blur_px(drawer(page))).toBe(0)
+              const thread = page.locator('.chat__scroll')
+              const foot = await thread.evaluate((one) =>
+                getComputedStyle(one).getPropertyValue('--ends-fade-after').trim(),
+              )
+              expect(foot).toBe('0px')
+              const chats = page.locator('[aria-controls="chat-rooms"]')
+              await chats.click()
+              const rows = page.locator('.chat__room')
+              await expect(rows.first()).toBeVisible()
+
+              for (const row of await rows.all()) {
+                expect((await box(row)).height).toBeLessThanOrEqual(48)
+                await expect(row.locator('.chat__room-line')).toBeHidden()
+              }
+
+              await page.screenshot({ path: test.info().outputPath('phone-chats.png') })
+              await chats.click()
+              await expect(page.locator('.chat__rooms')).toBeHidden()
             },
           ],
           [

@@ -42,7 +42,7 @@
   overflow: hidden;
   border-radius: var(--round);
   background: var(--sheet);
-  box-shadow: var(--lift);
+  box-shadow: var(--lift-near);
   color: var(--ink);
   font-size: 14px;
   line-height: 20px;

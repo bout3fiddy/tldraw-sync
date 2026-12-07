@@ -53,6 +53,14 @@ test('a reader scrolled up is taken to the newest message by one press', async (
     expect(box.y + box.height).toBeLessThanOrEqual(well.y)
     await ipad.screenshot({ path: test.info().outputPath('away.png') })
 
+    // The list of chats open, the stone waits, so it never stands on the list.
+    const chats = ipad.locator('[aria-controls="chat-rooms"]')
+    await chats.click()
+    await expect(ipad.locator('.chat__rooms')).toBeVisible()
+    await expect(stone).toBeHidden()
+    await chats.click()
+    await expect(stone).toBeVisible()
+
     // An answer that comes in below is said, and the reader is left where they are.
     await chat_send(ipad, 'Question 4')
     answer('Answer 4.')

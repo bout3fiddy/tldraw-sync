@@ -44,7 +44,10 @@
   --serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
   /* The one shadow: a stone lifted off the page. It is soft all round and never a hairline:
      a line drawn round every stone reads as a stray border. */
+  /* A panel or menu opened over the drawing is lifted off it; what is always there stands on it
+     with a short, close shadow, so the screen is not soft all over. */
   --lift: 0 0 5px rgb(38 35 30 / 0.18), 0 10px 28px rgb(38 35 30 / 0.14);
+  --lift-near: 0 1px 2px rgb(38 35 30 / 0.16), 0 2px 6px rgb(38 35 30 / 0.07);
   --lift-low: 0 1px 2px rgb(38 35 30 / 0.12);
   /* Every floating instrument is one module tall or wide: a 44px control in a 3px frame. */
   --control: 44px;
@@ -200,9 +203,7 @@ button {
   .board .drawer {
     top: 46%;
     width: 100%;
-    box-shadow:
-      0 -1px 0 rgb(38 35 30 / 0.12),
-      0 -12px 28px rgb(38 35 30 / 0.06);
+    box-shadow: 0 -1px 0 rgb(38 35 30 / 0.12);
     translate: none;
     transition: top var(--standard) var(--ease);
     animation-name: sheet-arrive;
@@ -377,7 +378,7 @@ button {
   visibility: visible;
 }
 
-/* Floating instruments: a round stone lifted off the page, holding 44px controls. */
+/* Floating instruments: a round stone standing on the page, holding 44px controls. */
 
 .title,
 .strip,
@@ -386,7 +387,7 @@ button {
   border-radius: var(--round);
   background: var(--sheet);
   touch-action: manipulation;
-  box-shadow: var(--lift);
+  box-shadow: var(--lift-near);
 }
 
 /* The top left: the board's name, and beside it the views of a drawing that has some. It keeps
@@ -573,10 +574,8 @@ button {
   box-sizing: border-box;
   width: min(var(--drawer-width), 100%);
   background: var(--sheet);
-  /* One hairline where the panel meets the paper, and a breath of shade past it. */
-  box-shadow:
-    -1px 0 0 rgb(38 35 30 / 0.12),
-    -12px 0 28px rgb(38 35 30 / 0.06);
+  /* One hairline where the panel meets the paper, and no shade past it. */
+  box-shadow: -1px 0 0 rgb(38 35 30 / 0.12);
   translate: var(--pull, none);
   transition: translate var(--standard) var(--ease);
   animation: drawer-arrive var(--standard) var(--ease) backwards;
@@ -659,7 +658,7 @@ button {
   color: var(--ink);
   font: 600 1rem/1.25 var(--type);
   white-space: nowrap;
-  box-shadow: var(--lift);
+  box-shadow: var(--lift-near);
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -1423,30 +1422,52 @@ button {
 /* A scroller fades at whichever end holds more than it shows (scroll_ends.ts says which), so
    what is out of sight is known to be there and nothing meets its edge cut off. The fade is a
    mask, so it is the colour of whatever lies behind; a scroller may keep a clear band at its
-   rim before the fade begins. */
+   rim before the fade begins, and give each end its own length, none for a hard edge. The fade
+   eases in and out, so no line is caught half gone against a sharp start. */
 .scroll-ends {
   --ends-way: to bottom;
   --ends-clear: 0px;
   --ends-fade: 28px;
-  --before: #000;
-  --after: #000;
+  --ends-fade-before: var(--ends-fade);
+  --ends-fade-after: var(--ends-fade);
+  --before-0: #000;
+  --before-1: #000;
+  --before-2: #000;
+  --before-3: #000;
+  --after-0: #000;
+  --after-1: #000;
+  --after-2: #000;
+  --after-3: #000;
   --ends-mask: linear-gradient(
     var(--ends-way),
-    var(--before) var(--ends-clear),
-    #000 calc(var(--ends-clear) + var(--ends-fade)),
-    #000 calc(100% - var(--ends-clear) - var(--ends-fade)),
-    var(--after) calc(100% - var(--ends-clear))
+    var(--before-0) var(--ends-clear),
+    var(--before-1) calc(var(--ends-clear) + var(--ends-fade-before) * 0.25),
+    var(--before-2) calc(var(--ends-clear) + var(--ends-fade-before) * 0.5),
+    var(--before-3) calc(var(--ends-clear) + var(--ends-fade-before) * 0.75),
+    #000 calc(var(--ends-clear) + var(--ends-fade-before)),
+    #000 calc(100% - var(--ends-clear) - var(--ends-fade-after)),
+    var(--after-3) calc(100% - var(--ends-clear) - var(--ends-fade-after) * 0.75),
+    var(--after-2) calc(100% - var(--ends-clear) - var(--ends-fade-after) * 0.5),
+    var(--after-1) calc(100% - var(--ends-clear) - var(--ends-fade-after) * 0.25),
+    var(--after-0) calc(100% - var(--ends-clear))
   );
   -webkit-mask-image: var(--ends-mask);
   mask-image: var(--ends-mask);
 }
 
+/* The steps of a smooth step, from gone to whole. */
 .scroll-ends[data-before='true'] {
-  --before: transparent;
+  --before-0: transparent;
+  --before-1: rgb(0 0 0 / 0.16);
+  --before-2: rgb(0 0 0 / 0.5);
+  --before-3: rgb(0 0 0 / 0.84);
 }
 
 .scroll-ends[data-after='true'] {
-  --after: transparent;
+  --after-0: transparent;
+  --after-1: rgb(0 0 0 / 0.16);
+  --after-2: rgb(0 0 0 / 0.5);
+  --after-3: rgb(0 0 0 / 0.84);
 }
 
 .chat__scroll {
@@ -1456,9 +1477,11 @@ button {
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  /* Words fade over 28px where they leave the thread, under the head or above the composer,
-     only at an end with more beyond it (use_follow says which): the first words of a thread
-     and its newest are never faded. The fade is .scroll-ends. */
+  /* With more above (use_follow says), words fade gently over two lines under the head. Above
+     the composer they are cut clean: the way back to the newest says there is more below, and
+     what was said last is never washed out. The fade is .scroll-ends. */
+  --ends-fade-before: 3.5rem;
+  --ends-fade-after: 0px;
 }
 
 .chat__lane {
@@ -1480,6 +1503,12 @@ button {
   z-index: 1;
 }
 
+/* While the list of chats is open, the way back to the newest waits: on a phone the list takes
+   the thread's room, and the stone would stand on it. */
+.chat:has(.fold[data-open='true'] .chat__rooms) .chat__newest-slot {
+  display: none;
+}
+
 .chat__newest {
   position: absolute;
   right: calc(env(safe-area-inset-right) + 24px);
@@ -1497,9 +1526,7 @@ button {
   background: var(--sheet);
   color: var(--green);
   font-weight: 600;
-  box-shadow:
-    0 2px 6px rgb(38 35 30 / 0.08),
-    0 12px 30px rgb(38 35 30 / 0.18);
+  box-shadow: var(--lift-near);
   cursor: pointer;
 }
 
