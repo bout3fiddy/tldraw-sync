@@ -1,191 +1,141 @@
-// Paste a picture where a finger is held on the canvas. A page on a secure link may ask for
-// the clipboard itself, so lifting a finger held still asks, and the iPad shows its own Paste:
-// tapped, the picture lands where the finger was. The iPad shows that Paste for whatever another
-// app copied, and no page can answer it for the person, so it is the only Paste there is. The
-// hold shows nothing of the board's: the person found the ring once shown round the finger
-// weird and did not want it. Sliding the finger away instead of lifting it asks for nothing. On
-// a plain http link the page may not ask, and nothing here happens.
+// Paste a picture where a finger is held on the canvas, with the iPad's own Paste and nothing
+// of the board's. A finger kept still lays an unseen place to paste under it, and the iPad's own
+// long press finds a place there that takes a paste: lifting, its menu offers Paste, and that
+// tap lands the picture where the finger was. One long press, one Paste, one tap.
 //
-// When to ask. WebKit holds the page still while its own Paste is up, so whatever the board
-// showed as it asked stays on screen beside it. Asked inside the lift itself, the iPad refused
-// at once; asked 90 ms after, it sometimes showed its Paste and sometimes refused. A request
-// carries the lift's gesture only for so long after it, and a refused one spends that gesture.
-// So it is asked at the first moment after the lift, once the page has let go of the touch.
+// Why not ask for the clipboard. A page that asks shows the iPad's other Paste, and the iPad
+// shows that one only straight after a tap: asked in the lift of a long press, just after it, or
+// 90 ms after, the iPad refused, so the board offered a Paste of its own to tap, and that tap
+// brought up the iPad's. The person filmed the two taps. So the board never asks: the iPad's
+// menu pastes into the place, and the page reads the picture from that paste.
 //
-// Where the iPad still refuses, the board's Paste stays to be tapped, and the tap asks. That
-// Paste steps out of sight as the finger touches it, before the tap asks: taken away in the tap
-// itself, it stayed drawn beside the iPad's own, and the person saw two.
-
-import { useEffect, useRef, useState, type RefObject } from 'react'
+// The place is there only while a finger is held still and a moment after, or while the iPad's
+// menu is open on it. The next touch anywhere takes it away, so the Pencil draws as ever.
+import { useEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
 import type { Editor } from 'tldraw'
 import { picture_add } from './canvas_pictures'
+import { picture_among } from './picture_attach'
 
-const hold_ms = 500
+// Laid before the iPad's own long press, near half a second, looks for a place under the finger.
+const lay_ms = 250
 const hold_slop_px = 8
 
 // A hand resting beside a Pencil at work is not a held finger.
 const pencil_quiet_ms = 1500
 
-// A browser that does not take a lifted finger as the person's asking refuses at once, long
-// before a person could turn the iPad's Paste away. There Paste stays, to be tapped.
-const refusal_at_once_ms = 150
-const offer_ms = 5000
+// A place the iPad has not taken up by a moment after the finger lifts is not wanted. The
+// moment is for the iPad, whose own long press may finish just after the page hears the lift.
+const untaken_ms = 1000
 
-// `tap` is false while the finger that is offered Paste is still down.
-type Offer = { left: number; top: number; page: { x: number; y: number }; tap: boolean }
+type Spot = { left: number; top: number; page: { x: number; y: number } }
 type Props = { editor: Editor; session: string; notice_show: (text: string) => void }
 
-export function paste_asked(): boolean {
-  return window.isSecureContext && typeof navigator.clipboard?.read === 'function'
-}
-
 export function HoldPaste({ editor, session, notice_show }: Props) {
-  const [offer, offer_set] = useState<Offer | null>(null)
-  const button = useRef<HTMLButtonElement>(null)
+  const [spot, spot_set] = useState<Spot | null>(null)
+  const place = useRef<HTMLDivElement>(null)
+  useEffect(() => hold_listen(editor, place, spot_set), [editor])
 
-  // Asks for the clipboard: just after a held finger lifts, or as Paste is tapped.
-  const paste = useRef((_: Offer, _lifted: boolean) => {})
-  paste.current = (asked, lifted) => {
-    const began = performance.now()
-    offer_set(null)
+  if (spot === null) return null
 
-    if (lifted) {
-      window.setTimeout(() => clipboard_ask(asked, true, began), 0)
-    } else {
-      clipboard_ask(asked, false, began)
-    }
+  const pasted = (event: ClipboardEvent) => {
+    event.preventDefault()
+    const picture = clipboard_picture(event.clipboardData)
+    spot_set(null)
+
+    if (picture === null) return notice_show('There is no picture to paste. Copy one first.')
+
+    void picture_add(editor, session, picture, notice_show, spot.page)
   }
-  const clipboard_ask = (asked: Offer, lifted: boolean, began: number) => {
-    void clipboard_picture().then((picture) => {
-      const at_once = performance.now() - began < refusal_at_once_ms
-
-      if (picture === 'refused') {
-        return lifted && at_once ? offer_set({ ...asked, tap: true }) : undefined
-      }
-
-      if (picture === null) return notice_show('There is no picture to paste. Copy one first.')
-
-      void picture_add(editor, session, picture, notice_show, asked.page)
-    })
+  // Taken up by the iPad's long press: where a finger draws, it began a dot, which is taken back.
+  const taken = () => {
+    if (editor.isIn('draw.drawing')) editor.cancel()
   }
-  useEffect(() => {
-    const lifted = (asked: Offer) => paste.current(asked, true)
-    return hold_listen(editor, offer_set, lifted)
-  }, [editor])
-  use_offer_away(offer, button, offer_set)
-
-  if (offer === null) return null
-
-  const style = { left: offer.left, top: offer.top }
-
-  // Held, nothing is drawn: lifting brings the iPad's own Paste. Only a reader hears it offered.
-  if (!offer.tap) {
-    return (
-      <span className="visually-hidden" role="status">
-        Paste
-      </span>
-    )
-  }
-
   return (
-    <button
-      ref={button}
-      type="button"
-      className="hold-paste hold-paste--tap"
-      style={style}
-      onPointerDown={(event) => (event.currentTarget.dataset.touched = 'true')}
-      onPointerCancel={(event) => delete event.currentTarget.dataset.touched}
-      onClick={() => paste.current(offer, false)}
-    >
-      Paste
-    </button>
+    <div
+      ref={place}
+      className="hold-place"
+      style={{ left: spot.left, top: spot.top }}
+      contentEditable
+      suppressContentEditableWarning
+      inputMode="none"
+      role="textbox"
+      aria-label="Paste a picture here"
+      spellCheck={false}
+      autoCorrect="off"
+      autoCapitalize="off"
+      onFocus={taken}
+      onBlur={() => spot_set(null)}
+      onPaste={pasted}
+      onInput={(event) => (event.currentTarget.textContent = '')}
+    />
   )
 }
 
-// The board's Paste, left to be tapped, goes at the next touch or key elsewhere, or in a while.
-function use_offer_away(
-  offer: Offer | null,
-  button: RefObject<HTMLButtonElement | null>,
-  offer_set: (offer: Offer | null) => void,
-) {
-  useEffect(() => {
-    if (!offer?.tap) return
+// The first picture in what was pasted, or none.
+function clipboard_picture(data: DataTransfer): File | null {
+  const among = picture_among(data.files)
 
-    const away = (event: Event) => {
-      if (event.target !== button.current) offer_set(null)
-    }
-    const timer = window.setTimeout(() => offer_set(null), offer_ms)
-    window.addEventListener('pointerdown', away, true)
-    window.addEventListener('keydown', away, true)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('keydown', away, true)
-    }
-  }, [offer, button, offer_set])
-}
+  if (among !== null) return among
 
-// The first picture on the clipboard, or none. Refused when the person turns the iPad's own
-// Paste away: that is an answer, not a fault to report.
-async function clipboard_picture(): Promise<Blob | null | 'refused'> {
-  try {
-    for (const item of await navigator.clipboard.read()) {
-      const type = item.types.find((candidate) => candidate.startsWith('image/'))
-
-      if (type !== undefined) return await item.getType(type)
-    }
-  } catch {
-    return 'refused'
+  for (const item of Array.from(data.items)) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) return item.getAsFile()
   }
 
   return null
 }
 
-type Press = { pointer: number; x: number; y: number; timer: number; offer: Offer | null }
+type Press = { pointer: number; x: number; y: number; timer: number; laid: boolean }
 
-// One finger, alone and still on the canvas for a moment, is offered Paste where it rests,
-// and asks for it by lifting.
+// One finger, alone and still on the canvas for a moment, has a place to paste laid under it.
 function hold_listen(
   editor: Editor,
-  offer_set: (offer: Offer | null) => void,
-  lifted: (offer: Offer) => void,
+  place: RefObject<HTMLDivElement | null>,
+  spot_set: (spot: Spot | null) => void,
 ): () => void {
   const container = editor.getContainer()
   let press: Press | null = null
   let pencil_at = -Infinity
-  const drop = () => {
-    if (press !== null) window.clearTimeout(press.timer)
+  let untaken = 0
+  const taken = () => place.current !== null && document.activeElement === place.current
+  const away = () => {
+    window.clearTimeout(untaken)
+    spot_set(null)
+  }
+  // Lifted or slid away: the place stays only if the iPad has taken it up, or may yet.
+  const drop = (lifted: boolean) => {
+    if (press === null) return
 
-    if (press?.offer) offer_set(null)
+    window.clearTimeout(press.timer)
+    window.clearTimeout(untaken)
+    const wait = lifted ? untaken_ms : 0
+
+    if (press.laid) untaken = window.setTimeout(() => taken() || spot_set(null), wait)
 
     press = null
   }
-  const take = (held: Press) => {
+  const lay = (held: Press) => {
     const board = container.closest<HTMLElement>('.board')?.getBoundingClientRect()
     const resting = performance.now() - pencil_at < pencil_quiet_ms
 
-    if (press !== held || resting || board === undefined) return drop()
-
-    // Where touch draws, the held finger began a dot: it is taken back.
-    if (editor.isIn('draw.drawing')) editor.cancel()
+    if (press !== held || resting || board === undefined) return drop(false)
 
     const { x, y } = editor.screenToPage({ x: held.x, y: held.y })
-    const place = { left: held.x - board.left, top: held.y - board.top }
-    held.offer = { ...place, page: { x, y }, tap: false }
-    offer_set(held.offer)
+    held.laid = true
+    spot_set({ left: held.x - board.left, top: held.y - board.top, page: { x, y } })
   }
   const down = (event: PointerEvent) => {
     if (event.pointerType === 'pen') pencil_at = performance.now()
 
-    const canvas = event.target instanceof Element && event.target.closest('.tl-canvas')
-    const alone = press === null && event.pointerType === 'touch' && event.isPrimary
-    drop()
+    // Any touch takes away a place laid before it, the iPad's menu on it with it.
+    const alone = press === null && finger_on_canvas(container, event)
+    drop(false)
+    away()
 
-    if (!alone || !canvas) return
+    if (!alone) return
 
     const { pointerId: pointer, clientX: x, clientY: y } = event
-    const held: Press = { pointer, x, y, timer: 0, offer: null }
-    held.timer = window.setTimeout(() => take(held), hold_ms)
+    const held: Press = { pointer, x, y, timer: 0, laid: false }
+    held.timer = window.setTimeout(() => lay(held), lay_ms)
     press = held
   }
   const move = (event: PointerEvent) => {
@@ -193,35 +143,39 @@ function hold_listen(
 
     if (press === null || event.pointerId !== press.pointer) return
 
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > hold_slop_px) drop()
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > hold_slop_px) drop(false)
   }
-  const up = (event: PointerEvent) => {
-    const asked = press !== null && event.pointerId === press.pointer ? press.offer : null
-    drop()
-
-    if (asked !== null) lifted(asked)
+  const end = (event: PointerEvent) => {
+    if (press !== null && event.pointerId === press.pointer) drop(true)
   }
-  const unheard = pointers_heard(container, { down, move, up, cancel: drop })
+  const unheard = pointers_heard({ down, move, up: end, cancel: end })
   return () => {
-    drop()
+    drop(false)
+    away()
     unheard()
   }
 }
 
-// Every pointer on the canvas, heard before the canvas itself hears it.
+// One finger, the first one down, on this board's canvas.
+function finger_on_canvas(container: HTMLElement, event: PointerEvent): boolean {
+  const target = event.target instanceof Element ? event.target : null
+  const canvas = target !== null && container.contains(target) && target.closest('.tl-canvas')
+  return event.pointerType === 'touch' && event.isPrimary && Boolean(canvas)
+}
+
+// Every pointer on the page, heard before anything on it hears it.
 function pointers_heard(
-  container: HTMLElement,
   on: Record<'down' | 'move' | 'up' | 'cancel', (event: PointerEvent) => void>,
 ): () => void {
   const heard = Object.entries(on).map(([name, listener]) => [`pointer${name}`, listener] as const)
 
   for (const [type, listener] of heard) {
-    container.addEventListener(type, listener as EventListener, true)
+    window.addEventListener(type, listener as EventListener, true)
   }
 
   return () => {
     for (const [type, listener] of heard) {
-      container.removeEventListener(type, listener as EventListener, true)
+      window.removeEventListener(type, listener as EventListener, true)
     }
   }
 }

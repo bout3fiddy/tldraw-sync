@@ -25,7 +25,7 @@ import { canvas_pictures_install } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
-import { HoldPaste, paste_asked } from './hold_paste'
+import { HoldPaste } from './hold_paste'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
@@ -262,9 +262,9 @@ function DrawChat({
 
 const lost_text = 'Lost the Mac. Keep drawing: strokes sync when it is back.'
 
-// A finger held on the canvas lets out Paste, where the page may ask for the clipboard.
+// A finger held on the canvas is offered the iPad's own Paste, which lands a picture under it.
 function CanvasPaste({ editor, session, notice_show }: PasteProps) {
-  if (editor === null || !paste_asked()) return null
+  if (editor === null) return null
 
   return <HoldPaste editor={editor} session={session} notice_show={notice_show} />
 }
