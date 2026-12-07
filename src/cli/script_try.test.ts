@@ -148,6 +148,53 @@ board.on('scene', async (shapes) => {
   expect(tried.summary).toMatchObject({ ended: null, seconds: 1, refused: 3 })
 })
 
+// Whole records, as a scene file has them: tldraw checks a shape whole once its props change.
+const whole = (id: string, type: string, props: Json): Json => ({
+  ...shape(id, 0, { name: id.slice(6) }),
+  type,
+  props,
+})
+const geo_props = {
+  geo: 'rectangle', w: 80, h: 40, growY: 0, dash: 'solid', fill: 'none', color: 'black',
+  labelColor: 'black', size: 'm', font: 'draw', align: 'middle', verticalAlign: 'middle',
+  richText: worded('box'), url: '', scale: 1, flipX: false, flipY: false,
+}
+const line_props = {
+  color: 'black', dash: 'solid', size: 'm', spline: 'line', scale: 1,
+  points: { a1: { id: 'a1', index: 'a1', x: 0, y: 0 }, a2: { id: 'a2', index: 'a2', x: 50, y: 0 } },
+}
+
+test('a script edit sets props, tldraw checks them, and one it refuses makes nothing', async () => {
+  const box = whole('shape:box', 'geo', geo_props)
+  const records = [page, box, whole('shape:arm', 'line', line_props)]
+  const colouring = `
+let once = false
+board.on('scene', async (shapes) => {
+  const named = (name) => shapes.find((s) => s.meta.name === name)
+  if (once) return
+  once = true
+  const points = [{ x: 0, y: 0 }, { x: 120, y: 30 }]
+  const kept = await board.edit({ update: [
+    { id: named('box').id, props: { color: 'red', w: 200 } },
+    { id: named('arm').id, props: { points } },
+  ] })
+  const refused = await board.edit({ update: [{ id: named('box').id, props: { color: 'plaid' } }] })
+  console.log(JSON.stringify([kept, refused.ok, refused.reason.slice(0, 20)]))
+  board.edit({ update: [{ id: named('box').id, props: { text: 'words go as text' } }] })
+})`
+  const drawing = drawing_of(records)
+  const tried = await script_try(drawing, colouring, [], 0.5)
+  const [kept, refused_ok, reason] = JSON.parse(String(tried.logs[0]!.text))
+  expect(kept).toEqual({ ok: true })
+  expect([refused_ok, reason]).toEqual([false, 'props tldraw refuses'])
+  expect(tried.refused.map((entry) => entry.why)).toEqual([expect.stringContaining('an edit is')])
+  expect(drawing.records.get('shape:box')!.props).toMatchObject({ color: 'red', w: 200 })
+  expect(Object.values(drawing.records.get('shape:arm')!.props.points)).toEqual([
+    { id: 'a0', index: 'a0', x: 0, y: 0 },
+    { id: 'a1', index: 'a1', x: 120, y: 30 },
+  ])
+})
+
 test('the scene tells each shape its meta, without its script and within bounds', async () => {
   const big = { name: 'big', notes: 'x'.repeat(4000), after: 'kept' }
   const told = `board.on('scene', (shapes) => {
@@ -210,6 +257,34 @@ test('the command tries the script in an edit file, and never one only in the sc
   const ran = await cli('--scene', scene, '--edit', edit, '--shape', 'shape:old', '--source', own)
   expect(ran.code).toBe(0)
   expect(ran.json).toMatchObject({ code: 'script_tried', calls: [{ text: '3 shapes' }] })
+})
+
+// An agent writes the edit file once, for both commands: what whiteboard-edit takes, a record
+// with only what it needs and an update of only what changes, is what is tried here.
+test('the edit file is read as whiteboard-edit reads it: short and partial records', async () => {
+  const kept = shape('shape:kept', 0, { name: 'kept' })
+  const scene = file('short-scene.json', { session: 'x', base_sequence: 1, records: [page, kept] })
+  const source = `board.on('scene', (shapes) => {
+    const kept = shapes.find((s) => s.meta.name === 'kept')
+    const dial = shapes.find((s) => s.meta.name === 'dial')
+    board.label(kept.id, kept.x + ' ' + kept.w + ' ' + dial.type + ' ' + dial.parent)
+  })`
+  const adds = [
+    { id: 'shape:new-script', type: 'geo', meta: { script: { source } } },
+    { id: 'shape:new-dial', type: 'geo', x: 50, meta: { name: 'dial' }, props: { text: 'Dial' } },
+  ]
+  const updates = [{ record: { id: 'shape:kept', type: 'geo', x: 30 }, base_hash: 'a'.repeat(64) }]
+  const edit = file('short-edit.json', { base_sequence: 1, adds, updates, deletes: [] })
+
+  const ran = await cli('--scene', scene, '--edit', edit, '--shape', 'shape:new-script')
+  expect(ran.code).toBe(0)
+  expect(ran.json).toMatchObject({ code: 'script_tried', calls: [{ text: '30 80 geo page:page' }] })
+
+  // One whiteboard-edit refuses is refused here with the same words, naming the update.
+  const unhashed = { adds: [], updates: [{ record: { id: 'shape:kept' } }], deletes: [] }
+  const no_hash = file('no-hash.json', unhashed)
+  const refused = await cli('--scene', scene, '--edit', no_hash, '--shape', 'shape:kept')
+  expect(refused.json.message).toContain('update 1 (shape:kept) needs a record and a base_hash')
 })
 
 test('agents are told how to name shapes, try a script, and pose with scale and opacity', () => {

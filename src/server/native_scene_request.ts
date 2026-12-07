@@ -147,11 +147,12 @@ function updates_read(reading: Reading, items: unknown[]): SceneUpdate[] {
 
   const updates: SceneUpdate[] = []
 
-  for (const item of items) {
+  for (const [n, item] of items.entries()) {
     const update = item as { record?: unknown; base_hash?: unknown } | null
 
     if (typeof update !== 'object' || update === null || !hash_valid(update.base_hash)) {
-      error_add(reading, 'an update needs a record and a base_hash')
+      const which = `update ${n + 1}${named((update?.record as Named)?.id)}`
+      error_add(reading, `${which} needs a record and a base_hash`)
       continue
     }
 
@@ -176,11 +177,11 @@ function deletes_read(reading: Reading, items: unknown[]): SceneDelete[] {
 
   const deletes: SceneDelete[] = []
 
-  for (const item of items) {
+  for (const [n, item] of items.entries()) {
     const removal = item as { id?: unknown; base_hash?: unknown } | null
 
     if (typeof removal !== 'object' || removal === null || !hash_valid(removal.base_hash)) {
-      error_add(reading, 'a delete needs an id and a base_hash')
+      error_add(reading, `delete ${n + 1}${named(removal?.id)} needs an id and a base_hash`)
       continue
     }
 
@@ -197,6 +198,11 @@ function deletes_read(reading: Reading, items: unknown[]): SceneDelete[] {
   assert(deletes.length <= items.length, 'each delete yields at most one delete')
   return deletes
 }
+
+// Which update or delete is wrong, by its place in its list and the id it gives, so the agent
+// can find it in a long edit.
+type Named = { id?: unknown } | null | undefined
+const named = (id: unknown) => (typeof id === 'string' ? ` (${id.slice(0, 80)})` : '')
 
 function hash_valid(value: unknown): value is string {
   return typeof value === 'string' && record_hash_pattern.test(value)

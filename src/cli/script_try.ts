@@ -11,12 +11,14 @@
 
 import vm from 'node:vm'
 import { parseArgs } from 'node:util'
-import { toRichText } from '@tldraw/tlschema'
+import { createTLSchema, toRichText } from '@tldraw/tlschema'
+import '../shared/card_geo' // the card is a geo value the schema here reads
 import { assert } from '../shared/assert'
 import { shape_extent, type Extent } from '../shared/board_block'
 import {
   budget_full,
   budget_spend,
+  points_keyed,
   script_edit_refused,
   script_meta,
   script_read,
@@ -32,6 +34,9 @@ import { native_edit_bytes_max } from '../shared/native_scene'
 import { script_program } from '../client/script_sandbox'
 import { failure, outcome_print, success, type Outcome, type OutputMode } from './output'
 import { file_read_bounded } from './proposal_reader'
+import { edit_defaults_load, edit_filled } from '../server/native_edit_fill'
+import type { RoomView, SceneRecord } from '../server/native_room_view'
+import { scene_request_parse } from '../server/native_scene_request'
 
 type Json = Record<string, any>
 
@@ -201,13 +206,31 @@ export class Drawing {
 
     if (!targets.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
 
-    for (const { id, text, ...placed } of edit.update) {
+    // Props are checked by tldraw's schema before anything is made, as a screen checks them.
+    const changed = edit.update.map(({ id, text, props: laid, ...placed }): Json => {
       const shape = this.records.get(id)!
       const given = Object.entries(placed).filter(([, value]) => value !== undefined)
       const words = text !== undefined && 'richText' in (shape.props ?? {})
-      const props = words ? { ...shape.props, richText: toRichText(text) } : shape.props
-      this.records.set(id, { ...shape, ...Object.fromEntries(given), props })
+      const props = {
+        ...shape.props,
+        ...(laid && points_keyed(laid)),
+        ...(words && { richText: toRichText(text) }),
+      }
+      return { ...shape, ...Object.fromEntries(given), props }
+    })
+
+    for (const record of changed) {
+      if (laid_props_unchanged(record, this.records.get(record.id)!)) continue
+
+      try {
+        shape_schema.validate(record)
+      } catch (error) {
+        const said = String(error instanceof Error ? error.message : error).slice(0, 300)
+        return { ok: false, reason: `${script_edit_refused.props}: ${said}` }
+      }
     }
+
+    for (const record of changed) this.records.set(record.id, record)
 
     const removed = new Set(edit.remove)
 
@@ -230,6 +253,11 @@ export class Drawing {
     this.records.set(id, { id, typeName: 'shape', type, ...placed, props, meta: {} })
   }
 }
+
+// tldraw's own check of a shape, with the board's card known to it.
+const shape_schema = createTLSchema().types.shape
+const laid_props_unchanged = (record: Json, held: Json) =>
+  record.props === held.props || JSON.stringify(record.props) === JSON.stringify(held.props)
 
 // The box a shape takes from a corner: a group's is all that is in it, and a note's its paper.
 // Text is not measured here: its height is a guess from its lines.
@@ -725,8 +753,11 @@ function json_read(file: string, bytes_max: number, what: string): Read<unknown>
 const is_record = (value: unknown): value is Json =>
   value !== null && typeof value === 'object' && typeof (value as Json).id === 'string'
 
-// The scene's records with the edit laid over them as it is written, or what is wrong.
-function records_laid(scene: unknown, edit: Json | null): Read<Map<string, Json>> {
+// The scene's records with the edit laid over them as the board would write it, or what is
+// wrong. The edit is read and filled by the board's own code (`native_edit_fill.ts`): what an
+// add leaves out takes tldraw's default, an update keeps what it does not name, and only the
+// placeholder ids stay as written.
+async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map<string, Json>>> {
   const records = (scene as Json | null)?.records
 
   if (!Array.isArray(records)) {
@@ -734,32 +765,41 @@ function records_laid(scene: unknown, edit: Json | null): Read<Map<string, Json>
   }
 
   const held = new Map(records.filter(is_record).map((record) => [record.id, worded(record)]))
-  const { adds = [], updates = [], deletes = [] } = edit ?? {}
 
-  if (![adds, updates, deletes].every(Array.isArray)) {
-    return { problem: 'The edit file has lists of adds, updates and deletes.' }
+  if (edit === null) return { value: held }
+
+  const parsed = scene_request_parse(edit)
+
+  if (!parsed.ok) {
+    return { problem: `whiteboard-edit would refuse the edit file: ${parsed.errors.join('; ')}.` }
   }
 
-  for (const { id } of deletes as Json[]) {
-    if (!held.delete(id)) return { problem: `The edit deletes ${String(id)}, not in the scene.` }
+  const { request } = parsed
+  const documents = new Map(
+    [...held].map(([id, state]) => [id, { state: state as SceneRecord, lastChangedClock: 0 }]),
+  )
+  const view: RoomView = {
+    room_epoch: 'script-try',
+    clock: 0,
+    document_clock: 0,
+    documents,
+    tombstones: new Map(),
+  }
+  const filled = edit_filled(view, request, await edit_defaults_load())
+
+  for (const { id } of request.deletes) {
+    if (!held.delete(id)) return { problem: `The edit deletes ${id}, not in the scene.` }
   }
 
-  for (const { record } of updates as Json[]) {
-    if (!is_record(record) || !held.has(record.id)) {
-      return { problem: 'Each update is {record, base_hash}, of a record in the scene.' }
-    }
+  for (const { record } of filled.updates) {
+    if (!held.has(record.id)) return { problem: `The edit updates ${record.id}, not in the scene.` }
 
-    held.set(record.id, worded(record))
+    held.set(record.id, worded(record as Json))
   }
 
-  for (const record of adds as Json[]) {
-    if (!is_record(record) || held.has(record.id)) {
-      return { problem: 'Each add is a record with an id the scene does not have.' }
-    }
+  for (const record of filled.adds) held.set(record.id, worded(record as Json))
 
-    held.set(record.id, worded(record))
-  }
-
+  assert(held.size <= records.length + request.adds.length, 'an edit adds only its adds')
   return { value: held }
 }
 
@@ -848,7 +888,7 @@ type Asked = {
 type Given = { drawing: Drawing; source: string; touches: Touch[]; seconds: number }
 
 // The files an agent gave, read and checked, or what is wrong with them.
-function given_read(asked: Asked): Read<Given> {
+async function given_read(asked: Asked): Promise<Read<Given>> {
   const seconds = asked.seconds === undefined ? try_seconds_default : Number(asked.seconds)
 
   if (!(seconds > 0 && seconds <= try_seconds_max)) {
@@ -867,7 +907,7 @@ function given_read(asked: Asked): Read<Given> {
   if (edit && 'problem' in edit) return edit
 
   const written = edit ? (edit.value as Json | null) : null
-  const laid = records_laid(scene.value, written)
+  const laid = await records_laid(scene.value, written)
   const source = source_read(written, asked.shape, asked.source)
   const touches = touches_read(asked.touches, seconds)
 
@@ -911,7 +951,7 @@ export async function script_try_main(args: string[]): Promise<number> {
     return outcome_print(usage(message_of(error).replace(/\.?$/, '.')), mode)
   }
 
-  const given = given_read(asked)
+  const given = await given_read(asked)
 
   if ('problem' in given) return outcome_print(usage(given.problem), mode)
 

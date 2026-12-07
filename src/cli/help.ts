@@ -124,7 +124,8 @@ rewrite. A group is a shape of type group with empty props, and its x, y is wher
 the shapes whose parentId it is: x, y are always those an edit sets, in every call.
 To move, turn, stretch or fade a shape as it goes, pose it: that is that screen's alone, and
 costs no edit. Edit it once, where it comes to rest: that is kept, and every screen shows it.
-So an edit's opacity is the drawing's own, and a pose's is for a fade.
+So an edit's opacity is the drawing's own, and a pose's is for a fade. A stretch, a colour or a
+size is kept the same way, with the shape's props in that edit: a line's points, w, h, color.
 New ids are minted on add, so name the shapes a script needs in their meta, in the same edit
 as the script, as "meta": {"name": "knob"}, and find them by that:
 shapes.find((s) => s.meta.name === 'knob'). Their text finds them too. Timers work.

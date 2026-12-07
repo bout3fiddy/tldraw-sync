@@ -4,6 +4,7 @@ import {
   budget_spend,
   pose_back,
   script_edit_changes_max,
+  script_props_bytes_max,
   script_edit_read,
   script_edits_burst_max,
   script_meta,
@@ -44,6 +45,8 @@ test('an edit is taken whole and within bounds, or not at all', () => {
     remove: [],
     add: [],
   })
+  const coloured = { id: 'shape:a', props: { color: 'red', points: [{ x: 0, y: 0 }] } }
+  expect(script_edit_read({ update: [coloured] })?.update).toEqual([coloured])
   const add = { type: 'geo' as const, x: 0, y: 0, w: 40, h: 40, text: 'New' }
   expect(script_edit_read({ add: [add], remove: ['shape:b'] })?.add).toEqual([add])
   const many = Array.from({ length: script_edit_changes_max + 1 }, (_, n) => `shape:s${n}`)
@@ -60,7 +63,10 @@ test('an edit is taken whole and within bounds, or not at all', () => {
     { update: [{ id: 'shape:a', x: Infinity }] },
     { update: [{ id: 'shape:a', opacity: 2 }] },
     { update: [{ id: 'shape:a', meta: { script: { source: 'x' } } }] },
-    { update: [{ id: 'shape:a', props: {} }] },
+    { update: [{ id: 'shape:a', props: { text: 'words go as text' } }] },
+    { update: [{ id: 'shape:a', props: { richText: {} } }] },
+    { update: [{ id: 'shape:a', props: [] }] },
+    { update: [{ id: 'shape:a', props: { note: 'x'.repeat(script_props_bytes_max) } }] },
     { update: [{ id: 'shape:a', text: 'x'.repeat(2001) }] },
     { add: [{ type: 'draw', x: 0, y: 0 }] },
     { add: [{ type: 'geo', x: 0 }] },

@@ -345,3 +345,38 @@ test('a script sounds tones where it was started, and is silenced when stopped',
     await expect.poll(async () => (await seen()).begun).toEqual([440, 660])
   })
 })
+
+// A script keeps a colour or a size with an edit of the shape's props; tldraw checks them, and
+// one it refuses changes nothing.
+const restyle = `
+let shapes = []
+const named = (text) => shapes.find((shape) => shape.text.startsWith(text))
+board.on('scene', (now) => { shapes = now })
+board.on('tap', async ({ id }) => {
+  if (id !== named('Button')?.id) return
+  const target = named('Target')
+  const plaid = await board.edit({ update: [{ id: target.id, props: { color: 'plaid' } }] })
+  board.label(target.id, plaid.ok ? 'Took plaid' : 'Refused plaid')
+  const red = await board.edit({ update: [{ id: target.id, props: { color: 'red', w: 300 } }] })
+  if (red.ok) board.label(id, 'Kept red')
+})`
+
+test('a script keeps a colour and a size with props, and one tldraw refuses changes nothing', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'finger taps beside the Pencil need Chromium input')
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    const cli = seed(board, restyle)
+    const scene = cli.read()
+    await fit(ipad, scene)
+    await tap_shape(ipad, scene, 'Script')
+    await expect(stop(ipad)).toBeVisible()
+    await tap_shape(ipad, scene, 'Button')
+    await expect(label(ipad, 'Refused plaid')).toBeVisible()
+    await expect(label(ipad, 'Kept red')).toBeVisible()
+    await expect.poll(() => by_text(cli.read(), 'Target').props.color).toBe('red')
+    expect(by_text(cli.read(), 'Target').props.w).toBe(300)
+  })
+})

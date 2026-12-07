@@ -56,7 +56,11 @@ export const script_edit_refused = {
   shapes: 'a shape is missing, locked or a script',
   rate: 'too many edits: wait and try again',
   screen: 'this screen does not edit',
+  props: 'props tldraw refuses',
 } as const
+
+// The props one change of an edit may set, as compact JSON. Words go as text.
+export const script_props_bytes_max = 16 * 1024
 
 // A tone is one pitch a person can hear, begun within ten minutes and at most half a minute
 // long. A script holds a bounded number waiting or sounding; more are not taken.
@@ -96,6 +100,9 @@ export type ShapeChange = {
   readonly rotation?: number
   readonly opacity?: number
   readonly text?: string
+  // Any of the shape's own props, as the scene has them, over those it has. A line's points
+  // may be a list of {x, y}.
+  readonly props?: Readonly<Record<string, unknown>>
 }
 export type ShapeAdd = {
   readonly type: (typeof add_types)[number]
@@ -224,7 +231,7 @@ function change_valid(value: unknown): value is ShapeChange {
 
   if (change === null || typeof change !== 'object') return false
 
-  if (!keys_only(change, ['id', 'x', 'y', 'rotation', 'opacity', 'text'])) return false
+  if (!keys_only(change, ['id', 'x', 'y', 'rotation', 'opacity', 'text', 'props'])) return false
 
   return (
     ids_valid([change.id], 1) &&
@@ -232,8 +239,44 @@ function change_valid(value: unknown): value is ShapeChange {
     within(change.y, -1e7, 1e7) &&
     within(change.rotation, -1e3, 1e3) &&
     within(change.opacity, 0, 1) &&
-    (change.text === undefined || words(change.text))
+    (change.text === undefined || words(change.text)) &&
+    (change.props === undefined || props_valid(change.props))
   )
+}
+
+// Plain JSON of a bounded size, with no words in it: those go as text, kept as tldraw keeps them.
+function props_valid(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+
+  if ('text' in value || 'richText' in value) return false
+
+  let bytes = Infinity
+
+  try {
+    bytes = new TextEncoder().encode(JSON.stringify(value)).length
+  } catch {
+    return false
+  }
+
+  return bytes <= script_props_bytes_max
+}
+
+// A line's points given as a list of {x, y}, keyed as tldraw keeps them: a0 to az, then b00 on.
+// Anything else is left as given, for tldraw's schema to take or refuse.
+export function points_keyed(props: Readonly<Record<string, unknown>>) {
+  const points = props['points']
+
+  if (!Array.isArray(points) || points.length === 0 || points.length > 62 * 62) return props
+
+  const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+  const key = (n: number) =>
+    points.length <= 62 ? `a${digits[n]}` : `b${digits[Math.floor(n / 62)]}${digits[n % 62]}`
+  const keyed = points.map((point, n) => {
+    const { x, y } = (point ?? {}) as { x?: unknown; y?: unknown }
+    return [key(n), { id: key(n), index: key(n), x, y }] as const
+  })
+  assert(keyed.length === points.length, 'every point has its key')
+  return { ...props, points: Object.fromEntries(keyed) }
 }
 
 const stretch = (value: unknown) => within(value, -script_scale_max, script_scale_max)
@@ -473,8 +516,14 @@ export const script_api: readonly Row[] = [
   {
     names: ['edit'],
     help:
-      'await board.edit({update: [{id, x, y, rotation, opacity, text}], remove: [ids],\n' +
-      "                  add: [{type: 'geo'|'text'|'note', x, y, w, h, text}]})",
+      'await board.edit({update: [{id, x, y, rotation, opacity, text, props}], remove: [ids],\n' +
+      "                  add: [{type: 'geo'|'text'|'note', x, y, w, h, text}]})\n" +
+      told(
+        '',
+        "props, any of the shape's own as the scene file has them,",
+        "over its own: color, w, h, dash, a line's points as a list",
+        'of {x, y}. tldraw checks them: one it refuses makes nothing',
+      ),
   },
   {
     names: ['tone'],

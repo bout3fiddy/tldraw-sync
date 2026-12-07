@@ -20,6 +20,7 @@ import {
   budget_full,
   budget_spend,
   pose_back,
+  points_keyed,
   script_edit_refused,
   script_meta,
   script_poses_max,
@@ -145,14 +146,23 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     return { ok: false, reason: script_edit_refused.shapes }
   }
 
+  // Props are checked by tldraw before anything is made, so one it refuses makes nothing.
+  const changes = edit.update.map(({ id, text, props: given, ...placed }) => {
+    const shape = editor.getShape(id as TLShapeId)!
+    const worded = text !== undefined && 'richText' in shape.props
+    const props = {
+      ...(given && points_keyed(given)),
+      ...(worded && { richText: toRichText(text) }),
+    }
+    return { id: shape.id, type: shape.type, ...placed, props } as TLShapePartial
+  })
+  const refused = changes.map((change) => props_problem(editor, change)).find(Boolean)
+
+  if (refused) return { ok: false, reason: `${script_edit_refused.props}: ${refused}` }
+
   editor.markHistoryStoppingPoint('script edit')
   editor.run(() => {
-    for (const { id, text, ...placed } of edit.update) {
-      const shape = editor.getShape(id as TLShapeId)!
-      const worded = text !== undefined && 'richText' in shape.props
-      const props = worded ? { props: { richText: toRichText(text) } } : {}
-      editor.updateShape({ id: shape.id, type: shape.type, ...placed, ...props } as TLShapePartial)
-    }
+    for (const change of changes) editor.updateShape(change)
 
     editor.deleteShapes(edit.remove as TLShapeId[])
 
@@ -166,6 +176,21 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     'removed',
   )
   return { ok: true }
+}
+
+// What tldraw's schema says of a shape once a change's props are laid over its own, or null.
+function props_problem(editor: Editor, change: TLShapePartial): string | null {
+  const shape = editor.getShape(change.id)!
+
+  if (Object.keys(change.props ?? {}).length === 0) return null
+
+  try {
+    const props = { ...shape.props, ...change.props }
+    editor.store.schema.types.shape.validate({ ...shape, props })
+    return null
+  } catch (error) {
+    return String(error instanceof Error ? error.message : error).slice(0, 300)
+  }
 }
 
 export class BoardScripts {
