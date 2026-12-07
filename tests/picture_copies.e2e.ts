@@ -43,9 +43,11 @@ async function loaded(page: Page) {
   )
 }
 
-// Brings the view to the picture, drawn `drawn_px` wide on the screen.
+// Brings the view to the picture, drawn `drawn_px` wide on the screen, once the picture the
+// host placed has reached the page.
 async function drawn_at(page: Page, drawn_px: number) {
   const editor = await canvas_editor(page)
+  await expect.poll(() => editor.evaluate((editor) => editor.getCurrentPageShapes().length)).toBe(1)
   await editor.evaluate((editor, drawn_px) => {
     const [shape] = editor.getCurrentPageShapes()
     const bounds = editor.getShapePageBounds(shape!)!
