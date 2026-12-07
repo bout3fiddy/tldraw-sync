@@ -1,5 +1,5 @@
-// Keeps the Mac's own https working while the board runs, once `tldraw-sync https` has given it
-// a name: the name points at the Mac's address on the home network, moved when that changes,
+// Keeps the Mac's own https working while the board runs, once `tldraw-sync install` has given
+// it a name: the name points at the Mac's address on the home network, moved when that changes,
 // and its certificate is renewed from Let's Encrypt three weeks before it ends. Each new
 // certificate reopens the board's https door. A certificate put in place by hand, with no name
 // from the phone book beside it, is left alone.
@@ -15,7 +15,8 @@ import {
 } from './own_https'
 import { https_account_file, identity_read, type Identity, type Names } from './own_name'
 
-export const keeper_tick_ms = 60_000
+// A look is a few small file reads; a new name gets its certificate within seconds of one.
+export const keeper_tick_ms = 10_000
 const renew_before_ms = 21 * 24 * 3_600_000
 const retry_after_ms = 3_600_000
 const account_bytes_max = 4096

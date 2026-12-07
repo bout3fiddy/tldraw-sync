@@ -12,7 +12,6 @@ import { next_main } from './listen_spool'
 import { listen_main } from './whiteboard_listen'
 import { agent_host_main } from './agent_host'
 import { install_main, pair_main } from './install'
-import { https_main } from './https_command'
 import { script_try_main } from './script_try'
 import { whiteboard } from './whiteboard_commands'
 import { commands, help_commands, help_top, type Command } from './help'
@@ -177,8 +176,6 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (command === 'pair') return pair_main()
 
-  if (command === 'https') return https_main()
-
   if (command === 'whiteboard-next') return next_main(rest, help_commands[command])
 
   if (command === 'script-try') return script_try_main(rest)
@@ -207,7 +204,6 @@ type Unparsed =
   | 'agent-host'
   | 'install'
   | 'pair'
-  | 'https'
   | 'script-try'
 type Parsable = Exclude<Command, Unparsed>
 

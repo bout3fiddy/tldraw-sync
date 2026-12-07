@@ -171,7 +171,7 @@ function https_door(
   }
 }
 
-// Once `tldraw-sync https` has given this Mac a name, keep it pointed here and its certificate
+// Once `tldraw-sync install` has given this Mac a name, keep it pointed here and its certificate
 // fresh. Without that name each look is one missing file and nothing more.
 function https_keep(options: ServerRunOptions, door: HttpsDoor, on_fatal: (error: Error) => void) {
   assert(path.isAbsolute(options.data_directory), 'the keeper works in the data directory')

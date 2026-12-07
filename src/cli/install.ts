@@ -1,5 +1,6 @@
 // `tldraw-sync install`: what this person wants of agents started from a board, written once
-// to their own config. An existing file is kept as it is: it is theirs to edit.
+// to their own config. An existing file is kept as it is: it is theirs to edit. Then this Mac
+// gets a name of its own for https (install_https.ts), and the iPad is paired, at that name.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,6 +19,8 @@ import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
 import { path_pairing } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
+import { https_setup } from './install_https'
+import { names_client } from '../server/own_name'
 
 const say = (line: string) => process.stdout.write(`${line}\n`)
 
@@ -74,7 +77,32 @@ export async function install_main(args: string[]): Promise<number> {
 
   say('Start one from any board: press Start in its chat.')
   say('')
+  await https_install()
+  say('')
   return pair_main()
+}
+
+// The name, and the wait for its certificate, against the running board if there is one.
+async function https_install(): Promise<void> {
+  const directory = data_directory()
+  const found = await board_find(directory)
+  const port = found.kind === 'running' ? found.status.port : null
+  const home = found.kind === 'running' ? found.status.session : null
+  const route = home === null ? path_pairing : `${path_pairing}?session=${home}`
+
+  await https_setup({
+    directory,
+    names: names_client(),
+    port,
+    serving: async (origin) => (await fetch(`${origin}/api/status`)).ok,
+    shown: async () => {
+      const answer = await api_request(port!, route, null, { [header_board_stage]: 'browser-qr' })
+      const url = answer.kind === 'answer' ? answer.body.url : null
+      return typeof url === 'string' ? url : null
+    },
+    wait: (ms) => Bun.sleep(ms),
+    say,
+  })
 }
 
 // Recordings are heard on this Mac when it can: Apple silicon with uv for mlx-whisper.
