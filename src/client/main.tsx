@@ -39,7 +39,8 @@ if (native) {
 // An address from `tldraw-sync pair` carries a code: it pairs this device with the Mac, so it
 // can start, end and allow agents. The code stays in the address while this page is open: an
 // icon saved to the home screen from here keeps its own storage, apart from the browser's, and
-// pairs itself with the same code when it first opens. A page already paired takes it out.
+// pairs itself with the same code when it first opens. A page already paired leaves it there
+// for that icon, and a code refused goes.
 function device_paired(): void {
   const code = /^#device=([0-9a-f]{32})$/.exec(location.hash)?.[1]
 
@@ -49,7 +50,7 @@ function device_paired(): void {
     history.replaceState(history.state, '', location.pathname + location.search)
   }
 
-  if (device_token() !== null) return code_out()
+  if (device_token() !== null) return
 
   const heard = (paired: boolean) => {
     if (!paired) code_out()

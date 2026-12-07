@@ -115,9 +115,11 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(new URL(stranger.url()).hash).toBe('')
     await stranger.close()
 
-    // Opened again where it is paired, the code goes from the address and nothing is said.
+    // Opened where it is already paired, nothing is said and the code stays for an icon: the
+    // person's browser was paired before their icon was saved.
     await ipad.reload()
-    await expect.poll(() => new URL(ipad.url()).hash).toBe('')
+    await expect(ipad.locator('.tl-canvas')).toBeVisible()
+    expect(new URL(ipad.url()).hash).toBe(`#device=${code}`)
     await expect(ipad.locator('html')).not.toHaveAttribute('data-device')
     await chat_open(ipad)
 
