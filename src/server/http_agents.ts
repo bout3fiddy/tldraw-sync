@@ -73,7 +73,20 @@ export function agents_power(request: Request, local: boolean): boolean {
   const token = request.headers.get(device_header)
   const paired = state !== null && state.devices.paired(token)
   assert(!paired || token !== null, 'only a device that shows a token is paired')
+
+  if (!local && !paired) {
+    const shown = token === null ? 'no token' : 'a token not known'
+    console.error(`pairing: ${device_named(request)} not paired, with ${shown}, asked for an agent`)
+  }
   return local || paired
+}
+
+// The kind of device and browser a request came from, for the log: no more than that.
+export function device_named(request: Request): string {
+  const agent = request.headers.get('user-agent') ?? ''
+  const device = ['iPhone', 'iPad', 'Android', 'Macintosh'].find((d) => agent.includes(d))
+  const browser = agent.includes('CriOS') ? 'Chrome' : agent.includes('Safari') ? 'Safari' : 'icon'
+  return `${device ?? 'a device'} ${browser}`
 }
 
 export async function agent_start_route(
@@ -175,7 +188,8 @@ export async function device_pair_route(request: Request) {
   const token = state?.devices.pair(code, state.now_ms()) ?? null
   assert(token === null || /^[0-9a-f]{64}$/.test(token), 'a token is 256 bits of hex')
 
-  console.error(token === null ? 'pairing: a code refused' : 'pairing: a device paired')
+  const told = token === null ? 'a code refused to' : 'paired'
+  console.error(`pairing: ${told} ${device_named(request)}`)
 
   if (token === null) return json_error(403, 'pair_refused', 'That code is spent or too old.')
 
@@ -184,7 +198,6 @@ export async function device_pair_route(request: Request) {
 }
 
 export const unpaired = () => {
-  console.error('pairing: a device not paired asked to start, end or allow an agent')
   const words = 'Pair this device with the Mac first: run tldraw-sync pair there.'
   return json_error(403, 'unpaired', words)
 }

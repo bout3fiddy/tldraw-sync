@@ -47,7 +47,7 @@ import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, json_error, lookup_error } from './http_body'
 import { authorized } from './whiteboard_keys'
-import { device_code_route, device_pair_route } from './http_agents'
+import { device_code_route, device_named, device_pair_route } from './http_agents'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
 import { path_render } from '../shared/board_render'
@@ -278,6 +278,13 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
 
 // The page as the https front serves it. The licence key goes only there, the one address
 // that needs it, and nowhere else: not to plain-http visitors, logs, status or agents.
+// Whether a page, an icon saved to the home screen above all, opens with its pairing code.
+function page_code_note(url: URL, request: Request): void {
+  if (!url.searchParams.has('device')) return
+
+  console.error(`pairing: ${device_named(request)} opened a page with a code`)
+}
+
 function licensed_page(options: ServerOptions, page: string): string {
   const license = options.canvas_license ?? null
   assert(license === null || license_valid(license), 'only a plain key enters HTML')
@@ -375,8 +382,7 @@ function route(
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
 
   if (page === '/index.html') {
-    // Whether a page, an icon saved to the home screen above all, opens with its pairing code.
-    if (url.searchParams.has('device')) console.error('pairing: a page opened with a code')
+    page_code_note(url, request)
 
     // Over https the canvas needs the key: the board's own https port, or Tailscale's front.
     const secure = url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
