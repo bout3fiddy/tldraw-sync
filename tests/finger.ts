@@ -30,3 +30,7 @@ async function finger_at(
     await cdp.detach()
   }
 }
+
+// An iPad that has met its Pencil: a finger beside the pen draws nothing, and holding nothing it
+// runs the drawings (`src/client/finger.ts`). For a context's or a page's init script.
+export const pencil_owned = () => localStorage.setItem('tldraw-sync.pencil', 'yes')

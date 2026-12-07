@@ -28,6 +28,7 @@ import {
   type Window,
 } from '../shared/block_window'
 import { block_card_box } from './block_reach'
+import { finger_holds_tool, finger_uses_board } from './finger'
 import { rich_lines } from './code_lines'
 
 // Windows remembered on one screen. Past it the one moved longest ago starts from its top.
@@ -107,6 +108,9 @@ type Under = { id: TLShapeId; shown: Window; unit_px: number }
 
 // The windowed block whose card is under a point of the screen, the one in front first.
 // `unit_px` is how many screen pixels one of its text's pixels takes.
+const chosen_under_finger = (editor: Editor, id: TLShapeId) =>
+  finger_uses_board(editor) && editor.getSelectedShapeIds().includes(id)
+
 function block_under(editor: Editor, x: number, y: number): Under | null {
   const point = editor.screenToPage({ x, y })
   const shapes = editor.getCurrentPageShapesSorted()
@@ -180,11 +184,13 @@ class BlockScroll {
     const on_canvas = event.target instanceof Element && event.target.closest('.tl-canvas')
     const resting = event.timeStamp - this.pen_at_ms < pencil_quiet_ms
 
-    if (!on_canvas || resting) return
+    // A finger holding the pen where it is the pen draws over a block as anywhere else.
+    if (!on_canvas || resting || finger_holds_tool(this.editor)) return
 
     const block = block_under(this.editor, event.clientX, event.clientY)
 
-    if (block === null) return
+    // A chosen block moves under a finger that is the pen, as what else is chosen does.
+    if (block === null || chosen_under_finger(this.editor, block.id)) return
 
     // Beside a Pencil the canvas already ignores a finger. Where it does not, the finger
     // would pan or draw as well, so there the canvas is not told of this one.

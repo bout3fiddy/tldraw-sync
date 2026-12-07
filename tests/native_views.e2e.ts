@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pencil_owned } from './finger'
 import { at_rest, fit_drawing, views_close, views_open, views_pill } from './one_canvas'
 import {
   action_ms, chat_open, command, ipad_portrait, navigation_ms, sketch_open, soon, start_disposable,
@@ -54,6 +55,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
   const native = path.join(parent, 'native')
   const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const ipad = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  await ipad.addInitScript(pencil_owned)
   const asked: string[] = []
   ipad.on('request', (request) => asked.push(request.url()))
 

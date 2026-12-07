@@ -39,6 +39,7 @@ import {
 } from './native_views'
 import { board_loading } from './board_store'
 import { contacts_listen, type Contact } from './contacts'
+import { contact_for_drawings } from './finger'
 import { SwitchPlaced, type SwitchChoice } from './view_switch'
 import { views_measure } from './views_measure'
 
@@ -214,9 +215,7 @@ function tap_possible(editor: Editor, choice: NativeViewChoice, contact: Contact
 
   if (target.closest('.tl-canvas') === null) return false
 
-  const hand = editor.getCurrentToolId() === 'hand'
-  const beside_pen = editor.getInstanceState().isPenMode && contact.type !== 'pen'
-  return hand || beside_pen
+  return contact_for_drawings(editor, contact.type)
 }
 
 // What a tap at this point on the screen chooses: the tap of the shape shown there, or of the

@@ -19,6 +19,7 @@ import {
   type VecLike,
 } from 'tldraw'
 import type { BoardScripts, ScriptState, Standing } from './board_scripts'
+import { finger_uses_board } from './finger'
 import { pencil_quiet_ms } from './block_scroll'
 import { markers_place, type Point } from './comment_drafts'
 import { contacts_listen } from './contacts'
@@ -106,9 +107,11 @@ function standing_read(editor: Editor, store: BoardScripts): Map<string, Standin
 }
 
 // Whether a tap on a shape reaches it here, as `taps_listen` hears one: with the Mac's hand,
-// or a finger while the Pencil holds the tools.
+// a finger while the Pencil holds the tools, or a finger holding nothing where it is the pen.
 const tappable = (editor: Editor) =>
-  editor.getCurrentToolId() === 'hand' || editor.getInstanceState().isPenMode
+  editor.getCurrentToolId() === 'hand' ||
+  editor.getInstanceState().isPenMode ||
+  finger_uses_board(editor)
 
 function layer_read(editor: Editor, store: BoardScripts): Layer {
   const states = store.states.get()

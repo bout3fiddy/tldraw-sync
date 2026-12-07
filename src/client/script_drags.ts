@@ -11,6 +11,7 @@
 // dragged from a drawing that is still, it pans, as it does from any other.
 
 import type { Editor, VecLike } from 'tldraw'
+import { contact_for_drawings, finger_uses_board } from './finger'
 import { pencil_quiet_ms } from './block_scroll'
 import { contacts_listen, type Contact, type Ending } from './contacts'
 import type { Drag } from '../shared/board_script'
@@ -47,14 +48,12 @@ type Held = {
   at: VecLike
 }
 
-// Whether a finger or the mouse is free for the drawing's own controls, as a tap on one is: the
-// Mac's hand, or a finger while the Pencil holds the tools.
+// Whether a finger or the mouse is free for the drawing's own controls, as a tap on one is
+// (`finger.ts`).
 export function contact_free(editor: Editor, contact: Contact): boolean {
   const { target, primary, alone, button, type } = contact
   const on_canvas = target instanceof Element && target.closest('.tl-canvas') !== null
-  const hand = editor.getCurrentToolId() === 'hand'
-  const beside_pen = editor.getInstanceState().isPenMode && type !== 'pen'
-  return on_canvas && primary && alone && button === 0 && (hand || beside_pen)
+  return on_canvas && primary && alone && button === 0 && contact_for_drawings(editor, type)
 }
 
 class Drags {
@@ -113,7 +112,8 @@ class Drags {
     const { isPenMode } = this.editor.getInstanceState()
     const point = this.editor.screenToPage(contact)
     const id = this.grips.under(point)
-    const asleep = id === null && isPenMode ? this.grips.asleep(point) : null
+    const waking = isPenMode || finger_uses_board(this.editor)
+    const asleep = id === null && waking ? this.grips.asleep(point) : null
 
     if (id === null && asleep === null) return
 

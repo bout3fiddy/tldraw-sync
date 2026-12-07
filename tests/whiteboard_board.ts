@@ -13,6 +13,7 @@ import path from 'node:path'
 import jsQR from 'jsqr'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
 import { port_free } from './board_child'
+import { pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
 
 // The protocol a host names when it links and polls, as the command line takes it.
@@ -592,6 +593,7 @@ export async function board_linked(
     )
   const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+  await profile.addInitScript(pencil_owned)
   const ipad = await profile.newPage()
 
   // Set on the pages and on their contexts, which also bound a window opened from a page.

@@ -25,6 +25,8 @@ import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
+import { finger_board_install } from './finger_board'
+import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
 import { pencil_tools } from './pencil_selection'
 import { Surface } from './surface'
@@ -273,9 +275,11 @@ function use_draw_mount(
       pen_ink_set(editor)
       editor.setCurrentTool('draw')
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
-      editor.updateInstanceState({ isGridMode: true, isPenMode: navigator.maxTouchPoints > 0 })
+      editor.updateInstanceState({ isGridMode: true, isPenMode: touch_screen() && pencil_seen() })
       const revert = revert_request(session)
       const stop_contact = pencil_contact_install(editor)
+      const stop_finger = finger_board_install(editor)
+      const stop_pencil = pencil_watch_install(editor, notice_show)
       const unbatch = view_render_install(editor, views)
       const unscope = native_ink_scope_install(editor, views)
       const uninstall = native_history_install(editor, revert, notice_show, log)
@@ -295,6 +299,8 @@ function use_draw_mount(
         unscope()
         unbatch()
         stop_contact()
+        stop_finger()
+        stop_pencil()
         editor_set(null)
       }
     },

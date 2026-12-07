@@ -9,6 +9,7 @@ import path from 'node:path'
 import type { Editor } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { canvas_editor } from './canvas_editor'
+import { pencil_owned } from './finger'
 import { handwriting_history } from './handwriting'
 import { looped_ink_history } from './looped_ink'
 import { fit_drawing, views_close, views_open } from './one_canvas'
@@ -147,6 +148,7 @@ for (const mode of ['active tab', 'no tabs', 'missed pen-up', 'looped ink pixels
 
     // Also exercise the pinned SDK's iOS branch, which does not unpack coalesced pen moves.
     const page = await browser.newPage({ ...devices['iPad (gen 7)'], viewport: ipad_portrait })
+    await page.addInitScript(pencil_owned)
 
     try {
       const { scene, draw } = await board_start(root, mode === 'no tabs' ? 'ink-plain' : 'seasons')
