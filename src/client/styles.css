@@ -899,26 +899,34 @@ button {
   cursor: default;
 }
 
-/* Laid unseen under a finger held on the canvas: a place the iPad's own long press can paste
-   into, its caret at the finger, so the iPad's Paste is the only one (`hold_paste.tsx`). */
+/* Paste, let out just above a finger held on the canvas. */
 
-.hold-place {
+.hold-paste {
   position: absolute;
   z-index: 400;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  background: transparent;
-  color: transparent;
-  caret-color: transparent;
-  outline: 0;
-  line-height: 48px;
-  text-align: center;
-  white-space: nowrap;
-  transform: translate(-50%, -50%);
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-touch-callout: default;
+  height: var(--control);
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--ink);
+  color: var(--vellum);
+  box-shadow: var(--lift);
+  font-family: var(--type);
+  font-size: 0.9375rem;
+  line-height: var(--control);
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 28px));
+}
+
+.hold-paste--tap {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Touched, it is gone from sight at once, yet still takes the tap: the iPad's own Paste comes up
+   in its place, and only that one is on screen (`hold_paste.tsx`). */
+.hold-paste--tap[data-touched='true'] {
+  opacity: 0;
 }
 
 /* Pairing an iPad, on the Mac stage: one instrument at the top right, beside Chat. Pressed,
