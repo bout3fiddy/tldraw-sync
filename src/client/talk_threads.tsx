@@ -9,7 +9,8 @@
 // the Pencil or the Mac's hand, on a drawing's ink or on its words gives that drawing what is
 // said next (`TalkTake.aim`); a tap on the paper lets go. Near a drawing is not on it: a long
 // stroke's box, or the inside of a ring, is mostly paper, and a finger that points there, or at
-// the words hung from the Chat button, gives nothing to what is under it.
+// the words hung from the Chat button, gives nothing to what is under it. A screen watching the
+// take (`talk_watch.tsx`) gives nothing at all.
 
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShape, type VecLike } from 'tldraw'
@@ -18,7 +19,7 @@ import { contacts_listen } from './contacts'
 import { contact_free } from './script_drags'
 import { now_row, row_of, strip_rows, TalkBoard, VoiceBars, type Row } from './talk_board'
 import { outlines_of } from './talk_shapes'
-import { talk_phrases, type TalkTake } from './talk_take'
+import { talk_phrases, type TakeShown } from './talk_take'
 
 export type ThreadPhrase = { readonly n: number; readonly ids: readonly string[] }
 export type Thread = { readonly ids: readonly string[]; readonly ns: readonly number[] }
@@ -132,7 +133,7 @@ function words_place(
 // Each thread's words where they lie on no other drawing and no other words, nor on the words
 // said with nothing drawn where those are shown: the words being said first, then the rest in
 // the order they were said.
-function threads_read(editor: Editor, take: TalkTake, chat_open: boolean): Placed[] {
+function threads_read(editor: Editor, take: TakeShown, chat_open: boolean): Placed[] {
   if (take.phase.get() === 'idle') return []
 
   const said = take.said.get()
@@ -272,7 +273,8 @@ function on_strip(at: VecLike): boolean {
 // paper between strokes, and lets go of nothing.
 function aims_listen(
   editor: Editor,
-  take: TalkTake,
+  take: TakeShown,
+  aim: (ids: readonly string[]) => void,
   shown: () => readonly Placed[],
   layer: RefObject<HTMLDivElement | null>,
 ): () => void {
@@ -297,8 +299,8 @@ function aims_listen(
       const ids = tapped_ids(editor, shown(), layer.current, { x, y })
       const resting = contact.type === 'touch' && contact.at_ms - pen_at_ms < pencil_quiet_ms
 
-      if (ids !== null) take.aim(ids)
-      else if (!resting) take.aim([])
+      if (ids !== null) aim(ids)
+      else if (!resting) aim([])
     },
   })
 }
@@ -315,7 +317,7 @@ function Words({ row }: { row: Row | null }) {
   )
 }
 
-export function TalkThreads({ take }: { take: TalkTake }) {
+export function TalkThreads({ take }: { take: TakeShown }) {
   const editor = useEditor()
   const chat_open = useContext(TalkBoard)?.chat_open ?? false
   const placed = useValue(
@@ -330,7 +332,11 @@ export function TalkThreads({ take }: { take: TalkTake }) {
   const shown = useRef(placed)
   shown.current = placed
   use_kept_in_sight(layer, now_n)
-  useEffect(() => aims_listen(editor, take, () => shown.current, layer), [editor, take])
+  useEffect(() => {
+    const aim = take.aim
+
+    if (aim !== undefined) return aims_listen(editor, take, aim, () => shown.current, layer)
+  }, [editor, take])
 
   if (placed.length === 0) return null
 

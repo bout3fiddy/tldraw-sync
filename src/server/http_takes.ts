@@ -1,5 +1,6 @@
 // Talk while sketching over HTTP. A page with the board's link sends a take's pieces, stops
-// it, and reads it as its words come; none of that is host control. The agent's listener,
+// it, and reads it as its words come, as a screen watching the board reads the take being
+// recorded; none of that is host control. The agent's listener,
 // with its binding, is handed sound to hear and says what it heard, and an agent reads a take
 // a person sent it. The board keeps the sound and the words and makes neither.
 
@@ -12,7 +13,7 @@ import type { TakeRead } from './board_takes'
 import { body_discard, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
-export const take_page_actions = ['take/piece', 'take/stop', 'take/view'] as const
+export const take_page_actions = ['take/piece', 'take/stop', 'take/view', 'take/now'] as const
 export const take_host_actions = ['take/hear', 'take/heard', 'take/read'] as const
 
 // A piece: its sound as base64, sixty-four shape ids, and the fields around them.
@@ -69,6 +70,21 @@ async function view_route(board: Board, url: URL, request: Request): Promise<Res
   return view === null ? refused('gone') : json_no_store(view)
 }
 
+// The take being recorded on the board, for a screen that watches it: held until anything of
+// the board's takes changes, or until a held question ends.
+async function now_route(board: Board, url: URL, request: Request): Promise<Response> {
+  let now = board.takes.now()
+  const rev = url.searchParams.get('rev')
+
+  if (url.searchParams.get('wait') === '1' && rev === String(now.rev)) {
+    await changed(board, request)
+    now = board.takes.now()
+  }
+
+  assert(now.take === null || !now.take.stopped, 'a take being recorded has not stopped')
+  return json_no_store(now)
+}
+
 // What a page may do with its board's takes.
 export async function take_page_route(
   action: string,
@@ -78,10 +94,10 @@ export async function take_page_route(
 ): Promise<Response> {
   assert(take_page_actions.some((known) => known === action), 'only a take route is routed here')
 
-  if (action === 'take/view') {
+  if (action === 'take/view' || action === 'take/now') {
     if (request.method !== 'GET') return json_error(405, 'take_method', 'Read a take with GET.')
 
-    return view_route(board, url, request)
+    return action === 'take/now' ? now_route(board, url, request) : view_route(board, url, request)
   }
 
   if (request.method !== 'POST') {

@@ -307,6 +307,21 @@ export function take_view_valid(value: unknown, session?: string): value is Take
   )
 }
 
+// A take still being recorded fades from the board's other screens once its page has sent
+// nothing for this long: a page that lost the board never says that it stopped.
+export const take_live_quiet_ms = 5 * 60_000
+
+// The take being recorded on a board, for a screen that watches it, and the change it is as of.
+export type TakeNow = { readonly rev: number; readonly take: TakeView | null }
+
+export function take_now_valid(value: unknown, session?: string): value is TakeNow {
+  const v = value as Partial<TakeNow> | null
+
+  if (v === null || typeof v !== 'object' || !whole(v.rev, 0, Number.MAX_SAFE_INTEGER)) return false
+
+  return v.take === null || (take_view_valid(v.take, session) && !v.take.stopped)
+}
+
 // A message that sends takes is an ordinary message whose first lines name them, one to a
 // line in the order they were made, the first perhaps after the name of the agent it is for.
 // Words that only resemble a line stay words: it is a take only where the board holds one of

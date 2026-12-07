@@ -755,3 +755,65 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
     }
   })
 })
+
+test('the Mac shows the words said while sketching on the iPad, and only watches', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad, stage }) => {
+    const heard = listener(root, file)
+
+    try {
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      const threads = words_by_drawings(stage)
+      const cards = threads.locator('.talk-thread')
+      const now = threads.locator('.talk-thread[data-open="true"]')
+      const strip = stage.getByRole('log', { name: 'What you are saying' })
+      await expect(threads).toHaveCount(0)
+      await ipad.waitForTimeout(3000)
+
+      // Said with a stroke on the iPad: on the Mac the words hang by the stroke as they come,
+      // and the stroke is green while they are being said.
+      await talk_hold(ipad, rail)
+      await microphone_wake(ipad)
+      await say(ipad, true)
+      await stroke(ipad, { x: 300, y: 260 }, { x: 40, y: 20 })
+      await expect(now).toContainText(/phrase 1 so far heard in \d+ bytes/)
+      await expect(green(stage)).toHaveCount(1)
+      const ink = (await green(stage).boundingBox())!
+      const tie = (await threads.locator('circle').boundingBox())!
+      expect(Math.abs(tie.y + tie.height / 2 - ink.y)).toBeLessThan(6)
+      expect(tie.x + tie.width / 2).toBeGreaterThan(ink.x - 2)
+      expect(tie.x + tie.width / 2).toBeLessThan(ink.x + ink.width + 2)
+      await stage.screenshot({ path: test.info().outputPath('stage-talking.png') })
+
+      // A pause folds them to a pill, as on the iPad.
+      await say(ipad, false)
+      await expect(now).toHaveCount(0)
+      await expect(cards).toHaveText([/^phrase 1 heard in \d+ bytes$/])
+      await expect(green(stage)).toHaveCount(0)
+
+      // Said with nothing drawn: the words hang from the Mac's Chat button.
+      await say(ipad, true)
+      await expect(strip).toContainText(/phrase 2 so far heard/)
+      await say(ipad, false)
+      await expect(strip).toContainText(/phrase 2 heard in \d+ bytes/)
+      await stage.screenshot({ path: test.info().outputPath('stage-said.png') })
+
+      // The Mac only watches: it has nothing to pause or stop, and a click on the words or the
+      // stroke changes nothing on the iPad.
+      await expect(stage.getByRole('button', { name: /talking/i })).toHaveCount(0)
+      await cards.first().click({ force: true })
+      await expect(rail.getByRole('group', { name: 'Talking' })).toBeVisible()
+
+      // Stopped on the iPad, it is gone from the Mac too, as from the iPad's canvas.
+      await rail.getByRole('button', { name: 'Stop talking' }).click()
+      await expect(threads).toHaveCount(0)
+      await expect(strip).toHaveCount(0)
+      await expect(green(stage)).toHaveCount(0)
+      await expect(words_by_drawings(ipad)).toHaveCount(0)
+    } finally {
+      await heard.stop()
+    }
+  })
+})

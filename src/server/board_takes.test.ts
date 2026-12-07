@@ -4,6 +4,7 @@ import {
   phrase_bytes_max,
   piece_bytes_max,
   take_backlog_bytes_max,
+  take_live_quiet_ms,
   takes_kept_max,
 } from '../shared/take'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
@@ -255,4 +256,35 @@ test('a reader waiting on a take is told when it changes', () => {
   expect(takes.view(id(1))!.rev).toBeGreaterThan(rev)
   expect(takes.heard(id(1), 7, 1, 'so')).toBe('gone')
   expect(takes.heard('x', 1, 1, 'so')).toBe('invalid')
+})
+
+test('the take being recorded is the newest whose page still sends, until it stops', () => {
+  const { open, pass } = board()
+  const takes = open()
+  expect(takes.now().take).toBeNull()
+  takes.piece(piece(1, 0))
+  takes.piece({ ...piece(1, 0), take: id(2) })
+  const first = takes.now()
+  expect(first.take?.id).toBe(id(2))
+  expect(first.take?.phrases.map((phrase) => phrase.ids)).toEqual([['shape:s1']])
+
+  // A watcher is told of a piece, and the newest stopped gives way to the one still going.
+  let told = 0
+  takes.watch(() => (told += 1))
+  expect(takes.stop(id(2), 1000)).toBe('kept')
+  expect(told).toBe(1)
+  expect(takes.now()).toMatchObject({ take: { id: id(1), stopped: false } })
+  expect(takes.now().rev).toBeGreaterThan(first.rev)
+
+  // A page that lost the board never says it stopped: its take fades once it has sent
+  // nothing for a while, and is back with its next piece.
+  pass(take_live_quiet_ms)
+  expect(takes.now().take?.id).toBe(id(1))
+  pass(1)
+  expect(takes.now().take).toBeNull()
+  takes.piece(piece(1, 1))
+  expect(takes.now().take?.id).toBe(id(1))
+
+  // After a restart nothing is being recorded until a page sends again.
+  expect(open().now().take).toBeNull()
 })

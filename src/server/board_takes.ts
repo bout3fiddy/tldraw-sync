@@ -27,9 +27,11 @@ import {
   take_phrases_max,
   take_seconds_max,
   take_view_valid,
+  take_live_quiet_ms,
   takes_kept_max,
   type Phrase,
   type Piece,
+  type TakeNow,
   type TakeView,
 } from '../shared/take'
 import type { Time } from '../shared/time'
@@ -247,6 +249,10 @@ export class BoardTakes {
   private readonly given_whole = new Set<string>()
   private hearer_seen_ms = Number.NEGATIVE_INFINITY
   private readonly watchers = new Set<() => void>()
+
+  // Not durable: when each take's page last sent a piece. After a restart no take is being
+  // recorded until its page sends again.
+  private readonly pieced_ms = new Map<string, number>()
   private rev: number
 
   constructor(
@@ -280,6 +286,10 @@ export class BoardTakes {
 
     for (const kept of [this.interim, this.heard_pieces, this.given_whole]) {
       for (const name of [...kept.keys()]) if (!waiting.has(name)) kept.delete(name)
+    }
+
+    for (const id of [...this.pieced_ms.keys()]) {
+      if (!next.some((take) => take.id === id)) this.pieced_ms.delete(id)
     }
 
     this.changed()
@@ -318,6 +328,7 @@ export class BoardTakes {
     const others = at < 0 ? takes.slice(-(takes_kept_max - 1)) : takes
     const next = at < 0 ? [...others, placed] : takes.map((take, i) => (i === at ? placed : take))
     assert(next.filter((take) => take.id === value.take).length === 1, 'the take is kept once')
+    this.pieced_ms.set(value.take, this.time.now_ms())
     this.commit(backlog_trimmed(next))
     return 'kept'
   }
@@ -380,6 +391,21 @@ export class BoardTakes {
     assert(take_view_valid(view), 'the board serves only what a page accepts')
     assert(view.phrases.length === take.phrases.length, 'every phrase is shown')
     return view
+  }
+
+  // The take a page is recording, as it stands: the newest not stopped whose page has sent a
+  // piece lately (`take_live_quiet_ms`).
+  now(): TakeNow {
+    const now_ms = this.time.now_ms()
+    const recording = this.load().filter((take) => {
+      const since_ms = now_ms - (this.pieced_ms.get(take.id) ?? Number.NEGATIVE_INFINITY)
+      return !take.stopped && since_ms <= take_live_quiet_ms
+    })
+    const newest = recording.at(-1)
+    const take = newest === undefined ? null : this.view(newest.id)
+    assert(take === null || !take.stopped, 'a take being recorded has not stopped')
+    assert(this.pieced_ms.size <= takes_kept_max, 'only kept takes are timed')
+    return { rev: this.rev, take }
   }
 
   read(id: string): TakeRead | null {

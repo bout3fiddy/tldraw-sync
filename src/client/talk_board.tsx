@@ -7,14 +7,15 @@
 // message. With the chat open they are written there instead, with the rest of the take
 // (`talk_card.tsx`). The Pencil writes straight through both: nothing here but the rail's own
 // buttons ever takes a press. While a phrase is being said its words and the strokes drawn for
-// it are evergreen together.
+// it are evergreen together. The Mac shows the same of the take the iPad records
+// (`talk_watch.tsx`).
 
 import './talk.css'
 import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
 import type { Phrase } from '../shared/take'
 import { on_canvas, outline_path, outlines_of } from './talk_shapes'
-import { talk_phrases, type TalkTake } from './talk_take'
+import { talk_phrases, type TakeShown, type TalkTake } from './talk_take'
 
 // What the chat and the canvas need of the board they are on. The page that draws has a
 // take; a page that only watches has none.
@@ -130,10 +131,10 @@ function words_shared(before: string, now: string): string {
 // The listener's guess at the phrase being said, and the words of it that have stood: one for
 // each take, wherever its words are shown.
 type Guess = { n: number; firm: string; text: string }
-const guesses = new WeakMap<TalkTake, Guess>()
+const guesses = new WeakMap<TakeShown, Guess>()
 
 // The phrase being said, once anything of it has been heard.
-export function now_row(take: TalkTake): Row | null {
+export function now_row(take: TakeShown): Row | null {
   const current = take.view_now()?.phrases[take.said.get().length]
 
   if (current?.interim === undefined) return null
@@ -152,7 +153,7 @@ export function now_row(take: TalkTake): Row | null {
 }
 
 // Only what was said with nothing drawn that this screen shows: the rest is on its thread.
-export function strip_rows(take: TalkTake, editor: Editor | null): Row[] {
+export function strip_rows(take: TakeShown, editor: Editor | null): Row[] {
   const drawn = (ids: readonly string[]) => editor !== null && on_canvas(editor, ids)
   const said = take.said.get()
   const phrases = talk_phrases(said, take.view_now())
@@ -197,7 +198,7 @@ function use_room_kept(n: number) {
   return card
 }
 
-export function TalkStrip({ take }: { take: TalkTake }) {
+export function TalkStrip({ take }: { take: TakeShown }) {
   const board = useContext(TalkBoard)
   const editor = board?.editor ?? null
   const open = useValue('talk open', () => take.phase.get() !== 'idle', [take])
@@ -229,7 +230,7 @@ export function TalkStrip({ take }: { take: TalkTake }) {
 
 // The strokes of the phrase being said, on the screen. Over the canvas and never in it: the
 // layer takes no press, and is gone when the phrase is.
-function strokes_read(editor: Editor, take: TalkTake) {
+function strokes_read(editor: Editor, take: TakeShown) {
   const zoom = editor.getZoomLevel()
   return outlines_of(editor, take.pending.get()).map((outline) => ({
     d: outline_path(outline, (point) => editor.pageToViewport(point)),
@@ -237,7 +238,7 @@ function strokes_read(editor: Editor, take: TalkTake) {
   }))
 }
 
-export function TalkMarks({ take }: { take: TalkTake }) {
+export function TalkMarks({ take }: { take: TakeShown }) {
   const editor = useEditor()
   const strokes = useValue('talk strokes', () => strokes_read(editor, take), [editor, take])
 

@@ -15,6 +15,7 @@ import { path_pairing } from '../shared/constants'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, use_chat_open } from './chat_drawer'
 import { TalkBoard } from './talk_board'
+import { TakeWatch, TakeWatched } from './talk_watch'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
@@ -58,6 +59,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
   const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'stage', views), [session, views])
+  const watch = useMemo(() => new TakeWatch(session), [session])
   useEffect(
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],
@@ -70,28 +72,30 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
     return <OpenFailure text="Could not connect. Check that the board is running on the Mac." />
   }
 
+  // The words of the take being recorded on the iPad are shown over the canvas, as there.
   return (
     <main className="board board--stage" data-linked={linked} data-chat={chat_open}>
-      <Surface
-        store={board.store}
-        initial_tool="hand"
-        onMount={mount}
-        visibility={scripts.visibility}
-      >
-        <NativeViews choice={views} />
-        <AgentMarksLayer store={marks} />
-        <PlaceWash />
-        <ScriptsLayer store={scripts} />
-      </Surface>
-      {preview && <StagePreview url={preview} />}
-      <div className="corner">
-        <StageFit following={following} editor={editor} />
-        <StagePair key={session} session={session} />
-        <ChatButton open={chat_open} {...talk} onToggle={() => chat_open_set(!chat_open)} />
-      </div>
-      <ChatDrawer role="stage" open={chat_open} onClose={() => chat_open_set(false)}>
-        <PlaceGo.Provider value={go}>
-          <TalkBoard.Provider value={{ session, editor, take: null, chat_open }}>
+      <TalkBoard.Provider value={{ session, editor, take: null, chat_open }}>
+        <Surface
+          store={board.store}
+          initial_tool="hand"
+          onMount={mount}
+          visibility={scripts.visibility}
+        >
+          <NativeViews choice={views} />
+          <TakeWatched watch={watch} />
+          <AgentMarksLayer store={marks} />
+          <PlaceWash />
+          <ScriptsLayer store={scripts} />
+        </Surface>
+        {preview && <StagePreview url={preview} />}
+        <div className="corner">
+          <StageFit following={following} editor={editor} />
+          <StagePair key={session} session={session} />
+          <ChatButton open={chat_open} {...talk} onToggle={() => chat_open_set(!chat_open)} />
+        </div>
+        <ChatDrawer role="stage" open={chat_open} onClose={() => chat_open_set(false)}>
+          <PlaceGo.Provider value={go}>
             <ChatPane
               role="stage"
               title={title}
@@ -100,9 +104,9 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
               {...talk}
               onOpenCanvas={() => chat_open_set(false)}
             />
-          </TalkBoard.Provider>
-        </PlaceGo.Provider>
-      </ChatDrawer>
+          </PlaceGo.Provider>
+        </ChatDrawer>
+      </TalkBoard.Provider>
       {board.connectionStatus === 'offline' && <Notice floating text={offline_notice} />}
     </main>
   )

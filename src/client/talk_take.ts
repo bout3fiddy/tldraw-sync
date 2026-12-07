@@ -22,7 +22,7 @@
 // the take is starting from the press until sound is being recorded: its clock stands at
 // nothing, what is drawn meanwhile is the first phrase's, and Stop lets it go.
 
-import { atom, type Editor, type TLRecord, type TLShape } from 'tldraw'
+import { atom, type Editor, type Signal, type TLRecord, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { voice_bits_per_second } from '../shared/chat_voice'
@@ -61,7 +61,18 @@ export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
 type Drawn = { readonly ids: readonly string[]; readonly drawn_ms: readonly DrawnMs[] }
 
 // A phrase as this page knows it before the board says more: its number, times and shapes.
-type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
+export type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
+
+// What a screen shows of a take while it runs: the page recording it, or a screen watching the
+// board's take (`talk_watch.tsx`), which cannot aim it.
+export type TakeShown = {
+  readonly phase: Signal<TalkPhase>
+  readonly said: Signal<readonly Said[]>
+  readonly pending: Signal<readonly string[]>
+  readonly clock: Signal<{ readonly seconds: number; readonly level: number }>
+  readonly aim?: (ids: readonly string[]) => void
+  view_now(): TakeView | null
+}
 
 // A stopped take, waiting in the chat to be sent or thrown away.
 export type TalkHeld = {
@@ -154,7 +165,7 @@ const rested = (ms: number) => new Promise<void>((resolve) => window.setTimeout(
 const stroke_open = (record: TLRecord) =>
   record.typeName === 'shape' && record.type === 'draw' && !record.props.isComplete
 
-export class TalkTake {
+export class TalkTake implements TakeShown {
   readonly ability = voice_ability()
   readonly phase = atom<TalkPhase>('talk phase', 'idle')
   readonly clock = atom('talk clock', { seconds: 0, level: 0 })
