@@ -141,18 +141,11 @@ export function AgentsCrew(props: CrewProps) {
         />
       )}
       {open === 'start' && (
-        <div className="chat__sheet" role="group" aria-label="Start an agent">
-          {startable.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="chat__start-button"
-              onClick={() => done(actions.start(name))}
-            >
-              Start {name}
-            </button>
-          ))}
-        </div>
+        <StartSheet
+          startable={startable}
+          cancel={() => show(null)}
+          start={(name) => done(actions.start(name))}
+        />
       )}
       {told && <p className="chat__start-note">{told}</p>}
     </>
@@ -207,6 +200,43 @@ function CrewButton({ label, open, press, children }: CrewButtonProps) {
     >
       {children}
     </button>
+  )
+}
+
+type StartSheetProps = {
+  startable: readonly string[]
+  cancel: () => void
+  start: (name: string) => void
+}
+
+// Starting is offered as ending is asked: what it does, then the choice, or Cancel.
+function StartSheet({ startable, cancel, start }: StartSheetProps) {
+  const title = startable.length === 1 ? `Start ${startable[0]}?` : 'Start an agent'
+  return (
+    <div
+      className="chat__sheet"
+      role="group"
+      aria-label={title}
+      onKeyDown={(event) => event.key === 'Escape' && cancel()}
+    >
+      <p className="chat__sheet-title">{title}</p>
+      <p>It joins this board and works on your Mac.</p>
+      <div className="chat__sheet-actions">
+        <button type="button" className="chat__sheet-keep" onClick={cancel}>
+          Cancel
+        </button>
+        {startable.map((name) => (
+          <button
+            key={name}
+            type="button"
+            className="chat__sheet-start"
+            onClick={() => start(name)}
+          >
+            Start {name}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 

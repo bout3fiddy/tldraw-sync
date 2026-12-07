@@ -77,8 +77,8 @@
 }
 
 .chat__crew-button[aria-expanded='true'] {
-  background: var(--ink);
-  color: var(--sheet);
+  background: var(--moss);
+  color: var(--green);
 }
 
 .chat__sheet {
@@ -106,6 +106,7 @@
 
 .chat__sheet-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 6px;
@@ -113,6 +114,7 @@
 
 .chat__sheet-keep,
 .chat__sheet-end,
+.chat__sheet-start,
 .chat__question-yes {
   min-height: 44px;
   padding: 0 20px;
@@ -133,6 +135,7 @@
   color: var(--sheet);
 }
 
+.chat__sheet-start,
 .chat__question-yes {
   background: var(--green);
   color: var(--sheet);

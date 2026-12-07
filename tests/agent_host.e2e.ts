@@ -137,6 +137,25 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     })
     await shot(ipad, '8-allowed')
 
+    // The plus offers another, as End asks: what it does, then Start beside Cancel. Cancel and
+    // Escape put it away. Open, the plus is the soft green of a chosen chip, not a dark disc.
+    const plus = ipad.getByRole('button', { name: 'Start an agent' })
+    const offer = ipad.getByRole('group', { name: 'Start Claude?' })
+    await plus.click()
+    await expect(offer).toContainText('It joins this board and works on your Mac.')
+    await expect(plus).toHaveCSS('background-color', 'rgb(226, 233, 221)')
+    const wide = async (locator: typeof offer) => (await locator.boundingBox())!.width
+    const offered = offer.getByRole('button', { name: 'Start Claude' })
+    expect(await wide(offered)).toBeLessThan((await wide(offer)) / 2)
+    await shot(ipad, '8b-start-offers')
+    await offer.getByRole('button', { name: 'Cancel' }).click()
+    await expect(offer).toHaveCount(0)
+    await expect(plus).toHaveAttribute('aria-expanded', 'false')
+    await plus.click()
+    await offered.focus()
+    await ipad.keyboard.press('Escape')
+    await expect(offer).toHaveCount(0)
+
     // With two agents, a chip held brings up End for its agent, which asks first.
     const second = path.join(root, 'second.json')
     const join = ['--session', session, '--label', 'Second', '--out', second]
@@ -175,6 +194,9 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(members.members).toEqual([])
   } finally {
     await context.close()
+    // A listener left reconnecting to this board, once stopped, is ended with it; its host
+    // goes with it.
+    spawnSync('pkill', ['-f', root])
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = config_before
