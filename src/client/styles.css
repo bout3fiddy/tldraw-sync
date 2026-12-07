@@ -3252,7 +3252,9 @@ button.chat__asked-head {
   line-height: 1.45;
 }
 
+/* Its rows are laid out from it, so that where one stands can be read while it glides. */
 .rail__nav {
+  position: relative;
   flex: 1;
   min-height: 0;
   margin: 0 -4px;
@@ -3277,6 +3279,17 @@ button.chat__asked-head {
   align-items: center;
   border-radius: calc(14px * var(--turn));
   corner-shape: var(--corner);
+}
+
+/* Lifting, setting down and the moss come and go softly, as the rows glide. */
+.rail__item,
+.rail__project-head,
+.rail__up {
+  transition:
+    scale var(--open) var(--ease),
+    box-shadow var(--open) var(--ease),
+    background-color var(--standard) var(--ease),
+    color var(--standard) var(--ease);
 }
 
 /* A board or project held to be moved is lifted off the list, and latches from place to place

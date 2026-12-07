@@ -13,6 +13,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { compact_chat, resize_chat } from './chat_geometry'
 import { at_rest } from './one_canvas'
+import { rail_slide } from './rail_slide'
 import {
   action_ms,
   select_stroke,
@@ -188,9 +189,9 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       await boards.getByRole('button', { name: 'New project' }).click()
       await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
       await ipad.keyboard.press('Enter')
-      await boards.locator(`[data-board="${session}"]`).getByRole('button').click()
-      await boards.getByRole('menuitem', { name: 'Move', exact: true }).click()
-      await boards.getByRole('menuitem', { name: 'Garden', exact: true }).click()
+      const garden = boards.getByRole('region', { name: 'Garden' }).locator('[data-project]')
+      const link = boards.locator(`[data-board="${session}"] .rail__link`)
+      await rail_slide(ipad, link, -1, garden.and(boards.locator('[data-target]')))
       const heading = boards.getByRole('link', { name: /^Garden.*, agent working, 1 new answer/ })
       await expect(heading).toBeVisible()
       await expect(at_work).toHaveCount(0)

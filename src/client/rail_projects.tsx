@@ -101,7 +101,13 @@ export function ProjectSection(props: SectionProps) {
       </div>
       {!open && carried}
       <Fold open={open}>
-        {empty ? <p className="rail__problem">No boards in this project yet.</p> : children}
+        {empty ? (
+          <p className="rail__problem" data-glide={project.id}>
+            No boards in this project yet.
+          </p>
+        ) : (
+          children
+        )}
       </Fold>
     </section>
   )

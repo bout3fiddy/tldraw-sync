@@ -311,7 +311,8 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   const actions = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
   const head = (name: string) => list.getByRole('region', { name }).locator('[data-project]')
   const sketch = list.getByRole('link', { name: 'Loose sketch' })
-  await rail_slide(page, sketch, -1, head('Tempo').and(list.locator('[data-target]')))
+  const tempo_target = head('Tempo').and(list.locator('[data-target]'))
+  expect(await rail_slide(page, sketch, -1, tempo_target)).toBe(true)
   await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
   await expect(boards_in(tempo).first()).toContainText('Loose sketch')
   await expect(list.getByRole('heading', { name: 'In no project' })).toBeVisible()
@@ -334,9 +335,13 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete'])
   await page.keyboard.press('Escape')
 
-  // Slid down past its project's boards, it latches among the boards in none.
+  // Slid down past its project's boards, it latches among the boards in none; the rows jump
+  // rather than glide where the reader asks for stillness.
   const loose_held = list.locator('.rail__list[data-headed="true"] > [data-held]')
-  await rail_slide(page, list.getByRole('link', { name: 'Loose sketch' }), 1, loose_held)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const sketch_loose = list.getByRole('link', { name: 'Loose sketch' })
+  expect(await rail_slide(page, sketch_loose, 1, loose_held)).toBe(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(boards_in(tempo)).toHaveCount(1)
 
   // Deleting the project leaves every board in the list, at its own address.

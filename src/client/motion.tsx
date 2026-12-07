@@ -8,6 +8,7 @@
 // - Fold opens a region by growing it to its height and closes it by shrinking it to nothing.
 // - Grow glides a region from its old height to its new one when what it holds changes.
 // - glide_from moves something that has just arrived from where it stood a moment before.
+// - reflow glides the rows of a list from where they stood to where a change puts them.
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
@@ -260,4 +261,79 @@ export function rise_in(node: HTMLElement) {
     ],
     { duration: ms, easing: motion_ease() },
   )
+}
+
+// A row of a list gliding to where it stands: the motion moving it there, from `dy` below.
+const reflowing = new WeakMap<HTMLElement, { motion: Animation; dy: number }>()
+
+// Lays the list `within` out anew with `change`, which must render at once, and glides each of
+// its rows, by key, from where it was seen before to where it stands now, instead of jumping
+// there. A row already gliding goes on from where it is seen; one that has not moved keeps its
+// glide; one that was not there before comes up out of nothing.
+export function reflow(
+  within: HTMLElement,
+  rows: () => ReadonlyMap<string, HTMLElement>,
+  change: () => void,
+) {
+  const ms = motion_ms('open')
+
+  if (ms === 0) return change()
+
+  const before = new Map<string, { node: HTMLElement; seen: number; stands: number }>()
+
+  for (const [key, node] of rows()) {
+    const stands = laid_top(node, within)
+    before.set(key, { node, seen: stands + reflow_offset(node), stands })
+  }
+
+  change()
+
+  // Read every place before moving anything, so the list is laid out once.
+  const after = [...rows()].map(([key, node]) => {
+    return { was: before.get(key), node, stands: laid_top(node, within) }
+  })
+
+  for (const { was, node, stands } of after) {
+    if (was === undefined) {
+      if (before.size > 0) node.animate([{ opacity: 0 }, { opacity: 1 }], ms)
+
+      continue
+    }
+
+    if (was.node === node && Math.abs(was.stands - stands) < 1) continue
+
+    reflowing.get(node)?.motion.cancel()
+    reflowing.delete(node)
+    const dy = was.seen - stands
+
+    if (Math.abs(dy) < 1) continue
+
+    const keyframes = [{ translate: `0 ${dy}px` }, { translate: '0 0' }]
+    const motion = node.animate(keyframes, { duration: ms, easing: motion_ease() })
+    reflowing.set(node, { motion, dy })
+    motion.onfinish = () => reflowing.get(node)?.motion === motion && reflowing.delete(node)
+  }
+}
+
+// How far a reflow shows `node` from where it stands, down the page, from the motion's own
+// clock: WebKit reports a gliding box late.
+export function reflow_offset(node: HTMLElement): number {
+  const glide = reflowing.get(node)
+  const progress = glide?.motion.effect?.getComputedTiming().progress
+  return glide === undefined || progress === null || progress === undefined
+    ? 0
+    : glide.dy * (1 - progress)
+}
+
+// Where `node` stands on the page as laid out in the list `within`, which must be the offset
+// parent of its rows, or of what holds them: offsets, unlike boxes, leave glides out.
+export function laid_top(node: HTMLElement, within: HTMLElement): number {
+  let top = 0
+
+  for (let at: Element | null = node; at !== within; at = (at as HTMLElement).offsetParent) {
+    assert(at instanceof HTMLElement && within.contains(at), 'a row is laid out within its list')
+    top += at.offsetTop
+  }
+
+  return within.getBoundingClientRect().top + within.clientTop - within.scrollTop + top
 }

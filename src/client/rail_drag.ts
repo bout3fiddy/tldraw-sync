@@ -5,12 +5,14 @@
 // opens when held over a moment. Near the list's top or bottom the list scrolls; standing in a
 // project, above the list is the level up, and held there a moment, the list rises to it.
 // Letting go keeps the place; a press that never moves, or one cancelled, changes nothing.
-// Alt with an arrow key moves the focused board or project one place the same way.
+// Alt with an arrow key moves the focused board or project one place the same way. Rows glide
+// from place to place rather than jump, and so does the held one as it latches.
 
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { assert } from '../shared/assert'
 import type { Filing } from '../shared/board_project'
+import { laid_top, reflow } from './motion'
 import {
   filing_with,
   place_last,
@@ -60,6 +62,8 @@ export type DragWiring = {
 
 type Wired = { readonly current: DragWiring }
 
+type Show = (drag: Drag | null, also?: () => void) => void
+
 // Wires the list `nav`, once it is on the page, and gives what is held, if anything.
 export function use_rail_drag(nav: HTMLElement | null, wiring: DragWiring): Drag | null {
   const [drag, drag_set] = useState<Drag | null>(null)
@@ -68,15 +72,23 @@ export function use_rail_drag(nav: HTMLElement | null, wiring: DragWiring): Drag
   useEffect(() => {
     if (nav === null) return
 
-    // Shown at once, so that the next look at the list sees the held one where it latched.
-    return drag_listen(nav, wired, (next) => flushSync(() => drag_set(next)))
+    // Shown at once, so that the next look at the list sees the held one where it latched,
+    // with anything that changes with it, such as the move kept as it is let go.
+    const show: Show = (next, also) => {
+      const change = () => {
+        also?.()
+        drag_set(next)
+      }
+      relist(nav, change)
+    }
+    return drag_listen(nav, wired, show)
   }, [nav])
   return drag
 }
 
 // Listeners are the element's own because a held touch must stop the list scrolling under it,
 // which a passive listener cannot do.
-function drag_listen(nav: HTMLElement, wired: Wired, show: (drag: Drag | null) => void) {
+function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
   const slide = new Slide(nav, wired, show)
   const heard: [string, (event: never) => void, AddEventListenerOptions?][] = [
     ['pointerdown', (event: PointerEvent) => slide.down(event)],
@@ -127,7 +139,7 @@ class Slide {
   constructor(
     private readonly nav: HTMLElement,
     private readonly wired: Wired,
-    private readonly show: (drag: Drag | null) => void,
+    private readonly show: Show,
   ) {}
 
   down(event: PointerEvent): void {
@@ -293,21 +305,26 @@ class Slide {
     if (this.nav.hasPointerCapture(press.pointer)) this.nav.releasePointerCapture(press.pointer)
 
     const shown = this.shown
+    const { from, at } = this
     this.shown = null
     this.lifted = null
 
-    if (!quiet) this.show(null)
+    if (quiet) return
 
-    if (!commit || shown === null || places_same(this.from, this.at)) return
+    // Kept where it latched in the same showing as it is set down, so it never shows where it
+    // was in between.
+    const kept = commit && shown !== null && !places_same(from, at) ? shown : null
+    this.show(null, () => kept !== null && this.keep(press.held, from, at, kept.filing))
+  }
 
-    // A project counts boards, not projects: one let go in a folded project opens it, so the
-    // project put there can be seen.
-    const { to } = this.at
+  // A project counts boards, not projects: one let go in a folded project opens it, so the
+  // project put there can be seen.
+  private keep(held: Held, from: Place, at: Place, filing: Filing): void {
     const wiring = this.wired.current
 
-    if (press.held.kind === 'project' && to !== null && wiring.folded(to)) wiring.unfold(to)
+    if (held.kind === 'project' && at.to !== null && wiring.folded(at.to)) wiring.unfold(at.to)
 
-    wiring.place(press.held, this.from, this.at, shown.filing)
+    wiring.place(held, from, at, filing)
   }
 
   // While something is held the list does not scroll under the finger, open a link's menu or
@@ -354,14 +371,39 @@ function rows_of(nav: HTMLElement): Row[] {
   })
 }
 
+// Changes the list at once, its rows gliding to where the change puts them.
+function relist(nav: HTMLElement, change: () => void): void {
+  const rows = () => glides_of(nav)
+  reflow(nav, rows, () => flushSync(change))
+}
+
+// What glides as the list changes, by key: its rows, and the words of an empty project.
+function glides_of(nav: HTMLElement): Map<string, HTMLElement> {
+  const glides = new Map<string, HTMLElement>()
+
+  for (const { element, over } of rows_of(nav)) {
+    const row = over.kind === 'board' || over.kind === 'project' ? over.id : ''
+    glides.set(`${over.kind}:${row}`, element)
+  }
+
+  for (const element of nav.querySelectorAll<HTMLElement>('[data-glide]')) {
+    if (element.closest('.fold[data-open="false"]') === null) {
+      glides.set(`glide:${element.dataset.glide}`, element)
+    }
+  }
+
+  return glides
+}
+
 // What the finger at `y` is over, and whether in its lower half; null over the held one itself.
-// Between two rows, it is over the one above; below them all, over the end of the list.
+// Between two rows, it is over the one above; below them all, over the end of the list. Rows
+// count where they stand, not where they are seen gliding there.
 function row_hit(nav: HTMLElement, y: number): { over: Over; lower: boolean } | null {
   const rows = rows_of(nav)
-  let hit: { row: Row; box: DOMRect } | null = null
+  let hit: { row: Row; box: Box } | null = null
 
   for (const row of rows) {
-    const box = row.element.getBoundingClientRect()
+    const box = box_standing(row.element, nav)
 
     if (box.height === 0) continue
 
@@ -382,6 +424,14 @@ function row_hit(nav: HTMLElement, y: number): { over: Over; lower: boolean } | 
   if (y >= box.bottom && row === rows.at(-1)) return { over: { kind: 'end' }, lower: true }
 
   return { over: row.over, lower: y > box.top + box.height / 2 }
+}
+
+type Box = { top: number; bottom: number; height: number }
+
+function box_standing(element: HTMLElement, nav: HTMLElement): Box {
+  const top = laid_top(element, nav)
+  const height = element.offsetHeight
+  return { top, bottom: top + height, height }
 }
 
 // Alt with an arrow moves the focused board or project to the next place up or down the list,
@@ -414,10 +464,13 @@ function drag_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): 
 
       if (place === null || places_same(place, from)) continue
 
-      if (place.to !== null && wiring.folded(place.to)) wiring.unfold(place.to)
+      const change = () => {
+        if (place.to !== null && wiring.folded(place.to)) wiring.unfold(place.to)
 
-      wiring.place(held, from, place, filing_with(wiring.filing, held, place))
-      window.requestAnimationFrame(() => focus_held(nav, held))
+        wiring.place(held, from, place, filing_with(wiring.filing, held, place))
+      }
+      relist(nav, change)
+      focus_held(nav, held)
       return
     }
   }
