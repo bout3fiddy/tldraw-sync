@@ -245,6 +245,14 @@ a { color: inherit }
 .crew__board video { aspect-ratio: 1560 / 1084 }
 .crew__plant video { aspect-ratio: 560 / 680 }
 
+/* lives: one list of boards, kept apart in projects */
+.lives { display: flex; flex-direction: column; gap: 48px; padding-top: var(--gap) }
+.lives__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 32px; max-width: 940px }
+.lives__row figure { display: flex; flex-direction: column; gap: 14px; margin: 0; transition: transform 520ms var(--spring) }
+.lives__row figure:hover { transform: rotate(-1deg) translateY(-6px) }
+.lives__row figcaption { padding-inline: 4px }
+.lives__row img { aspect-ratio: 576 / 1150 }
+
 /* bye */
 .bye { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding-top: calc(var(--gap) + 20px); padding-bottom: 100px }
 .bye__turn { margin: 0; color: var(--green); font: 700 40px/48px Caveat, cursive; rotate: -3deg }
@@ -325,7 +333,7 @@ a { color: inherit }
 .js .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) 560ms backwards }
 .js [data-in]:not(.in) { opacity: 0 }
 .js [data-in].in { animation: rise 900ms var(--spring) var(--d, 0ms) backwards }
-.js .tile.in, .js .crew__board.in { animation-name: drop }
+.js .tile.in, .js .crew__board.in, .js .lives__list.in { animation-name: drop }
 .js .crew__plant.in, .js .footer__mark.in { animation-name: sprout }
 .js [data-in] svg path { stroke-dasharray: 1 1 }
 .js [data-in]:not(.in) svg path { stroke-dashoffset: 1 }
@@ -371,6 +379,8 @@ a { color: inherit }
   .tiles { grid-template-columns: 1fr; gap: 40px }
   .crew__row { grid-template-columns: 1fr; gap: 40px }
   .crew__plant { width: min(260px, 70%) }
+  .lives__row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(240px, 64%); gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(var(--pad) * -1); padding: 6px var(--pad) 18px }
+  .lives__row figure { scroll-snap-align: center }
   .actions { flex-direction: column; align-items: stretch; width: min(100%, 320px) }
   .footer__word { font-size: 38px }
 }
