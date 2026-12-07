@@ -1,0 +1,235 @@
+/* The pictures and video a message took: tiles of their own above its words, at the right of
+   the column as the message is, from the Paper design "Pictures and videos in the chat". */
+
+.media {
+  display: flex;
+  justify-content: flex-end;
+  max-width: min(420px, 88%);
+}
+
+/* One squircle that holds every tile: the pictures meet in thin seams of the chat's own sheet. */
+.media__tiles {
+  display: grid;
+  gap: 3px;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: calc(20px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  /* Only an edge, so a light picture keeps its shape on the sheet: no soft shadow. */
+  box-shadow: var(--lift-low);
+}
+
+.media[data-count='2'] .media__tiles {
+  grid-template-columns: 1fr 1fr;
+  aspect-ratio: 264 / 180;
+}
+
+.media[data-count='3'] .media__tiles {
+  grid-template-columns: 3fr 2fr;
+  grid-template-rows: 1fr 1fr;
+  aspect-ratio: 264 / 200;
+}
+
+.media[data-count='3'] .media__tile:first-child {
+  grid-row: span 2;
+}
+
+.media[data-count='4'] .media__tiles {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  aspect-ratio: 264 / 200;
+}
+
+.media__tile {
+  display: block;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--blotter);
+  color: #fffefb;
+  font: inherit;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button.media__tile {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.media__tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button.media__tile {
+    transition: transform var(--quick) var(--ease);
+  }
+}
+
+button.media__tile:active {
+  transform: scale(0.98);
+}
+
+:where(:root:not([data-pressed])) button.media__tile:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: -4px;
+}
+
+/* How many more pictures there are than the four shown, over the last. */
+.media__more {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  background: rgb(38 35 30 / 0.45);
+  font: 600 22px / 28px var(--type);
+}
+
+/* A video: its play mark in a disc at the middle, its length at the foot. Both read over any
+   frame, light or dark. */
+.media__play {
+  display: grid;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgb(38 35 30 / 0.55);
+}
+
+.media__play svg {
+  width: 20px;
+  height: 20px;
+  margin-left: 3px;
+}
+
+.media__length {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: var(--round);
+  background: rgb(38 35 30 / 0.65);
+  font: 600 13px / 18px var(--type);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Where this device has none of it: what it was, quietly. */
+.media__word {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--round);
+  background: var(--blotter);
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.media__word svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Opened: the picture or video whole, on a dark ground over everything. */
+.viewer {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #191714;
+  color: #fffefb;
+  overscroll-behavior: contain;
+}
+
+.viewer::backdrop {
+  background: #191714;
+}
+
+.viewer__strip {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.viewer__strip::-webkit-scrollbar {
+  display: none;
+}
+
+.viewer__page {
+  display: grid;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  padding: calc(env(safe-area-inset-top) + 76px) calc(env(safe-area-inset-right) + 24px)
+    calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 24px);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.viewer__page :is(img, video) {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  border-radius: calc(16px * var(--turn));
+  corner-shape: var(--corner);
+  background: #26231e;
+}
+
+.viewer__close {
+  display: grid;
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 16px);
+  left: calc(env(safe-area-inset-left) + 16px);
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 254 251 / 0.14);
+  color: #fffefb;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.viewer__close svg {
+  width: 20px;
+  height: 20px;
+}
+
+:where(:root:not([data-pressed])) .viewer__close:focus-visible {
+  outline: 2px solid #fffefb;
+  outline-offset: 2px;
+}

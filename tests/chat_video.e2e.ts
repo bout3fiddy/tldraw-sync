@@ -3,7 +3,7 @@
 // text. The board never plays it. The video is made here with ffmpeg, as a WebM in a codec
 // these browsers play, so the tile can show a frame of it and its length.
 
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -90,14 +90,21 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await ipad.screenshot({ path: test.info().outputPath('composer.png') })
     await send_ready(ipad).click()
 
-    // Sent, the thread shows it as a tile: not played, a frame where this device kept one.
+    // Sent, the thread shows it as a tile of its own above the words, a frame where this
+    // device drew one. Pressed, it opens whole over everything and plays; Escape puts it away
+    // and leaves the chat open.
     const sent = mine(ipad, 'Why does the hinge stick here?')
-    const seen = sent.getByRole('img', { name: label === 'Video' ? 'Video' : 'Video · 0:02' })
-    await expect(seen).toBeVisible()
-    await expect(seen.locator('img')).toHaveCount(framed)
+    const play = sent.getByRole('button', { name: `Play ${label!.toLowerCase()}` })
+    await expect(play).toBeVisible()
+    await expect(play.locator('img')).toHaveCount(framed)
     await expect(tile).toHaveCount(0)
     await sent.screenshot({ path: test.info().outputPath('thread-tile.png') })
     await ipad.screenshot({ path: test.info().outputPath('thread.png') })
+    await film_opened(ipad, play, bytes.length)
+    await ipad.screenshot({ path: test.info().outputPath('opened.png') })
+    await ipad.keyboard.press('Escape')
+    await expect(ipad.getByRole('dialog', { name: 'Video' })).toHaveCount(0)
+    await expect(field(ipad)).toBeVisible()
 
     // The agent is told a video came and saves exactly those bytes, then answers in text.
     const event = await read_event(root, file)
@@ -126,5 +133,32 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     const again = cli('whiteboard-video', ...bound, '--out', `${saved}.again`)
     expect(again.code).toBe('video_unavailable')
     expect(stored()).toEqual([])
+
+    // The iPad that sent it still has it, after a reload too, and it opens from there. A
+    // private WebKit session, as Playwright's is, keeps no file in IndexedDB: there the tile
+    // stays and opens nothing.
+    await ipad.reload()
+    await chat_open(ipad)
+
+    if (test.info().project.name === 'webkit') {
+      await expect(sent.locator('.media')).toBeVisible()
+      await expect(play).toHaveCount(0)
+      return
+    }
+
+    await film_opened(ipad, play, bytes.length)
+    await ipad.getByRole('dialog', { name: 'Video' }).getByRole('button', { name: 'Close' }).click()
+    await expect(ipad.getByRole('dialog', { name: 'Video' })).toHaveCount(0)
   })
 })
+
+// The video pressed opens whole: the very bytes sent, played from this device.
+async function film_opened(page: Page, play: Locator, bytes: number) {
+  await play.click()
+  const video = page.getByRole('dialog', { name: 'Video' }).locator('video')
+  await expect(video).toBeVisible()
+  const src = await video.getAttribute('src')
+  expect(src).toMatch(/^blob:/)
+  const size = await page.evaluate(async (url) => (await (await fetch(url)).blob()).size, src!)
+  expect(size).toBe(bytes)
+}

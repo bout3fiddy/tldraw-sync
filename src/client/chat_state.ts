@@ -47,6 +47,7 @@ import { request_time_ms, thread_entries, type Local } from './chat_thread'
 import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
+import { media_forget, media_keep } from './media_kept'
 import { use_film, type Film } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { on_return } from './reconnect_watch'
@@ -692,7 +693,7 @@ type Flight = {
   }
 
   // The message's video, which must have arrived before the message goes.
-  film: Pick<Film, 'arriving' | 'frame_of'>
+  film: Pick<Film, 'arriving' | 'frame_of' | 'film_of'>
 }
 
 // A pinned selection is a complete message even without words or a live editor selection.
@@ -761,6 +762,8 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   flight.keep(sending)
   const frame = request.video && flight.film.frame_of(request.video.sha256)
   void flight.thumbs_kept.keep(request.request_id, pictures_of(request), frame)
+  const film = request.video ? flight.film.film_of(request.video.sha256) : null
+  void media_keep(session, request.request_id, pictures_of(request), film)
   return composer_fly(flight, request, true)
 }
 
@@ -934,6 +937,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
       preview: request.selection ? current.preview : undefined,
     })
     flight.thumbs_kept.forget(request.request_id)
+    void media_forget(flight.props.session, request.request_id)
     flight.refusal_set(outcome.message)
     return
   }

@@ -93,9 +93,27 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await send_button(ipad).click()
     await expect(field(ipad)).toHaveValue('')
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
-    const shown = mine(ipad, 'What is wrong on this screen?').getByRole('img', { name: 'Picture' })
+    // Sent, the picture is a tile of its own above the words; pressed, it opens whole.
+    const sent = mine(ipad, 'What is wrong on this screen?')
+    const shown = sent.getByRole('button', { name: 'Open picture' })
     await expect(shown).toBeVisible()
+    const tile = await shown.boundingBox()
+    const slip = await sent.locator('.chat__slip').boundingBox()
+    expect(tile!.width).toBeGreaterThan(200)
+    expect(tile!.y + tile!.height).toBeLessThanOrEqual(slip!.y)
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+    await shown.click()
+    const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
+    const whole = viewer.locator('img')
+    await expect(whole).toBeVisible()
+    await expect(whole).toHaveAttribute('src', /^blob:/)
+    await expect.poll(() => whole.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(
+      fitted.width,
+    )
+    await ipad.screenshot({ path: test.info().outputPath('opened.png') })
+    await ipad.keyboard.press('Escape')
+    await expect(viewer).toHaveCount(0)
+    await expect(field(ipad)).toBeVisible()
 
     const [event] = bound('poll').events
     expect(event).toMatchObject({ include_sketch: false, crop: fitted })
@@ -192,7 +210,8 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     await stage.screenshot({ path: test.info().outputPath('mac.png') })
     await send_button(stage).click()
     await expect(field(stage)).toHaveValue('')
-    await expect(mine(stage, 'From the Mac.').getByRole('img', { name: 'Picture' })).toBeVisible()
+    const mac = mine(stage, 'From the Mac.')
+    await expect(mac.getByRole('button', { name: 'Open picture' })).toBeVisible()
 
     // The iPad's picture was never the Mac's to show: there it is the word.
     await expect(mine(stage, 'Pasted.')).toContainText('Picture')
@@ -293,28 +312,29 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(rows).toHaveCount(0)
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
 
-    // The device that sent them shows each one small. Another device has only the count.
-    const sent = mine(ipad, words).getByRole('group', { name: '10 pictures' }).getByRole('img')
-    await expect(sent).toHaveCount(10)
-    const edges = await sent.evaluateAll((images) =>
-      images.map((image) => {
-        const { naturalWidth, naturalHeight } = image as HTMLImageElement
-        return Math.max(naturalWidth, naturalHeight)
-      }),
-    )
-    expect(edges).toEqual(Array(10).fill(96))
-
-    // Five to a line: the sixth begins the second line, under the first.
-    const boxes = await sent.evaluateAll((images) =>
-      images.map((image) => image.getBoundingClientRect()).map(({ x, y }) => ({ x, y })),
-    )
-    expect(boxes[4]!.y).toBe(boxes[0]!.y)
-    expect(boxes[5]).toEqual({ x: boxes[0]!.x, y: boxes[0]!.y + 54 })
-    expect(boxes[9]!.y).toBe(boxes[5]!.y)
+    // The device that sent them shows four tiles, the last saying how many more. Pressed,
+    // that one opens at its picture, and a swipe goes on through the other six.
+    const group = mine(ipad, words).getByRole('group', { name: '10 pictures' })
+    const sent = group.getByRole('button')
+    await expect(sent).toHaveCount(4)
+    await expect(sent.last()).toHaveAccessibleName('Open picture 4 of 10')
+    await expect(sent.last()).toContainText('+6')
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+    await sent.last().click()
+    const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
+    await expect(viewer.locator('img')).toHaveCount(10)
+    const strip = viewer.locator('.viewer__strip')
+    const page = await strip.evaluate((el) => el.clientWidth)
+    await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(3 * page)
+    await viewer.getByRole('button', { name: 'Close' }).click()
+    await expect(viewer).toHaveCount(0)
+
+    // After a reload the device still has them whole. A private WebKit session, as
+    // Playwright's is, keeps no file in IndexedDB: there the small copies show, and open nothing.
     await ipad.reload()
     await chat_open(ipad)
-    await expect(sent).toHaveCount(10)
+    const kept = test.info().project.name !== 'webkit'
+    await expect(kept ? sent : group.getByRole('img')).toHaveCount(4)
     await chat_open(stage)
     await expect(mine(stage, words)).toContainText('10 pictures')
     await expect(mine(stage, words).getByRole('img')).toHaveCount(0)

@@ -10,8 +10,7 @@
 // A question the agent asks stays in the thread, where it was asked. A line also stands under
 // a recording while it is being heard.
 
-import { film_key, type Thumbs } from './picture_thumbs'
-import { film_length } from './chat_film'
+import { MediaSent } from './chat_media'
 import { Wave } from './chat_voice'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
@@ -48,7 +47,7 @@ import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_
 import { ChatSwitch, ChatsSheet, room_name, room_when } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
-import { icon_boards, icon_film, icon_newest, icon_retry } from './icons'
+import { icon_boards, icon_newest, icon_retry } from './icons'
 
 export type ChatProps = {
   role: Role
@@ -467,42 +466,6 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
   )
 }
 
-// The pictures that went with a message: small copies where this device sent them and still
-// has them, and the word anywhere else. The board keeps no picture once its request ends.
-function PicturesSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
-  const count = mine.pictures_count ?? 1
-  const kept = mine.request_id === null ? undefined : thumbs[mine.request_id]
-  const words = count > 1 ? `${count} pictures` : 'Picture'
-
-  if (kept?.length !== count) return <span className="chat__sketch">{words}</span>
-
-  return (
-    <span className="chat__sketch chat__thumbs" role="group" aria-label={words}>
-      {kept.map((url, index) => (
-        <img key={index} src={url} alt={count > 1 ? `Picture ${index + 1}` : 'Picture'} />
-      ))}
-    </span>
-  )
-}
-
-// The video that went with a message, which is not played here: a frame of it where this
-// device sent it and still has the frame, a plain tile anywhere else, and its length.
-function VideoSent({ mine, thumbs }: { mine: Mine; thumbs: Thumbs }) {
-  const frame = mine.request_id === null ? undefined : thumbs[film_key(mine.request_id)]?.[0]
-  const seconds = mine.filmed_seconds
-  const length = seconds === undefined ? null : film_length(seconds)
-  const label = length === null ? 'Video' : `Video · ${length}`
-  return (
-    <span className="chat__sketch chat__filmed" role="img" aria-label={label}>
-      <span className="chat__film">
-        {frame && <img src={frame} alt="" />}
-        <span className="chat__film-mark">{icon_film}</span>
-      </span>
-      {length !== null && <span className="chat__length">{length}</span>}
-    </span>
-  )
-}
-
 type MineProps = ViewProps & { mine: Mine }
 
 function MineMessage({ mine, composer, composer_props, named, room, lane }: MineProps) {
@@ -511,25 +474,34 @@ function MineMessage({ mine, composer, composer_props, named, room, lane }: Mine
   const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
   const retry_possible =
     mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
+  const media = mine.cropped === true || mine.filmed === true
+  const sketched = mine.include_sketch || mine.selected_count !== undefined
+  const heard = mine.heard !== undefined || mine.hearing === true
+  const said = words !== null && words !== ''
   return (
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
-      <div className="chat__slip">
-        {mine.cropped && <PicturesSent mine={mine} thumbs={composer.thumbs} />}
-        {mine.filmed && <VideoSent mine={mine} thumbs={composer.thumbs} />}
-        {mine.voiced !== undefined && (
-          <span className="chat__sketch chat__said">
-            {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
-            <span className={mine.voiced_peaks ? 'visually-hidden' : 'chat__length'}>Voice</span>
-          </span>
-        )}
-        {(mine.heard !== undefined || mine.hearing) && (
-          <p className="chat__heard" data-hearing={mine.hearing === true} aria-busy={mine.hearing}>
-            {mine.heard ?? <span className="visually-hidden">Listening to the recording</span>}
-          </p>
-        )}
-        {(mine.include_sketch || mine.selected_count !== undefined) && <SketchSent mine={mine} />}
-        {words !== null && words !== '' && <SlipText text={words} />}
-      </div>
+      {media && <MediaSent mine={mine} thumbs={composer.thumbs} session={composer_props.session} />}
+      {(mine.voiced !== undefined || heard || sketched || said) && (
+        <div className="chat__slip">
+          {mine.voiced !== undefined && (
+            <span className="chat__sketch chat__said">
+              {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
+              <span className={mine.voiced_peaks ? 'visually-hidden' : 'chat__length'}>Voice</span>
+            </span>
+          )}
+          {heard && (
+            <p
+              className="chat__heard"
+              data-hearing={mine.hearing === true}
+              aria-busy={mine.hearing}
+            >
+              {mine.heard ?? <span className="visually-hidden">Listening to the recording</span>}
+            </p>
+          )}
+          {sketched && <SketchSent mine={mine} />}
+          {said && <SlipText text={words} />}
+        </div>
+      )}
       <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
         <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
         <span>{receipt_words(mine)}</span>

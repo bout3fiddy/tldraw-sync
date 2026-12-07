@@ -20,6 +20,7 @@ import { generation_header } from '../shared/generation'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_generation } from './page_generation'
 import { thumb_edge_max } from './picture_thumbs'
+import type { KeptFilm, KeptPicture } from './media_kept'
 
 // A video still on its way, or one that did not arrive and can be sent again.
 export type Arriving = {
@@ -42,6 +43,13 @@ const stall_ms_max = 30_000
 // How long the browser is given to read a video's length and draw a frame of it.
 const look_ms_max = 8_000
 const frame_at_seconds = 0.1
+
+// The frame a sent video's tile shows: sharp at the tile's size on a dense screen.
+const poster_edge_max = 720
+const poster_quality = 0.85
+
+// Videos chosen this visit, kept until their message is sent; a second takes the first's place.
+const films_max = 4
 
 const megabytes = video_bytes_max / (1024 * 1024)
 
@@ -116,7 +124,9 @@ function film_answer(status: number, body: unknown, file: File): VideoKept | Fil
 }
 
 // Its length and one frame near its start, as far as this browser can play it.
-export async function video_look(file: File): Promise<{ frame: string | null; seconds?: number }> {
+type Look = { frame: string | null; poster: KeptPicture | null; seconds?: number }
+
+export async function video_look(file: File): Promise<Look> {
   const url = URL.createObjectURL(file)
   const video = document.createElement('video')
   video.muted = true
@@ -135,10 +145,11 @@ export async function video_look(file: File): Promise<{ frame: string | null; se
     await video_event(video, 'seeked', () => {
       video.currentTime = Math.min(frame_at_seconds, video.duration / 2)
     })
-    return { frame: frame_draw(video), ...(seconds !== undefined && { seconds }) }
+    const poster = await poster_draw(video)
+    return { frame: frame_draw(video), poster, ...(seconds !== undefined && { seconds }) }
   } catch {
     // A video this browser cannot play is still sent: it is only not seen here.
-    return { frame: null, ...(seconds !== undefined && { seconds }) }
+    return { frame: null, poster: null, ...(seconds !== undefined && { seconds }) }
   } finally {
     video.removeAttribute('src')
     video.load()
@@ -185,6 +196,37 @@ function frame_draw(video: HTMLVideoElement): string | null {
   return preview_valid(url) ? url : null
 }
 
+// The same frame, larger, for the sent message's tile; null where the browser draws none.
+async function poster_draw(video: HTMLVideoElement): Promise<KeptPicture | null> {
+  const { videoWidth: width, videoHeight: height } = video
+
+  if (width === 0 || height === 0) return null
+
+  const scale = Math.min(1, poster_edge_max / Math.max(width, height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(width * scale))
+  canvas.height = Math.max(1, Math.round(height * scale))
+  const context = canvas.getContext('2d')
+
+  if (context === null) return null
+
+  context.drawImage(video, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/jpeg', poster_quality),
+  )
+  const drawn = { width: canvas.width, height: canvas.height }
+  canvas.width = 0
+  canvas.height = 0
+  return blob === null ? null : { blob, ...drawn }
+}
+
+// A video arrived, held for the message it goes with; the oldest held are let go.
+function film_remembered(films: Map<string, KeptFilm>, sha256: string, film: KeptFilm) {
+  films.set(sha256, film)
+
+  for (const old of [...films.keys()].slice(0, -films_max)) films.delete(old)
+}
+
 // The video of the message being written: on its way, or kept by the board and named in the
 // draft (`video_set`). A second chosen takes the place of the first. Frames drawn this visit
 // are kept by hash, for the tile to show and the sent message to remember.
@@ -196,6 +238,7 @@ export function use_film(
   const [arriving, arriving_set] = useState<Arriving | null>(null)
   const flight = useRef<(() => void) | null>(null)
   const frames = useRef(new Map<string, string>())
+  const films = useRef(new Map<string, KeptFilm>())
   const drop = useCallback(() => {
     flight.current?.()
     flight.current = null
@@ -218,12 +261,14 @@ export function use_film(
       if (!gone) arriving_set((now) => (now?.file === file ? { ...now, frame } : now))
     })
     Promise.all([send.done, look]).then(
-      ([kept, { frame, seconds }]) => {
+      ([kept, { frame, poster, seconds }]) => {
         if (gone) return
 
         flight.current = null
 
         if (frame !== null) frames.current.set(kept.sha256, frame)
+
+        film_remembered(films.current, kept.sha256, { blob: file, poster })
 
         arriving_set(null)
         video_set({ session, ...kept, ...(seconds !== undefined && { seconds }) })
@@ -251,7 +296,8 @@ export function use_film(
     video_set(undefined)
   }
   const frame_of = (sha256: string) => frames.current.get(sha256)
-  return { arriving, choose, retry, remove, drop, frame_of }
+  const film_of = (sha256: string) => films.current.get(sha256) ?? null
+  return { arriving, choose, retry, remove, drop, frame_of, film_of }
 }
 
 export type Film = ReturnType<typeof use_film>
