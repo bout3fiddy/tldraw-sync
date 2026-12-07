@@ -2105,6 +2105,13 @@ button.chat__asked-head {
   min-width: 52px;
 }
 
+/* The tray stands on the composer, so its steps open upwards: the caret that opens them points
+   up, and the one that closes them down, as the fold's does. */
+.chat__task .chat__work-count svg,
+.chat__tray-caret svg {
+  transform: rotate(180deg);
+}
+
 /* Stop, and the caret that closes open steps: squircles set inside the tray as far from its
    side as from its top, so their corners turn about the tray's own. */
 .chat__task .chat__work-stop,
@@ -2126,13 +2133,41 @@ button.chat__asked-head {
   touch-action: manipulation;
 }
 
-.chat__task-close svg {
-  transform: rotate(180deg);
-}
-
 .chat__task-close:focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
+}
+
+/* Steps open and close by growing and shrinking under the row, the tray with them, and once
+   closed are gone from sight and touch. */
+.chat__task-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+.chat__task-more[data-open='true'] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+
+.chat__task-more > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat__task-more {
+    transition:
+      grid-template-rows 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s 280ms;
+  }
+
+  .chat__task-more[data-open='true'] {
+    transition:
+      grid-template-rows 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s;
+  }
 }
 
 .chat__task-steps {
@@ -2188,7 +2223,7 @@ button.chat__asked-head {
 }
 
 .chat__tray-caret[data-open='true'] svg {
-  transform: rotate(180deg);
+  transform: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {

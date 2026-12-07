@@ -65,6 +65,10 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     expect(composer.y - (docked.y + docked.height)).toBeLessThan(24)
     const count = place.getByRole('button', { name: 'Show 1 step' })
     await expect(count).toHaveText(/^1 step/)
+    // The tray opens upwards, so the caret that opens it points up.
+    const turned = (button: Locator) =>
+      button.locator('svg').evaluate((one) => getComputedStyle(one).transform)
+    expect(await turned(count)).toBe('matrix(-1, 0, 0, -1, 0, 0)')
     expect(told('--state', 'working', '--message', 'Running the browser tests')).toBe('success')
     await expect(place.getByRole('status', { name: 'Running the browser tests' })).toBeVisible()
     await expect(line).toHaveCount(0)
@@ -80,6 +84,11 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     ])
     const close = place.getByRole('button', { name: 'Hide 2 steps' })
     await expect(close).toBeVisible()
+    expect(await turned(close)).toBe('none')
+    // The steps grow into place rather than appear at once; measured once they have.
+    const opening = place.locator('.chat__task-more')
+    expect(await opening.evaluate((one) => one.getAnimations().length)).toBeGreaterThan(0)
+    await settled(opening)
     await squircle_inside(close, tray.locator('.chat__tray'))
     const stop = place.getByRole('button', { name: 'Stop' })
     await squircle_inside(stop, tray.locator('.chat__tray'), true)
@@ -87,7 +96,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     await expect(list).toHaveCount(3)
     await ipad.screenshot({ path: test.info().outputPath('open.png'), animations: 'disabled' })
     await place.getByRole('button', { name: 'Hide 3 steps' }).click()
-    await expect(list).toHaveCount(0)
+    await expect(place.locator('.chat__task-steps')).toBeHidden()
     await expect(place.getByRole('button', { name: 'Show 3 steps' })).toBeVisible()
 
     // Answered, the steps fold to a count under the answer, and still open, with the caret.
@@ -124,6 +133,7 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
     const tray = ipad.getByRole('region', { name: 'At work' })
     await tray.getByRole('button', { name: `Show ${many} steps` }).click()
     await expect(tray.locator('.chat__task-steps li')).toHaveCount(many)
+    await settled(tray.locator('.chat__task-more'))
     const moss = tray.locator('.chat__tray')
     const held = tray.locator('.chat__tray-window')
     const mask = (one: Locator) =>
@@ -206,6 +216,11 @@ test('several requests at work stand in one tray, the rest folded', async ({ bro
     expect(room).toBeLessThanOrEqual(400)
   })
 })
+
+// Waits for what is moving there, such as steps growing open, to come to rest.
+async function settled(moving: Locator) {
+  await moving.evaluate((one) => Promise.all(one.getAnimations().map((motion) => motion.finished)))
+}
 
 // A control inside the tray turns as a squircle, or a corner well short of a circle where the
 // browser has no squircle, and stands clear of the tray's edge, as the person asked: a circle

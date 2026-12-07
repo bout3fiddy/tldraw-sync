@@ -159,7 +159,8 @@ function TrayFold({ folded, agents, open, press }: FoldProps) {
 type TaskProps = Omit<DockProps, 'answers' | 'titles'> & { answer: Answer; title: string }
 
 // One request in hand: the person's words for it, the agent and what it says it is doing, its
-// steps and Stop. Touched, the row opens its steps under it, and touched again closes them.
+// steps and Stop. Touched, the row opens its steps under it, and touched again closes them;
+// they grow and shrink into place rather than come and go at once.
 function Task({ answer, title, agents, stop, time_of }: TaskProps) {
   const [open, open_set] = useState(false)
   const steps = answer.steps ?? no_steps
@@ -190,7 +191,13 @@ function Task({ answer, title, agents, stop, time_of }: TaskProps) {
         {steps.length > 0 && <StepsToggle steps={steps} open={open} press={toggle} />}
         {request !== undefined && <StopButton stop={() => stop(request)} />}
       </div>
-      {open && <TaskSteps steps={steps} time_of={time_of} close={() => open_set(false)} />}
+      {steps.length > 0 && (
+        <div className="chat__task-more" data-open={open}>
+          <div>
+            <TaskSteps steps={steps} time_of={time_of} close={() => open_set(false)} />
+          </div>
+        </div>
+      )}
     </li>
   )
 }
