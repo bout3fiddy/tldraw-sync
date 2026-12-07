@@ -22,6 +22,7 @@ import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { pair_listen } from './chat_delivery'
 import { Notice, use_notice } from './notice'
 import { canvas_pictures_install } from './canvas_pictures'
+import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
 import { HoldPaste, paste_asked } from './hold_paste'
@@ -295,12 +296,14 @@ function use_draw_mount(
       const uninstall = native_history_install(editor, revert, notice_show, log)
       const stop_repaint = removal_repaint_install(editor)
       const stop_pictures = canvas_pictures_install(editor, session, notice_show)
+      const stop_eraser = eraser_ink_first_install(editor)
       const stop_view = view_keep_install(editor, session)
 
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
         stop_view()
+        stop_eraser()
         stop_pictures()
         stop_repaint()
         uninstall()

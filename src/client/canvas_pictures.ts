@@ -194,19 +194,7 @@ export function canvas_pictures_install(
     return defaultHandleExternalTextContent(editor, { text: url, point })
   })
   editor.registerExternalContentHandler('embed', null)
-
-  // The eraser rubs out what was drawn over a picture and leaves the picture under it. Rubbed
-  // on its own, with nothing drawn caught in the same rub, the picture is what is erased.
-  const kept = editor.sideEffects.registerBeforeDeleteHandler('shape', (shape, source) => {
-    const rubbed = source === 'user' && editor.getCurrentToolId() === 'eraser'
-
-    if (!rubbed || shape.type !== 'image') return undefined
-
-    const drawn = editor.getErasingShapeIds().some((id) => editor.getShape(id)?.type !== 'image')
-    return drawn ? false : undefined
-  })
   return () => {
-    kept()
     for (const kind of ['files', 'svg-text', 'url'] as const) {
       editor.registerExternalContentHandler(kind, null)
     }

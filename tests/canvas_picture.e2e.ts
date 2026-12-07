@@ -111,19 +111,18 @@ test('an agent places a picture, a person adds one, and nothing from elsewhere g
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
     await stage.screenshot({ path: test.info().outputPath('stage.png') })
 
-    // The eraser rubbing out what was drawn on a picture leaves the picture. Rubbed on its
-    // own, the picture is erased.
+    // The eraser rubbing out ink drawn on a picture takes only the ink. Rubbed on its own,
+    // the picture is erased.
     const rub = (alone: boolean) =>
       editor.evaluate((editor, alone) => {
         const picture = editor.getCurrentPageShapes().find((shape) => shape.type === 'image')!
-        const drawn = editor.createShape({ type: 'geo' }).getCurrentPageShapes().at(-1)!
-        const rubbed = alone ? [picture.id] : [picture.id, drawn.id]
+        const ink = editor.createShape({ type: 'draw' }).getCurrentPageShapes().at(-1)!
         editor.setCurrentTool('eraser')
-        editor.setErasingShapes(rubbed)
-        editor.deleteShapes(rubbed)
+        editor.setErasingShapes(alone ? [picture.id] : [picture.id, ink.id])
+        editor.deleteShapes(editor.getErasingShapeIds())
         editor.setErasingShapes([])
         editor.setCurrentTool('draw')
-        editor.deleteShapes([drawn.id])
+        editor.deleteShapes([ink.id])
         return editor.getCurrentPageShapes().map((shape) => shape.type)
       }, alone)
     expect(await rub(false)).toEqual(pictures)
