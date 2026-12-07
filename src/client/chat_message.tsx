@@ -217,7 +217,7 @@ function LeafView({ leaf }: { leaf: Leaf }) {
           className="chat-text__link"
           href={leaf.href}
           title={leaf.href}
-          target="_blank"
+          {...(link_own(leaf.href) ? {} : { target: '_blank' })}
           rel="noopener noreferrer nofollow"
           referrerPolicy="no-referrer"
           onKeyDown={keys_kept}
@@ -227,6 +227,19 @@ function LeafView({ leaf }: { leaf: Leaf }) {
       )
     default:
       return unreachable(leaf)
+  }
+}
+
+// A link to this board's own address opens in place. From an icon on the home screen a new
+// window opens in the browser, which keeps none of what the icon keeps, its pairing above all:
+// a pairing link tapped in the icon's chat pairs the icon.
+export function link_own(href: string): boolean {
+  if (typeof location === 'undefined') return false
+
+  try {
+    return new URL(href).origin === location.origin
+  } catch {
+    return false
   }
 }
 

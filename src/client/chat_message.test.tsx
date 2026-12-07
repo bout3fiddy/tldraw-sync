@@ -60,6 +60,29 @@ test('a safe link opens apart from the board and names its address', () => {
   expect(text_of(html)).toBe('See the reference.')
 })
 
+// On 2026-12-08 the iPad's home-screen icon stayed unpaired: a pairing link tapped in its chat
+// opened in the browser, which keeps its own pairing apart from the icon's.
+test("a link to the board's own address opens in place; any other opens apart", () => {
+  const own = 'https://k3f9q2mz7x4c.tldraw-sync.com:50443'
+  const kept = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const here = new URL(`${own}/s/0123456789abcdef/draw`)
+  Object.defineProperty(globalThis, 'location', { value: here, configurable: true })
+
+  try {
+    const pairing = `${own}/s/0123456789abcdef/draw#device=${'a'.repeat(32)}`
+    const text = `Pair: ${pairing} or https://a.example/x`
+    const links = renderToStaticMarkup(<AnswerText text={text} />).match(/<a [^>]*>/g) ?? []
+    expect(links.length).toBe(2)
+    expect(links[0]).toContain(`href="${pairing}"`)
+    expect(links[0]).not.toContain('target=')
+    expect(links[1]).toContain('target="_blank"')
+    expect(links.every((link) => link.includes('rel="noopener noreferrer nofollow"'))).toBe(true)
+  } finally {
+    if (kept === undefined) delete (globalThis as { location?: unknown }).location
+    else Object.defineProperty(globalThis, 'location', kept)
+  }
+})
+
 test('code keeps its exact text, indentation and blank lines, coloured or not', () => {
   const code = 'await alarms.schedule({\n  sound: "chime",\n\n\trepeat: false, // <b>\n})'
 
