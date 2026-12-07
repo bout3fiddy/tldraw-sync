@@ -84,6 +84,11 @@ export type ServerOptions = {
   readonly tailnet_address?: () => Promise<string | null>
   readonly secure_origin?: (port: number) => Promise<string | null>
 
+  // The Mac's own https name, when it has a certificate (own_https.ts): the server for its
+  // https port is given `tls`, and every server is given `own_origin` for the QR.
+  readonly tls?: { readonly cert: string; readonly key: string }
+  readonly own_origin?: () => string | null
+
   // The canvas library's licence key. Without one it draws nothing on an https address.
   readonly canvas_license?: string | null
 
@@ -144,6 +149,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
   return Bun.serve<SocketData>({
     port: options.port,
     hostname: options.hostname,
+    ...(options.tls ? { tls: { cert: options.tls.cert, key: options.tls.key } } : {}),
 
     // The largest body any route accepts is a video, which is written to disk as it arrives.
     // Any other body larger than an image is refused before a route sees it (`body_oversized`),
@@ -369,7 +375,9 @@ function route(
   const page = board_page_parse(pathname) === null ? pathname : '/index.html'
 
   if (page === '/index.html') {
-    return new Response(url.hostname.endsWith('.ts.net') ? fronted_html : native_html, {
+    // Over https the canvas needs the key: the board's own https port, or Tailscale's front.
+    const secure = url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
+    return new Response(secure ? fronted_html : native_html, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
     })
   }
@@ -523,9 +531,12 @@ async function board_pairing(
   assert(port !== undefined && port > 0, 'a stage shows the listening port')
   const local = pairing_option(host, port, page)
 
-  // An https address this Mac already fronts the board with comes first: only there may a
-  // page use the microphone. Without a licence key the canvas would be blank there.
-  const secure = options.canvas_license ? await options.secure_origin?.(port) : null
+  // An https address comes first: only there may a page use the microphone. The Mac's own
+  // name before a Tailscale front: it needs nothing installed on the iPad. Without a licence
+  // key the canvas would be blank there.
+  const secure = options.canvas_license
+    ? (options.own_origin?.() ?? (await options.secure_origin?.(port)))
+    : null
 
   if (secure) return json_no_store({ ...pairing_secure(secure, page), local })
 

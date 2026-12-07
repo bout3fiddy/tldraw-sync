@@ -8,6 +8,7 @@ import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { server_start } from './http'
+import { test_pair } from './own_https_fixture'
 import { pairing_create, pairing_terminal, type Pairing } from './pairing'
 import { tailnet_discovery } from './tailnet'
 
@@ -85,7 +86,12 @@ type Sheet = Pairing & { local?: Pairing }
 function stage_fixture(
   hostname: string,
   tailnet_address: () => Promise<string | null>,
-  front: { canvas_license?: string; secure_origin?: () => Promise<string | null> } = {},
+  front: {
+    canvas_license?: string
+    secure_origin?: () => Promise<string | null>
+    own_origin?: () => string | null
+    tls?: { cert: string; key: string }
+  } = {},
 ) {
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const linked = registry.link('test-owner')
@@ -106,9 +112,10 @@ function stage_fixture(
       throw error
     },
   })
-  const origin = `http://127.0.0.1:${server.port}`
+  const origin = `${front.tls ? 'https' : 'http'}://127.0.0.1:${server.port}`
+  // The test certificates are self-signed: this client takes them as they are.
   const get = (route: string, headers?: Record<string, string>) =>
-    fetch(origin + route, { headers })
+    fetch(origin + route, { headers, tls: { rejectUnauthorized: false } })
   const sheet = async (headers: Record<string, string> = qr, session = id) => {
     const response = await get(`/api/pairing?session=${session}`, headers)
     expect(response.status).toBe(200)
@@ -372,5 +379,41 @@ test('with a licence key the QR is https, and only that page carries the key', a
   } finally {
     licensed.close()
     bare.close()
+  }
+})
+
+test('with its own certificate the board serves https, and its QR is that name', async () => {
+  const key = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
+  const own_origin = () => 'https://mac-one.example:50443'
+  const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
+  const plain = stage_fixture('0.0.0.0', async () => tail_ip, {
+    canvas_license: key,
+    own_origin,
+    secure_origin,
+  })
+  const keyless = stage_fixture('0.0.0.0', async () => tail_ip, { own_origin })
+  const secure = stage_fixture('0.0.0.0', async () => tail_ip, {
+    canvas_license: key,
+    own_origin,
+    tls: test_pair('mac-one.example'),
+  })
+
+  try {
+    // The Mac's own name comes before a Tailscale front: the iPad needs nothing installed.
+    const sheet = await plain.sheet()
+    expect(sheet.url).toBe(`https://mac-one.example:50443/s/${plain.id}/draw`)
+    expect(decode(sheet)).toBe(sheet.url)
+    expect(sheet.local?.url.startsWith('http://')).toBe(true)
+    expect((await keyless.sheet()).url.startsWith('http://')).toBe(true)
+
+    // Over the board's own https the page carries the key; over plain http it does not.
+    const page = `/s/${secure.id}/draw`
+    expect(await (await secure.get(page)).text()).toContain(`data-canvas-license="${key}"`)
+    expect(await (await plain.get(`/s/${plain.id}/draw`)).text()).not.toContain(key)
+    expect(await (await secure.get(`/api/status?session=${secure.id}`)).text()).not.toContain(key)
+  } finally {
+    plain.close()
+    keyless.close()
+    secure.close()
   }
 })

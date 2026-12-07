@@ -13,12 +13,13 @@ import { StorageError } from './board'
 import { HttpWork } from './http_work'
 import { BoardWake } from './board_wake'
 import { BoardRegistry } from './board_registry'
-import { server_start, static_files_load } from './http'
+import { server_start, static_files_load, type ServerOptions } from './http'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
 import { agents_serve } from './http_agents'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
+import { https_port, own_https_read, own_origin } from './own_https'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
 
@@ -86,25 +87,28 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
 
   const pairing = pairing_create(pairing_host(), options.port)
   const work = new HttpWork()
+  // Set once the https port listens: until then, and without it, the QR stays plain http.
+  const own: { origin: string | null } = { origin: null }
+  const shared = {
+    work,
+    registry,
+    wake,
+    machine_key: key,
+    prepare_binding: binding_archive(options.data_directory),
+    // All interfaces: the iPad reaches the board over the local network.
+    hostname: '0.0.0.0',
+    static_files: static_files_load(options.static_directory),
+    pairing,
+    tailnet_address: tailnet_discovery(),
+    secure_origin: secure_discovery(),
+    canvas_license: license_read(options.data_directory),
+    own_origin: () => own.origin,
+    on_fatal,
+  }
   let server
 
   try {
-    server = server_start({
-      work,
-      registry,
-      wake,
-      machine_key: key,
-      prepare_binding: binding_archive(options.data_directory),
-      port: options.port,
-      // All interfaces: the iPad reaches the board over the local network.
-      hostname: '0.0.0.0',
-      static_files: static_files_load(options.static_directory),
-      pairing,
-      tailnet_address: tailnet_discovery(),
-      secure_origin: secure_discovery(),
-      canvas_license: license_read(options.data_directory),
-      on_fatal,
-    })
+    server = server_start({ ...shared, port: options.port })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
     void wake.close().catch(on_fatal)
@@ -112,14 +116,42 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     return { kind: 'port_busy' }
   }
 
-  shutdown_install(options.data_directory, server, work, wake, registry, on_fatal)
+  const servers = [server, ...https_listen(options, shared, own)]
+  shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
 
+// The https port is the same board: a second door, not a second board. Without a certificate,
+// or with its port taken, the board serves plain http alone, as it always has.
+function https_listen(
+  options: ServerRunOptions,
+  shared: Omit<ServerOptions, 'port' | 'tls'>,
+  own: { origin: string | null },
+): ReturnType<typeof server_start>[] {
+  assert(own.origin === null, 'the https port is opened once')
+  const read = own_https_read(options.data_directory, Date.now())
+
+  if (read.kind === 'refused') console.error(`No https: ${read.reason}. Serving plain http.`)
+  if (read.kind !== 'ready') return []
+
+  const port = https_port(options.port)
+
+  try {
+    const server = server_start({ ...shared, port, tls: read.https })
+    own.origin = own_origin(read.https, options.port)
+    assert(server.port === port, 'the https door listens where its QR says')
+    return [server]
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+    console.error(`No https: port ${port} is in use. Serving plain http.`)
+    return []
+  }
+}
+
 function shutdown_install(
   root: string,
-  server: ReturnType<typeof server_start>,
+  servers: ReturnType<typeof server_start>[],
   work: HttpWork,
   wake: BoardWake,
   registry: BoardRegistry,
@@ -131,7 +163,7 @@ function shutdown_install(
 
     stopping = true
     const drained = work.close()
-    void server.stop(true).catch(on_fatal)
+    for (const server of servers) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, wake.close()])
     registry.close()
     server_state_release(root)

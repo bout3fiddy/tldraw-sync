@@ -52,9 +52,12 @@ export function pairing_option(host: string, port: number, page: string): Pairin
   return option
 }
 
-// The same board at an https address this Mac fronts it with.
+// The same board at an https address this Mac fronts it with, or listens on itself.
 export function pairing_secure(origin: string, page: string): Pairing {
-  assert(/^https:\/\/[a-z0-9.-]+$/.test(origin), 'a secure origin is a bare https host')
+  assert(
+    /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/.test(origin),
+    'a secure origin is a bare https host, perhaps with a port',
+  )
   assert(page.startsWith('/s/'), 'a stage QR leads to one specific board')
   return pairing_encode(`${origin}${page}`)
 }

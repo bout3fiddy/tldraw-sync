@@ -60,3 +60,8 @@ data/
 # Local agent traces and review archives
 .pi/
 *.tgz
+
+# Certificates and private keys never go to GitHub: the Mac keeps its own in data/.
+*.crt
+*.key
+*.pem
