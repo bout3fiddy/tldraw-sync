@@ -694,6 +694,8 @@ the page when the scene has one; with several pages, name it. A shape without in
 everything on its parent, and adds in one edit stack in the order given. A line's props.points
 may be a list of {"x", "y"}. For example:
   {"id":"shape:new-a","type":"geo","x":0,"y":0,"props":{"w":100,"h":60,"text":"hi"}}
+For a card in the board's style, a rectangle with round corners and words inside, use a geo
+shape with "geo": "card".
 An update needs id and type, and what changes: the rest is kept from the record at its
 base_hash. Its props merge with the record's props; meta, when given, replaces meta whole.
 
