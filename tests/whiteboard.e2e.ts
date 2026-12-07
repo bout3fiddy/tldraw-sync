@@ -77,7 +77,7 @@ function target_problems(list: Target[], screen: { width: number; height: number
 type Shown = { x: number; y: number; width: number; height: number }
 
 // What the iPad's one canvas is made of, as the design draws it: a surface from edge to edge,
-// the board's title and its Boards button at the top left, Chat at the top right, four tools at
+// the board's title and its Boards button at the top left, Chat at the top right, six tools at
 // the left, with no legend at the foot. `retired_count` is every tab, layer switch or control the
 // board had before; `footers_count` every band under the canvas.
 type CanvasSeen = {
@@ -112,8 +112,8 @@ function canvas_problems(seen: CanvasSeen): string[] {
     if (boards.left > 24 || boards.top > 24) problems.push('Boards is not top left')
   }
 
-  // Pen, Eraser, Undo, Redo and Fit, which the person asked for on the canvas itself.
-  if (seen.tools.length !== 5) problems.push(`${seen.tools.length} tools, not 5`)
+  // Pen, Eraser, Undo, Redo, and Fit and Paste, which the person asked for on the canvas itself.
+  if (seen.tools.length !== 6) problems.push(`${seen.tools.length} tools, not 6`)
 
   if (seen.key !== null) problems.push('the canvas legend is back')
 
@@ -262,7 +262,7 @@ test('the one canvas check passes the design and names each old fault', () => {
     top,
     bottom: top + height,
   })
-  const tools = [527, 575, 633, 681, 739].map((top) => target(20, top, 44, 44))
+  const tools = [527, 575, 633, 681, 739, 787].map((top) => target(20, top, 44, 44))
   const sound: CanvasSeen = {
     screen,
     footers_count: 0,
@@ -288,10 +288,10 @@ test('the one canvas check passes the design and names each old fault', () => {
   ).toEqual(['a band lies under the canvas', 'the canvas does not fill the screen'])
 
   // Clear back on the strip; the tools short of the pen.
-  expect(canvas_problems({ ...sound, tools: [...tools, target(20, 797, 44, 44)] })).toEqual([
-    '6 tools, not 5',
+  expect(canvas_problems({ ...sound, tools: [...tools, target(20, 845, 44, 44)] })).toEqual([
+    '7 tools, not 6',
   ])
-  expect(canvas_problems({ ...sound, tools: tools.slice(1) })).toEqual(['4 tools, not 5'])
+  expect(canvas_problems({ ...sound, tools: tools.slice(1) })).toEqual(['5 tools, not 6'])
   expect(canvas_problems({ ...sound, chat: [target(80, 20, 112, 44)] })).toEqual([
     'Chat is not top right',
   ])

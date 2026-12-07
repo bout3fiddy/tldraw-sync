@@ -73,9 +73,10 @@ test('a finger held on the canvas opens no menu, with the pen held or put down',
     await finger_hold(page, { x: 330, y: 615 })
     await finger_hold(page, { x: 600, y: 900 })
 
-    // No Paste of the board's, and the clipboard never asked for.
+    // No Paste of the board's by the finger, and the clipboard never asked for: the one Paste
+    // is the toolbar's, pressed.
     await page.waitForTimeout(1_000)
-    await expect(page.getByRole('button', { name: 'Paste' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0)
     expect(await page.evaluate(() => (window as any).clipboard_asking.asked)).toBe(0)
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')

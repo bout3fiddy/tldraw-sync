@@ -60,7 +60,7 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
     try {
       await mac.goto(`${board.origin}/s/${board.session}/draw`)
       await expect(surface(mac)).toBeVisible()
-      await step('the strip floats with its four tools and Fit', () => strip_only(mac))
+      await step('the strip floats with its four tools, Fit and Paste', () => strip_only(mac))
       await step('the agent adds a coloured native shape', async () => {
         marker_write(board.root, board.bound, 'Keep', 360)
         await mac.reload()
@@ -77,14 +77,16 @@ test('the floating tools: one pen in black, a pointer by pressing again, honest 
 })
 
 // Four tools in a frame at the left, over the canvas, which keeps the whole screen: no band
-// across the top, no ink wells and no Delete beside them. Under them stands Fit, which the
-// person asked for on the canvas itself, idle while there is nothing drawn to fit.
+// across the top, no ink wells and no Delete beside them. Under them stand Fit, which the
+// person asked for on the canvas itself, idle while there is nothing drawn to fit, and Paste,
+// which they asked for at the foot of the tools, always there.
 async function strip_only(mac: Page) {
   const labels = await strip(mac)
     .getByRole('button')
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
-  expect(labels).toEqual(['Pen', 'Eraser', 'Undo', 'Redo', 'Fit drawing'])
+  expect(labels).toEqual(['Pen', 'Eraser', 'Undo', 'Redo', 'Fit drawing', 'Paste picture'])
   await expect(tool(mac, 'Fit drawing')).toBeDisabled()
+  await expect(tool(mac, 'Paste picture')).toBeEnabled()
   await expect(mac.getByRole('group', { name: 'Inks' })).toHaveCount(0)
   await expect(mac.getByRole('button', { name: / ink$/ })).toHaveCount(0)
   await expect(mac.getByRole('button', { name: /^Delete/ })).toHaveCount(0)

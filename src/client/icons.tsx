@@ -76,6 +76,14 @@ export const icon_fit = drawn([
   'M9 19.5H6.5a2 2 0 01-2-2V15',
   'M8.5 14C11 8.5 13 15.5 15.5 10',
 ])
+
+// A picture pasted in: a clipboard holding one, a hill and a sun.
+export const icon_paste = drawn([
+  'M9 5H7a2 2 0 00-2 2v11.5a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2',
+  'M10 3.5h4a1 1 0 011 1v1a1 1 0 01-1 1h-4a1 1 0 01-1-1v-1a1 1 0 011-1z',
+  'M8 17l3-3.5 2.5 2.5 1-1 1.5 2',
+  'M14.5 11h.01',
+])
 export const icon_chat = drawn([chat_path], 22)
 
 // The view switch: the chosen answer's tick and the step controls.

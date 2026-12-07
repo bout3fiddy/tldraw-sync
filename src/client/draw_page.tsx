@@ -21,7 +21,7 @@ import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { pair_listen } from './chat_delivery'
 import { Notice, use_notice } from './notice'
-import { canvas_pictures_install } from './canvas_pictures'
+import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
@@ -88,7 +88,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         visibility={scripts.visibility}
         tools={pencil_tools}
       >
-        {editor !== null && <ToolStrip />}
+        {editor !== null && <ToolStrip paste={() => picture_paste(editor, session, notice_show)} />}
         {editor !== null && <ShapeComments store={comments} />}
         {editor !== null && <TalkMarks take={take} />}
         {editor !== null && <TalkThreads take={take} />}

@@ -854,9 +854,14 @@ button {
 }
 
 /* The rail stops eight pixels short of the pane's bottom. The space above the strip starts
-   out longer by as much, so the strip is centred in the pane and not in the rail. */
+   out longer by as much, so the strip is centred in the pane and not in the rail. On a screen
+   too short to centre it, the strip stays clear of the board's title at the top left: with
+   Paste under Fit, a centred strip slid the pen under the title. */
 .toolside::before {
   flex-basis: 8px;
+  min-height: calc(
+    env(safe-area-inset-top) + var(--edge) + var(--control) + 2 * var(--frame) + 4px
+  );
 }
 
 .strip {

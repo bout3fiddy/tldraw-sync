@@ -1,7 +1,8 @@
-// The drawing tools, down the left edge under the hand that is not holding the Pencil: pen,
-// eraser, undo and redo, and nothing else. The pen and the eraser are one choice: pressing one
-// lets go of the other, and pressing the one already held puts both down, leaving the pointer,
-// which selects and moves shapes. Both tools edit the shared drawing.
+// The drawing tools, down the left edge under the hand that is not holding the Pencil: pen and
+// eraser, undo and redo, and at the foot Fit and Paste, and nothing else. Paste is always there:
+// the board cannot see the clipboard without asking. The pen and the eraser are one choice:
+// pressing one lets go of the other, and pressing the one already held puts both down, leaving
+// the pointer, which selects and moves shapes. Both tools edit the shared drawing.
 //
 // Held, the pen also listens: talk while sketching (`talk_board.tsx`). Its own cell grows
 // downward in place and nothing is added beside it. The board's menu starts it too, for hands
@@ -10,7 +11,7 @@
 import { useContext, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import { icon_eraser, icon_fit, icon_pen, icon_redo, icon_undo } from './icons'
+import { icon_eraser, icon_fit, icon_paste, icon_pen, icon_redo, icon_undo } from './icons'
 import { camera_fit } from './surface_fit'
 import { use_press_hold } from './press_hold'
 import { TalkBoard, TalkRunning } from './talk_board'
@@ -52,7 +53,8 @@ export function pen_ink_set(editor: Editor): void {
   assert(editor.getStyleForNextShape(DefaultColorStyle) === pen_ink, 'the pen writes in black')
 }
 
-export function ToolStrip() {
+// `paste` puts the clipboard's picture on the canvas.
+export function ToolStrip({ paste }: { paste: () => Promise<void> }) {
   const editor = useEditor()
   const tool = useValue('tool', () => editor.getCurrentToolId(), [editor])
   const undo_possible = useValue('undo', () => editor.getCanUndo(), [editor])
@@ -99,6 +101,9 @@ export function ToolStrip() {
         <div className="strip__space" />
         <StripButton label="Fit drawing" disabled={empty} onPress={() => drawing_fit(editor)}>
           {icon_fit}
+        </StripButton>
+        <StripButton label="Paste picture" onPress={() => void paste()}>
+          {icon_paste}
         </StripButton>
       </nav>
     </div>

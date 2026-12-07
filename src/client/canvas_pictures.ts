@@ -174,6 +174,37 @@ export async function picture_add(
   }
 }
 
+// The first picture on the clipboard, put in the middle of the view; words copied are left be.
+// Asked for in the press itself, so the iPad offers its own Paste to tap, as it does for every
+// web page. Turned away there, nothing is said: that was the person's answer.
+export async function picture_paste(
+  editor: Editor,
+  session: string,
+  notice_show: (text: string) => void,
+): Promise<void> {
+  if (typeof navigator.clipboard?.read !== 'function') {
+    return notice_show('Pasting needs the board on its secure link.')
+  }
+
+  let items: ClipboardItems
+
+  try {
+    items = await navigator.clipboard.read()
+  } catch {
+    return
+  }
+
+  for (const item of items) {
+    const type = item.types.find((candidate) => candidate.startsWith('image/'))
+
+    if (type === undefined) continue
+
+    return picture_add(editor, session, await item.getType(type), notice_show)
+  }
+
+  notice_show('There is no picture to paste. Copy one first.')
+}
+
 // What is pasted or dropped on the canvas: pictures go through the board's own store, and a
 // pasted address is its words. Nothing the board does not keep is ever shown.
 export function canvas_pictures_install(
