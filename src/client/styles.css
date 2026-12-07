@@ -1809,14 +1809,40 @@ button {
 }
 
 .chat__steps {
+  position: relative;
   cursor: pointer;
+}
+
+/* Opened steps close at a touch anywhere on them; the round with the caret turned up, as the
+   count's caret is turned down, shows they will. */
+.chat__steps-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+  color: var(--ink);
+}
+
+.chat__steps-close svg {
+  transform: rotate(180deg);
+}
+
+.chat__dock .chat__steps-close {
+  top: 7px;
+  right: 7px;
 }
 
 .chat__steps ol {
   display: grid;
   gap: 4px;
   margin: 2px 0 0;
-  padding: 0;
+  padding: 0 40px 0 0;
   list-style: none;
 }
 

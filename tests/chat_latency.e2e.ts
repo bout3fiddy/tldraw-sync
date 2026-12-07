@@ -76,6 +76,13 @@ test('an agent’s steps are one line that opens into the list', async ({ browse
       /^\d\d:\d\dRunning the browser tests$/,
     ])
     await expect(place.getByRole('status')).toHaveCount(0)
+    // The opened steps show they close, by a caret turned up in their corner.
+    const close = list.locator('.chat__steps-close')
+    await expect(close).toBeVisible()
+    const corner = (await close.boundingBox())!
+    const card = (await list.boundingBox())!
+    expect(card.x + card.width - (corner.x + corner.width)).toBeLessThan(12)
+    expect(corner.y - card.y).toBeLessThan(12)
     expect(told('--state', 'working', '--message', 'Committing')).toBe('success')
     await expect(list.locator('li')).toHaveCount(3)
     await ipad.screenshot({ path: test.info().outputPath('open.png') })

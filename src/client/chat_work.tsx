@@ -53,7 +53,9 @@ type StepsProps = {
   close: () => void
 }
 
-// Every step with its time, newest last. The whole list is the control that closes it.
+// Every step with its time, newest last. The whole list is the control that closes it, and a
+// caret pointing up in its corner says so: the person did not see that touching it again
+// would close it.
 function Steps({ steps, time_of, live, close }: StepsProps) {
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation()
@@ -74,6 +76,9 @@ function Steps({ steps, time_of, live, close }: StepsProps) {
       onClick={close}
       onKeyDown={key}
     >
+      <span className="chat__steps-close" aria-hidden="true">
+        {icon_fold}
+      </span>
       <ol>
         {steps.map((step, index) => (
           <li key={`${step.at_ms}:${index}`}>
