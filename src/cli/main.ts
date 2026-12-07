@@ -69,6 +69,7 @@ const options_by_command = {
   'whiteboard-ask': {
     ...bound,
     to: string_option,
+    board: string_option,
     message: string_option,
     'message-file': string_option,
     'idempotency-key': string_option,

@@ -8,7 +8,7 @@ import { pictures_count_max } from './chat_crop'
 import { member_label_valid, member_valid, type BoardMember } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
-import { document_hash_pattern } from './constants'
+import { board_name_length_max, document_hash_pattern } from './constants'
 import {
   event_kinds_stored,
   question_valid,
@@ -114,6 +114,10 @@ export type AskedItem = {
   readonly created_at_ms: number
   readonly answered_at_ms: number | null
   readonly prior_answers: number
+
+  // Asked by an agent of another board of the project: that board's name. The question is
+  // then shown in the conversation of the agent asked.
+  readonly from?: string
 }
 
 export type ChatResponse = {
@@ -212,8 +216,10 @@ export function chat_item(event: BoardEvent): ChatItem {
   return item
 }
 
-export function asked_item(event: BoardEvent): AskedItem {
+// `from` is the name of the asker's board, when that is another board.
+export function asked_item(event: BoardEvent, from?: string): AskedItem {
   assert(event.asked !== undefined && event.text !== undefined, 'only an agent asks in words')
+  assert((from !== undefined) === (event.asked.board !== undefined), 'from another board, named')
   const terminal = event_state_terminal(event.state)
   const item: AskedItem = {
     id: event.id,
@@ -225,6 +231,7 @@ export function asked_item(event: BoardEvent): AskedItem {
     created_at_ms: event.created_at_ms,
     answered_at_ms: event.answered_at_ms ?? null,
     prior_answers: event.prior_answers ?? 0,
+    ...(from !== undefined && { from }),
   }
   assert(asked_item_valid(item), 'the board serves only what a reader accepts')
   assert(item.reply === null || terminal, 'an answer is shown only once it is given')
@@ -238,12 +245,15 @@ export function asked_item_valid(value: unknown): value is AskedItem {
   if (!item || typeof item !== 'object') return false
 
   const reply = item.reply
+  const from = item.from
   return (
     typeof item.id === 'string' &&
     /^[0-9a-f-]{36}$/.test(item.id) &&
     member_label_valid(item.by) &&
     member_label_valid(item.to) &&
-    item.by !== item.to &&
+    (from === undefined
+      ? item.by !== item.to
+      : typeof from === 'string' && from.length > 0 && from.length <= board_name_length_max) &&
     request_text_valid(item.text) &&
     item.text !== '' &&
     event_states.includes(item.state as EventState) &&

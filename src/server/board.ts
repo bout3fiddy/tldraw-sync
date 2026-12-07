@@ -535,13 +535,25 @@ export class Board {
   }
 
   // One agent asks another, in words alone: the request waits for that agent, as the person's do.
-  ask(by: BoardMember, to: BoardMember, request_id: string, text: string) {
+  // An agent of another board of the project comes with that board, and how far the requests
+  // it holds there have come.
+  ask(
+    by: BoardMember,
+    to: BoardMember,
+    request_id: string,
+    text: string,
+    from?: { board: string; held: number },
+  ) {
     assert(!this.closed, 'an evicted board cannot queue chat')
-    assert(by.id !== to.id, 'an agent asks another agent')
+    assert(from === undefined ? by.id !== to.id : from.board !== this.session, 'asks another')
     const request = { request_id, text, include_sketch: false }
     const now = this.environment.time.now_ms()
     const hash = this.document_state().hash
-    const result = this.events.ask({ by, to }, hash, now, crypto.randomUUID(), request)
+    const id = crypto.randomUUID()
+    const result =
+      from === undefined
+        ? this.events.ask({ by, to }, hash, now, id, request)
+        : this.events.ask({ by, to, board: from.board }, hash, now, id, request, from.held)
     assert(typeof result === 'string' || result.asked?.to.id === to.id, 'asked of the one named')
     return result
   }

@@ -46,6 +46,7 @@ import {
 } from './crop_images'
 
 import { initial_member, member_valid, type BoardMember } from '../shared/board_member'
+import { board_id_pattern } from '../shared/board_session'
 
 // Before explicit claims, a polled event could only have reached the initial binding.
 const lane = (event: BoardEvent) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
@@ -718,21 +719,32 @@ export class BoardEvents {
 
   // One agent asks another, in words alone. A retry with the same key gets the same receipt.
   // The request is one more hop than the most any request the asker holds has come: a request
-  // past `asked_hops_max` is refused, so agents cannot keep asking one another round.
-  ask(asked: Omit<Asked, 'hops'>, hash: string, now_ms: number, id: string, request: EventRequest) {
-    assert(asked.by.id !== asked.to.id, 'an agent asks another agent')
+  // past `asked_hops_max` is refused, so agents cannot keep asking one another round. An agent
+  // of another board holds its requests there, so that board gives `held` for it.
+  ask(
+    asked: Omit<Asked, 'hops'>,
+    hash: string,
+    now_ms: number,
+    id: string,
+    request: EventRequest,
+    held: number = this.held_hops(asked.by.id),
+  ) {
+    assert(asked.board !== undefined || asked.by.id !== asked.to.id, 'an agent asks another')
     assert(request.include_sketch === false && !!request.text, 'an agent asks in words alone')
+    assert(Number.isSafeInteger(held) && held >= 0 && held <= asked_hops_max, 'held hops bound')
     const replay = this.replay('sketch_notify', hash, request)
 
     if (replay !== null) {
       if (typeof replay === 'string') return replay
 
-      const same = replay.asked?.by.id === asked.by.id && replay.asked.to.id === asked.to.id
+      const same =
+        replay.asked?.by.id === asked.by.id &&
+        replay.asked.to.id === asked.to.id &&
+        replay.asked.board === asked.board
       return same ? replay : 'conflict'
     }
 
-    const held = this.outstanding(asked.by.id).map((event) => event.asked?.hops ?? 0)
-    const hops = 1 + Math.max(0, ...held)
+    const hops = 1 + held
 
     if (hops > asked_hops_max) return 'too_deep'
 
@@ -741,10 +753,20 @@ export class BoardEvents {
     return event
   }
 
+  // How far the requests this member holds have come: none is 0, the person's alone is 0.
+  held_hops(member: string): number {
+    const held = this.outstanding(member).map((event) => event.asked?.hops ?? 0)
+    const hops = Math.max(0, ...held)
+    assert(hops <= asked_hops_max, 'no request held is past the most')
+    return hops
+  }
+
   // A request an agent asked, as that agent may read it back: its state, and its answer once
-  // it has one. Another agent's request reads as missing.
-  asked_by(id: string, member: string): BoardEvent | null {
-    const event = this.events.find((e) => e.id === id && e.asked?.by.id === member) ?? null
+  // it has one. `board` is the asker's own board when that is not this one. Another agent's
+  // request, or one asked from another board, reads as missing.
+  asked_by(id: string, member: string, board?: string): BoardEvent | null {
+    const mine = (e: BoardEvent) => e.asked?.by.id === member && e.asked.board === board
+    const event = this.events.find((e) => e.id === id && mine(e)) ?? null
     assert(event === null || event.asked !== undefined, 'only an asked request is read back')
     return event
   }
@@ -1242,13 +1264,18 @@ function stopped_valid(e: BoardEvent): boolean {
   )
 }
 
-// One agent's request of another: two agents of the board, in words alone, within the hops.
+// One agent's request of another: two agents of the board, or one of another board of its
+// project, in words alone, within the hops.
 function asked_valid(asked: Asked, event: BoardEvent): boolean {
+  const board = asked.board
   return (
     member_valid(asked.by) &&
     member_valid(asked.to) &&
-    asked.by.id !== asked.to.id &&
-    Object.keys(asked).length === 3 &&
+    (board === undefined
+      ? asked.by.id !== asked.to.id && Object.keys(asked).length === 3
+      : typeof board === 'string' &&
+        board_id_pattern.test(board) &&
+        Object.keys(asked).length === 4) &&
     Number.isSafeInteger(asked.hops) &&
     asked.hops >= 1 &&
     asked.hops <= asked_hops_max &&

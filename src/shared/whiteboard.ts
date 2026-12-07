@@ -89,7 +89,14 @@ export type BoardEvent = {
   asked?: Asked
 }
 
-export type Asked = { readonly by: BoardMember; readonly to: BoardMember; readonly hops: number }
+// `board` is the asker's board when that is another board of the same project: the request
+// waits on the board of the agent asked, and `by` is a member of `board`, not of this one.
+export type Asked = {
+  readonly by: BoardMember
+  readonly to: BoardMember
+  readonly hops: number
+  readonly board?: string
+}
 
 // How long a chain of agents asking agents may grow: a fourth request in a row is refused, so
 // two agents can never ask each other round for ever.

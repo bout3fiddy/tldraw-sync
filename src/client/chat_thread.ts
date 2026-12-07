@@ -99,12 +99,15 @@ export type Answer = {
 
 // One agent asking another, in the asker's conversation: who asked whom, the words, and the
 // answer once it came, with when each was said. It is never news: the asker's own answer is.
+// Asked from another board of the project, it is in the conversation of the agent asked, and
+// `from` names the asker's board.
 export type Asked = {
   readonly type: 'asked'
   readonly key: string
   readonly lane: string | null
   readonly by: string
   readonly to: string
+  readonly from?: string
   readonly text: string
   readonly reply: string | null
   readonly failed: boolean
@@ -208,12 +211,14 @@ export function thread_entries(
 function asked_of(item: AskedItem, joined: Joined): Asked {
   const ended = event_state_terminal(item.state)
   assert(item.reply === null || ended, 'an answer comes only at the end')
+  const here = item.from === undefined ? item.by : item.to
   return {
     type: 'asked',
     key: item.id,
-    lane: lane_of(joined, joined.find((who) => who.label === item.by) ?? { label: item.by }, null),
+    lane: lane_of(joined, joined.find((who) => who.label === here) ?? { label: here }, null),
     by: item.by,
     to: item.to,
+    ...(item.from !== undefined && { from: item.from }),
     text: item.text,
     reply: item.reply,
     failed: item.state === 'failed',

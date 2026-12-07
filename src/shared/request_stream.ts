@@ -1,3 +1,4 @@
+import { board_id_pattern } from './board_session'
 import { member_label_valid } from './board_member'
 import { selection_bytes_max, selection_delivery_valid } from './chat_selection'
 import { assert } from './assert'
@@ -57,8 +58,10 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     selection: event.selection,
     selected_shapes: event.selected_shapes,
 
-    // Asked by another agent of the board, by its name: the answer goes back to it.
+    // Asked by another agent, by its name: the answer goes back to it. One of another board of
+    // the project names that board, so it can be asked back there.
     asked_by: event.asked?.by.label,
+    asked_from: event.asked?.board,
   })
   assert(Buffer.byteLength(frame) <= stream_frame_bytes_max, 'one journal request fits a frame')
   return frame
@@ -99,21 +102,13 @@ function carried_known<T extends Record<string, unknown>>(value: T): T {
 // Whitelist the output fields, even from a local peer. In particular, never forward an answer,
 // credential or scene metadata from a frame received on a words-only request.
 export function request_line(frame: unknown, binding: Binding): string | null {
-  if (typeof frame !== 'string' || Buffer.byteLength(frame) > stream_frame_bytes_max) return null
+  const parsed = frame_object(frame)
 
-  let value
+  if (parsed === null) return null
 
-  try {
-    value = JSON.parse(frame)
-  } catch {
-    return null
-  }
-
-  if (!value || typeof value !== 'object') return null
-
-  value = carried_known(value)
+  const value = carried_known(parsed)
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
-  const { include_sketch, sketch_hash, selection, selected_shapes, asked_by } = value
+  const { include_sketch, sketch_hash, selection, selected_shapes, asked_by, asked_from } = value
 
   if (!selection_delivery_valid(selection, selected_shapes, include_sketch, binding.session)) {
     return null
@@ -135,7 +130,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
     !event_request_complete(value) ||
     !event_carried_here(value, session) ||
-    (asked_by !== undefined && !member_label_valid(asked_by))
+    !asker_valid(asked_by, asked_from)
   )
     return null
 
@@ -166,5 +161,29 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     selection,
     selected_shapes,
     asked_by,
+    asked_from,
   })}\n`
 }
+
+// A frame as an object, or null for one too long, or not JSON, or not an object.
+function frame_object(frame: unknown): Record<string, any> | null {
+  if (typeof frame !== 'string' || Buffer.byteLength(frame) > stream_frame_bytes_max) return null
+
+  try {
+    const value = JSON.parse(frame)
+    return value && typeof value === 'object' ? value : null
+  } catch {
+    return null
+  }
+}
+
+// Who asked, as a request says it: none, or another agent by its name, with its board when that
+// is another board of the project, named by its id.
+export function asker_valid(by: unknown, from: unknown): boolean {
+  if (by === undefined) return from === undefined
+
+  return member_label_valid(by) && (from === undefined || asked_board_valid(from))
+}
+
+const asked_board_valid = (value: unknown) =>
+  typeof value === 'string' && board_id_pattern.test(value)

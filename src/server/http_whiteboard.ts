@@ -4,6 +4,7 @@
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
 import { origin_own } from './http_origin'
+import { project_of } from '../shared/board_project'
 import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember } from '../shared/board_member'
 import { membership_route } from './http_members'
@@ -99,6 +100,7 @@ export function event_public(event: BoardEvent) {
     ...(event.video && { video: event.video }),
     ...(event.selection && { selection: event.selection }),
     ...(event.asked && { asked_by: event.asked.by.label }),
+    ...(event.asked?.board && { asked_from: event.asked.board }),
   }
   assert(!('message' in shown) && !('answer_seq' in shown), 'a host sees only the request')
   assert(shown.text === text, 'the words reach the host exactly')
@@ -1074,7 +1076,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     ...(agents.length > 0 && { crew: agents }),
     ...(carrying.length > 0 && { carrying: Object.fromEntries(carrying) }),
     ...agents_offer(registry, session),
-    ...(asked.length > 0 && { asked: asked.map(asked_item) }),
+    ...(asked.length > 0 && { asked: asked.map((event) => asked_shown(registry, event)) }),
     ...(!unchanged &&
       messages.length > 0 && {
         messages: messages.map(({ text, created_at_ms, answer_seq, author }) => ({
@@ -1139,6 +1141,16 @@ async function say_route(
   return json_no_store({ session, key: sent.key, answer_seq: sent.answer_seq })
 }
 
+// A question as the chat shows it; one from another board names that board.
+function asked_shown(registry: BoardRegistry, event: BoardEvent) {
+  const board = event.asked?.board
+
+  if (board === undefined) return asked_item(event)
+
+  const name = registry.find(board)?.name ?? null
+  return asked_item(event, name ?? board)
+}
+
 // POST asks another agent; GET with `event` reads back what this agent asked.
 function ask_hosted(scoped: ScopedRequest, current: () => boolean, member: BoardMember) {
   const { request, registry, session, url } = scoped
@@ -1151,8 +1163,37 @@ function ask_hosted(scoped: ScopedRequest, current: () => boolean, member: Board
   return ask_route(request, registry, session, current, member)
 }
 
-// One agent asks another agent of the same board, named by its label. The request waits for
-// that agent alone, as the person's requests do, and stays out of the person's chat.
+// The board an agent asks on: its own, or another board of the same project, named by its id or
+// by its name. A project is the reach of its agents: a board in none reaches no other.
+function board_asked(registry: BoardRegistry, session: string, named: unknown): string | Response {
+  if (named === undefined || named === session) return session
+
+  if (typeof named !== 'string' || named.length === 0 || named.length > 200) return invalid()
+
+  const project = project_of(registry.projects(), session)
+
+  if (project === null) {
+    return json_error(404, 'unknown_board', 'This board is in no project: ask an agent of it.')
+  }
+
+  const found = project.boards.filter((id) => id === named || registry.find(id)?.name === named)
+
+  if (found.length > 1) {
+    return json_error(409, 'board_ambiguous', 'Boards of the project share that name: give its id.')
+  }
+
+  if (found.length === 0) {
+    return json_error(404, 'unknown_board', `Name a board of the project ${project.name}.`)
+  }
+
+  const board = found[0]!
+  assert(project.boards.includes(board), 'an agent reaches only its own project')
+  return board
+}
+
+// One agent asks another agent, of the same board or of another board of the same project,
+// named by its label. The request waits on that agent's board for that agent alone, as the
+// person's requests do, and stays out of the person's chat.
 async function ask_route(
   request: Request,
   registry: BoardRegistry,
@@ -1166,7 +1207,12 @@ async function ask_route(
 
   if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
-  const value = body.value as { key?: unknown; to?: unknown; message?: unknown } | null
+  const value = body.value as {
+    key?: unknown
+    to?: unknown
+    message?: unknown
+    board?: unknown
+  } | null
 
   if (
     !value ||
@@ -1174,24 +1220,21 @@ async function ask_route(
     !request_id_pattern.test(value.key) ||
     typeof value.to !== 'string' ||
     !reply_text_valid(value.message) ||
-    Object.keys(value).length !== 3
+    Object.keys(value).length !== (value.board === undefined ? 3 : 4)
   )
     return invalid()
 
-  const to = registry.members(session).find((m) => m.label === value.to)
+  const asking = agent_asked(registry, session, member, value.to, value.board)
 
-  if (!to || to.id === member.id) {
-    return json_error(404, 'unknown_agent', 'Name another agent of this board.')
-  }
+  if (asking instanceof Response) return asking
 
-  assert(to.label === value.to && to.id !== member.id, 'the agent named is another of the board')
-
-  const lookup = registry.board(session)
+  const { board, to, from } = asking
+  const lookup = registry.board(board)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  assert(lookup.board.session === session, 'an agent asks on its own board')
-  const asked = lookup.board.ask(member, to, value.key, value.message)
+  assert(lookup.board.session === board, 'the request waits on the board of the agent asked')
+  const asked = lookup.board.ask(member, to, value.key, value.message, from)
 
   if (asked === 'too_deep') {
     return json_error(409, asked, 'Too many agents asked in a row. Answer from what you have.')
@@ -1207,29 +1250,74 @@ async function ask_route(
 
   assert(typeof asked !== 'string', `an agent's request is refused only as above: ${asked}`)
 
-  if (asked.unpolled) registry.requests_ready(session)
+  if (asked.unpolled) registry.requests_ready(board)
 
   assert(asked.asked?.by.id === member.id, 'the receipt names its asker')
-  return json_no_store({ session, event: asked.id, to: to.label, state: asked.state })
+  assert(asked.asked.board === from?.board, 'the receipt names the asker’s board')
+  const receipt = { session, event: asked.id, to: to.label, state: asked.state }
+  return json_no_store(from === undefined ? receipt : { ...receipt, board })
 }
 
-// A request this agent asked, read back: its state, and its answer once it has one.
+type Asking = { board: string; to: BoardMember; from?: { board: string; held: number } }
+
+// The agent named, on the board named; asked from another board, how far the requests the
+// asker holds on its own board have come. Or why nobody can be asked.
+function agent_asked(
+  registry: BoardRegistry,
+  session: string,
+  member: BoardMember,
+  label: string,
+  named: unknown,
+): Asking | Response {
+  const board = board_asked(registry, session, named)
+
+  if (typeof board !== 'string') return board
+
+  const elsewhere = board !== session
+  const to = registry.members(board).find((m) => m.label === label)
+
+  if (!to || (!elsewhere && to.id === member.id)) {
+    const which = elsewhere ? 'that board' : 'this board'
+    return json_error(404, 'unknown_agent', `Name another agent of ${which}.`)
+  }
+
+  assert(to.label === label, 'the agent named is of the board named')
+
+  if (!elsewhere) return { board, to }
+
+  const own = registry.board(session)
+
+  if (own.kind !== 'board') return lookup_error(own)
+
+  return { board, to, from: { board: session, held: own.board.events.held_hops(member.id) } }
+}
+
+// A request this agent asked, read back: its state, and its answer once it has one. One asked
+// of an agent of another board is read back from that board.
 function asked_route({ registry, session, url }: ScopedRequest, member: string) {
   if (url.searchParams.get('session') !== session) return invalid()
 
-  const lookup = registry.board(session)
+  const board = board_asked(registry, session, url.searchParams.get('board') ?? undefined)
+
+  if (typeof board !== 'string') return board
+
+  const lookup = registry.board(board)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const event = lookup.board.events.asked_by(url.searchParams.get('event') ?? '', member)
+  const id = url.searchParams.get('event') ?? ''
+  const from = board === session ? undefined : session
+  const event = lookup.board.events.asked_by(id, member, from)
 
   if (event === null) return json_error(404, 'unknown_event', 'No such request asked by you.')
 
   const ended = event_state_terminal(event.state)
   assert(event.asked?.by.id === member, 'an agent reads back only what it asked')
+  assert(event.asked.board === from, 'and only from its own board')
   assert(!ended || event.unpolled === undefined, 'an ended request was taken or closed')
   return json_no_store({
     session,
+    ...(from !== undefined && { board }),
     event: event.id,
     to: event.asked.to.label,
     state: event.state,

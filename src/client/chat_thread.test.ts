@@ -216,3 +216,27 @@ test('what one agent asked another sits in the asker’s lane before its answer,
   const open = thread_entries([answered], [], 0, [], agents, [waiting])
   expect(open[1]).toMatchObject({ type: 'asked', reply: null, answered_ms: null })
 })
+
+// Asked by an agent of another board of the project, the question is in the conversation of the
+// agent asked here: the asker has none on this board.
+test('a question from another board sits in the asked agent’s lane, naming that board', () => {
+  const agents = [{ label: 'Code' }, { label: 'Builder' }]
+  const asked: AskedItem = {
+    id: '00000009-0000-4000-8000-000000000000',
+    by: 'Sprocket',
+    to: 'Builder',
+    text: 'Is the gap 48 or 64?',
+    state: 'queued',
+    reply: null,
+    created_at_ms: 2000,
+    answered_at_ms: null,
+    prior_answers: 0,
+    from: 'Mechanics',
+  }
+  const entries = thread_entries([], [], 0, [], agents, [asked])
+  const shown = { type: 'asked', lane: 'Builder', by: 'Sprocket', from: 'Mechanics' }
+  expect(entries).toMatchObject([shown])
+  const reads = { all: 0, lanes: {} }
+  expect(lane_entries(entries, 'Builder', reads).map((e) => e.type)).toEqual(['asked'])
+  expect(lane_entries(entries, 'Code', reads)).toEqual([])
+})

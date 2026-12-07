@@ -1,6 +1,7 @@
-// A project: a name over some boards, and over other projects. It is a label and nothing more.
-// It grants nothing, and a board in a project is the same whole board at the same address, so a
-// link, a QR code and an agent's binding all outlive a move. A board is in one project or in
+// A project: a name over some boards, and over other projects. It is a label and one reach: an
+// agent may ask an agent of another board in its own project, and of no board outside it. It
+// grants nothing else, and a board in a project is the same whole board at the same address, so
+// a link, a QR code and an agent's binding all outlive a move. A board is in one project or in
 // none, and a project is in one project or at the top: work, the rowing club and fun can each be
 // a project at the top, with their own projects inside, never more than a few deep.
 

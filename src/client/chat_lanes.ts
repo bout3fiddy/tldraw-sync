@@ -50,7 +50,14 @@ export function chat_rooms(entries: readonly Entry[], joined: Joined, reads: Rea
     if (entry.lane === null) continue
 
     const room = heard.get(entry.lane) ?? { names: [], last: null }
-    const name = entry.type === 'answer' ? entry.author : entry.type === 'asked' ? entry.by : null
+    const name =
+      entry.type === 'answer'
+        ? entry.author
+        : entry.type === 'asked'
+          ? entry.from === undefined
+            ? entry.by
+            : entry.to
+          : null
 
     if (name !== undefined && name !== null && !room.names.includes(name)) room.names.push(name)
 

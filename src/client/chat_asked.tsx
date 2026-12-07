@@ -1,4 +1,5 @@
-// One agent asking another, in the asker's conversation: one line on moss, like the line of
+// One agent asking another, in the asker's conversation, or, asked from another board of the
+// project, in the conversation of the agent asked: one line on moss, like the line of
 // what an agent is doing. While the other agent has the question, the line holds the question
 // and says it waits. Once answered it folds to who asked whom; touched, it opens in place into
 // the question and the answer, each with its time, and a touch anywhere on it closes it. The
@@ -32,7 +33,8 @@ function Pair({ by, to, agents }: { by: string; to: string; agents: readonly str
 
 export function AskedLine({ asked, agents, time_of }: Props) {
   const [open, open_set] = useState(false)
-  const who = `${asked.by} asked ${asked.to}`
+  const asker = asked.from === undefined ? asked.by : `${asked.by} of ${asked.from}`
+  const who = `${asker} asked ${asked.to}`
   const pair = <Pair by={asked.by} to={asked.to} agents={agents} />
 
   if (asked.answered_ms === null) {

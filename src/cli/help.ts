@@ -660,12 +660,18 @@ If confirmation is lost, retry with the same binding, key and exact text. Never 
 for a retry. An expired or conflicting key is not a confirmation; check the chat before acting.
 Use whiteboard-ack, not say, to answer a particular request.`,
   'whiteboard-ask': `Usage: tldraw-sync whiteboard-ask --binding <file> --to <agent>
-    --message <text> --idempotency-key <uuidv7> [--wait <seconds>] --json
-       tldraw-sync whiteboard-ask --binding <file> --event <id> [--wait <seconds>] --json
+    [--board <board>] --message <text> --idempotency-key <uuidv7> [--wait <seconds>] --json
+       tldraw-sync whiteboard-ask --binding <file> --event <id> [--board <board>]
+    [--wait <seconds>] --json
 Ask another agent of this board, named as the board names it. The request waits for that agent
 alone, as the person's requests do: poll and listen hand it over with asked_by, the asker's name,
 and it is answered with whiteboard-ack. The person sees it in the asker's conversation, folded to
 who asked whom. Instead of --message, --message-file <path> gives the words in a UTF-8 file.
+With --board, ask an agent of another board in this board's project, by the board's id or name:
+project-list shows the boards of each project, whiteboard-members --session <board> their agents.
+The request waits on that board, where the person sees it in that agent's conversation, and it
+reaches that agent with asked_from, this board's id, to ask back with. A board in no project, or
+in another project, can't be asked. Give the same --board to read it back with --event.
 JSON reports the request's event id. With --wait the command returns once the answer has come,
 or after that many seconds (at most 600): asked_answered carries the answer, asked_waiting says
 it has not come yet. Read it back later with --event and the id.

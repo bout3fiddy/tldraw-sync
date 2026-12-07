@@ -10,7 +10,7 @@ import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { selection_delivery_valid } from '../shared/chat_selection'
-import { member_label_valid } from '../shared/board_member'
+import { asker_valid } from '../shared/request_stream'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
 import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
@@ -79,6 +79,7 @@ export type BoardFlags = Partial<
     | 'y'
     | 'rows'
     | 'to'
+    | 'board'
     | 'wait'
     | 'shapes'
     | 'area',
@@ -255,8 +256,9 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
 const ask_wait_s_max = 600
 const ask_look_ms = 2000
 
-// Ask another agent of the board, named by its label, or read back what was asked with
-// --event. With --wait <seconds> the command returns once the answer has come, or the time is up.
+// Ask another agent, of the board or with --board of another board of its project, named by its
+// label, or read back what was asked with --event. With --wait <seconds> the command returns
+// once the answer has come, or the time is up.
 async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   const options = message_filed(asked)
 
@@ -267,6 +269,14 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   if (!Number.isInteger(wait) || wait < 0 || wait > ask_wait_s_max) {
     return usage('whiteboard-ask', `Give --wait whole seconds, at most ${ask_wait_s_max}.`)
   }
+
+  const board = options.board
+
+  if (board !== undefined && (board.length === 0 || board.length > 200)) {
+    return usage('whiteboard-ask', 'Give --board a board of this project, by its id or name.')
+  }
+
+  const elsewhere = board === undefined ? '' : `&board=${encodeURIComponent(board)}`
 
   const port = await board_port()
 
@@ -287,7 +297,7 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   const deadline_ms = Date.now() + wait * 1000
 
   for (;;) {
-    const route = `${whiteboard_path}ask?${board_query(binding.session)}&event=${event}`
+    const route = `${whiteboard_path}ask?${board_query(binding.session)}&event=${event}${elsewhere}`
     const read = await api_request(port, route, null, binding_headers(binding))
 
     if (read.kind !== 'answer' || read.status !== 200) return refusal(read)
@@ -296,7 +306,8 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
     const ended = state === 'updated' || state === 'failed'
 
     if (ended || Date.now() + ask_look_ms > deadline_ms) {
-      const data = { session: binding.session, event, to, state, answer, status }
+      const there = read.body.board === undefined ? {} : { board: read.body.board }
+      const data = { session: binding.session, ...there, event, to, state, answer, status }
       return ended
         ? success('asked_answered', `${String(to)} answered.`, event, data)
         : success('asked_waiting', `Waiting on ${String(to)}.`, event, data)
@@ -320,7 +331,8 @@ async function ask_send(port: number, binding: Binding, options: Options) {
   }
 
   const route = `${whiteboard_path}ask?${board_query(binding.session)}`
-  const body = JSON.stringify({ key, to, message })
+  const board = options.board === undefined ? {} : { board: options.board }
+  const body = JSON.stringify({ key, to, message, ...board })
   const reply = await api_request(port, route, body, binding_headers(binding))
 
   if (reply.kind !== 'answer' || reply.status !== 200) return refusal(reply)
@@ -685,7 +697,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
 
     const event = value as BoardEvent
     const { id, kind, request_id, sketch_hash, created_at_ms, state, text, include_sketch } = event
-    const asked_by = (value as { asked_by?: unknown }).asked_by
+    const { asked_by, asked_from } = value as { asked_by?: unknown; asked_from?: unknown }
 
     if (
       !event_kinds.some((known) => known === kind) ||
@@ -704,7 +716,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       !event_carried_here(event, String(session)) ||
       (event.crops && !event.crop) ||
       !event_request_complete(event) ||
-      (asked_by !== undefined && !member_label_valid(asked_by))
+      !asker_valid(asked_by, asked_from)
     )
       return null
 
@@ -725,7 +737,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       ...(event.voice && { voice: event.voice }),
       ...(event.video && { video: event.video }),
       ...(selection && { selection, selected_shapes }),
-      ...(asked_by !== undefined && { asked_by }),
+      ...(asked_by !== undefined && { asked_by, ...(asked_from !== undefined && { asked_from }) }),
     })
   }
 

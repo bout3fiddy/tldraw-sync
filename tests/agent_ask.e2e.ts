@@ -1,6 +1,7 @@
 // One agent asks another, and the person sees it in the asker's conversation as one line on
 // moss: waiting with the question, then folded to who asked whom, opening in place into the
-// question and the answer. The asked agent's conversation shows none of it.
+// question and the answer. The asked agent's conversation shows none of it. An agent of another
+// board of the project is asked on its own board, where its conversation shows the question.
 
 import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
@@ -102,5 +103,63 @@ test('what one agent asked another shows in the asker’s conversation and opens
     await chat_choose(ipad, 'Second')
     await expect(line).toHaveCount(0)
     await expect(messages(ipad).locator('.chat__answer')).toHaveCount(0)
+  })
+})
+
+test('an agent of another board of the project is asked there, and nowhere else', async ({
+  browser,
+}, info) => {
+  await board_linked(browser, async ({ root, cli, session, ipad, file, origin }) => {
+    const project = String(cli('project-create', '--name', 'Work').project.id)
+    expect(cli('session-move', '--session', session, '--project', project).status).toBe('success')
+    const renamed = cli('session-rename', '--session', session, '--name', 'Mechanics')
+    expect(renamed.status).toBe('success')
+    const made = cli('session-create', '--name', 'Board UX', '--project', project)
+    const other = String(made.session.id)
+    const sorrel = path.join(root, 'sorrel.json')
+    const join = ['whiteboard-join', '--session', other, '--label', 'Sorrel', '--out', sorrel]
+    expect(cli(...join).code).toBe('joined')
+    const loose = String(cli('session-create', '--name', 'Loose').session.id)
+    const loner = path.join(root, 'loner.json')
+    const alone = ['whiteboard-join', '--session', loose, '--label', 'Loner', '--out', loner]
+    expect(cli(...alone).code).toBe('joined')
+
+    // Named by its board, by name: a board in no project reaches nobody.
+    const question = 'Which gap did the phone layout settle on?'
+    const key = '018f1f2e-7b3c-7a11-8a22-0123456789ac'
+    const words = ['--message', question, '--idempotency-key', key]
+    const ask = (binding: string, board: string) =>
+      cli('whiteboard-ask', '--binding', binding, '--to', 'Sorrel', '--board', board, ...words)
+    const asked = ask(file, 'Board UX')
+    expect(asked).toMatchObject({ code: 'asked_waiting' })
+    const refused = ask(loner, other)
+    expect(refused).toMatchObject({ code: 'unknown_board' })
+
+    // Handed to Sorrel, naming who asked and from which board; answered with its own binding.
+    const polled = cli('whiteboard-poll', '--binding', sorrel, '--protocol', '4')
+    expect(JSON.stringify(polled)).toContain(`"asked_by":"Agent","asked_from":"${session}"`)
+    const ack = (state: string, ...rest: string[]) =>
+      cli('whiteboard-ack', '--binding', sorrel, '--event', asked.event, '--state', state, ...rest)
+    expect(ack('received').code).toBe('acknowledged')
+
+    // The person on Sorrel's board sees it in Sorrel's conversation, naming the asker's board.
+    await ipad.goto(`${origin}/s/${other}/draw`)
+    await chat_open(ipad)
+    const line = messages(ipad).locator('.chat__asked')
+    await expect(line).toHaveCount(1)
+    await expect(line).toContainText('Agent of Mechanics asked Sorrel')
+    await expect(line).toContainText('waiting')
+    await ipad.screenshot({ path: info.outputPath('asked-across-waiting.png') })
+
+    expect(ack('updated', '--message', '48 on a phone.').code).toBe('acknowledged')
+    const read = cli('whiteboard-ask', '--binding', file, '--event', asked.event, '--board', other)
+    expect(read).toMatchObject({ code: 'asked_answered', answer: '48 on a phone.', board: other })
+    await expect(line).toContainText('answered')
+    await ipad.screenshot({ path: info.outputPath('asked-across-answered.png') })
+
+    // The asker's own board shows none of it.
+    await ipad.goto(`${origin}/s/${session}/draw`)
+    await chat_open(ipad)
+    await expect(messages(ipad).locator('.chat__asked')).toHaveCount(0)
   })
 })

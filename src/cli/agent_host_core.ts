@@ -33,6 +33,7 @@ export type HostRequest = {
   video?: unknown
   selection?: unknown
   asked_by?: string
+  asked_from?: string
 }
 
 // Said under a request whose turn went on with the person's next message.
@@ -390,7 +391,12 @@ function user_line(uuid: string, text: string): string {
 // line the listener printed so it can fetch a picture or a recording by the request's id.
 export function request_words(request: HostRequest): string {
   const words = request.transcript ?? request.text
-  const from = request.asked_by === undefined ? 'The person' : `${request.asked_by}, an agent,`
+  const from =
+    request.asked_by === undefined
+      ? 'The person'
+      : request.asked_from === undefined
+        ? `${request.asked_by}, an agent,`
+        : `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
   const parts = [`${from} says on the board (request ${request.id}):`]
   parts.push(words === undefined || words === '' ? '(no words)' : words)
   const carried: string[] = []
