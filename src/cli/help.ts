@@ -696,7 +696,8 @@ everything on its parent, and adds in one edit stack in the order given. A line'
 may be a list of {"x", "y"}. For example:
   {"id":"shape:new-a","type":"geo","x":0,"y":0,"props":{"w":100,"h":60,"text":"hi"}}
 For a card in the board's style, a rectangle with round corners and words inside, use a geo
-shape with "geo": "card".
+shape with "geo": "card". Words an edit writes do not make a geo shape or a card taller, as a
+person's typing does: give it the h its words need, and check with whiteboard-render.
 An update needs id and type, and what changes: the rest is kept from the record at its
 base_hash. Its props merge with the record's props; meta, when given, replaces meta whole.
 
