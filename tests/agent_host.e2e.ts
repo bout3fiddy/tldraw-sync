@@ -91,6 +91,12 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await ipad.goto(`${origin}/s/${session}/draw#device=${code}`)
     await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
     expect(new URL(ipad.url()).hash).toBe('')
+    const told = (words: string) => ipad.getByRole('status').filter({ hasText: words })
+    await expect(told('This device is paired with the Mac.')).toBeVisible()
+
+    // A link already used says so, and the device stays paired.
+    await ipad.goto(`${origin}/s/${session}/draw#device=${code}`)
+    await expect(told('That pairing link is used or too old.')).toBeVisible()
     await chat_open(ipad)
 
     // Paired, Start starts it: it joins under the name it chose.

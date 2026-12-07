@@ -12,7 +12,7 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
-import { device_pair } from './chat_delivery'
+import { device_pair, pair_heard } from './chat_delivery'
 import './styles.css'
 
 const root = document.getElementById('root')
@@ -44,10 +44,11 @@ function device_paired(): void {
   if (code === undefined) return
 
   history.replaceState(history.state, '', location.pathname + location.search)
-  void device_pair(code).then(
-    (paired) => document.documentElement.setAttribute('data-device', paired ? 'paired' : 'refused'),
-    () => document.documentElement.setAttribute('data-device', 'refused'),
-  )
+  const heard = (paired: boolean) => {
+    document.documentElement.setAttribute('data-device', paired ? 'paired' : 'refused')
+    pair_heard(paired)
+  }
+  void device_pair(code).then(heard, () => heard(false))
 }
 
 document.documentElement.dataset.role = page.role

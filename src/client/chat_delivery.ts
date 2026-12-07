@@ -562,6 +562,30 @@ export const agent_end = (session: string, agent: string) =>
 export const question_choose = (session: string, id: string, key: string, choice: number) =>
   agents_post(session, 'event/choose', { id, key, choice })
 
+// What came of the pairing address this page was opened with, until a page has told the
+// person. The board's page tells them when it shows, however soon the Mac answered.
+let pair_told: boolean | null = null
+const pair_tell = new EventTarget()
+
+export function pair_heard(paired: boolean): void {
+  pair_told = paired
+  pair_tell.dispatchEvent(new Event('told'))
+}
+
+// Calls `tell` with the outcome once there is one, then forgets it.
+export function pair_listen(tell: (paired: boolean) => void): () => void {
+  const told = () => {
+    if (pair_told === null) return
+
+    const paired = pair_told
+    pair_told = null
+    tell(paired)
+  }
+  pair_tell.addEventListener('told', told)
+  told()
+  return () => pair_tell.removeEventListener('told', told)
+}
+
 // Pairs this device with the Mac, with the code the Mac showed. True once it is paired.
 export async function device_pair(code: string): Promise<boolean> {
   const response = await fetch('/api/devices/pair', {
