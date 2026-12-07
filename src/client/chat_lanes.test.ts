@@ -5,7 +5,7 @@
 // the thread as a page would and read it chat by chat.
 
 import { expect, test } from 'bun:test'
-import type { ChatItem } from '../shared/board_chat'
+import type { AskedItem, ChatItem } from '../shared/board_chat'
 import { board_news, news_answers_max, news_valid } from '../shared/board_news'
 import {
   chat_named,
@@ -172,6 +172,48 @@ test('the list of chats: those here in joining order, then earlier ones, latest 
   expect(chat_named(joined, rooms)).toEqual([...agents, 'Late', 'Old'])
   expect(room_open(rooms, 'Late')?.here).toBeNull()
   expect(room_open(rooms, null)).toBeNull()
+})
+
+// An agent of another board once joined this one only to ask an agent here. Once it had left, its
+// question stayed listed as a chat of its own. One that came only to ask began no conversation:
+// its question is in the conversation of the agent it asked. One that spoke here keeps its chat.
+test('an agent that came only to ask leaves no chat of its own once it has gone', () => {
+  const asked = (by: string, prior_answers: number): AskedItem => ({
+    id: `0000000${prior_answers}-0000-4000-8000-00000000000a`,
+    by,
+    to: 'Builder',
+    text: `From ${by}: is the gap 48?`,
+    state: 'updated',
+    reply: '48.',
+    created_at_ms: 9000,
+    answered_at_ms: 9500,
+    prior_answers,
+  })
+  const listed = (entries: Entry[], here: Joined) =>
+    chat_rooms(entries, here, seen(4)).map((room) => [room.lane, room.here])
+
+  // While it is on the board it is one of the agents here.
+  const visitor: Joined = [...joined, { label: 'Lumen' }]
+  const visiting = thread_entries(braid, [], 4, [], visitor, [asked('Lumen', 4)])
+  expect(listed(visiting, visitor).at(-1)).toEqual(['Lumen', 'Lumen'])
+
+  // Gone, its question is in Builder's chat, and the board lists no chat of Lumen's.
+  const gone = thread_entries(braid, [], 4, [], joined, [asked('Lumen', 4)])
+  expect(listed(gone, joined)).toEqual(agents.map((agent) => [agent, agent]))
+  expect(lane_entries(gone, 'Builder', seen(4)).map((entry) => entry.type)).toEqual([
+    'mine',
+    'answer',
+    'asked',
+  ])
+  const builder = chat_rooms(gone, joined, seen(4))[0]!
+  expect(builder.names).toEqual(['Builder'])
+
+  // An agent whose words are on the board keeps its question in its own chat once it has gone.
+  const spoke = thread_entries(braid, [], 4, [], [{ label: 'Builder' }], [asked('Reviewer', 4)])
+  expect(spoke.find((entry) => entry.type === 'asked')).toMatchObject({
+    lane: 'Reviewer',
+    visiting: false,
+  })
 })
 
 test('a request nobody has taken waits in the lane it names, then in the lane that took it', () => {

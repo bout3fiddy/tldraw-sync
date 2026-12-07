@@ -99,8 +99,9 @@ export type Answer = {
 
 // One agent asking another, in the asker's conversation: who asked whom, the words, and the
 // answer once it came, with when each was said. It is never news: the asker's own answer is.
-// Asked from another board of the project, it is in the conversation of the agent asked, and
-// `from` names the asker's board.
+// An asker with no conversation on this board is visiting: one of another board of the project,
+// which `from` names, or one that came only to ask and has left. Its question is then in the
+// conversation of the agent asked, and begins no chat of its own.
 export type Asked = {
   readonly type: 'asked'
   readonly key: string
@@ -108,6 +109,7 @@ export type Asked = {
   readonly by: string
   readonly to: string
   readonly from?: string
+  readonly visiting: boolean
   readonly text: string
   readonly reply: string | null
   readonly failed: boolean
@@ -187,8 +189,9 @@ export function thread_entries(
   }
 
   // After the request the asker was answering, and before the asker's answer to it.
+  const chats = new Set([...joined.map((who) => who.label), ...ordered.map((o) => o.entry.lane)])
   for (const item of asked) {
-    ordered.push({ order: item.prior_answers * 2 + 1, entry: asked_of(item, joined) })
+    ordered.push({ order: item.prior_answers * 2 + 1, entry: asked_of(item, joined, chats) })
   }
 
   const entries = ordered.sort((a, b) => a.order - b.order).map(({ entry }) => entry)
@@ -208,17 +211,23 @@ export function thread_entries(
   return entries
 }
 
-function asked_of(item: AskedItem, joined: Joined): Asked {
+// An asker has a conversation of its own while it is here, or once anything of it is in
+// `chats`, the lanes of the board's other lines.
+function asked_of(item: AskedItem, joined: Joined, chats: ReadonlySet<string | null>): Asked {
   const ended = event_state_terminal(item.state)
   assert(item.reply === null || ended, 'an answer comes only at the end')
-  const here = item.from === undefined ? item.by : item.to
+  const lane = (label: string) =>
+    lane_of(joined, joined.find((who) => who.label === label) ?? { label }, null)
+  const asker = item.from === undefined ? lane(item.by) : null
+  const visiting = asker === null || !chats.has(asker)
   return {
     type: 'asked',
     key: item.id,
-    lane: lane_of(joined, joined.find((who) => who.label === here) ?? { label: here }, null),
+    lane: visiting ? lane(item.to) : asker,
     by: item.by,
     to: item.to,
     ...(item.from !== undefined && { from: item.from }),
+    visiting,
     text: item.text,
     reply: item.reply,
     failed: item.state === 'failed',

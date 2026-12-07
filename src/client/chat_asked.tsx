@@ -1,5 +1,5 @@
-// One agent asking another, in the asker's conversation, or, asked from another board of the
-// project, in the conversation of the agent asked: one line on moss, like the line of
+// One agent asking another, in the asker's conversation, or, asked by an agent with none on
+// this board, in the conversation of the agent asked: one line on moss, like the line of
 // what an agent is doing. While the other agent has the question, the line holds the question
 // and says it waits. Once answered it folds to who asked whom; touched, it opens in place into
 // the question and the answer, each with its time, and a touch anywhere on it closes it. The

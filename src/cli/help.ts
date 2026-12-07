@@ -486,7 +486,8 @@ Run whiteboard-listen with the new binding. In the chat each agent has its own c
 a question goes to the one that is open. Words that name no agent wait for the first one free.
 Reconnect with the same binding and reconcile unfinished work before acting again.
 All participants share the drawing and public chat. Agent replies, messages and edits do not wake
-other agents.`,
+other agents. To ask an agent of another board, use whiteboard-ask --board: do not join its board,
+which would list you there as one of its agents until you leave.`,
   'whiteboard-members': `Usage: tldraw-sync whiteboard-members --session <board> [--json]
 Review member ids, labels and the current revision locally before revoking or replacing a member.`,
   'whiteboard-revoke': `Usage: tldraw-sync whiteboard-revoke --session <board> --member <id>
