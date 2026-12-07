@@ -40,7 +40,11 @@ import {
   projects_removed,
   projects_within,
   arranged_consistent,
+  board_placed,
+  boards_loose,
   boards_rearranged,
+  project_placed_at,
+  projects_in,
   type BoardProject,
 } from '../shared/board_project'
 import {
@@ -798,10 +802,18 @@ export class BoardRegistry {
   }
 
   // Files a project in `to`, or at the top when `to` is null, with all it holds. `from` is where
-  // the caller saw it. A project never goes inside itself, nor deeper than the bound.
-  project_move(id: string, to: string | null, from: string | null): ProjectMoveResult {
+  // the caller saw it. A project never goes inside itself, nor deeper than the bound. Given an
+  // `index`, it goes at that place among the projects there, counted without it, which also
+  // rearranges the projects of one place; without one it keeps its place in the order kept.
+  project_move(
+    id: string,
+    to: string | null,
+    from: string | null,
+    index?: number,
+  ): ProjectMoveResult {
     assert(project_id_pattern.test(id), 'a moved project has a valid id')
     assert(to === null || project_id_pattern.test(to), 'a destination is a project or none')
+    assert(index === undefined || (Number.isInteger(index) && index >= 0), 'a place is counted')
     const previous = this.project_find(id)
 
     if (previous === null || (to !== null && this.project_find(to) === null)) {
@@ -816,9 +828,15 @@ export class BoardRegistry {
 
     if (above + project_height(this.filed, id) > project_depth_max) return { kind: 'too_deep' }
 
-    const project = project_placed(previous, to ?? undefined)
+    if (index !== undefined) {
+      const there = projects_in(this.filed, to).filter((project) => project.id !== id)
 
-    if (from !== to) this.project_replace(project)
+      if (index > there.length) return { kind: 'stale' }
+
+      this.commit_projects(project_placed_at(this.filed, id, to, index))
+    } else if (from !== to) {
+      this.project_replace(project_placed(previous, to ?? undefined))
+    }
 
     assert((this.project_find(id)?.parent ?? null) === to, 'the project is where it was sent')
     return { kind: 'project', project: this.project_find(id)! }
@@ -842,22 +860,38 @@ export class BoardRegistry {
   }
 
   // Files a board in `to`, or in no project when `to` is null. `from` is where the caller saw
-  // it: a board that has moved since is not moved again on old news.
-  board_move(session: string, to: string | null, from: string | null): MoveResult {
+  // it: a board that has moved since is not moved again on old news. Given an `index`, it goes
+  // at that place among the boards there, counted without it, as a page lists them; without
+  // one it goes at the top of a project.
+  board_move(session: string, to: string | null, from: string | null, index?: number): MoveResult {
     assert(board_id_pattern.test(session), 'a moved board has a valid id')
     assert(to === null || project_id_pattern.test(to), 'a destination is a project or none')
     assert(from === null || project_id_pattern.test(from), 'an origin is a project or none')
+    assert(index === undefined || (Number.isInteger(index) && index >= 0), 'a place is counted')
     if (this.find(session) === null) return { kind: 'not_found' }
 
     if (to !== null && this.project_find(to) === null) return { kind: 'not_found' }
 
-    if (session === board_default_id) return { kind: 'home' }
+    // The first board is only ever rearranged among the boards in no project.
+    if (session === board_default_id && (to !== null || index === undefined)) {
+      return { kind: 'home' }
+    }
 
     const current = project_of(this.filed, session)
 
     if ((current?.id ?? null) !== from) return { kind: 'stale' }
 
-    if (from !== to) this.commit_projects(projects_moved(this.filed, session, to))
+    if (index !== undefined) {
+      const loose = boards_loose(this.filed, this.sessions, this.arranged).map((one) => one.id)
+      const there = to === null ? loose : this.project_find(to)!.boards
+
+      if (index > there.filter((board) => board !== session).length) return { kind: 'stale' }
+
+      const placed = board_placed({ projects: this.filed, loose }, session, to, index)
+      this.commit_projects(placed.projects, placed.loose)
+    } else if (from !== to) {
+      this.commit_projects(projects_moved(this.filed, session, to))
+    }
 
     const project = to === null ? null : this.project_find(to)
     assert(project_of(this.filed, session) === project, 'the board is filed where it was sent')

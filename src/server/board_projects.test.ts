@@ -252,3 +252,32 @@ test('the first projects format reads into the order it showed: kept, then newes
   expect(() => registry_read(old(null, (json) => (json.arranged = [])))).toThrow(StorageError)
   expect(() => registry_read(old(undefined))).toThrow(StorageError)
 })
+
+test('a board is put at a place in its own list or another, as a page lists it', () => {
+  const { registry } = fixture()
+  const tempo = project(registry, 'Tempo')
+  const other = project(registry, 'AI SOC')
+  const [a, b] = [board(registry, 'A', tempo), board(registry, 'B', tempo)] as const
+  const [x, y] = [board(registry, 'X'), board(registry, 'Y')] as const
+  expect(registry.project_find(tempo)?.boards).toEqual([b, a])
+
+  // Into another list at a place, counted without it: between B and A.
+  expect(registry.board_move(x, tempo, null, 1)).toMatchObject({ kind: 'moved' })
+  expect(registry.project_find(tempo)?.boards).toEqual([b, x, a])
+
+  // Within its own list, which rearranges it; past the end is old news.
+  expect(registry.board_move(x, tempo, tempo, 2)).toMatchObject({ kind: 'moved' })
+  expect(registry.project_find(tempo)?.boards).toEqual([b, a, x])
+  expect(registry.board_move(x, tempo, tempo, 3)).toEqual({ kind: 'stale' })
+  expect(registry.board_move(x, other, tempo, 1)).toEqual({ kind: 'stale' })
+  expect(registry.board_move(x, other, null, 0)).toEqual({ kind: 'stale' })
+
+  // Out to the boards in none, which are then kept in the order the page showed, newest first.
+  expect(registry.board_move(a, null, tempo, 1)).toMatchObject({ kind: 'moved', project: null })
+  expect(registry.loose_order()).toEqual([y, a, 'default'])
+  expect(registry.board_move('default', null, null, 0)).toMatchObject({ kind: 'moved' })
+  expect(registry.loose_order()).toEqual(['default', y, a])
+  expect(registry.board_move('default', tempo, null, 0)).toEqual({ kind: 'home' })
+  expect(registry.board_move('default', null, null)).toEqual({ kind: 'home' })
+  registry.destroy()
+})

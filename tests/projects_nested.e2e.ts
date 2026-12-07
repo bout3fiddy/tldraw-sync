@@ -1,8 +1,8 @@
 // Projects inside projects, on the iPad: work and the rowing club at the top, each with its own
 // projects, and the list standing in one of them. Touching a project's name stands the list in
 // it, showing only what it holds; the arrow goes up; the device remembers where it stood; and a
-// project's own link opens the list standing there. A project moves into another from its menu
-// and never into itself, and deleting one hands what it held up a level and deletes no board.
+// project's own link opens the list standing there. A project is moved into another by hand and
+// never into itself, and deleting one hands what it held up a level and deletes no board.
 //
 // Run: bun run build && npx playwright test tests/projects_nested.e2e.ts
 
@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { child_start, child_stop } from './board_child'
+import { rail_slide } from './rail_slide'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -139,23 +140,27 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await move_and_delete(page, { work, rowing, tempo, crew, bridge })
 })
 
-// A project's menu moves it, never into itself; deleting one hands up what it held.
+// A project is moved by hand, never into itself; deleting one hands up what it held.
 async function move_and_delete(page: Page, ids: Record<string, string>) {
   const list = rail(page)
+  const head = (id: string) => list.locator(`[data-project="${id}"]`)
 
-  // Work holds no board on screen, so it is folded; unfolded, Tempo is under it.
+  // Work holds no board on screen, so it is folded; unfolded, Tempo is under it. Its menu moves
+  // nothing.
   await list.getByRole('button', { name: 'Fold Work' }).click()
   await list.getByRole('button', { name: 'Actions for project Tempo' }).click()
-  await list.getByRole('menuitem', { name: 'Move', exact: true }).click()
-  const places = list.getByRole('menuitem')
-  await expect(places.first()).toHaveText('Top')
-  await expect(list.getByRole('menuitem', { name: 'Work', exact: true })).toHaveCount(0)
-  await expect(list.getByRole('menuitem', { name: 'Rowing club › Crew lineups' })).toBeVisible()
+  await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete project'])
+  await page.keyboard.press('Escape')
+
+  // Held by its name and slid down onto Rowing club's, it goes in at the top, with its board.
+  const tempo_name = head(ids.tempo!).locator('.rail__project-open')
+  await rail_slide(page, tempo_name, 1, head(ids.rowing!).and(list.locator('[data-target]')))
   await page.screenshot({ path: test.info().outputPath('move.png') })
-  await list.getByRole('menuitem', { name: 'Rowing club', exact: true }).click()
   await expect
     .poll(async () => (await listed(page)).projects.find((one: Json) => one.id === ids.tempo).parent)
     .toBe(ids.rowing)
+  const rowing = (await listed(page)).projects.filter((one: Json) => one.parent === ids.rowing)
+  expect(rowing[0].id).toBe(ids.tempo)
 
   // Rowing club now holds Crew lineups, Regatta and Tempo; deleting it sets them at the top.
   await list.getByRole('button', { name: 'Actions for project Rowing club' }).click()

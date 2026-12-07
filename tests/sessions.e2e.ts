@@ -17,6 +17,7 @@ import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_ready, child_start, child_stop, contexts_close } from './board_child'
 import { scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
+import { rail_slide } from './rail_slide'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -305,14 +306,12 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await rail_open(page)
   await expect(boards_in(tempo)).toHaveCount(1)
 
-  // Filing a board changes where it is listed and nothing else; the list stays open.
+  // Filing a board changes where it is listed and nothing else; the list stays open. Held and
+  // slid onto a project's name, the name takes the moss, and let go there, the board goes in.
   const actions = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
-  // One Move row opens the places a board can go, in place of the menu's other rows.
-  await actions('Loose sketch').click()
-  await list.getByRole('menuitem', { name: 'Move', exact: true }).click()
-  await expect(list.getByRole('menuitem')).toHaveCount(1)
-  await expect(list.getByRole('menuitem', { name: 'Tempo', exact: true })).toBeFocused()
-  await list.getByRole('menuitem', { name: 'Tempo', exact: true }).click()
+  const head = (name: string) => list.getByRole('region', { name }).locator('[data-project]')
+  const sketch = list.getByRole('link', { name: 'Loose sketch' })
+  await rail_slide(page, sketch, -1, head('Tempo').and(list.locator('[data-target]')))
   await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
   await expect(boards_in(tempo).first()).toContainText('Loose sketch')
   await expect(list.getByRole('heading', { name: 'In no project' })).toBeVisible()
@@ -329,11 +328,15 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await page.reload()
   await rail_open(page)
   await expect(boards_in(tempo)).toHaveCount(2)
+  // A board's menu files nothing: a board is moved by hand.
   await actions('Loose sketch').click()
   await page.screenshot({ path: test.info().outputPath('rail-menu.png') })
-  await list.getByRole('menuitem', { name: 'Move', exact: true }).click()
-  await page.screenshot({ path: test.info().outputPath('rail-move.png') })
-  await list.getByRole('menuitem', { name: 'No project' }).click()
+  await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete'])
+  await page.keyboard.press('Escape')
+
+  // Slid down past its project's boards, it latches among the boards in none.
+  const loose_held = list.locator('.rail__list[data-headed="true"] > [data-held]')
+  await rail_slide(page, list.getByRole('link', { name: 'Loose sketch' }), 1, loose_held)
   await expect(boards_in(tempo)).toHaveCount(1)
 
   // Deleting the project leaves every board in the list, at its own address.

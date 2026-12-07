@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
-import { icon_actions, icon_delete, icon_rename, icon_step_next } from './icons'
+import { icon_actions, icon_delete, icon_rename } from './icons'
 import { Fold } from './motion'
 
 type Props = {
@@ -55,9 +55,7 @@ export function BoardActions({ session, extra, onRename, onRemove, onError, onEx
           onRename={onRename}
           onExtra={(item) => {
             open_set(false)
-
-            if (item.stay !== true) onExtra()
-
+            onExtra()
             item.run()
           }}
           onDelete={() => {
@@ -129,50 +127,36 @@ type MenuProps = {
 function ActionMenu(props: MenuProps) {
   const { session, extra, trigger, onOutside, onDismiss, onRename, onExtra, onDelete } = props
   const menu = useRef<HTMLDivElement>(null)
-
-  // A row with choices, once pressed: the menu then shows those choices and nothing else.
-  const [opened, opened_set] = useState<BoardMenuItem | null>(null)
   useEffect(() => {
     menu.current?.querySelector('button')?.focus()
-  }, [opened])
+  }, [])
   use_menu_outside(menu, trigger, onOutside)
-  const label = `Actions for ${board_label(session)}`
-  const rows = opened?.choices ?? extra
-
-  const row = (item: BoardMenuItem) => (
-    <button
-      key={item.label}
-      role="menuitem"
-      tabIndex={-1}
-      disabled={item.disabled}
-      aria-haspopup={item.choices === undefined ? undefined : 'menu'}
-      onClick={() => (item.choices === undefined ? onExtra(item) : opened_set(item))}
-    >
-      <span className="rail__menu-label">{item.label}</span>
-      {item.choices !== undefined && icon_step_next}
-    </button>
-  )
 
   return (
     <div
       role="menu"
       className="rail__menu"
-      aria-label={opened === null ? label : `${opened.label}: ${board_label(session)}`}
+      aria-label={`Actions for ${board_label(session)}`}
       ref={menu}
       onKeyDown={(event) => menu_keys(event, onDismiss)}
     >
-      {opened === null && (
-        <button role="menuitem" tabIndex={-1} onClick={onRename}>
-          {icon_rename} Rename
+      <button role="menuitem" tabIndex={-1} onClick={onRename}>
+        {icon_rename} Rename
+      </button>
+      {extra.map((item) => (
+        <button
+          key={item.label}
+          role="menuitem"
+          tabIndex={-1}
+          disabled={item.disabled}
+          onClick={() => onExtra(item)}
+        >
+          {item.label}
         </button>
-      )}
-      {opened !== null && <small className="rail__menu-head">{opened.label} to</small>}
-      {rows.map(row)}
-      {opened === null && (
-        <button role="menuitem" tabIndex={-1} onClick={onDelete}>
-          {icon_delete} Delete
-        </button>
-      )}
+      ))}
+      <button role="menuitem" tabIndex={-1} onClick={onDelete}>
+        {icon_delete} Delete
+      </button>
     </div>
   )
 }

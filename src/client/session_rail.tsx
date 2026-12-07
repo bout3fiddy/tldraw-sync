@@ -31,14 +31,16 @@ import {
   project_boards,
   projects_in,
   type BoardProject,
+  type Filing,
 } from '../shared/board_project'
 import { board_name_length_max, type Role } from '../shared/constants'
 import {
   project_create,
+  project_move,
   projects_refiled,
   projects_with,
   session_create,
-  session_order,
+  session_move,
   session_rename,
   type SessionsState,
 } from './board_sessions'
@@ -52,9 +54,10 @@ import {
   icon_project_new,
   icon_step_back,
 } from './icons'
-import { filing_items, NameField, ProjectSection } from './rail_projects'
+import { NameField, ProjectSection } from './rail_projects'
 import { mark_words, RailMark } from './rail_mark'
-import { BoardList } from './rail_reorder'
+import { use_rail_drag, type Drag } from './rail_drag'
+import type { Held, Place } from './rail_place'
 import { BoardActions } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
@@ -218,6 +221,9 @@ function Rail(props: RailProps) {
   use_rail_focus(rail, docked, empty)
   const away = use_rail_away(rail, !docked && !empty, props.onClose)
 
+  // A board or project held above the list, to go up a level from where it stands.
+  const [rising, rising_set] = useState(false)
+
   return (
     <aside
       id={rail_id}
@@ -235,21 +241,14 @@ function Rail(props: RailProps) {
           wide={wide}
           projects={sessions.projects}
           stand={stand}
+          rising={rising}
           onStand={onStand}
           onProject={() => naming_set(true)}
           onPin={props.onPin}
           onClose={props.onClose}
         />
       )}
-      <button
-        type="button"
-        className="rail__new"
-        disabled={creating}
-        onClick={() => void create(stand)}
-      >
-        {icon_plus}
-        <span>New board</span>
-      </button>
+      <NewBoard creating={creating} onCreate={() => void create(stand)} />
       {naming && (
         <NameField
           initial=""
@@ -275,8 +274,18 @@ function Rail(props: RailProps) {
         onChoose={onChoose}
         onCreate={(project) => void create(project)}
         onProblem={problem_set}
+        onRising={rising_set}
       />
     </aside>
+  )
+}
+
+function NewBoard({ creating, onCreate }: { creating: boolean; onCreate: () => void }) {
+  return (
+    <button type="button" className="rail__new" disabled={creating} onClick={onCreate}>
+      {icon_plus}
+      <span>New board</span>
+    </button>
   )
 }
 
@@ -363,9 +372,11 @@ type HeaderProps = {
   docked: boolean
   wide: boolean
 
-  // The projects, and the one the list stands in.
+  // The projects, and the one the list stands in, and whether something held above the list
+  // would go up from it.
   projects: readonly BoardProject[]
   stand: string | null
+  rising: boolean
   onStand: (id: string | null) => void
   onProject: () => void
   onPin: () => void
@@ -375,7 +386,7 @@ type HeaderProps = {
 // Pinning is offered only where there is room to keep the list beside the board. Standing in
 // a project, the list is named for it, and the arrow before the name goes up one level.
 function RailHeader(props: HeaderProps) {
-  const { docked, wide, projects, stand, onStand, onProject, onPin, onClose } = props
+  const { docked, wide, projects, stand, rising, onStand, onProject, onPin, onClose } = props
   const stood = projects.find((one) => one.id === stand) ?? null
   const up = projects.find((one) => one.id === stood?.parent)?.name ?? null
   return (
@@ -384,6 +395,7 @@ function RailHeader(props: HeaderProps) {
         <button
           type="button"
           className="rail__icon rail__up"
+          data-target={rising || undefined}
           aria-label={`Up to ${up ?? 'all boards'}`}
           title={`Up to ${up ?? 'all boards'}`}
           onClick={() => onStand(stood.parent ?? null)}
@@ -440,10 +452,12 @@ type ListProps = {
   onChoose: (id: string) => void
   onCreate: (project: string) => void
   onProblem: (text: string | null) => void
+  onRising: (rising: boolean) => void
 }
 
 // Each project under its heading, with the projects inside it under theirs, then the boards in
 // none. Standing in a project, the list is only what is in it: its projects, then its boards.
+// While a board or project is held, the list shows it where it would go if let go now.
 function RailList(props: ListProps) {
   const { sessions, active, stand } = props
 
@@ -452,23 +466,108 @@ function RailList(props: ListProps) {
   // standing in a project, so are the projects directly in it: they are what the person went to.
   const [folds, folds_set] = useState<Readonly<Record<string, boolean>>>({})
   const unread = use_unread(sessions, active)
-  const { list, projects } = sessions
+  const listed: Filing = {
+    projects: sessions.projects,
+    loose: boards_loose(sessions.projects, sessions.list ?? [], sessions.arranged).map((b) => b.id),
+  }
 
-  if (list === null || (list.length === 0 && projects.length === 0)) {
+  // Whether a project is open, as the list stands now, whatever is held.
+  const opened = (project: BoardProject): boolean => {
+    const within = boards_within(listed.projects, project.id)
+    const empty = within.length === 0 && projects_in(listed.projects, project.id).length === 0
+    const shown = empty || (stand !== null && project.parent === stand)
+    return folds[project.id] ?? (shown || (active !== null && within.includes(active)))
+  }
+
+  const fold = (id: string, open: boolean) => folds_set((all) => ({ ...all, [id]: open }))
+  const { nav_set, drag } = use_list_drag(props, listed, opened, fold)
+  const { list } = sessions
+
+  if (list === null || (list.length === 0 && listed.projects.length === 0)) {
     return <RailStatus sessions={sessions} />
   }
 
+  const filing = drag?.filing ?? listed
+  const { projects } = filing
   const stood = projects.find((project) => project.id === stand) ?? null
-  const loose = stood === null ? boards_loose(projects, list, sessions.arranged) : []
+  const loose = stood === null ? filing.loose.flatMap((id) => list.filter((s) => s.id === id)) : []
   const own = stood === null ? loose : project_boards(stood, list)
   const headed = stood === null && projects.length > 0
-  const { row, order } = rail_rows(props, unread)
+  const row = rail_row(props, unread, drag?.held ?? null)
+  const section = rail_section({ props, list, filing, listed, drag, opened, fold, unread, row })
+  return (
+    <nav
+      className="rail__nav"
+      ref={nav_set}
+      aria-label={stood === null ? 'All boards' : `In ${stood.name}`}
+      data-holding={drag !== null || undefined}
+    >
+      {projects_in(projects, stood?.id ?? null).map(section)}
+      {headed && loose.length > 0 && (
+        <h3 className="rail__loose" data-loose="true">
+          In no project
+        </h3>
+      )}
+      <BoardRows boards={own} headed={headed} row={row} />
+    </nav>
+  )
+}
+
+// The list's own element, once on the page, and a board or project held in it, if any.
+function use_list_drag(
+  props: ListProps,
+  listed: Filing,
+  opened: (project: BoardProject) => boolean,
+  fold: (id: string, open: boolean) => void,
+) {
+  const { stand, onRising } = props
+  const [nav, nav_set] = useState<HTMLElement | null>(null)
+  const drag = use_rail_drag(nav, {
+    filing: listed,
+    stand,
+    folded: (id) => listed.projects.some((project) => project.id === id && !opened(project)),
+    unfold: (id) => fold(id, true),
+    rise: () => props.onStand(listed.projects.find((one) => one.id === stand)?.parent ?? null),
+    place: (held, from, to, next) => void rail_place(props, held, from, to, next),
+  })
+  const rising = drag?.rising ?? false
+  useEffect(() => onRising(rising), [onRising, rising])
+  return { nav_set, drag }
+}
+
+type SectionParts = {
+  props: ListProps
+  list: readonly BoardSession[]
+
+  // The filing shown, with what is held where it would go, and the filing as it is listed.
+  filing: Filing
+  listed: Filing
+  drag: Drag | null
+  opened(project: BoardProject): boolean
+  fold(id: string, open: boolean): void
+  unread(id: string): number
+  row(session: BoardSession): ReactNode
+}
+
+// A project under its heading, with the projects and boards in it. A held project is shown
+// folded, and the held one in a folded project shows under its name, where it latched.
+function rail_section(parts: SectionParts) {
+  const { props, list, filing, listed, drag, opened, fold, unread, row } = parts
+  const { projects } = filing
+  const holds = (kind: Held['kind'], id: string) => drag?.held.kind === kind && drag.held.id === id
   const section = (project: BoardProject): ReactNode => {
     const within = boards_within(projects, project.id)
     const inner = projects_in(projects, project.id)
-    const empty = within.length === 0 && inner.length === 0
-    const shown = empty || (stand !== null && project.parent === stand)
-    const open = folds[project.id] ?? (shown || (active !== null && within.includes(active)))
+    const before = listed.projects.find((one) => one.id === project.id)
+    const open = !holds('project', project.id) && (before === undefined || opened(before))
+    const board = project.boards.find((id) => holds('board', id))
+    const held_project = inner.find((one) => holds('project', one.id))
+    const carried =
+      board !== undefined ? (
+        <BoardRows boards={list.filter((one) => one.id === board)} row={row} />
+      ) : held_project !== undefined ? (
+        section(held_project)
+      ) : null
     return (
       <ProjectSection
         key={project.id}
@@ -476,37 +575,52 @@ function RailList(props: ListProps) {
         project={project}
         open={open}
         count={within.length}
-        empty={empty}
+        empty={within.length === 0 && inner.length === 0}
         unread={within.reduce((sum, id) => sum + unread(id), 0)}
-        working={within.some((id) => sessions.working.includes(id))}
-        sessions={sessions}
+        working={within.some((id) => props.sessions.working.includes(id))}
+        held={holds('project', project.id)}
+        target={drag?.target === project.id}
+        carried={carried}
+        sessions={props.sessions}
         creating={props.creating}
-        onToggle={() => folds_set({ ...folds, [project.id]: !open })}
+        onToggle={() => fold(project.id, !open)}
         onStand={() => props.onStand(project.id)}
         onCreate={() => props.onCreate(project.id)}
         onProblem={props.onProblem}
       >
         {inner.map(section)}
-        <BoardList
-          boards={project_boards(project, list)}
-          onOrder={(boards) => void order(project.id, boards)}
-          row={row}
-        />
+        <BoardRows boards={project_boards(project, list)} row={row} />
       </ProjectSection>
     )
   }
+  return section
+}
 
+// Keeps a board or project put in another place by hand: the page shows it there at once, and
+// the next list from the board has the last word.
+async function rail_place(props: ListProps, held: Held, from: Place, to: Place, next: Filing) {
+  props.sessions.place(next)
+  const kept =
+    held.kind === 'board'
+      ? await session_move(held.id, to.to, from.to, to.index)
+      : (await project_move(held.id, to.to, from.to, to.index)) !== null
+  props.onProblem(kept ? null : 'Not moved. Check the list and try again.')
+}
+
+type RowsProps = {
+  boards: readonly BoardSession[]
+
+  // Under a heading of its own, so set in from the rail's edge like a project's boards.
+  headed?: boolean
+  row(session: BoardSession): ReactNode
+}
+
+// One list of boards: a project's, or the boards in none.
+function BoardRows({ boards, headed, row }: RowsProps) {
   return (
-    <nav className="rail__nav" aria-label={stood === null ? 'All boards' : `In ${stood.name}`}>
-      {projects_in(projects, stood?.id ?? null).map(section)}
-      {headed && loose.length > 0 && <h3 className="rail__loose">In no project</h3>}
-      <BoardList
-        boards={own}
-        headed={headed}
-        onOrder={(boards) => void order(stood?.id ?? null, boards)}
-        row={row}
-      />
-    </nav>
+    <ul className="rail__list" data-headed={headed}>
+      {boards.map(row)}
+    </ul>
   )
 }
 
@@ -539,42 +653,34 @@ function use_unread(sessions: SessionsState, active: string | null): (id: string
   }
 }
 
-// One board's row, and what rearranging a list of them does.
-function rail_rows(props: ListProps, unread: (id: string) => number) {
-  const { role, sessions, active, menu, onMenu, onChoose, onProblem } = props
-
-  // The page shows the new order at once; the next list from the board has the last word.
-  const order = async (project: string | null, boards: string[]) => {
-    sessions.arrange(project, boards)
-    const kept = await session_order(project, boards)
-    onProblem(kept ? null : 'Order not kept. Check the list and try again.')
-  }
-
-  const row = (session: BoardSession) => (
+// One board's row.
+function rail_row(props: ListProps, unread: (id: string) => number, held: Held | null) {
+  const { role, sessions, active, menu, onMenu, onChoose } = props
+  return (session: BoardSession) => (
     <RailItem
       key={session.id}
       role={role}
       session={session}
       active={session.id === active}
+      held={held?.kind === 'board' && held.id === session.id}
       unread={unread(session.id)}
       working={sessions.working.includes(session.id)}
-      menu={[
-        ...filing_items(session, sessions, onProblem),
-        ...(session.id === active ? menu : none),
-      ]}
+      menu={session.id === active ? menu : none}
       onMenu={onMenu}
       onChoose={onChoose}
       onRenamed={sessions.merge}
       onRemoved={sessions.remove}
     />
   )
-  return { row, order }
 }
 
 type ItemProps = {
   role: Role
   session: BoardSession
   active: boolean
+
+  // Held, to be put in another place.
+  held: boolean
   unread: number
   working: boolean
   menu: readonly BoardMenuItem[]
@@ -587,13 +693,14 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { role, session, active, unread, working, menu } = props
+  const { role, session, active, held, unread, working, menu } = props
   const { onMenu, onChoose, onRenamed, onRemoved } = props
   const row = useRef<HTMLLIElement>(null)
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
   const label = board_label(session)
   const href = role === 'draw' ? board_draw_path(session.id) : board_stage_path(session.id)
+  const marks = { 'data-active': active, 'data-board': session.id, 'data-held': held || undefined }
 
   if (editing) {
     return (
@@ -616,14 +723,13 @@ function RailItem(props: ItemProps) {
   }
 
   return (
-    <li ref={row} className="rail__item" data-active={active} data-board={session.id}>
+    <li ref={row} className="rail__item" {...marks}>
       <a
         className="rail__link"
         href={href}
         draggable={false}
         aria-current={active ? 'page' : undefined}
         onClick={(event) => {
-
           // A plain click switches here; a modifier click opens the board in its own tab.
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
 

@@ -168,3 +168,31 @@ test('a parent that is unknown, inside itself, too deep or in the old format is 
   expect(() => registry_read(encode([a, b], 'tldraw-sync.sessions.v9'))).toThrow(StorageError)
   expect(registry_read(encode(chain.slice(0, project_depth_max)))).toMatchObject({})
 })
+
+test('a project is put at a place among the projects of one place, with all it holds', () => {
+  const { registry } = fixture()
+  const work = project(registry, 'Work')
+  const rowing = project(registry, 'Rowing club')
+  const fun = project(registry, 'Fun')
+  const crew = project(registry, 'Crew lineups', rowing)
+  const top = () => registry.projects().filter((one) => one.parent === undefined).map((p) => p.id)
+  const inside = (id: string) =>
+    registry.projects().filter((one) => one.parent === id).map((p) => p.id)
+  expect(top()).toEqual([work, rowing, fun])
+
+  // Rearranged at the top, counted without itself.
+  expect(registry.project_move(fun, null, null, 0)).toMatchObject({ kind: 'project' })
+  expect(top()).toEqual([fun, work, rowing])
+  expect(registry.project_move(fun, null, null, 3)).toEqual({ kind: 'stale' })
+
+  // Into another project at a place, and out again at a place.
+  expect(registry.project_move(work, rowing, null, 0)).toMatchObject({
+    project: { parent: rowing },
+  })
+  expect(inside(rowing)).toEqual([work, crew])
+  expect(registry.project_move(work, null, rowing, 1)).toMatchObject({ kind: 'project' })
+  expect(top()).toEqual([fun, work, rowing])
+  expect(registry.project_move(rowing, crew, null, 0)).toEqual({ kind: 'inside' })
+  expect(registry.project_move(rowing, null, work, 0)).toEqual({ kind: 'stale' })
+  registry.destroy()
+})

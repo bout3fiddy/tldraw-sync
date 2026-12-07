@@ -239,3 +239,80 @@ export function arranged_consistent(
     arranged.every((id) => ids.has(id) && !filed.has(id))
   )
 }
+
+// Where everything is filed, as a page lists it: the projects, each with its boards in order,
+// and the boards in no project in the order a page lists them (see `boards_loose`).
+export type Filing = {
+  readonly projects: readonly BoardProject[]
+  readonly loose: readonly string[]
+}
+
+// The filing with `session` at `index` among the boards of `to`, or of none when `to` is null,
+// out of wherever it was. `index` counts the boards there without it.
+export function board_placed(
+  filing: Filing,
+  session: string,
+  to: string | null,
+  index: number,
+): Filing {
+  assert(board_id_pattern.test(session), 'a placed board has a valid id')
+  assert(session !== board_default_id || to === null, 'the first board stays in no project')
+  const projects = filing.projects.map((project) =>
+    project.boards.includes(session)
+      ? { ...project, boards: project.boards.filter((board) => board !== session) }
+      : project,
+  )
+  const loose = filing.loose.filter((board) => board !== session)
+  const there = to === null ? loose : projects.find((project) => project.id === to)?.boards
+  assert(there !== undefined, 'a board is placed in a listed project')
+  assert(Number.isInteger(index) && index >= 0 && index <= there.length, 'a place in the list')
+  const placed = [...there.slice(0, index), session, ...there.slice(index)]
+  const next: Filing =
+    to === null
+      ? { projects, loose: placed }
+      : {
+          projects: projects.map((project) =>
+            project.id === to ? { ...project, boards: placed } : project,
+          ),
+          loose,
+        }
+  assert(next.projects.length === filing.projects.length, 'placing a board files no project')
+  return next
+}
+
+// Whether the project `id` can go in `to`, or at the top when it is null, with all it holds:
+// never inside itself, and never deeper than the bound.
+export function project_fits(
+  projects: readonly BoardProject[],
+  id: string,
+  to: string | null,
+): boolean {
+  if (to === null) return true
+
+  if (projects_within(projects, id).has(to)) return false
+
+  return project_path(projects, to).length + project_height(projects, id) <= project_depth_max
+}
+
+// The projects with `id` at `index` among the projects in `to`, or at the top when it is null,
+// with all it holds. `index` counts the projects there without it. The projects of one place
+// are listed in the order they are kept, so the order kept is what changes.
+export function project_placed_at(
+  projects: readonly BoardProject[],
+  id: string,
+  to: string | null,
+  index: number,
+): BoardProject[] {
+  const found = projects.find((project) => project.id === id)
+  assert(found !== undefined, 'a placed project is listed')
+  assert(project_fits(projects, id, to), 'a project is placed where it fits')
+  const rest = projects.filter((project) => project.id !== id)
+  const siblings = projects_in(rest, to)
+  assert(Number.isInteger(index) && index >= 0 && index <= siblings.length, 'a place among them')
+  const before = siblings[index]
+  const at = before === undefined ? rest.length : rest.indexOf(before)
+  const placed = [...rest.slice(0, at), project_placed(found, to ?? undefined), ...rest.slice(at)]
+  assert(placed.length === projects.length, 'placing a project adds or removes none')
+  assert(projects_in(placed, to)[index]?.id === id, 'the project is where it was placed')
+  return placed
+}

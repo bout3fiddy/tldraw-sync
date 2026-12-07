@@ -12,6 +12,7 @@ import {
   project_id_pattern,
   projects_consistent,
   type BoardProject,
+  type Filing,
 } from '../shared/board_project'
 import { board_id_pattern, type BoardSession } from '../shared/board_session'
 import {
@@ -22,7 +23,6 @@ import {
   path_sessions_rename,
   path_sessions_delete,
   path_sessions_move,
-  path_sessions_order,
   path_projects,
   path_projects_rename,
   path_projects_delete,
@@ -54,8 +54,9 @@ export type SessionsState = {
   // Applies a change the board has confirmed to the projects, ahead of the next list.
   file(change: (projects: readonly BoardProject[]) => readonly BoardProject[]): void
 
-  // Lists one project's boards, or the boards in none, in this order, ahead of the next list.
-  arrange(project: string | null, boards: readonly string[]): void
+  // Files everything as `filing` has it, ahead of the next list: one board or project put in
+  // another place by hand. Its boards in no project are in the order the page lists them.
+  place(filing: Filing): void
 }
 
 type Listed = {
@@ -135,13 +136,13 @@ export function use_sessions(): SessionsState {
     projects_set(change)
   }, [])
 
-  const arrange = useCallback<SessionsState['arrange']>((project, boards) => {
+  const place = useCallback<SessionsState['place']>((filing) => {
     merges.current += 1
-    arranged_set((previous) => (project === null ? boards : previous))
-    projects_set((all) => all.map((one) => (one.id === project ? { ...one, boards } : one)))
+    projects_set(filing.projects)
+    arranged_set(filing.loose)
   }, [])
 
-  return { list, projects, arranged, ...marks, failed, merge, remove, file, arrange }
+  return { list, projects, arranged, ...marks, failed, merge, remove, file, place }
 }
 
 // The list with `session` as the board now has it: in its place, or last when just made.
@@ -314,13 +315,16 @@ export async function project_create(
   return project_answer(await post(path_projects, parent === null ? { name } : { name, parent }))
 }
 
-// Files the project in `to`, or at the top, given that it is in `from`.
+// Files the project in `to`, or at the top, given that it is in `from`, at place `index` among
+// the projects there.
 export async function project_move(
   project: string,
   to: string | null,
   from: string | null,
+  index: number,
 ): Promise<BoardProject | null> {
-  return project_answer(await post(path_projects_move, { project, to, from }))
+  assert(Number.isInteger(index) && index >= 0, 'a place is counted from the top')
+  return project_answer(await post(path_projects_move, { project, to, from, index }))
 }
 
 export async function project_rename(id: string, name: string): Promise<BoardProject | null> {
@@ -332,18 +336,18 @@ export async function project_delete(project: BoardProject): Promise<boolean> {
   return response?.ok === true && (response.body as { deleted?: unknown }).deleted === project.id
 }
 
-// Files `session` in `to`, given that it is in `from`; null is no project.
-export async function session_move(session: string, to: string | null, from: string | null) {
+// Files `session` in `to`, given that it is in `from`, at place `index` among the boards
+// there; null is no project.
+export async function session_move(
+  session: string,
+  to: string | null,
+  from: string | null,
+  index: number,
+) {
   assert(board_id_pattern.test(session), 'a moved board has a valid id')
-  const response = await post(path_sessions_move, { session, project: to, from })
+  assert(Number.isInteger(index) && index >= 0, 'a place is counted from the top')
+  const response = await post(path_sessions_move, { session, project: to, from, index })
   return response?.ok === true && (response.body as { session?: unknown }).session === session
-}
-
-// Lists the boards of `project`, or of none, in this order. They are the ones seen there.
-export async function session_order(project: string | null, boards: readonly string[]) {
-  assert(boards.every((board) => board_id_pattern.test(board)), 'ordered boards have ids')
-  const response = await post(path_sessions_order, { project, boards })
-  return response?.ok === true
 }
 
 function project_answer(response: Posted | null): BoardProject | null {

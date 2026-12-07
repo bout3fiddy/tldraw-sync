@@ -84,6 +84,17 @@ test('a project is made, filled, renamed and listed with the boards', async () =
   const renamed = await json(await post('/api/projects/rename', { project: tempo, name: 'Rhythm' }))
   expect(renamed.project).toMatchObject({ id: tempo, name: 'Rhythm', boards: order.boards })
 
+  // A board and a project are each put at a place by hand.
+  const second = (await json(await post('/api/projects', { name: 'Second' }))).project.id
+  const placed = { session: bridge, project: tempo, from: tempo, index: 1 }
+  expect((await json(await post('/api/sessions/move', placed))).project.boards).toEqual([
+    loose.session.id,
+    bridge,
+  ])
+  const first = { project: second, to: null, from: null, index: 0 }
+  expect((await json(await post('/api/projects/move', first))).project.id).toBe(second)
+  expect((await listed()).projects.map((one: { id: string }) => one.id)).toEqual([second, tempo])
+
   // The board's own address and name are untouched by any of it.
   expect((await listed()).sessions).toContainEqual(inside.session)
 })
@@ -127,6 +138,12 @@ test('a malformed or unknown project request is refused and changes nothing', as
     ['/api/sessions/move', { session: board, project: tempo, from: tempo }, 409],
     ['/api/sessions/move', { session: board, project: tempo }, 400],
     ['/api/sessions/move', { session: 'default', project: tempo, from: null }, 409],
+    ['/api/sessions/move', { session: board, project: tempo, from: null, index: -1 }, 400],
+    ['/api/sessions/move', { session: board, project: tempo, from: null, index: 0.5 }, 400],
+    ['/api/sessions/move', { session: board, project: tempo, from: null, index: '0' }, 400],
+    ['/api/sessions/move', { session: board, project: tempo, from: null, index: 1 }, 409],
+    ['/api/projects/move', { project: tempo, to: null, from: null, index: 1 }, 409],
+    ['/api/projects/move', { project: tempo, to: null, from: null, index: -1 }, 400],
     ['/api/sessions', { name: 'B', project: unknown }, 404],
     ['/api/sessions', { name: 'B', project: 7 }, 400],
   ]

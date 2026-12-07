@@ -178,21 +178,24 @@ function remove(id: string, fields: Record<string, unknown>, registry: BoardRegi
   return json_no_store({ deleted: id })
 }
 
-// `{"project": id, "to": id | null, "from": id | null}`: file the project, with all it holds,
-// in `to` or at the top, given that it is now in `from`.
+// `{"project": id, "to": id | null, "from": id | null, "index"?: n}`: file the project, with all
+// it holds, in `to` or at the top, given that it is now in `from`; at place `index` among the
+// projects there when it is given.
 function project_move(
   id: string,
   fields: Record<string, unknown>,
   registry: BoardRegistry,
 ): Response {
   assert(project_id_pattern.test(id), 'the project is named by its id')
-  const { to, from } = fields
+  const { to, from, index } = fields
 
   if (!place_valid(to) || !place_valid(from)) {
     return json_error(400, 'malformed_project', 'Name to and from with an id, or null.')
   }
 
-  const result = registry.project_move(id, to, from)
+  if (!index_valid(index, board_projects_count_max)) return malformed_index()
+
+  const result = registry.project_move(id, to, from, index)
 
   if (result.kind === 'not_found') return unknown_project()
 
@@ -209,10 +212,11 @@ function project_move(
   return json_no_store({ project: result.project })
 }
 
-// `{"session": id, "project": id | null, "from": id | null}`: file the board in `project`,
-// given that it is now in `from`.
+// `{"session": id, "project": id | null, "from": id | null, "index"?: n}`: file the board in
+// `project`, given that it is now in `from`; at place `index` among the boards there when it is
+// given, which also rearranges the boards of one place.
 function move(fields: Record<string, unknown>, registry: BoardRegistry): Response {
-  const { session, project: to, from } = fields
+  const { session, project: to, from, index } = fields
 
   if (typeof session !== 'string' || !board_id_pattern.test(session)) {
     return json_error(400, 'malformed_session', 'Name the board with a session id.')
@@ -222,7 +226,9 @@ function move(fields: Record<string, unknown>, registry: BoardRegistry): Respons
     return json_error(400, 'malformed_project', 'Name project and from with an id, or null.')
   }
 
-  const result = registry.board_move(session, to, from)
+  if (!index_valid(index, board_sessions_count_max)) return malformed_index()
+
+  const result = registry.board_move(session, to, from, index)
 
   if (result.kind === 'home') {
     return json_error(409, 'home_board', 'The first board stays in no project.')
@@ -238,6 +244,15 @@ function move(fields: Record<string, unknown>, registry: BoardRegistry): Respons
   assert(registry.find(session) !== null, 'a moved board is still listed')
   return json_no_store({ session, project: result.project })
 }
+
+// A place in a list is counted from 0 at its top, and may be left out.
+function index_valid(value: unknown, count_max: number): value is number | undefined {
+  return value === undefined || (Number.isInteger(value) && (value as number) >= 0 &&
+    (value as number) <= count_max)
+}
+
+const malformed_index = () =>
+  json_error(400, 'malformed_index', 'Give the place as a whole number from 0, or leave it out.')
 
 function place_valid(value: unknown): value is string | null {
   return value === null || (typeof value === 'string' && project_id_pattern.test(value))
