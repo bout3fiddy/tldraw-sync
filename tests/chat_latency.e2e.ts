@@ -174,6 +174,27 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
   })
 })
 
+// A tray of one row holds all it has, so it does not fade: the person saw the row's second
+// line, the agent and its status, fade into the composer, now and then, after sending a message.
+// The row rises 10px into place as it arrives, and was measured while still below its rest.
+test('a tray of one row that fits does not fade once the row has arrived', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    await chat_send(ipad, 'Check the fade.')
+    const [event] = bound('poll').events
+    const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
+    expect(told('--state', 'received')).toBe('success')
+    expect(told('--state', 'working', '--message', 'Reading the tray')).toBe('success')
+    const tray = ipad.getByRole('region', { name: 'At work' })
+    await expect(tray.getByRole('status', { name: 'Reading the tray' })).toBeVisible()
+    const held = tray.locator('.chat__tray-window')
+    await settled(tray.locator('.chat__task'))
+    const room = await held.evaluate((one) => ({ shown: one.clientHeight, whole: one.scrollHeight }))
+    expect(room.whole).toBe(room.shown)
+    await expect(held).toHaveAttribute('data-before', 'false')
+    await expect(held).toHaveAttribute('data-after', 'false')
+  })
+})
+
 // Four requests in hand at once: the freshest stands whole in the tray and the rest fold to
 // one line that opens them all, each row named by the person's words.
 test('several requests at work stand in one tray, the rest folded', async ({ browser }) => {
