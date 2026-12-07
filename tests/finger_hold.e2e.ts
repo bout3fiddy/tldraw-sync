@@ -124,48 +124,45 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
     await finger_rest(page, at, { x: 440, y: 540 }, () => expect(offered).toHaveCount(0))
     await expect(offered).toHaveCount(0)
 
-    // Held with words on the clipboard: Paste is shown, and lifting says there is no picture.
+    // Held with words on the clipboard: Paste is offered to a reader, with nothing drawn round
+    // the finger, as the person asked; lifting says there is no picture.
     await page.evaluate(() => navigator.clipboard.writeText('words'))
-    const ring = page.locator('.hold-ring')
     await finger_rest(page, at, undefined, async () => {
-      await expect(offered).toBeVisible()
-      await ring.evaluate((one) =>
-        one.getAnimations().forEach((animation) => {
-          animation.pause()
-          animation.currentTime = 260
-        }),
+      await expect(offered).toHaveCount(1)
+      const drawn = await page.evaluate(
+        ({ x, y }) => document.elementsFromPoint(x, y).flatMap((one) => [...one.classList]),
+        at,
       )
-      await page.screenshot({ path: test.info().outputPath('hold-ring.png') })
+      expect(drawn.filter((name) => /^(hold|paste)/.test(name))).toEqual([])
     })
     await expect(page.getByText('There is no picture to paste. Copy one first.')).toBeVisible()
     await expect(offered).toHaveCount(0)
     await expect(pictures).toHaveCount(0)
 
     // Held with a picture copied: lifting the finger is the asking, with nothing else to tap.
-    // WebKit holds the page still while its own Paste is up, so whatever the board shows as it
-    // asks stays on screen: the clipboard is asked for in the lift itself, and the board's ring
-    // has faded by its own CSS animation, no Paste of the board's in sight.
+    // The iPad refused a request made inside the lift itself, and one made later than need be
+    // finds the lift's gesture spent: it is asked just after the lift, outside it. WebKit holds
+    // the page still while its own Paste is up, so no Paste of the board's may be in sight then.
     await page.evaluate(() => {
-      type Asked = { in_lift: boolean; shown: string[]; pastes: number }
-      const state = { lifting: false, refuse_lift: false, asked: [] as Asked[] }
+      type Asked = { in_lift: boolean; soon: boolean; pastes: number }
+      const state = { lifting: false, lifted_at: 0, refuse: 0, asked: [] as Asked[] }
       addEventListener('pointerup', () => (state.lifting = true), true)
-      addEventListener('pointerup', () => (state.lifting = false))
+      addEventListener('pointerup', () => {
+        state.lifting = false
+        state.lifted_at = performance.now()
+      })
       const read = navigator.clipboard.read.bind(navigator.clipboard)
       navigator.clipboard.read = () => {
-        const shown = [...document.querySelectorAll('.hold-ring')].map(
-          (ring) => getComputedStyle(ring).opacity,
-        )
         // A Paste of the board's in sight as the clipboard is asked for stays beside the iPad's.
-        const pastes = [...document.querySelectorAll('button, [role="status"]')].filter(
-          (one) =>
-            one.textContent === 'Paste' &&
-            one.className !== 'hold-ring' &&
-            getComputedStyle(one).opacity !== '0',
+        const pastes = [...document.querySelectorAll('button')].filter(
+          (one) => one.textContent === 'Paste' && getComputedStyle(one).opacity !== '0',
         ).length
-        state.asked.push({ in_lift: state.lifting, shown, pastes })
+        const soon = performance.now() - state.lifted_at < 50
+        state.asked.push({ in_lift: state.lifting, soon, pastes })
 
-        // As the person's iPad does: a lifted finger is refused at once.
-        if (state.lifting && state.refuse_lift) {
+        // As the person's iPad has done: the lifted finger is refused at once.
+        if (state.refuse > 0) {
+          state.refuse -= 1
           return Promise.reject(new DOMException('Refused', 'NotAllowedError'))
         }
 
@@ -178,16 +175,12 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
       const picture = new Blob([bytes], { type: 'image/png' })
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })])
     }, screen_quarters(320, 200).toString('base64'))
-    await finger_rest(page, at, undefined, () =>
-      ring.evaluate((one) =>
-        Promise.all(one.getAnimations().map((animation) => animation.finished)).then(() => {}),
-      ),
-    )
+    await finger_rest(page, at)
     await expect(pictures).toHaveCount(1)
     await expect(offered).toHaveCount(0)
     await expect(paste).toHaveCount(0)
     const asked = await page.evaluate(() => (window as any).paste_asking.asked)
-    expect(asked).toEqual([{ in_lift: true, shown: ['0'], pastes: 0 }])
+    expect(asked).toEqual([{ in_lift: false, soon: true, pastes: 0 }])
     const box = (await pictures.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - at.x)).toBeLessThan(4)
     expect(Math.abs(box.y + box.height / 2 - at.y)).toBeLessThan(4)
@@ -208,7 +201,7 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
     await page.evaluate(() => {
       const state = (window as any).paste_asking
       state.asked = []
-      state.refuse_lift = true
+      state.refuse = 1
     })
     await finger_rest(page, { x: 200, y: 900 })
     await expect(paste).toBeVisible()
@@ -216,12 +209,9 @@ test('a finger held on a secure page is offered Paste, and the picture lands und
     await expect(pictures).toHaveCount(2)
     await expect(paste).toHaveCount(0)
     const tapped = await page.evaluate(() =>
-      (window as any).paste_asking.asked.map(({ in_lift, pastes }: any) => ({ in_lift, pastes })),
+      (window as any).paste_asking.asked.map(({ pastes }: { pastes: number }) => pastes),
     )
-    expect(tapped).toEqual([
-      { in_lift: true, pastes: 0 },
-      { in_lift: false, pastes: 0 },
-    ])
+    expect(tapped).toEqual([0, 0])
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
 

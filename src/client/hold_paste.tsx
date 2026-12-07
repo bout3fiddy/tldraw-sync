@@ -1,24 +1,22 @@
 // Paste a picture where a finger is held on the canvas. A page on a secure link may ask for
-// the clipboard itself, so a finger held still is shown a ring round it, and lifting the finger
-// asks: the picture lands where the finger was. The iPad still shows its own Paste for what
-// another app copied; no page can answer that for the person, so that one is the only Paste
-// there is, and the board shows none of its own beside it. Sliding the finger away instead of
-// lifting it asks for nothing. On a plain http link the page may not ask, and nothing here is
-// shown: the board's menu keeps its field for that.
+// the clipboard itself, so lifting a finger held still asks, and the iPad shows its own Paste:
+// tapped, the picture lands where the finger was. The iPad shows that Paste for whatever another
+// app copied, and no page can answer it for the person, so it is the only Paste there is. The
+// hold shows nothing of the board's: the person found the ring once shown round the finger
+// weird and did not want it. Sliding the finger away instead of lifting it asks for nothing. On
+// a plain http link the page may not ask, and nothing here happens.
 //
-// The ring is never a menu: it takes no touch, and is gone when the finger lifts or moves.
+// When to ask. WebKit holds the page still while its own Paste is up, so whatever the board
+// showed as it asked stays on screen beside it. Asked inside the lift itself, the iPad refused
+// at once; asked 90 ms after, it sometimes showed its Paste and sometimes refused. A request
+// carries the lift's gesture only for so long after it, and a refused one spends that gesture.
+// So it is asked at the first moment after the lift, once the page has let go of the touch.
 //
-// WebKit holds the page still while its own Paste is up, so what the page showed as it asked
-// stays on screen: a Paste of the board's stood beside the iPad's, and the person saw two. The
-// clipboard must be asked for in the lift itself, which is what makes it the person's asking;
-// asked a moment later, the iPad sometimes refused it. So the ring fades away on its own, by a
-// CSS animation the iPad runs while the page is held still, rather than being taken away.
-//
-// Where the iPad refuses the lift, the board's Paste stays to be tapped, and the tap asks. That
+// Where the iPad still refuses, the board's Paste stays to be tapped, and the tap asks. That
 // Paste steps out of sight as the finger touches it, before the tap asks: taken away in the tap
-// itself, it stayed drawn beside the iPad's own, and the person saw two again.
+// itself, it stayed drawn beside the iPad's own, and the person saw two.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Editor } from 'tldraw'
 import { picture_add } from './canvas_pictures'
 
@@ -45,11 +43,19 @@ export function HoldPaste({ editor, session, notice_show }: Props) {
   const [offer, offer_set] = useState<Offer | null>(null)
   const button = useRef<HTMLButtonElement>(null)
 
-  // Asks for the clipboard. Called as the finger lifts or taps, which is what lets a page ask.
+  // Asks for the clipboard: just after a held finger lifts, or as Paste is tapped.
   const paste = useRef((_: Offer, _lifted: boolean) => {})
   paste.current = (asked, lifted) => {
     const began = performance.now()
     offer_set(null)
+
+    if (lifted) {
+      window.setTimeout(() => clipboard_ask(asked, true, began), 0)
+    } else {
+      clipboard_ask(asked, false, began)
+    }
+  }
+  const clipboard_ask = (asked: Offer, lifted: boolean, began: number) => {
     void clipboard_picture().then((picture) => {
       const at_once = performance.now() - began < refusal_at_once_ms
 
@@ -66,30 +72,17 @@ export function HoldPaste({ editor, session, notice_show }: Props) {
     const lifted = (asked: Offer) => paste.current(asked, true)
     return hold_listen(editor, offer_set, lifted)
   }, [editor])
-  useEffect(() => {
-    if (!offer?.tap) return
-
-    const away = (event: Event) => {
-      if (event.target !== button.current) offer_set(null)
-    }
-    const timer = window.setTimeout(() => offer_set(null), offer_ms)
-    window.addEventListener('pointerdown', away, true)
-    window.addEventListener('keydown', away, true)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('keydown', away, true)
-    }
-  }, [offer])
+  use_offer_away(offer, button, offer_set)
 
   if (offer === null) return null
 
   const style = { left: offer.left, top: offer.top }
 
+  // Held, nothing is drawn: lifting brings the iPad's own Paste. Only a reader hears it offered.
   if (!offer.tap) {
     return (
-      <span className="hold-ring" role="status" style={style}>
-        <span className="visually-hidden">Paste</span>
+      <span className="visually-hidden" role="status">
+        Paste
       </span>
     )
   }
@@ -107,6 +100,29 @@ export function HoldPaste({ editor, session, notice_show }: Props) {
       Paste
     </button>
   )
+}
+
+// The board's Paste, left to be tapped, goes at the next touch or key elsewhere, or in a while.
+function use_offer_away(
+  offer: Offer | null,
+  button: RefObject<HTMLButtonElement | null>,
+  offer_set: (offer: Offer | null) => void,
+) {
+  useEffect(() => {
+    if (!offer?.tap) return
+
+    const away = (event: Event) => {
+      if (event.target !== button.current) offer_set(null)
+    }
+    const timer = window.setTimeout(() => offer_set(null), offer_ms)
+    window.addEventListener('pointerdown', away, true)
+    window.addEventListener('keydown', away, true)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerdown', away, true)
+      window.removeEventListener('keydown', away, true)
+    }
+  }, [offer, button, offer_set])
 }
 
 // The first picture on the clipboard, or none. Refused when the person turns the iPad's own
