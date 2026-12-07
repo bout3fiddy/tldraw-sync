@@ -1,17 +1,16 @@
 // Where running scripts show shapes on this screen (`board.pose`). The drawing is never told: a
-// pose is CSS `translate`, `rotate` and `scale` on what the canvas paints for a shape, and a
-// `filter` that fades it. The canvas writes none of them: it writes the shape's `transform` and
-// its own `opacity`, and the browser applies these outside that transform and over that opacity,
-// so they never undo each other and no component is drawn again as a shape moves.
-//
-// Those three stretch along the page's sides, outside the turn the drawing gives a shape. So a
-// stretch along a shape's own sides is painted as it is asked, unless it is uneven and the
-// drawing itself turns the shape: then the nearest turn and stretch is painted, and what a
-// person touches is what is painted.
+// pose is painted with CSS the canvas does not write over. The canvas writes a shape element's
+// `transform` and `opacity`. A pose moves and turns that element with `translate` and `rotate`,
+// which the browser applies outside the transform, and fades it with a `filter`. It stretches
+// what is inside the element with `scale`, from the corner the shape turns about, so the stretch
+// is along the shape's own sides however the drawing turns it. No component is drawn again as a
+// shape moves.
 //
 // A shape's children are painted beside it and not inside it, so what a pose does to a group it
-// does here to everything in it. What the canvas knows of a shape is still where the drawing
-// has it: what a person sees and touches is asked of this module.
+// does here to everything in it. A group stretched unevenly cannot slant a shape turned inside
+// it: that one shape is painted with the nearest turn and stretch, and what a person touches is
+// what is painted. What the canvas knows of a shape is still where the drawing has it: what a
+// person sees and touches is asked of this module.
 
 import {
   Box,
@@ -85,29 +84,39 @@ const faded = (editor: Editor, poses: Poses, shape: TLShape) =>
 
 const determinant = (m: MatModel) => m.a * m.d - m.b * m.c
 
-type Move = { readonly by: Mat; readonly rotation: number; readonly x: number; readonly y: number }
+// How this screen paints a shape: the page moved and turned by `moved`, outside the drawing's
+// transform, and the shape stretched by x and y along its own sides, inside it. `at` is from the
+// shape's own space to the page, as painted: the very pose, unless a group slants it.
+type Paint = {
+  readonly moved: Mat
+  readonly rotation: number
+  readonly x: number
+  readonly y: number
+  readonly at: Mat
+}
 
-// The move, turn and stretch along the page's sides the browser paints for a move the page is
-// asked to make: the very one, or the nearest where it would need a slant.
-function paintable(asked: MatModel): Move {
+function paint_of(editor: Editor, poses: Poses, shape: TLShape): Paint {
+  const drawn = editor.getShapePageTransform(shape)
+  const asked = Mat.Compose(Mat.Inverse(drawn), placed(editor, poses, shape))
   const x_side = Math.hypot(asked.a, asked.b)
   const flat_x = x_side === 0
   const rotation = flat_x ? Math.atan2(-asked.c, asked.d) : Math.atan2(asked.b, asked.a)
   const y_side = flat_x ? Math.hypot(asked.c, asked.d) : determinant(asked) / x_side
-  const by = Mat.Identity().translate(asked.e, asked.f).rotate(rotation).scale(x_side, y_side)
+  const turned = Mat.Compose(Mat.Translate(asked.e, asked.f), Mat.Rotate(rotation))
+  const moved = Mat.Compose(drawn, turned, Mat.Inverse(drawn))
+  const at = Mat.Compose(drawn, turned, Mat.Scale(x_side, y_side))
   assert(Number.isFinite(rotation), 'a painted turn is a number')
-  return { by, rotation, x: x_side, y: y_side }
+  assert(Math.abs(determinant(moved) - 1) < 1e-6, 'a move and turn of the page keeps its size')
+  return { moved, rotation, x: x_side, y: y_side, at }
 }
 
-// How the page has to move, turn and stretch for a shape to be where this screen shows it.
+// How the page has to move for a shape to be where this screen shows it.
 const moved_by = (editor: Editor, poses: Poses, shape: TLShape) =>
-  paintable(
-    Mat.Compose(placed(editor, poses, shape), Mat.Inverse(editor.getShapePageTransform(shape))),
-  )
+  Mat.Compose(paint_of(editor, poses, shape).at, Mat.Inverse(editor.getShapePageTransform(shape)))
 
 // From a shape's own space to the page, as this screen paints it.
 const painted_at = (editor: Editor, poses: Poses, shape: TLShape) =>
-  Mat.Compose(moved_by(editor, poses, shape).by, editor.getShapePageTransform(shape))
+  paint_of(editor, poses, shape).at
 
 // A shape shown at no size has nothing to touch, and no inside to be in.
 const flat = (m: MatModel) => Math.abs(determinant(m)) < 1e-12
@@ -115,6 +124,45 @@ const unit = (value: number) => Math.abs(value - 1) < 1e-9
 
 const same = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id))
+
+// What the canvas paints for a shape: its elements, moved and turned, and what is in them,
+// stretched. Each inner one is stretched about the point its own transform turns about, `from`
+// the shape's corner, and moved by as far as the stretch carries that point.
+type Inner = { readonly element: HTMLElement | SVGElement; readonly from: VecLike }
+type Elements = { readonly outer: HTMLElement[]; readonly inner: Inner[] }
+
+const styled = (element: Element) =>
+  element instanceof HTMLElement || element instanceof SVGElement
+
+function inner_of(element: Element): Inner {
+  assert(styled(element), 'what is stretched has a style')
+  const [x = 0, y = 0] = getComputedStyle(element).transformOrigin.split(' ').map(parseFloat)
+  const placed = element instanceof HTMLElement
+  const from = { x: x + (placed ? element.offsetLeft : 0), y: y + (placed ? element.offsetTop : 0) }
+  return { element: element as HTMLElement | SVGElement, from }
+}
+
+function painting({ outer, inner }: Elements, paint: Paint, opacity: number): void {
+  const { moved, rotation, x, y } = paint
+  const stretched = !unit(x) || !unit(y)
+
+  for (const { style } of outer) {
+    style.translate = `${moved.e}px ${moved.f}px`
+    style.rotate = `${rotation}rad`
+    style.filter = opacity === 1 ? '' : `opacity(${opacity})`
+  }
+
+  for (const { element, from } of inner) {
+    element.style.scale = stretched ? `${x} ${y}` : ''
+    element.style.translate = stretched ? `${(x - 1) * from.x}px ${(y - 1) * from.y}px` : ''
+  }
+}
+
+function unpainted({ outer, inner }: Elements): void {
+  for (const { style } of outer) style.translate = style.rotate = style.filter = ''
+
+  for (const { element } of inner) element.style.translate = element.style.scale = ''
+}
 
 export class ShapePoses {
   private readonly shown = atom<Poses>('script poses', new Map())
@@ -169,7 +217,7 @@ export class ShapePoses {
 
       if (id === undefined || shape.type === 'group' || editor.isShapeHidden(shape)) continue
 
-      const { by } = moved_by(editor, this.shown.get(), shape)
+      const by = moved_by(editor, this.shown.get(), shape)
 
       if (flat(by)) continue
 
@@ -185,21 +233,21 @@ export class ShapePoses {
   attach(editor: Editor): () => void {
     const layer = editor.getContainer().querySelector('.tl-shapes')
     const moved = moved_of(editor)
-    const painted = new Map<string, HTMLElement[]>()
+    const painted = new Map<string, Elements>()
     assert(layer !== null, 'the canvas has a layer of shapes')
-    const found = (id: string) => [
-      ...layer.querySelectorAll<HTMLElement>(`:scope > [data-shape-id="${CSS.escape(id)}"]`),
-    ]
+    const found = (id: string): Elements => {
+      const at = `:scope > [data-shape-id="${CSS.escape(id)}"]`
+      const outer = [...layer.querySelectorAll<HTMLElement>(at)]
+      const inner = outer.flatMap((element) => [...element.children].filter(styled).map(inner_of))
+      return { outer, inner }
+    }
     const paint = () => {
       const poses = this.shown.get()
 
       for (const [id, elements] of painted) {
         if (moved.get().has(id)) continue
 
-        for (const { style } of elements) style.translate = style.rotate = style.scale = ''
-
-        for (const { style } of elements) style.filter = ''
-
+        unpainted(elements)
         painted.delete(id)
       }
 
@@ -208,22 +256,19 @@ export class ShapePoses {
 
         if (shape === undefined) continue
 
-        const { by, rotation, x, y } = moved_by(editor, poses, shape)
-        const opacity = faded(editor, poses, shape)
         const elements = painted.get(id) ?? found(id)
         painted.set(id, elements)
-
-        for (const { style } of elements) {
-          style.translate = `${by.e}px ${by.f}px`
-          style.rotate = `${rotation}rad`
-          style.scale = unit(x) && unit(y) ? '' : `${x} ${y}`
-          style.filter = opacity === 1 ? '' : `opacity(${opacity})`
-        }
+        painting(elements, paint_of(editor, poses, shape), faded(editor, poses, shape))
       }
     }
 
-    // A shape hidden and shown again, or come to this tab, is a new element with no pose.
-    const remade = new MutationObserver(() => {
+    // A shape hidden and shown again, or come to this tab, is a new element with no pose, and a
+    // shape drawn again may have new elements inside it.
+    const remade = new MutationObserver((changes) => {
+      const shapes = changes.some(({ target }) => target === layer || target.parentNode === layer)
+
+      if (!shapes) return
+
       painted.clear()
       paint()
     })
@@ -236,7 +281,7 @@ export class ShapePoses {
       moved.set(ids)
       remade.disconnect()
 
-      if (ids.size > 0) remade.observe(layer, { childList: true })
+      if (ids.size > 0) remade.observe(layer, { childList: true, subtree: true })
     })
     const unpaint = react('script poses', paint)
     return () => {

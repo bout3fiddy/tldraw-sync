@@ -333,20 +333,25 @@ async function stretch_try(page: Page, scene: Json, on_ipad: boolean) {
   const extra = painted(page, scene, 'Extra')
   const press = (at: Point) =>
     on_ipad ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y)
+  // The element is moved, turned and faded, and what is in it stretched.
   const style = (of: typeof target) =>
-    of.evaluate(({ style }) => [style.scale, style.rotate, style.filter].join(' | '))
+    of.evaluate((element) => {
+      const inner = element.querySelector<SVGElement>(':scope > .tl-svg-container')!
+      return [inner.style.scale, element.style.rotate, element.style.filter].join(' | ')
+    })
+  const body = target.locator('.tl-svg-container').first()
   await expect(painted(page, scene, 'Script')).toBeVisible()
   await page.waitForTimeout(400)
   const editor = await canvas_editor(page)
   await editor.evaluate((editor) => {
     editor.setCamera({ x: 40, y: 0, z: 1 }, { immediate: true })
   })
-  const drawn = (await target.boundingBox())!
+  const drawn = (await body.boundingBox())!
   await tap_shape(page, scene, 'Script', on_ipad)
   await expect.poll(() => style(target)).toBe('3 1 | 0rad | opacity(0.4)')
 
   // Stretched from its corner along its own side, as tall as it was, and faded.
-  const shown = (await target.boundingBox())!
+  const shown = (await body.boundingBox())!
   expect(shown.width / drawn.width).toBeCloseTo(3, 1)
   expect(shown.height).toBeCloseTo(drawn.height, 0)
   expect(far({ x: shown.x, y: shown.y }, { x: drawn.x, y: drawn.y })).toBeLessThan(1.5)
@@ -397,6 +402,106 @@ async function stretch_try(page: Page, scene: Json, on_ipad: boolean) {
   await settles(page, scene, 'Target', home)
   await press(gap)
   await expect(stop(page)).toHaveCount(0)
+}
+
+// A line the drawing has turned, turned another way and twice as long from its first point, as a
+// program shows a string pulled by its far end.
+const pulled = `
+let line = null
+board.on('scene', (shapes) => {
+  line = shapes.find((shape) => shape.meta.name === 'string')
+  board.pose({ id: line.id, rotation: -0.3, scale: { x: 2, y: 1 } })
+})
+board.on('tap', ({ id }) => board.label(line.id, id === line.id ? 'Tapped string' : 'Tapped'))`
+
+const string_line = (scene: Json) => ({
+  ...by_text(scene, 'Button'),
+  id: 'shape:new-string',
+  type: 'line',
+  index: 'a6',
+  x: 100,
+  y: 420,
+  rotation: 0.6,
+  meta: { name: 'string' },
+  props: {
+    color: 'black',
+    dash: 'solid',
+    size: 's',
+    spline: 'line',
+    scale: 1,
+    points: {
+      a1: { id: 'a1', index: 'a1', x: 0, y: 0 },
+      a2: { id: 'a2', index: 'a2', x: 150, y: 0 },
+    },
+  },
+})
+
+for (const on_ipad of [true, false]) {
+  const screen = on_ipad ? 'the iPad' : 'the Mac'
+
+  test(`a line turned by the drawing is stretched along itself as posed, on ${screen}`, async ({
+    browser,
+    browserName,
+  }) => {
+    test.skip(on_ipad && browserName === 'webkit', 'a finger beside the Pencil needs Chromium')
+    await board_linked(browser, async (board) => {
+      const page = on_ipad ? board.ipad : board.stage
+      const cli = seed(board, pulled)
+      const seeded = cli.read()
+      const written = cli.edit(seeded, { adds: [string_line(seeded)] })
+      expect(written.code, written.message).toBe('edit_written')
+      const scene = cli.read()
+      await string_try(page, scene, on_ipad)
+      expect(cli.read().hashes).toEqual(scene.hashes)
+    })
+  })
+}
+
+async function string_try(page: Page, scene: Json, on_ipad: boolean) {
+  const id = scene.records.find((record: Json) => record.meta?.name === 'string').id
+  await expect(painted(page, scene, 'Script')).toBeVisible()
+  await page.waitForTimeout(400)
+  const editor = await canvas_editor(page)
+  await editor.evaluate((editor) => {
+    editor.setCamera({ x: 40, y: -100, z: 1 }, { immediate: true })
+  })
+  const shown = () =>
+    editor.evaluate((editor, id) => {
+      const shape = document.querySelector(`.surface .tl-shape[data-shape-id="${id}"]`)!
+      const { left, right, top, bottom } = shape.querySelector('path')!.getBoundingClientRect()
+      const inner = shape.querySelector<SVGElement>(':scope > .tl-svg-container')!
+      const at = (x: number, y: number) => {
+        const { x: left, y: top } = editor.pageToScreen({ x, y })
+        return { x: left, y: top }
+      }
+      const first = at(100, 420)
+      const end = at(100 + 300 * Math.cos(-0.3), 420 + 300 * Math.sin(-0.3))
+      const off = Math.max(
+        ...[left - first.x, bottom - first.y, right - end.x, top - end.y].map(Math.abs),
+      )
+      const { style } = shape as HTMLElement
+      const posed = [inner.style.scale, inner.style.translate, style.translate, style.rotate]
+      return { off, end, first, posed: posed.join('') }
+    }, id)
+
+  // Its ends are where the pose puts them: the first where it was, the far one beyond.
+  await tap_shape(page, scene, 'Script', on_ipad)
+  await expect.poll(async () => (await shown()).off).toBeLessThan(2)
+  await page.screenshot({ path: test.info().outputPath('pulled.png') })
+
+  // A touch near the far end, where the drawing has no line, is on the line.
+  const { first, end } = await shown()
+  const near = { x: first.x + (end.x - first.x) * 0.9, y: first.y + (end.y - first.y) * 0.9 }
+
+  if (on_ipad) await page.touchscreen.tap(near.x, near.y)
+  else await page.mouse.click(near.x, near.y)
+
+  await expect(label(page, 'Tapped string')).toBeVisible()
+
+  // Stopped, nothing of the pose is left on it or in it.
+  await tap_paper(page, on_ipad)
+  await expect(stop(page)).toHaveCount(0)
+  await expect.poll(async () => (await shown()).posed).toBe('')
 }
 
 // Extra goes round and round above the others, until Button says how the script ends.
