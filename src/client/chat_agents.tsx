@@ -3,13 +3,14 @@
 // first, since the agent stops and leaves. A device that is not paired with the Mac is told so
 // where it pressed.
 
-import { useState, type ReactNode } from 'react'
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import type { Question } from '../shared/whiteboard'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
-import { icon_close_small, icon_plus } from './icons'
+import { icon_plus } from './icons'
+import { use_press_hold } from './press_hold'
 import './chat_agents.css'
 
 export const unpaired_text = 'Pair this iPad first: run tldraw-sync pair on the Mac.'
@@ -79,26 +80,26 @@ export function AgentsStart({ startable, starting, actions, compact }: StartProp
   )
 }
 
+type Ending = (name: string) => void
+
 type CrewProps = {
-  // Who is here, as the head shows it: the crew's buttons stand at its end.
-  children: ReactNode
-  // The agent of the conversation on screen, which the cross ends.
-  agent: string
+  // Who is here, as the head shows it, given how to bring up End for one of them.
+  children: (end: Ending) => ReactNode
   agents: readonly string[]
   startable: readonly string[]
   starting: string | null
   actions: AgentActions
 }
 
-// Beside the agents at the head of the chat: a cross that ends the one on screen, after asking,
-// and a plus that starts another of those set up on the Mac. One sheet is open at a time.
+// Beside the agents at the head of the chat: a plus that starts another of those set up on the
+// Mac. Holding an agent brings up End for it, which asks first. One sheet is open at a time.
 export function AgentsCrew(props: CrewProps) {
-  const { agent, agents, startable, starting, actions } = props
-  const [open, open_set] = useState<'end' | 'start' | null>(null)
+  const { agents, startable, starting, actions } = props
+  const [open, open_set] = useState<{ end: string } | 'start' | null>(null)
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
   const told = outcome_text(outcome)
-  const toggle = (sheet: 'end' | 'start') => {
-    open_set(open === sheet ? null : sheet)
+  const show = (sheet: { end: string } | 'start' | null) => {
+    open_set(sheet)
     outcome_set(null)
   }
   const done = async (sent: Promise<AgentOutcome>) => {
@@ -107,11 +108,12 @@ export function AgentsCrew(props: CrewProps) {
 
     if (outcome === 'done') open_set(null)
   }
+  const ending = typeof open === 'object' && open !== null ? open.end : null
 
   return (
     <>
       <div className="chat__head-row">
-        <div className="chat__head-who">{props.children}</div>
+        <div className="chat__head-who">{props.children((name) => show({ end: name }))}</div>
         <div className="chat__crew">
           {starting !== null && (
             <span className="chat__agent chat__agent--joining" data-working="true" role="status">
@@ -119,26 +121,23 @@ export function AgentsCrew(props: CrewProps) {
               {starting}
             </span>
           )}
-          <CrewButton label={`End ${agent}`} open={open === 'end'} press={() => toggle('end')}>
-            {icon_close_small}
-          </CrewButton>
           {startable.length > 0 && starting === null && (
             <CrewButton
               label="Start an agent"
               open={open === 'start'}
-              press={() => toggle('start')}
+              press={() => show(open === 'start' ? null : 'start')}
             >
               {icon_plus}
             </CrewButton>
           )}
         </div>
       </div>
-      {open === 'end' && (
+      {ending !== null && (
         <EndSheet
-          agent={agent}
+          agent={ending}
           agents={agents}
-          keep={() => open_set(null)}
-          end={() => done(actions.end(agent))}
+          keep={() => show(null)}
+          end={() => done(actions.end(ending))}
         />
       )}
       {open === 'start' && (
@@ -158,6 +157,41 @@ export function AgentsCrew(props: CrewProps) {
       {told && <p className="chat__start-note">{told}</p>}
     </>
   )
+}
+
+// What an agent's name does beside a tap: held, right-clicked, or given Shift+F10 from the
+// keyboard, it brings up End. Without `end` it is a name like any other.
+export function use_end_hold(name: string, end: Ending | undefined) {
+  const [holding, holding_set] = useState(false)
+  const hold = use_press_hold({
+    able: () => end !== undefined,
+    sure: () => holding_set(true),
+    held: () => {
+      holding_set(false)
+      end?.(name)
+    },
+    let_go: () => holding_set(false),
+  })
+
+  if (end === undefined) return { props: {}, tapped: () => true }
+
+  const props = {
+    ...hold.events,
+    'data-holding': holding,
+    'aria-description': `Hold to end ${name}`,
+    'aria-keyshortcuts': 'Shift+F10',
+    onContextMenu: (event: MouseEvent) => {
+      event.preventDefault()
+      end(name)
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+
+      event.preventDefault()
+      end(name)
+    },
+  }
+  return { props, tapped: hold.tapped }
 }
 
 type CrewButtonProps = { label: string; open: boolean; press: () => void; children: ReactNode }

@@ -2,9 +2,9 @@
 // one set up on the Mac; an iPad not yet paired is told to pair, and pairs from the address
 // `tldraw-sync pair` prints; the agent joins under the name it chose; a message is worked in
 // steps and answered; a long step is stopped from its line; a command is allowed from the
-// question it asks first, its parts coloured; and the agent is ended from its chip, after
-// asking, leaving the board as it was. Claude here is a stand-in that speaks its stream-json
-// (fake_claude.ts), so the journey is the same every time.
+// question it asks first, its parts coloured; and the agent is ended by holding its name,
+// after asking, leaving the board as it was. Claude here is a stand-in that speaks its
+// stream-json (fake_claude.ts), so the journey is the same every time.
 //
 // Run: bun run build && npx playwright test tests/agent_host.e2e.ts
 
@@ -57,6 +57,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     '',
   ].join('\n')
   fs.writeFileSync(path.join(config, 'agents.toml'), agents)
+  const config_before = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
   const ipad = await context.newPage()
@@ -94,8 +95,9 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
 
     // Paired, Start starts it: it joins under the name it chose.
     await ipad.getByRole('button', { name: 'Start Claude' }).click()
-    const end_button = ipad.getByRole('button', { name: 'End Pip' })
-    await expect(end_button).toBeVisible({ timeout: joined_ms })
+    const agent = ipad.getByRole('button', { name: 'Pip connected' })
+    await expect(agent).toBeVisible({ timeout: joined_ms })
+    await expect(ipad.getByRole('button', { name: /^End/ })).toHaveCount(0)
     await expect(ipad.locator('.chat__standing')).toHaveText('Pip connected', {
       timeout: joined_ms,
     })
@@ -135,11 +137,35 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     })
     await shot(ipad, '8-allowed')
 
-    // Ended from its chip, after asking: it leaves, what it said stays, and Start is back.
-    await end_button.click()
-    await expect(ipad.getByRole('group', { name: 'End Pip?' })).toBeVisible()
+    // With two agents, a chip held brings up End for its agent, which asks first.
+    const second = path.join(root, 'second.json')
+    const join = ['--session', session, '--label', 'Second', '--out', second]
+    expect(command(root, 'whiteboard-join', ...join).code).toBe('joined')
+    const chip = ipad.getByRole('button', { name: /^Second/ })
+    await expect(chip).toBeVisible({ timeout: joined_ms })
+    await chip.hover()
+    await ipad.mouse.down()
+    const second_end = ipad.getByRole('group', { name: 'End Second?' })
+    await expect(second_end).toBeVisible()
+    await ipad.mouse.up()
     await shot(ipad, '9-end-asks')
-    await ipad.getByRole('button', { name: 'End Pip', exact: true }).last().click()
+    await second_end.getByRole('button', { name: 'End Second' }).click()
+    await expect(chip).toHaveCount(0)
+
+    // Alone again, its line is held the same way; a tap on it does nothing, Keep puts End
+    // away, and from the keyboard it comes up at once.
+    const sheet = ipad.getByRole('group', { name: 'End Pip?' })
+    await agent.click()
+    await expect(sheet).toHaveCount(0)
+    await agent.hover()
+    await ipad.mouse.down()
+    await expect(sheet).toBeVisible()
+    await ipad.mouse.up()
+    await sheet.getByRole('button', { name: 'Keep' }).click()
+    await expect(sheet).toHaveCount(0)
+    await agent.focus()
+    await ipad.keyboard.press('Shift+F10')
+    await sheet.getByRole('button', { name: 'End Pip' }).click()
     await expect(ipad.getByRole('button', { name: 'Start Claude' })).toBeVisible({
       timeout: joined_ms,
     })
@@ -150,7 +176,8 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
   } finally {
     await context.close()
     command(root, 'stop')
-    delete process.env.XDG_CONFIG_HOME
+    if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = config_before
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

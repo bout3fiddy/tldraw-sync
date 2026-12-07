@@ -254,3 +254,30 @@
   padding: 0 16px 0 5px;
   font-size: 15px;
 }
+
+/* An agent's name that can be held to bring up End: no callout or selection takes the press,
+   and it grows a little once the press is sure to be a hold. */
+.chat__agent,
+.chat__standing-agent {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 160ms ease;
+}
+
+.chat__agent[data-holding='true'],
+.chat__standing-agent[data-holding='true'] {
+  transform: scale(1.06);
+}
+
+.chat__standing-agent {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+  touch-action: manipulation;
+}

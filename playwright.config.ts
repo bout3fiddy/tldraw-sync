@@ -7,10 +7,15 @@
 // them.
 
 import { defineConfig } from '@playwright/test'
+import os from 'node:os'
+import path from 'node:path'
 
 // A real licence key never enters a test board, its pages, screenshots or traces.
 delete process.env.TLDRAW_LICENSE_KEY
 delete process.env.TLDRAW_LICENSE
+
+// Nor does this Mac's own setup: a test board offers to start only the agents its test sets up.
+process.env.XDG_CONFIG_HOME = path.join(os.tmpdir(), 'tldraw-sync-e2e-no-config')
 
 const webkit_journeys = [
   '**/picture.e2e.ts',

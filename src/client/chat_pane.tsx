@@ -30,7 +30,7 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { WorkDone, WorkLine } from './chat_work'
-import { AgentsCrew, AgentsStart, QuestionCard } from './chat_agents'
+import { AgentsCrew, AgentsStart, QuestionCard, use_end_hold } from './chat_agents'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
@@ -118,14 +118,13 @@ type HeadProps = ChatProps & { all: readonly Entry[]; history: boolean }
 function ChatHead({ all, history, ...props }: HeadProps) {
   const { chat, lane } = props
   const standing = standing_text(props)
-  const who = (
+  const unread = lanes_unread(all, props.reads)
+  // With no chips, one agent is held by the line that names it.
+  const alone = lane === null && chat.crew.length === 1 ? chat.crew[0]! : null
+  const who = (end?: (name: string) => void) => (
     <>
-      {lane !== null && <Lanes {...props} lane={lane} unread={lanes_unread(all, props.reads)} />}
-      {standing && (
-        <p className="chat__standing" role="status" data-present={standing.present}>
-          {standing.text}
-        </p>
-      )}
+      {lane !== null && <Lanes {...props} lane={lane} unread={unread} end={end} />}
+      {standing && <StandingLine standing={standing} agent={alone} end={end} />}
     </>
   )
 
@@ -134,7 +133,6 @@ function ChatHead({ all, history, ...props }: HeadProps) {
       <h2 className="visually-hidden">Chat for {props.title}</h2>
       {props.actions && chat.crew.length > 0 ? (
         <AgentsCrew
-          agent={lane ?? chat.crew[0]!}
           agents={chat.crew}
           startable={chat.startable}
           starting={chat.starting}
@@ -143,7 +141,7 @@ function ChatHead({ all, history, ...props }: HeadProps) {
           {who}
         </AgentsCrew>
       ) : (
-        who
+        who()
       )}
       {startable_here(props) && history && (
         <AgentsStart
@@ -161,9 +159,42 @@ function ChatHead({ all, history, ...props }: HeadProps) {
 // colour. The filled one is the conversation on screen and the agent the field writes to;
 // another shows how many of its answers wait unseen, and turns its ring while it works. One
 // that is not connected is faded, with an empty ring by its creature.
-type LanesProps = ChatProps & { lane: string; unread: ReadonlyMap<string, number> }
+type StandingProps = {
+  standing: Standing
+  agent: string | null
+  end: ((name: string) => void) | undefined
+}
 
-function Lanes({ chat, present, lane, lane_set, unread }: LanesProps) {
+// Whether an agent is here, in words. When it names the board's one agent, holding it brings
+// up End, as holding a chip does; pressed from the keyboard, it brings it up at once.
+function StandingLine({ standing, agent, end }: StandingProps) {
+  const hold = use_end_hold(agent ?? '', agent === null ? undefined : end)
+  const holdable = agent !== null && end !== undefined
+  return (
+    <p className="chat__standing" role="status" data-present={standing.present}>
+      {holdable ? (
+        <button
+          type="button"
+          className="chat__standing-agent"
+          {...hold.props}
+          onClick={(event) => event.detail === 0 && end(agent)}
+        >
+          {standing.text}
+        </button>
+      ) : (
+        standing.text
+      )}
+    </p>
+  )
+}
+
+type LanesProps = ChatProps & {
+  lane: string
+  unread: ReadonlyMap<string, number>
+  end: ((name: string) => void) | undefined
+}
+
+function Lanes({ chat, present, lane, lane_set, unread, end }: LanesProps) {
   const at_work = new Set(
     (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
   )
@@ -177,24 +208,55 @@ function Lanes({ chat, present, lane, lane_set, unread }: LanesProps) {
         const away = here === false ? ', not connected' : ''
         const news = count > 0 ? `, ${count} new ${count === 1 ? 'answer' : 'answers'}` : ''
         return (
-          <button
+          <LaneChip
             key={name}
-            type="button"
-            className="chat__agent"
-            aria-label={name + working + away + news}
-            aria-pressed={name === lane}
-            data-working={at_work.has(name)}
-            data-present={here ?? undefined}
-            style={agent_tint(name, chat.agents)}
-            onClick={() => lane_set(name)}
-          >
-            <AgentDisc name={name} agents={chat.agents} />
-            {name}
-            {count > 0 && <span className="chat__agent-unread">{count > 9 ? '9+' : count}</span>}
-          </button>
+            name={name}
+            agents={chat.agents}
+            label={name + working + away + news}
+            chosen={name === lane}
+            working={at_work.has(name)}
+            here={here}
+            count={count}
+            choose={() => lane_set(name)}
+            end={end}
+          />
         )
       })}
     </div>
+  )
+}
+
+type ChipProps = {
+  name: string
+  agents: readonly string[]
+  label: string
+  chosen: boolean
+  working: boolean
+  here: boolean | null
+  count: number
+  choose: () => void
+  end: ((name: string) => void) | undefined
+}
+
+// One agent's chip: a tap turns to its conversation, and a hold brings up End for it.
+function LaneChip({ name, agents, label, chosen, working, here, count, ...rest }: ChipProps) {
+  const hold = use_end_hold(name, rest.end)
+  return (
+    <button
+      type="button"
+      className="chat__agent"
+      aria-label={label}
+      aria-pressed={chosen}
+      data-working={working}
+      data-present={here ?? undefined}
+      style={agent_tint(name, agents)}
+      {...hold.props}
+      onClick={(event) => hold.tapped(event) && rest.choose()}
+    >
+      <AgentDisc name={name} agents={agents} />
+      {name}
+      {count > 0 && <span className="chat__agent-unread">{count > 9 ? '9+' : count}</span>}
+    </button>
   )
 }
 
