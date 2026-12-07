@@ -471,7 +471,7 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
   // What the agent is doing is written in its line just above the composer, one for each
   // request in hand, and nothing says it is working. The one only taken has a line with no
   // words.
-  const place = ipad.locator('.chat__dock-line')
+  const place = ipad.locator('.chat__task')
   await expect(place).toHaveCount(2)
   await expect(place.first()).toHaveAttribute('data-work', 'working')
   await expect(place.first().getByRole('status')).toHaveText('Reading the sketch')

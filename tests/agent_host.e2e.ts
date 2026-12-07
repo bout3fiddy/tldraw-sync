@@ -114,7 +114,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await field(ipad).fill('slow: take your time')
     await send_button(ipad).click()
     const stop = ipad.getByRole('button', { name: 'Stop', exact: true })
-    await expect(ipad.locator('.chat__work')).toContainText('Wait for the slow thing')
+    await expect(ipad.locator('.chat__task')).toContainText('Wait for the slow thing')
     await shot(ipad, '5-working')
     await stop.click()
     await expect(stop).toHaveCount(0)

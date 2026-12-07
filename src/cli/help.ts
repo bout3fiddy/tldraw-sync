@@ -589,8 +589,9 @@ If you transcribed a recording yourself, say what you heard while the request is
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
 answer of 1 to ${text_code_points_max} characters. The board's chat shows that answer.
 While working, --at "shape:a shape:b" marks up to 16 shapes on the canvas as the ones in hand.
-Ack working again with a new --message or --at as the work moves on. The mark goes when the
-request ends.
+Ack working again with a new --message or --at as the work moves on, at each new step and at
+least each minute or so: the person reads the newest over the chat, and an agent that says
+nothing for long looks stalled. The mark goes when the request ends.
 End a request when its work is done, not when you have replied: for as long as one is working and
 you are listening, the person's list of boards shows that an agent is at work on this board. For
 words in the meantime use a working --message, or whiteboard-say.

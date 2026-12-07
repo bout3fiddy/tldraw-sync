@@ -32,7 +32,7 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { Typed, WorkDone, WorkLine } from './chat_work'
-import { asking, WorkDock, work_docked } from './chat_dock'
+import { work_docked, work_split } from './chat_dock'
 import { AgentsCrew, AgentsStart, QuestionCard, use_end_hold } from './chat_agents'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
@@ -79,9 +79,7 @@ export function ChatPane(props: ChatProps) {
   const { messages, agents, asked } = chat
   const all = thread_entries(items, composer.locals, props.read_seq, messages, agents, asked)
   const shown = lane_entries(all, lane, props.reads)
-  const docked = shown.filter((entry): entry is Answer => work_docked(entry))
-  // A docked answer keeps its place in the thread only for a question it waits on.
-  const entries = shown.filter((entry) => !work_docked(entry) || asking(entry))
+  const { entries, tray } = work_split(shown, agents, props.stop, time_of)
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
@@ -112,7 +110,7 @@ export function ChatPane(props: ChatProps) {
         </div>
       </div>
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
-      <WorkDock answers={docked} agents={agents} stop={props.stop} time_of={time_of} />
+      {tray}
       <ChatComposer {...props} />
     </div>
   )

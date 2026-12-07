@@ -1833,11 +1833,6 @@ button {
   transform: rotate(180deg);
 }
 
-.chat__dock .chat__steps-close {
-  top: 7px;
-  right: 7px;
-}
-
 .chat__steps ol {
   display: grid;
   gap: 4px;
@@ -2067,7 +2062,7 @@ button.chat__asked-head {
 
 /* Taken but not yet begun, the disc waits pale; at work it breathes; answered, it is still. */
 .chat__answer[data-work='taken'] .chat__disc,
-.chat__dock-line[data-work='taken'] .chat__disc {
+.chat__task[data-work='taken'] .chat__disc {
   opacity: 0.5;
 }
 
@@ -2077,7 +2072,7 @@ button.chat__asked-head {
   .chat__heard[data-hearing='true']::after,
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
   .chat__answer[data-work='working'] .chat__disc,
-  .chat__dock-line[data-work='working'] .chat__disc {
+  .chat__task[data-work='working']:not([data-quiet='true']) .chat__disc {
     animation: chat-line-breathes 1.6s ease-in-out infinite;
   }
 }
@@ -2099,50 +2094,191 @@ button.chat__asked-head {
   gap: 8px;
 }
 
-/* The dock: what the agents are doing, just above the composer and as wide as it, one line
-   for each agent at work, so the person sees it without scrolling up. */
+/* The tray: what the agents are doing, just above the composer and as wide as it, one row for
+   each request in hand, so the person sees it without scrolling up. Rows are parted by space,
+   not lines. What sits inside the tray turns as a squircle inside it, never a circle against
+   its corner, and the tray scrolls when it holds more than its room. */
 .chat__dock {
   flex: none;
   padding: 6px calc(env(safe-area-inset-right) + 12px) 8px 12px;
 }
 
-.chat__dock .chat__lane {
-  gap: 6px;
-  margin: 0 auto;
-  padding: 0;
-  list-style: none;
-}
-
-.chat__dock-line {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.chat__dock .chat__work {
-  min-height: var(--control);
-  padding-left: 8px;
-  border-radius: var(--round);
-}
-
-.chat__dock .chat__quiet {
-  padding-left: 16px;
-}
-
-/* Opened in the dock, the steps are a card of their own that scrolls, so the thread and the
-   composer keep their room. */
-.chat__dock .chat__steps {
-  max-height: min(40vh, 320px);
+.chat__tray {
+  max-height: min(44vh, 400px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 10px 16px;
-  border-radius: calc(20px * var(--turn));
+  padding: 6px;
+  border-radius: calc(24px * var(--turn));
   corner-shape: var(--corner);
   background: var(--moss);
 }
 
+.chat__tray-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__task-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.chat__task-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat__task-title,
+.chat__task-line {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__task-title {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+}
+
+.chat__task-line {
+  display: flex;
+  min-width: 0;
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chat__task-who {
+  flex: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.chat__task-who::after {
+  content: '·';
+  margin: 0 6px;
+  color: var(--lead);
+  font-weight: 400;
+}
+
+.chat__task-line .chat__status {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--lead);
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__task .chat__work-count {
+  justify-content: flex-end;
+  min-width: 52px;
+}
+
+/* Stop, and the caret that closes open steps: squircles set inside the tray as far from its
+   side as from its top, so their corners turn about the tray's own. */
+.chat__task .chat__work-stop,
+.chat__task-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(10px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat__task-close svg {
+  transform: rotate(180deg);
+}
+
+.chat__task-close:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.chat__task-steps {
+  padding: 0 8px 12px 46px;
+}
+
+.chat__task-steps ol {
+  padding-right: 0;
+}
+
+/* Gone quiet, the disc rests paler and stops breathing: the only word on silence. */
+.chat__task[data-quiet='true'] .chat__disc {
+  opacity: 0.45;
+  animation: none;
+}
+
+/* The rest of the work, folded under the freshest: their discs and how many, opening them. */
+.chat__tray-fold {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 18px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 500 15px / 20px var(--type);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat__tray-discs {
+  display: flex;
+  flex: none;
+}
+
+.chat__tray-discs > span + span {
+  margin-left: -16px;
+}
+
+.chat__tray-discs .chat__disc {
+  box-shadow: 0 0 0 2px var(--moss);
+}
+
+.chat__tray-fold-words {
+  flex: 1 1 0;
+}
+
+.chat__tray-caret {
+  display: inline-grid;
+  color: var(--lead);
+}
+
+.chat__tray-caret[data-open='true'] svg {
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .chat__dock-line {
+  .chat__task {
     animation: chat-dock-arrives 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 }

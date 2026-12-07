@@ -4,7 +4,7 @@
 // long, so quiet reads as quiet. Once the request is answered the steps fold to a count over
 // the answer, and still open. Every word here is the agent's own: the board adds only times.
 
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
 import { icon_done, icon_fold } from './icons'
@@ -13,7 +13,7 @@ import { icon_done, icon_fold } from './icons'
 export const work_quiet_ms = 2 * 60_000
 
 const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000))
-const counted = (steps: readonly WorkStep[]) =>
+export const counted = (steps: readonly WorkStep[]) =>
   `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`
 
 // How long the agent has said nothing, in whole minutes, or null while it is still in step.
@@ -34,7 +34,7 @@ export function work_summary(steps: readonly WorkStep[], ended_ms: number): stri
 }
 
 // The time now, told again every so often, while something on screen depends on it.
-function use_now(running: boolean): number {
+export function use_now(running: boolean): number {
   const [now_ms, now_set] = useState(() => Date.now())
   useEffect(() => {
     if (!running) return
@@ -143,7 +143,7 @@ export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
 }
 
 // Ends the step being taken and the request with it. Pressed once, it waits for the board.
-function StopButton({ stop }: { stop: () => void }) {
+export function StopButton({ stop }: { stop: () => void }) {
   const [pressed, pressed_set] = useState(false)
   return (
     <button
@@ -192,14 +192,19 @@ export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
 }
 
 // Words written out as if by the line that follows them: a status arrives a few letters at a
-// time, quickly, and a new one starts over. All at once where motion is unwelcome.
+// time, quickly, and a new one starts over. One already there when its line appears, as when
+// the tray unfolds or the page loads, stands whole. All at once where motion is unwelcome.
 const typed_step_ms = 30
 const typed_whole_ms = 1200
 
 export function Typed({ text }: { text: string }) {
   const points = [...text]
-  const [count, count_set] = useState(0)
+  const [count, count_set] = useState(points.length)
+  const seen = useRef(text)
   useEffect(() => {
+    if (seen.current === text) return
+
+    seen.current = text
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const stride = Math.max(1, Math.ceil(points.length / (typed_whole_ms / typed_step_ms)))
     count_set(still ? points.length : 0)

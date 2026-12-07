@@ -30,6 +30,7 @@ const webkit_journeys = [
   '**/agent_host.e2e.ts',
   '**/field_hint.e2e.ts',
   '**/projects_nested.e2e.ts',
+  '**/chat_latency.e2e.ts',
 ]
 
 export default defineConfig({
