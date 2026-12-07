@@ -1,0 +1,212 @@
+#!/bin/sh
+# Installs tldraw-sync on this Mac, or updates it:
+#
+#   curl -fsSL https://tldraw-sync.com/install | sh
+#
+# Gets Bun if it is missing, puts tldraw-sync in ~/.tldraw-sync, keeps the board running (from
+# now on, at every login, and again if it stops by accident), sets up the agents a board can
+# start, and prints a code that pairs an iPad or a phone on this Wi-Fi. Nothing needs sudo. Run
+# it again to update: the boards, in ~/.tldraw-sync/data, are kept.
+#
+# TLDRAW_SYNC_HOME chooses another folder and TLDRAW_SYNC_PORT another port.
+
+set -eu
+
+label=com.tldraw-sync.board
+archive=https://codeload.github.com/bout3fiddy/tldraw-sync/tar.gz/refs/heads/main
+port_default=7357
+bun_version_min=1.3
+
+say() { printf '%s\n' "$*"; }
+fail() { printf '  ✗ %s\n' "$*" >&2; exit 1; }
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+# Only an empty folder, or one that already holds tldraw-sync, is ever written over.
+folder_check() {
+  if [ -e "$home" ] && [ -n "$(ls -A "$home" 2>/dev/null || echo file)" ]; then
+    [ ! -e "$home/.git" ] ||
+      fail "$home is a git checkout. Update it with git pull, or choose another folder: TLDRAW_SYNC_HOME=<folder>"
+    grep -q '"name": "tldraw-sync"' "$home/package.json" 2>/dev/null ||
+      fail "$home holds something else. Move it aside, or choose another folder: TLDRAW_SYNC_HOME=<folder>"
+  fi
+}
+
+bun_find() {
+  bun_home=${BUN_INSTALL:-$HOME/.bun}
+  bun_new=no
+  if command -v bun >/dev/null 2>&1; then
+    bun=$(command -v bun)
+  elif [ -x "$bun_home/bin/bun" ]; then
+    bun=$bun_home/bin/bun
+  else
+    say "  Getting Bun, which runs tldraw-sync…"
+    curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1 ||
+      fail "Bun did not install. Install it with: curl -fsSL https://bun.sh/install | bash"
+    bun=$bun_home/bin/bun
+    bun_new=yes
+  fi
+  [ -x "$bun" ] || fail "Bun is not at $bun."
+
+  version=$("$bun" --version)
+  major=${version%%.*}
+  minor=${version#*.}
+  minor=${minor%%.*}
+  if [ "$major" -lt "${bun_version_min%%.*}" ] ||
+    { [ "$major" -eq "${bun_version_min%%.*}" ] && [ "$minor" -lt "${bun_version_min#*.}" ]; }; then
+    fail "Bun $version is older than $bun_version_min. Update it with bun upgrade, then run this again."
+  fi
+}
+
+# The code of main, downloaded aside first: nothing changes unless all of it arrived.
+download() {
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "$archive" -o "$tmp/code.tar.gz" ||
+    fail "tldraw-sync did not download. Check the internet connection, then run this again."
+  mkdir "$tmp/code"
+  tar -xzf "$tmp/code.tar.gz" -C "$tmp/code" --strip-components 1 ||
+    fail "tldraw-sync did not unpack. Run this again."
+  [ -f "$tmp/code/src/cli/main.ts" ] || fail "The download was not tldraw-sync."
+}
+
+# The board this folder runs, under launchd or started by hand, stops before its code changes.
+board_stop() {
+  launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+  if [ -f "$home/src/cli/main.ts" ]; then
+    "$bun" "$home/src/cli/main.ts" stop </dev/null >/dev/null 2>&1 || true
+  fi
+}
+
+# Replaces the code. The boards in data/, the parts in node_modules/ and the build in dist/ stay.
+code_place() {
+  mkdir -p "$home"
+  rsync -a --delete --exclude /data/ --exclude /node_modules/ --exclude /dist/ \
+    "$tmp/code/" "$home/"
+  step "bun install failed in $home." install
+  step "bun link failed in $home." link
+  step "The board did not build in $home." run build --logLevel warn
+}
+
+# Runs Bun in the folder quietly, and shows the end of what it said only when it fails.
+step() {
+  message=$1
+  shift
+  log=$(cd "$home" && "$bun" "$@" </dev/null 2>&1) || { say "$log" | tail -n 20 >&2; fail "$message"; }
+}
+
+# The port the board had before, so a paired device's address still works after an update.
+port_choose() {
+  port=${TLDRAW_SYNC_PORT:-}
+  if [ -z "$port" ] && [ -f "$agent" ]; then
+    port=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:4' "$agent" 2>/dev/null || true)
+  fi
+  port=${port:-$port_default}
+  case $port in '' | *[!0-9]*) fail "TLDRAW_SYNC_PORT is a port number, like $port_default." ;; esac
+  [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "TLDRAW_SYNC_PORT is from 1 to 65535."
+  if nc -z -G 1 127.0.0.1 "$port" >/dev/null 2>&1; then
+    fail "Port $port is in use by another program. Quit it and run this again, or choose another" \
+      "port: curl -fsSL https://tldraw-sync.com/install | TLDRAW_SYNC_PORT=$((port + 1)) sh"
+  fi
+}
+
+# A LaunchAgent: launchd starts the board at login, and again if it ends in failure. A stop
+# ends it in success, so `tldraw-sync stop` keeps it stopped until the next login. The board
+# gets only PATH from here, so the board and its agents find Bun, tldraw-sync and Claude, and
+# nothing else of this shell's environment, like an agent's session, reaches them.
+board_keep() {
+  board_path=$(dirname "$bun"):$global_bin:$HOME/.local/bin:$PATH
+  mkdir -p "$(dirname "$agent")" "$home/data"
+  cat >"$agent.partial" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$(xml "$bun")</string>
+    <string>$(xml "$home/src/cli/main.ts")</string>
+    <string>serve</string>
+    <string>--port</string>
+    <string>$port</string>
+  </array>
+  <key>WorkingDirectory</key><string>$(xml "$home")</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>$(xml "$board_path")</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>$(xml "$home/data/server.log")</string>
+  <key>StandardErrorPath</key><string>$(xml "$home/data/server.log")</string>
+</dict>
+</plist>
+EOF
+  plutil -lint -s "$agent.partial" || fail "The LaunchAgent was not valid: $agent.partial"
+  mv "$agent.partial" "$agent"
+  launchctl bootstrap "$domain" "$agent" 2>/dev/null || {
+    sleep 1
+    launchctl bootstrap "$domain" "$agent" || fail "launchd did not take the board: $agent"
+  }
+
+  waited=0
+  until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/status?server=1" 2>/dev/null |
+    grep -q '"app":"tldraw-sync"'; do
+    waited=$((waited + 1))
+    if [ "$waited" -ge 60 ]; then
+      launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+      tail -n 5 "$home/data/server.log" >&2 2>/dev/null || true
+      fail "The board did not start. Its log is $home/data/server.log"
+    fi
+    sleep 1
+  done
+}
+
+claude_check() {
+  claude=$(command -v claude 2>/dev/null || true)
+  if [ -z "$claude" ] && [ -x "$HOME/.local/bin/claude" ]; then claude=$HOME/.local/bin/claude; fi
+  if [ -z "$claude" ]; then
+    say "  ! Claude Code is not installed. Install it, then run claude once to sign in:"
+    say "      curl -fsSL https://claude.ai/install.sh | bash"
+  elif "$claude" auth status </dev/null 2>/dev/null | grep -q '"loggedIn": *true'; then
+    say "  ✓ Claude is signed in"
+  else
+    say "  ! Claude is not signed in. Run claude once in Terminal and sign in."
+  fi
+}
+
+main() {
+  [ "$(uname -s)" = Darwin ] || fail "This installs tldraw-sync on a Mac."
+  home=${TLDRAW_SYNC_HOME:-$HOME/.tldraw-sync}
+  case $home in /*) ;; *) home=$PWD/$home ;; esac
+  agent=$HOME/Library/LaunchAgents/$label.plist
+  domain=gui/$(id -u)
+  # The board and every command below keep boards in $home/data.
+  unset BOARD_DATA_DIR
+
+  say ""
+  folder_check
+  bun_find
+  say "  ✓ Bun $version"
+  download
+  board_stop
+  port_choose
+  code_place
+  global_bin=$("$bun" pm bin -g 2>/dev/null || echo "$bun_home/bin")
+  say "  ✓ tldraw-sync is in $home"
+  board_keep
+  say "  ✓ The board is running, and starts at login"
+  claude_check
+  say ""
+  "$bun" "$home/src/cli/main.ts" install </dev/null || fail "The agents were not set up."
+  say ""
+  if ! command -v tldraw-sync >/dev/null 2>&1; then
+    if [ "$bun_new" = yes ]; then
+      say "Open a new Terminal window to use the tldraw-sync command."
+    else
+      say "To use the tldraw-sync command, add $global_bin to your PATH."
+    fi
+  fi
+}
+
+main "$@"

@@ -264,6 +264,7 @@ a { color: inherit }
 .bye__title .ch { display: inline-block }
 .bye__title .whole { white-space: nowrap }
 .actions { display: flex; align-items: center; gap: 12px; padding-top: 14px }
+.bye__how { margin: 0; color: var(--muted); font: 500 18px/1.4 Figtree, system-ui, sans-serif }
 
 /* buttons */
 .button {
@@ -386,6 +387,8 @@ a { color: inherit }
   .lives__row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(240px, 64%); gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(var(--pad) * -1); padding: 6px var(--pad) 18px }
   .lives__row figure { scroll-snap-align: center }
   .actions { flex-direction: column; align-items: stretch; width: min(100%, 320px) }
+  .command { white-space: normal; text-align: left; border-radius: 26px; padding: 16px 22px }
+  .command .mono { font-size: 14px; line-height: 20px; overflow-wrap: anywhere }
   .footer__word { font-size: 38px }
 }
 
