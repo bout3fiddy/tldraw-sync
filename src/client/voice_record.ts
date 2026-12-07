@@ -133,11 +133,38 @@ function session_record(): () => void {
   }
 }
 
-// Whether asking for the microphone would show the person nothing: this page has had it, or
-// its browser says it is allowed.
+// Whether asking for the microphone would show the person nothing: this page has had it, its
+// browser says it is allowed, or this browser has given it to the board before and does not
+// say it is refused. A browser inside an app, as Chrome is on the iPad, may never say it is
+// allowed, since the app keeps the person's answer: going by the browser alone, the first
+// press after each load opened the microphone only once it was a click, and the person waited
+// for it. A browser that asks again after each load now asks as that press comes down, and
+// the press is pressed once more.
+const given_key = 'tldraw-sync.microphone-given'
 let opened = false
 let permission: PermissionStatus | null = null
-const microphone_allowed = () => opened || permission?.state === 'granted'
+
+function given_kept(given: boolean): void {
+  try {
+    if (given) localStorage.setItem(given_key, 'yes')
+    else localStorage.removeItem(given_key)
+  } catch {
+    // Not kept: the page goes by what it has seen and what the browser says.
+  }
+}
+
+function given_before(): boolean {
+  try {
+    return localStorage.getItem(given_key) !== null
+  } catch {
+    return false
+  }
+}
+
+const microphone_allowed = () =>
+  opened ||
+  permission?.state === 'granted' ||
+  (permission?.state !== 'denied' && given_before())
 
 // Asks the browser once how it stands. One that cannot say is taken not to allow it.
 export async function microphone_permission_read(): Promise<void> {
@@ -150,6 +177,9 @@ export async function microphone_permission_read(): Promise<void> {
 async function microphone(): Promise<MediaStream> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+
+    if (!opened) given_kept(true)
+
     opened = true
     return stream
   } catch (error) {
@@ -158,6 +188,8 @@ async function microphone(): Promise<MediaStream> {
     if (name === 'NotFoundError') throw new VoiceError('No microphone found on this device.')
 
     if (name === 'NotAllowedError' || name === 'SecurityError') {
+      opened = false
+      given_kept(false)
       throw new VoiceError('Allow the microphone for this page, then record again.')
     }
 
@@ -187,6 +219,11 @@ type Held = Awaited<ReturnType<typeof microphone_held>>
 // or after a moment with no start. Nothing is kept open between recordings. Where the browser
 // would first ask the person, nothing is primed: its question would take the press away.
 const primed_ms_max = 4000
+
+// A press that has lifted is a click at once or never. A finger may lift a little off its
+// button and still click it, since the browser aims the click where the finger came down:
+// the click takes the microphone, and a press that was no click lets it go a moment later.
+const lifted_ms = 500
 let primed: { opening: Promise<Held>; timer: number } | null = null
 
 const held_release = ({ stream, session_back }: Held) => {
@@ -203,6 +240,13 @@ export function microphone_prime(): void {
 
   // A microphone refused here is said by the start that asks for it, or by nobody.
   opening.catch(() => undefined)
+}
+
+function microphone_lifted(): void {
+  if (primed === null) return
+
+  window.clearTimeout(primed.timer)
+  primed.timer = window.setTimeout(microphone_unprime, lifted_ms)
 }
 
 export function microphone_unprime(): void {
@@ -227,19 +271,14 @@ export function microphone_taken(): Promise<Held> {
 }
 
 // On a button whose press starts a recording. By touch a browser says the pointer has left
-// as the finger lifts, before it says click: only a pointer still pressed has left its button,
-// and one lifted on the button is about to start.
+// as the finger lifts, before it says click: only a pointer still pressed has left its button.
+// Where it lifts is no guide to whether it clicks (`lifted_ms`).
 export const prime_events = {
   onPointerDown: microphone_prime,
   onPointerLeave: ({ buttons }: PointerEvent) => {
     if (buttons !== 0) microphone_unprime()
   },
-  onPointerUp: ({ currentTarget, clientX, clientY }: PointerEvent) => {
-    const { left, right, top, bottom } = currentTarget.getBoundingClientRect()
-    const on = clientX >= left && clientX <= right && clientY >= top && clientY <= bottom
-
-    if (!on) microphone_unprime()
-  },
+  onPointerUp: microphone_lifted,
   onPointerCancel: microphone_unprime,
 } as const
 

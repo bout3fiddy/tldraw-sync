@@ -31,6 +31,27 @@ async function finger_at(
   }
 }
 
+// A finger that comes down at one point and lifts at another, near enough to be a tap.
+export async function finger_drift(
+  page: Page,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+) {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: string, touchPoints: object[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints } as never)
+
+  try {
+    await touch('touchStart', [{ ...from, id: 1 }])
+    await page.waitForTimeout(40)
+    await touch('touchMove', [{ ...to, id: 1 }])
+    await page.waitForTimeout(40)
+    await touch('touchEnd', [])
+  } finally {
+    await cdp.detach()
+  }
+}
+
 // An iPad that has met its Pencil: a finger beside the pen draws nothing, and holding nothing it
 // runs the drawings (`src/client/finger.ts`). For a context's or a page's init script.
 export const pencil_owned = () => localStorage.setItem('tldraw-sync.pencil', 'yes')

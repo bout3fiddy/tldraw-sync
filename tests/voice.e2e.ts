@@ -20,7 +20,7 @@ import {
   read_event,
   send_button,
 } from './whiteboard_board'
-import { finger_hold } from './finger'
+import { finger_drift, finger_hold } from './finger'
 import {
   microphone_dead,
   microphone_fake,
@@ -301,6 +301,67 @@ test('the recording row opens with the press, before a slow microphone has', asy
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+  })
+})
+
+// Chrome on the iPad may never say the microphone is allowed: the app around the page keeps
+// the person's answer. Once the board has had the microphone on a device, the first press after a
+// load opens it as the press comes down, as every later press does. A finger may lift a
+// little off the button and still click it: the recording takes the microphone the press
+// opened, and asks for no other.
+test('a press opens the microphone as it comes down after a reload, and a finger lifted off the edge keeps it', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await ipad.addInitScript(() => {
+      const query = navigator.permissions.query.bind(navigator.permissions)
+      navigator.permissions.query = (descriptor) =>
+        descriptor.name === ('microphone' as PermissionName)
+          ? Promise.resolve({ state: 'prompt' } as PermissionStatus)
+          : query(descriptor)
+    })
+    const loaded = async () => {
+      await ipad.reload()
+      await chat_open(ipad)
+      await microphone_fake(ipad)
+    }
+    const record = ipad.getByRole('button', { name: 'Record a voice message' })
+    const row = ipad.locator('.chat__take:not(.chat__take--picture)')
+    const asked = async () => (await microphone_state(ipad)).asked
+    const discard = async () => {
+      await row.getByRole('button', { name: 'Discard recording' }).click()
+      await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+    }
+
+    // Never given here: the browser may ask, so the press opens nothing until it is a click.
+    await loaded()
+    await record.hover()
+    await ipad.mouse.down()
+    await ipad.waitForTimeout(200)
+    expect(await asked()).toBe(0)
+    await ipad.mouse.up()
+    await expect(row).toHaveAccessibleName('Recording')
+    expect(await asked()).toBe(1)
+    await discard()
+
+    // Given once, the first press after the next load opens it as the press comes down.
+    await loaded()
+    await record.hover()
+    await ipad.mouse.down()
+    await expect.poll(asked).toBe(1)
+    await ipad.mouse.up()
+    await expect(row).toHaveAccessibleName('Recording')
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 1 })
+    await discard()
+
+    // Down inside the right edge, lifted just past it: still a tap, and the same microphone.
+    const box = (await record.boundingBox())!
+    const y = box.y + box.height / 2
+    const right = box.x + box.width
+    await finger_drift(ipad, { x: right - 4, y }, { x: right + 4, y })
+    await expect(row).toHaveAccessibleName('Recording')
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
+    await discard()
   })
 })
 
