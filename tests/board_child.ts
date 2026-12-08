@@ -8,8 +8,8 @@
 
 import type { BrowserContext } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
-import { once } from 'node:events'
 import net from 'node:net'
+import { https_port_offset } from '../src/server/own_https'
 
 // How long the board gets to leave after SIGTERM, then after SIGKILL.
 export const child_term_wait_ms = 5_000
@@ -44,16 +44,34 @@ function child_exit_wait(child: ChildProcess, wait_ms: number): Promise<boolean>
 const child_ready_wait_ms = 20_000
 const ports_tried_max = 3
 
-export async function port_free(): Promise<number> {
+// A board's https port sits a fixed step above its own, and must fit sixteen bits: a board
+// given a port within that step of the top does not start. The system hands out free ports in
+// turn from the top of its range, where every test board then failed to start, so a port is
+// chosen here from the range below that step, and taken only once it is seen to be free.
+const port_lowest = 49152
+const port_highest = 65535 - https_port_offset
+const port_tries_max = 64
+
+async function port_open(port: number): Promise<boolean> {
   const probe = net.createServer()
-  probe.listen(0, '0.0.0.0')
-  await once(probe, 'listening')
-  const address = probe.address()
-  await new Promise<void>((resolve) => probe.close(() => resolve()))
+  const opened = await new Promise<boolean>((resolve) => {
+    probe.once('error', () => resolve(false))
+    probe.listen(port, '0.0.0.0', () => resolve(true))
+  })
 
-  if (address === null || typeof address === 'string') throw new Error('no TCP port was assigned')
+  if (opened) await new Promise<void>((resolve) => probe.close(() => resolve()))
 
-  return address.port
+  return opened
+}
+
+export async function port_free(): Promise<number> {
+  for (let tries = 0; tries < port_tries_max; tries += 1) {
+    const port = port_lowest + Math.floor(Math.random() * (port_highest - port_lowest + 1))
+
+    if (await port_open(port)) return port
+  }
+
+  throw new Error('no free port leaves room for its https port')
 }
 
 // Waits until the child answers at `url`: false when it leaves instead. One that does neither
