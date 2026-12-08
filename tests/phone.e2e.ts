@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
+import { finger_draw } from './finger'
 import { rail_hold, rail_slide } from './rail_slide'
 import {
   board_linked,
@@ -519,6 +520,70 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
       await page.setViewportSize(ipad_portrait)
       await chat_open(page)
       await read_to_edges(page, answer, link, 'ipad')
+    } finally {
+      await page.context().close()
+    }
+  })
+})
+
+// On 2026-12-08 the halfway chat rose only by its grip: a finger drawn up on the messages, as
+// anyone tries first, moved nothing. Now it rises from anywhere on it, and the messages still
+// scroll under a finger drawn down, and under any finger once it is up. A real finger, as
+// Chromium alone can be given one.
+test('a finger drawn up anywhere on the halfway chat of a phone takes it up', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'a finger that scrolls needs Chromium input')
+  await board_linked(browser, async ({ bound, session, origin }) => {
+    const key = '00000000-0000-7000-8000-000000000042'
+    expect(bound('say', '--idempotency-key', key, '--message', pulled_up).code).toBe('message_sent')
+    const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
+    const thread = page.locator('.chat__scroll')
+    const half = upright.height * 0.46
+    const middle_of = (one: { x: number; y: number; width: number; height: number }) => ({
+      x: one.x + one.width / 2,
+      y: one.y + one.height / 2,
+    })
+    const scrolled = () => thread.evaluate((one) => one.scrollTop)
+
+    try {
+      await chat_open(page)
+      expect(Math.abs((await rested_top(page)) - half)).toBeLessThan(2)
+      const answer = page.locator('.chat__answer').filter({ hasText: 'glide into place' })
+      await expect(answer).toBeVisible()
+      expect(await thread.evaluate((one) => one.scrollHeight > one.clientHeight * 2)).toBe(true)
+
+      // Drawn down, the finger scrolls the messages back, and the chat stays halfway.
+      await thread.evaluate((one) => (one.scrollTop = one.scrollHeight))
+      const newest = await scrolled()
+      await finger_draw(page, middle_of(await box(thread)), 120)
+      await expect.poll(scrolled).toBeLessThan(newest - 40)
+      expect(Math.abs((await rested_top(page)) - half)).toBeLessThan(2)
+
+      // Drawn up on the messages, the chat rises, and nothing scrolls under it: the list at its
+      // top stays there as it grows.
+      await thread.evaluate((one) => (one.scrollTop = 0))
+      await finger_draw(page, middle_of(await box(thread)), -160)
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+      expect(await rested_top(page)).toBe(0)
+      expect(await scrolled()).toBe(0)
+
+      // Up, a finger drawn up scrolls the messages and leaves the chat where it is.
+      await thread.evaluate((one) => (one.scrollTop = 0))
+      await finger_draw(page, middle_of(await box(thread)), -160)
+      await expect.poll(scrolled).toBeGreaterThan(40)
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+      expect(await rested_top(page)).toBe(0)
+
+      // Back halfway, the chat rises from its head too, not only from its messages.
+      await grip(page).click()
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
+      expect(Math.abs((await rested_top(page)) - half)).toBeLessThan(2)
+      const head = await box(page.locator('.chat__head'))
+      await finger_draw(page, { x: head.x + head.width / 2, y: head.y + head.height - 6 }, -160)
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+      expect(await rested_top(page)).toBe(0)
     } finally {
       await page.context().close()
     }

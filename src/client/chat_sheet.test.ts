@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { camera_y_kept } from './canvas_middle'
-import { sheet_after, sheet_half_top } from './chat_sheet'
+import { sheet_after, sheet_half_top, sheet_raised_by } from './chat_sheet'
 import { pull_fast_px_per_ms } from './pull'
 
 const height = 700
@@ -24,6 +24,17 @@ test('pulled far or fast enough below halfway, the chat is put away', () => {
   expect(sheet_after(half + 20, height, pull_fast_px_per_ms)).toBe('away')
   expect(sheet_after(half + 8, height, pull_fast_px_per_ms)).toBe('half')
   expect(sheet_after(half - 20, height, pull_fast_px_per_ms)).toBe('half')
+})
+
+test('a finger drawn up more than sideways raises the sheet, told by its first move', () => {
+  expect(sheet_raised_by(0, 0)).toBe(null)
+  expect(sheet_raised_by(0, -1)).toBe(true)
+  expect(sheet_raised_by(3, -8)).toBe(true)
+  expect(sheet_raised_by(-3, -8)).toBe(true)
+  expect(sheet_raised_by(0, 6)).toBe(false)
+  expect(sheet_raised_by(8, -3)).toBe(false)
+  expect(sheet_raised_by(-5, -5)).toBe(false)
+  expect(sheet_raised_by(4, 0)).toBe(false)
 })
 
 test('a canvas that loses height at its foot keeps its middle', () => {
