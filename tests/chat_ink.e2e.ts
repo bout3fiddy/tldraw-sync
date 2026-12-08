@@ -17,6 +17,7 @@ import {
   chat_open,
   command,
   field,
+  field_holds,
   ipad_portrait,
   pen_take,
   sketch_open,
@@ -139,7 +140,7 @@ async function write_beside_chat(ipad: Page, stage: Page, scene: string, interac
   await stage_paint(stage, mark)
   await expect(field(ipad)).toBeFocused()
   await ipad.keyboard.type(' here')
-  await expect(field(ipad)).toHaveValue(draft + ' here')
+  await field_holds(field(ipad), draft + ' here')
 
   // A press inside chat is never a drawing start. A captured stroke starting beside it
   // should stop at the divider, not silently record points underneath the drawer.
@@ -221,7 +222,7 @@ for (const interactive of [true, false]) {
       await stage_paint(stage, mark)
       await sketch_open(ipad)
       await chat_open(ipad)
-      await expect(field(ipad)).toHaveValue('Keep this thought here')
+      await field_holds(field(ipad), 'Keep this thought here')
     } finally {
       await ipad.close()
 

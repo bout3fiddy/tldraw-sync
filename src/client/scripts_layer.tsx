@@ -205,7 +205,7 @@ function paper_tapped(editor: Editor, store: BoardScripts, point: VecLike): void
 
 // What a press on the canvas puts away: a menu or sheet that is open, and the keyboard of a
 // field. A tap that did so was for that.
-const open_css = '[aria-expanded="true"], textarea:focus, input:focus'
+const open_css = '[aria-expanded="true"], textarea:focus, input:focus, .chat__field:focus'
 const put_away = (element: Element) => !element.isConnected || !element.matches(open_css)
 
 // A tap that no tool takes, on a shape this screen shows or on the paper: the Mac's hand, or a

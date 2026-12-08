@@ -15,12 +15,15 @@ import {
   chat_button,
   chat_choose,
   chat_open,
-  command,
   chat_send,
   chats_open,
+  command,
+  field,
   ipad_portrait,
   phases,
   room,
+  selection_button,
+  send_button,
   sketch_open,
   start_disposable,
   surface,
@@ -83,6 +86,82 @@ function masks(locator: Locator) {
     const style = getComputedStyle(element)
     return [style.maskImage, style.webkitMaskImage].filter((one) => one && one !== 'none')
   })
+}
+
+// How many lines of the field's words stand partly in its window, cut by its edge: the words
+// of each line, from their tallest letter to their deepest, not the space between lines.
+function lines_cut(locator: Locator) {
+  return locator.evaluate((element) => {
+    const shown = element.getBoundingClientRect()
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const lines: DOMRect[] = []
+
+    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+      const words = document.createRange()
+      words.selectNodeContents(text)
+      lines.push(...words.getClientRects())
+    }
+
+    return lines.filter(
+      (line) =>
+        line.bottom > shown.top &&
+        line.top < shown.bottom &&
+        (line.top < shown.top - 0.5 || line.bottom > shown.bottom + 0.5),
+    ).length
+  })
+}
+
+// The message field: one line between the attachment and the controls; more take the field's
+// whole width, with the attachment and Send in a row beneath, and past six lines they scroll
+// with no line cut. It is a box of plain words, not a form control, so Chrome on the iPhone
+// lays no bar of passwords and cards over the keyboard.
+async function message_field(page: Page) {
+  await chat_open(page)
+  const input = field(page)
+  const plate = await box(page.locator('.chat__plate'))
+  const voice = page.locator('.chat__plate .chat__voice')
+  expect(await input.evaluate((one) => [one.localName, one.contentEditable])).toEqual([
+    'div',
+    'plaintext-only',
+  ])
+  await input.fill('Easier on the phone')
+  expect((await box(input)).x).toBe((await box(selection_button(page))).x + 44)
+  await expect(voice).toBeVisible()
+
+  // The first line fits the whole width but not the room beside the controls.
+  const five = [
+    'Can you make the boards list easier',
+    'to use on the phone?',
+    'The rows feel tiny,',
+    'the close is hard to reach,',
+    'and the names get cut off.',
+  ]
+  await input.fill(five.join('\n'))
+  const words = await box(input)
+  expect([words.x, words.width]).toEqual([plate.x + 4, plate.width - 8])
+  expect(words.height).toBe(5 * 24)
+  const clip = await box(selection_button(page))
+  const send = await box(send_button(page))
+  expect(clip.y).toBeGreaterThanOrEqual(words.y + words.height)
+  expect(send.y).toBe(clip.y)
+  expect(clip.x).toBe(plate.x + 4)
+  expect(send.x + send.width).toBe(plate.x + plate.width - 4)
+  await expect(voice).toHaveCount(0)
+  expect(await input.evaluate((one) => one.scrollHeight <= one.clientHeight)).toBe(true)
+  expect(await lines_cut(input)).toBe(0)
+  await page.screenshot({ path: test.info().outputPath('phone-field-five.png') })
+
+  await input.fill([...five, ...five].join('\n'))
+  expect((await box(input)).height).toBe(6 * 24)
+  expect(await input.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(true)
+  expect(await lines_cut(input)).toBe(0)
+  await page.screenshot({ path: test.info().outputPath('phone-field-ten.png') })
+  await input.evaluate((one) => (one.scrollTop = 0))
+  expect(await lines_cut(input)).toBe(0)
+
+  await input.fill('')
+  expect((await box(input)).height).toBe(44)
+  await expect(voice).toBeVisible()
 }
 
 // The drawer's top, once it has come to rest.
@@ -154,6 +233,10 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               expect(Math.abs(after.x - before.x)).toBeLessThan(1)
               await page.screenshot({ path: test.info().outputPath('phone-half.png') })
             },
+          ],
+          [
+            'a long message has the field to itself, and no line of it is cut',
+            () => message_field(page),
           ],
           [
             'no shade, a thread cut clean at both ends, and a line to a chat in the list',

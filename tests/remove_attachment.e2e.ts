@@ -4,6 +4,7 @@ import {
   chat_open,
   draw,
   field,
+  field_holds,
   select_stroke,
   send_button,
 } from './whiteboard_board'
@@ -41,10 +42,10 @@ test('a second tap at Remove cannot share the selection with the next note', asy
     await expect(slot).toHaveAttribute('aria-pressed', 'false')
     await ipad.touchscreen.tap(x, y)
     expect(await slot.getAttribute('aria-pressed'), 'second tap must not reattach').toBe('false')
-    await expect(field(ipad)).toHaveValue(words)
+    await field_holds(field(ipad), words)
     expect(bound('poll').events).toEqual([])
     await send_button(ipad).tap()
-    await expect(field(ipad)).toHaveValue('')
+    await field_holds(field(ipad), '')
     const [event] = bound('poll').events
     expect(event).toMatchObject({ include_sketch: false, text: words })
 

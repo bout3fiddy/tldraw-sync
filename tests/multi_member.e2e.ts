@@ -13,6 +13,7 @@ import {
   chat_send,
   chats_list,
   chats_open,
+  field_holds,
   loose_send,
   mine,
   pill_name,
@@ -146,7 +147,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await ipad.reload()
       await chat_open(ipad)
       await open('Agent')
-      await expect(field).toHaveAttribute('placeholder', 'Message')
+      await expect(field).toHaveAttribute('aria-placeholder', 'Message')
       await expect(names).toHaveCount(0)
 
       // The chat open is named by one pill at the head, the other chat a disc beside its name,
@@ -188,18 +189,18 @@ test('each agent has its own conversation: the lane on screen is read and writte
       // Enter takes the marked name: the chat turns to that conversation, and the name
       // does not stay in the words.
       await field.press('Enter')
-      await expect(field).toHaveValue('')
+      await field_holds(field, '')
       await open('Second')
       await choose('Agent')
       await field.press('ArrowDown')
-      await expect(field).toHaveValue('@')
+      await field_holds(field, '@')
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       await field.fill('@se')
       await expect(names).toHaveText(['Second'])
       await field.press('Enter')
-      await expect(field).toHaveValue('')
+      await field_holds(field, '')
       await open('Second')
-      await expect(field).toHaveAttribute('placeholder', 'Message')
+      await expect(field).toHaveAttribute('aria-placeholder', 'Message')
       await ipad.screenshot({ path: test.info().outputPath('lane.png') })
 
       // Each agent has its own colour, the same in the list, on the pill and over its answers.
@@ -230,7 +231,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       // what was said to Second is not in it.
       await field.fill('for the first agent')
       await choose('Agent')
-      await expect(field).toHaveValue('for the first agent')
+      await field_holds(field, 'for the first agent')
       await expect(mine(ipad, 'first')).toHaveCount(0)
       await field.press('Enter')
       await expect.poll(() => texts(0)).toEqual(['@Agent for the first agent'])

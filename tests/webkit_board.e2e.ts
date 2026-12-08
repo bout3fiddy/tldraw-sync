@@ -12,6 +12,7 @@ import {
   board_linked,
   chat_open,
   field,
+  field_holds,
   selection_button,
   send_button,
   stroke,
@@ -88,7 +89,7 @@ test('ink is painted and repainted, commented on, and a crop of it reaches the a
     await expect(ipad.locator('.chat__take--picture img').first()).toBeVisible()
     await field(ipad).fill('This stroke.')
     await send_button(ipad).click()
-    await expect(field(ipad)).toHaveValue('')
+    await field_holds(field(ipad), '')
 
     // An engine that draws squircles gives them a longer radius; one that does not, as the
     // iPad's, must be left the round corners, never a long radius drawn as an arc.

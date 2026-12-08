@@ -2941,25 +2941,22 @@ button.chat__asked-head {
 
 .chat__field-box {
   display: grid;
+  position: relative;
   /* One column, exactly as wide as the room left by the controls, whatever the words are. */
   grid-template-columns: minmax(0, 1fr);
   flex: 1 1 0;
   min-width: 0;
 }
 
-/* The field is as tall as its words, to five lines. An unseen copy of the text shares the
-   field's cell and sets its height, so no height is measured and stored. */
+/* The field is as tall as its words. Sixteen pixels: Safari on the iPad zooms the page into
+   any smaller field it focuses. */
 .chat__mirror,
+.chat__hint,
 .chat__field {
-  grid-area: 1 / 1;
   box-sizing: border-box;
-  width: 100%;
   min-width: 0;
-  max-height: 140px;
   margin: 0;
   padding: 10px 8px 10px 4px;
-  border: 0;
-  /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
   font: 400 16px / 24px var(--type);
   letter-spacing: normal;
   white-space: pre-wrap;
@@ -2967,51 +2964,80 @@ button.chat__asked-head {
   overflow-wrap: break-word;
 }
 
+.chat__hint,
+.chat__field {
+  grid-area: 1 / 1;
+}
+
+/* An unseen copy of the words, as wide as the field is beside the controls, says whether the
+   words still fit one line there (`chat_composer.tsx`). */
 .chat__mirror {
-  overflow: hidden;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding-block: 0;
   visibility: hidden;
   pointer-events: none;
 }
 
-/* Safari on the iPad insets a field's own text by three pixels a side. */
-@supports (-webkit-touch-callout: none) {
-  .chat__mirror {
-    padding-right: 11px;
-    padding-left: 7px;
-  }
-}
-
 .chat__field {
-  display: block;
-  height: 100%;
-  border-radius: 0;
-  background: transparent;
+  min-height: var(--control);
   color: var(--ink);
   outline: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  resize: none;
-  -webkit-appearance: none;
-  appearance: none;
   -webkit-user-select: text;
   user-select: text;
+  /* The page holds back the system's menu on a long press; the words keep theirs, to paste. */
+  -webkit-touch-callout: default;
   touch-action: pan-y;
+  cursor: text;
+}
+
+.chat__field[aria-disabled='true'] {
+  cursor: default;
 }
 
 /* Empty is always one line: a long hint is cut short, never wrapped. */
-.chat__field::placeholder {
+.chat__hint {
   overflow: hidden;
   color: var(--lead);
   text-overflow: ellipsis;
   white-space: nowrap;
+  pointer-events: none;
 }
 
-.chat__field:disabled {
-  background: transparent;
+/* Grown past one line, the words take the well's whole width, and the attachment and Send
+   stand in a row beneath them, at either end. Six lines show, and more scroll inside the
+   field. The space above and below the words is the field's margin, not its padding, so the
+   lines scroll inside a window of six whole lines and none is cut by its edge. */
+.chat__plate[data-grown='true'] {
+  flex-wrap: wrap;
+}
+
+.chat__plate[data-grown='true'] > .chat__field-box {
+  flex-basis: 100%;
+  order: -1;
+}
+
+.chat__plate[data-grown='true'] > .chat__field-box + * {
+  margin-left: auto;
+}
+
+.chat__plate[data-grown='true'] .chat__field {
+  min-height: 0;
+  max-height: calc(6 * 24px);
+  margin: 10px 0 4px;
+  padding: 0 10px;
+}
+
+.chat__plate[data-grown='true'] .chat__mirror {
+  width: calc(100% - (1 + var(--trail)) * var(--control));
 }
 
 /* With no one to write to, the well empties to a dashed outline. */
-.chat__composer:has(.chat__field:disabled) {
+.chat__composer:has(.chat__field[aria-disabled='true']) {
   background: transparent;
   outline: 1px dashed var(--ink-quiet);
   outline-offset: -1px;

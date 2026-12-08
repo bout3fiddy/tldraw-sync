@@ -1,14 +1,19 @@
-// A single attachment slot stays beside the field, never over its text.
+// A single attachment slot stays beside the field, never over its text. Grown past one line,
+// the words take the whole width, and the attachment and Send stand in a row beneath them.
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
+  type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type RefObject,
 } from 'react'
+import { flushSync } from 'react-dom'
 import type { CropDraft } from '../shared/chat_crop'
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
@@ -23,6 +28,7 @@ import { composer_ready } from './chat_state'
 import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { icon_close_small, icon_film, icon_retry, icon_send } from './icons'
+import { plain_text_focus, plain_text_line_break, use_plain_text } from './plain_text'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -46,12 +52,14 @@ export function ChatComposer(props: ChatProps) {
   const matches = address_matches(composer.text, chat.agents)
   const named = { ...props, composer }
   const names = use_name_keys(named, matches)
-  const send_key = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const send_key = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation()
 
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
 
     if (names.arrow(event)) return
+
+    if (plain_text_line_break(event, composer.busy)) return
 
     if (event.shiftKey || event.altKey || (event.key !== 'Enter' && event.key !== 'Tab')) return
 
@@ -67,7 +75,7 @@ export function ChatComposer(props: ChatProps) {
     enter_send(talk, voice, ready ? composer.send : null)
   }
   const taken = talk.held !== null || talk.live
-  const field = { captioned: !!caption, taken, onKeyDown: send_key }
+  const field = { captioned: !!caption, taken, onKeyDown: send_key, onPaste: drop.paste }
 
   return (
     <div className="chat__foot">
@@ -88,11 +96,7 @@ export function ChatComposer(props: ChatProps) {
           {...drop.events}
         >
           <Held {...props} voice={voice} />
-          <div className="chat__plate">
-            <ChatAttachment {...props} attachment={attachment} />
-            <Field {...named} {...field} onPaste={drop.paste} />
-            <Last {...props} voice={voice} talk={talk} ready={ready} />
-          </div>
+          <Plate {...named} attachment={attachment} last={{ voice, talk, ready }} field={field} />
         </div>
         {caption && (
           <p id={caption_id} className="chat__caption" role="status">
@@ -100,6 +104,30 @@ export function ChatComposer(props: ChatProps) {
           </p>
         )}
       </div>
+    </div>
+  )
+}
+
+type PlateProps = ChatProps & {
+  attachment: Attachment
+  last: { voice: Voice; talk: TalkDrafted; ready: boolean }
+  field: Pick<FieldProps, 'captioned' | 'taken' | 'onKeyDown' | 'onPaste'>
+}
+
+// The attachment, the field and the controls after it, in one row while the words fit one
+// line beside them.
+function Plate({ attachment, last, field, ...props }: PlateProps) {
+  const mirror = useRef<HTMLSpanElement>(null)
+  const grown = use_grown(mirror, props.composer.text)
+  // How many controls stand after the field while it is one line: the unseen copy of the
+  // words is as wide as the field is beside them.
+  const beside = last_shown({ ...props, ...last, grown: false })
+  const trail = Number(beside.voice) + Number(beside.send)
+  return (
+    <div className="chat__plate" data-grown={grown} style={{ '--trail': trail } as CSSProperties}>
+      <ChatAttachment {...props} attachment={attachment} />
+      <Field {...props} {...field} mirror={mirror} />
+      <Last {...props} {...last} grown={grown} />
     </div>
   )
 }
@@ -145,24 +173,33 @@ function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProp
 // whenever one could be started: beside takes, a picture, shapes or typed words, never beside
 // a recording already held or a message on its way. Send is there once there is something to
 // go, and takes an open recording with everything else.
-type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean }
+type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean; grown: boolean }
 
-function Last({ composer, voice, talk, ready }: LastProps) {
+// The microphone stays beside words already typed on one line: a message to one agent begins
+// with its name, and is spoken like any other. Grown past a line, the words have the width and
+// the microphone gives way to Send. A recording begun first still takes any words typed while
+// it is open, and stays there to be paused.
+function last_shown({ composer, voice, talk, grown }: LastProps) {
   const words = composer.text.trim() !== ''
   const taken = talk.held !== null || talk.live
   const going = !!voice.held || !!composer.pending || composer.busy
-  // The microphone stays beside words already typed: a message to one agent begins with its
-  // name, and is spoken like any other.
-  const speakable = voice.ability !== 'none' && (voice.open || !going)
+  const speakable = voice.ability !== 'none' && (voice.open || (!going && !(grown && words)))
   const filmed = !!composer.video || composer.film.arriving !== null
   const content =
     words || going || taken || !!composer.selection || !!composer.crop || filmed || voice.open
-  const press = taken ? () => talk_send(talk, voice) : voice.open ? voice.send : composer.send
+  return { voice: speakable, send: content || !speakable }
+}
+
+function Last(props: LastProps) {
+  const { voice, talk, ready } = props
+  const taken = talk.held !== null || talk.live
+  const shown = last_shown(props)
+  const press = taken ? () => talk_send(talk, voice) : voice.open ? voice.send : props.composer.send
   const held_back = taken ? talk.blocked : voice.open ? voice.blocked : !ready
   return (
     <>
-      {speakable && <VoiceButton voice={voice} />}
-      {(content || !speakable) && (
+      {shown.voice && <VoiceButton voice={voice} />}
+      {shown.send && (
         <button
           type="button"
           className="chat__send"
@@ -301,7 +338,7 @@ function use_name_keys({ composer, chat }: ChatProps, matches: readonly string[]
   useEffect(() => {
     if (count === 0) mark_set(0)
   }, [count])
-  const arrow = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+  const arrow = (event: KeyboardEvent<HTMLDivElement>): boolean => {
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     const plain = !(event.shiftKey || event.altKey || event.metaKey || event.ctrlKey)
     const opens = count === 0 && composer.text === '' && chat.agents.length > 1
@@ -328,7 +365,9 @@ type AgentsProps = ChatProps & { matches: readonly string[]; marked: number }
 function Agents({ chat, composer, matches, marked }: AgentsProps) {
   const choose = (name: string) => {
     composer.change(address_set(composer.text, chat.agents, name))
-    document.getElementById(composer_field_id)?.focus()
+    const field = document.getElementById(composer_field_id)
+
+    if (field !== null) plain_text_focus(field)
   }
   return (
     <div className="chat__agents" role="group" aria-label="Send to" data-typing="true">
@@ -355,33 +394,69 @@ type FieldProps = ChatProps & {
 
   // A take from the canvas is held: it can go as it is, or with a line under it.
   taken: boolean
-  onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void
-  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
+  mirror: RefObject<HTMLSpanElement>
+  onPaste: (event: ClipboardEvent<HTMLDivElement>) => void
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
 }
 
-// The mirror behind the field gives it the height of its words.
+// The field is a box of plain words, not a form control, so Chrome on the iPhone lays no bar
+// of passwords and cards over its keyboard (`plain_text.ts`). It is as tall as its words; its
+// hint stands in it while there are none.
 function Field(props: FieldProps) {
-  const { composer, composer_props, captioned, onPaste, onKeyDown } = props
+  const { composer, composer_props, captioned, mirror, onPaste, onKeyDown } = props
+  const box = use_plain_text(composer.text, composer.change, composer.busy)
+  const disabled = !composer_props.linked || !composer.readable
+  const hint = props.taken ? 'Add a line, or just send' : field_hint(props)
   return (
-    <span className="chat__field-box">
-      <span className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
-      <textarea
+    <div className="chat__field-box">
+      <span ref={mirror} className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
+      {composer.text === '' && (
+        <span className="chat__hint" aria-hidden="true">
+          {hint}
+        </span>
+      )}
+      <div
+        {...box}
         id={composer_field_id}
         className="chat__field"
+        role="textbox"
+        aria-multiline="true"
         aria-label="Message to agent"
-        autoComplete="off"
+        aria-placeholder={hint}
         aria-describedby={captioned ? caption_id : undefined}
-        placeholder={props.taken ? 'Add a line, or just send' : field_hint(props)}
-        rows={1}
-        value={composer.text}
-        readOnly={composer.busy}
-        disabled={!composer_props.linked || !composer.readable}
-        onChange={(event) => composer.change(event.target.value)}
+        aria-readonly={composer.busy}
+        aria-disabled={disabled}
+        contentEditable={disabled ? false : 'plaintext-only'}
         onPaste={onPaste}
         onKeyDown={onKeyDown}
       />
-    </span>
+    </div>
   )
+}
+
+// Grown past one line beside the controls, the words take the well's whole width. The unseen
+// copy of the words is always as wide as the field is beside them, so whether they fit there
+// does not hang on which layout is showing, and the two never take turns. The layout changes
+// before the words are drawn: at once as they change, and before the next frame when the room
+// beside the controls does.
+function use_grown(mirror: RefObject<HTMLSpanElement>, words: string): boolean {
+  const [grown, grown_set] = useState(false)
+  const measured = () => {
+    const copy = mirror.current
+
+    if (copy === null) return grown
+
+    return copy.offsetHeight > parseFloat(getComputedStyle(copy).lineHeight) * 1.5
+  }
+  useLayoutEffect(() => grown_set(measured()), [words])
+  useLayoutEffect(() => {
+    if (mirror.current === null) return
+
+    const observer = new ResizeObserver(() => flushSync(() => grown_set(measured())))
+    observer.observe(mirror.current)
+    return () => observer.disconnect()
+  }, [mirror])
+  return grown
 }
 
 // A picture or a video pasted into the field or dropped on the composer is attached, as one
@@ -398,7 +473,7 @@ function use_picture_drop(attachment: Attachment, film: (video: File) => void) {
 
     void attachment.chosen(picked)
   }
-  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+  const paste = (event: ClipboardEvent<HTMLDivElement>) => {
     const files = event.clipboardData.files
     const held = picture_among(files) ?? video_among(files)
 

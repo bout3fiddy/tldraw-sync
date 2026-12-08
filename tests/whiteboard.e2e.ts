@@ -21,6 +21,7 @@ import {
   draw,
   expect_marks_clear,
   field,
+  field_holds,
   ipad_landscape,
   mine,
   retired_controls,
@@ -415,14 +416,14 @@ async function delivery(ipad: Page, bound: Cli) {
   )
   await send_button(ipad).click()
   await expect(ipad.locator('.chat__caption')).toContainText('Not sent: Selected shapes changed')
-  await expect(field(ipad)).toHaveValue(question)
+  await field_holds(field(ipad), question)
   await expect(attach).toHaveAttribute('aria-pressed', 'true')
   await expect(mine(ipad, question)).toHaveCount(0)
   expect(bound('poll').events).toEqual([])
 
   // The original pinned selection succeeds without the injected fault.
   await send_button(ipad).click()
-  await expect(field(ipad)).toHaveValue('')
+  await field_holds(field(ipad), '')
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
   await expect(mine(ipad, question).getByRole('img', { name: /Selection · 1 shape/ })).toBeVisible()
   await expect(mine(ipad, question).locator('.chat__receipt')).toContainText('Queued on the Mac')
@@ -439,12 +440,12 @@ async function words_alone(ipad: Page, bound: Cli): Promise<string> {
   await field(ipad).press('r')
   await field(ipad).press('Backspace')
   await field(ipad).press('Shift+Enter')
-  await expect(field(ipad)).toHaveValue('d\n')
+  await field_holds(field(ipad), 'd\n')
   await field(ipad).fill(words)
   await field(ipad).dispatchEvent('keydown', { key: 'Enter', isComposing: true })
   expect(bound('poll').events).toHaveLength(1)
   await field(ipad).press('Enter')
-  await expect(field(ipad)).toHaveValue('')
+  await field_holds(field(ipad), '')
   await expect(mine(ipad, 'r and d?').locator('.chat__receipt')).toContainText('Queued on the Mac')
   await expect(mine(ipad, 'r and d?').locator('.chat__sketch')).toHaveCount(0)
   return words
@@ -552,7 +553,7 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
   const composer = page.locator('.chat__composer')
   const canvas = surface(page)
   await chat_open(page)
-  await field(page).fill('One\nTwo\nThree\nFour\nFive\nSix')
+  await field(page).fill('One\nTwo\nThree\nFour\nFive\nSix\nSeven')
   const before = await canvas.boundingBox()
   const rested = await composer.boundingBox()
   const visible_px = page.viewportSize()!.height - 245
@@ -574,8 +575,8 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
   expect(lifted!.y).toBeGreaterThanOrEqual(0)
   expect(lifted!.y).toBeLessThan(rested!.y)
 
-  // Five lines of 24px and the field's own padding; the sixth line scrolls.
-  expect((await field(page).boundingBox())!.height).toBe(140)
+  // Six whole lines of 24px; the seventh scrolls.
+  expect((await field(page).boundingBox())!.height).toBe(144)
   expect(await field(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   expect(await canvas.boundingBox()).toEqual(before)
   await info.attach('keyboard-inset', { body: await page.screenshot(), contentType: 'image/png' })

@@ -26,6 +26,7 @@ import {
   chat_send,
   draw,
   field,
+  field_holds,
   mine,
   navigation_ms,
   pen_take,
@@ -289,7 +290,7 @@ async function sends({ ipad, bound, cli, session }: Linked) {
   await expect(field(ipad)).toBeFocused()
   await ipad.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2)
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
-  await expect(field(ipad)).toHaveValue('Keep these words.')
+  await field_holds(field(ipad), 'Keep these words.')
   await attach_shapes(ipad)
   await ipad.reload()
   await expect(attach).toHaveAccessibleName('Inspect attachment: 1 selected shape')
@@ -378,7 +379,7 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
   await chat_open(ipad)
   await expect(ipad.locator('.chat__standing')).toContainText('No agent linked')
   await expect(field(ipad)).toBeDisabled()
-  await expect(field(ipad)).toHaveValue('')
+  await field_holds(field(ipad), '')
   await expect(ipad.locator('.chat__mine, .chat__answer')).toHaveCount(0)
   ack(bound, asked.id, 'received')
   ack(bound, asked.id, 'updated', '--message', 'Yes, by about a second.')
@@ -390,7 +391,7 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
   await expect(unread(ipad)).toBeVisible()
   await chat_open(ipad)
   await expect(answers(ipad, 'Yes, by about a second.')).toBeVisible()
-  await expect(field(ipad)).toHaveValue('A draft for this board')
+  await field_holds(field(ipad), 'A draft for this board')
   await field(ipad).fill('')
   await sketch_open(ipad)
 }
@@ -549,7 +550,7 @@ async function unreached({ ipad, bound }: Linked) {
   const waiting = mine(ipad, words)
   await expect(waiting).toHaveAttribute('data-local', 'true')
   await expect(waiting).toContainText('Not confirmed')
-  await expect(field(ipad)).toHaveValue('')
+  await field_holds(field(ipad), '')
   await expect(ipad.locator('.chat__caption')).toContainText('One message is waiting above.')
   await field(ipad).fill('And label the retry with its timeout')
   await expect(send_button(ipad)).toBeDisabled()
@@ -557,7 +558,7 @@ async function unreached({ ipad, bound }: Linked) {
 
   await ipad.reload()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'true')
-  await expect(field(ipad)).toHaveValue('And label the retry with its timeout')
+  await field_holds(field(ipad), 'And label the retry with its timeout')
   const replay = event_posted(ipad)
   await mine(ipad, words).getByRole('button', { name: 'Send again' }).click()
   expect((await replay).postData()).toEqual((await original).postData())
@@ -595,12 +596,12 @@ async function refused({ ipad, bound }: Linked) {
   )
   await mine(ipad, words).getByRole('button', { name: 'Send again' }).click()
   await expect(ipad.locator('.chat__caption')).toContainText('Not sent: The agent queue is full.')
-  await expect(field(ipad)).toHaveValue(`${words}\n\nThen tell me.`)
+  await field_holds(field(ipad), `${words}\n\nThen tell me.`)
   await expect(mine(ipad, words)).toHaveCount(0)
   expect(bound('poll').events).toHaveLength(2)
 
   // Sent from the field, the words go once.
   await send_button(ipad).click()
-  await expect(field(ipad)).toHaveValue('')
+  await field_holds(field(ipad), '')
   await expect.poll(() => bound('poll').events.length).toBe(3)
 }

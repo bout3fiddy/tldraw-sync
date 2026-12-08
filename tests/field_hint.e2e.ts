@@ -27,7 +27,7 @@ test('the message field names no agent, so the keyboard never takes it for a pho
 
     for (const name of ['Agent', 'Phone']) {
       await chat_choose(ipad, name)
-      await expect(field).toHaveAttribute('placeholder', 'Message')
+      await expect(field).toHaveAttribute('aria-placeholder', 'Message')
       expect(await told()).not.toMatch(/phone|Untitled/i)
     }
 

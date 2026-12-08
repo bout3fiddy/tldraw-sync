@@ -9,6 +9,7 @@ import {
   board_linked,
   chat_open,
   field,
+  field_holds,
   mine,
   selection_button,
   sketch_open,
@@ -235,7 +236,7 @@ test('an unconfirmed Send leaves the chat field alone, and a refusal brings the 
     await expect(tray(ipad)).toHaveText('Not confirmed. Open the chat to send again.')
     await expect(marker(ipad, 1)).toHaveCount(0)
     await chat_open(ipad)
-    await expect(field(ipad)).toHaveValue('Unrelated words')
+    await field_holds(field(ipad), 'Unrelated words')
 
     // Sent again and refused, they return to the canvas; the field is as it was.
     await ipad.route(
@@ -250,7 +251,7 @@ test('an unconfirmed Send leaves the chat field alone, and a refusal brings the 
     )
     await ipad.getByRole('button', { name: 'Send again' }).tap()
     await expect(ipad.getByRole('button', { name: 'Send again' })).toHaveCount(0)
-    await expect(field(ipad)).toHaveValue('Unrelated words')
+    await field_holds(field(ipad), 'Unrelated words')
     await expect(selection_button(ipad)).toHaveAccessibleName(attached)
     await sketch_open(ipad)
     await expect(marker(ipad, 1)).toHaveAccessibleName('Comment 1: Bolder')
@@ -264,7 +265,7 @@ test('an unconfirmed Send leaves the chat field alone, and a refusal brings the 
     await chat_open(ipad)
     await ipad.getByRole('button', { name: 'Send again' }).tap()
     await expect(ipad.getByRole('button', { name: 'Send again' })).toHaveCount(0)
-    await expect(field(ipad)).toHaveValue('Unrelated words')
+    await field_holds(field(ipad), 'Unrelated words')
     await expect(selection_button(ipad)).toHaveAccessibleName(attached)
     const events = bound('poll').events
     expect(events).toHaveLength(1)

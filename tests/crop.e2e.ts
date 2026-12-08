@@ -7,6 +7,7 @@ import {
   chat_open,
   command,
   field,
+  field_holds,
   ipad_landscape,
   read_event,
   selection_button,
@@ -64,11 +65,22 @@ async function geometry(page: Page) {
       const input = (await field(page).boundingBox())!
       const left = (await selection_button(page).boundingBox())!
       const send = (await page.locator('.chat__send, .chat__voice').first().boundingBox())!
-      expect(input.height).toBe(20 + 24 * Math.min(5, n))
       expect(left.y).toBe(send.y)
-      expect(input.x).toBe(left.x + 44)
-      expect(input.x + input.width).toBe(send.x)
-      expect(await field(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(n > 5)
+
+      // One line stands between the attachment and the controls. More take the whole width
+      // above them, and past six they scroll.
+      if (n === 1) {
+        expect(input.height).toBe(44)
+        expect(input.x).toBe(left.x + 44)
+        expect(input.x + input.width).toBe(send.x)
+      } else {
+        expect(input.height).toBe(24 * Math.min(6, n))
+        expect(input.x).toBe(left.x)
+        expect(input.x + input.width).toBe(send.x + send.width)
+        expect(input.y + input.height).toBeLessThanOrEqual(left.y)
+      }
+
+      expect(await field(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(n > 6)
       await page.screenshot({ path: test.info().outputPath(`keyboard-${width}-${n}.png`) })
     }
   }
@@ -137,7 +149,7 @@ async function cancel_and_rotate(page: Page) {
   await expect(page.locator('.crop output')).toContainText('smaller area')
   await page.getByRole('button', { name: 'Cancel', exact: true }).tap()
   await expect(field(page)).toBeFocused()
-  await expect(field(page)).toHaveValue('Just this opening.')
+  await field_holds(field(page), 'Just this opening.')
   await page.setViewportSize(ipad_landscape)
 }
 
@@ -161,7 +173,7 @@ async function retry_crop(page: Page) {
     { times: 2 },
   )
   await send_button(page).tap()
-  await expect(field(page)).toHaveValue('Just this opening.')
+  await field_holds(field(page), 'Just this opening.')
   await expect(page.locator('.chat__take--picture img')).toBeVisible()
   await expect(page.locator('.chat__caption')).toHaveText('Not sent: Try again.')
   const first = page.waitForRequest(post)

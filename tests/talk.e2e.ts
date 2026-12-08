@@ -27,6 +27,7 @@ import {
   board_linked,
   chat_open,
   field,
+  field_holds,
   mine,
   send_button,
   sketch_open,
@@ -223,7 +224,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       // Sent with a line under it, it reads the same in the thread.
       await field(ipad).fill('is this the right order?')
       await send_button(ipad).click()
-      await expect(field(ipad)).toHaveValue('')
+      await field_holds(field(ipad), '')
       await expect(ipad.locator('.talk-draft')).toHaveCount(0)
       const sent = mine(ipad, 'is this the right order?')
       await expect(sent.getByRole('group', { name: 'Talked while sketching' })).toContainText(
@@ -586,7 +587,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       await expect(cards).toHaveCount(3)
       await field(ipad).fill('all three of these')
       await send_button(ipad).click()
-      await expect(field(ipad)).toHaveValue('')
+      await field_holds(field(ipad), '')
       await expect(cards).toHaveCount(0)
       const sent = mine(ipad, 'all three of these')
       await expect(sent.getByRole('group')).toHaveCount(3)
@@ -666,7 +667,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       await expect(sent.locator('.chat__said')).toHaveText('Voice')
       await expect(cards).toHaveCount(0)
       await expect(ipad.locator('.chat__take')).toHaveCount(0)
-      await expect(field(ipad)).toHaveValue('')
+      await field_holds(field(ipad), '')
       await expect(record).toBeVisible()
       await ipad.screenshot({ path: test.info().outputPath('take-and-voice-sent.png') })
 
@@ -747,7 +748,7 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
       await expect(sent.getByRole('group')).toHaveCount(1)
       await expect(talking).toHaveCount(0)
       await expect(chat.locator('.talk-draft')).toHaveCount(0)
-      await expect(field(ipad)).toHaveValue('')
+      await field_holds(field(ipad), '')
 
       // The take's microphone is closed, and the open chat holds a new one for its next press.
       await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: asked + 1 })

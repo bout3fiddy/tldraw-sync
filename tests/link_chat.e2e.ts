@@ -86,7 +86,8 @@ test('each board link chats on its own board, through a restart and on any host 
 
     expect(board.cli('stop').status).toBe('success')
     await expect(ipad.locator('.chat__standing')).toContainText('Lost the Mac')
-    await expect(field(ipad)).toHaveAttribute('placeholder', 'Reconnect to the Mac to chat here')
+    const hint = 'Reconnect to the Mac to chat here'
+    await expect(field(ipad)).toHaveAttribute('aria-placeholder', hint)
     const port = new URL(origin).port
     expect(board.cli('start', '--port', port, '--no-open').status).toBe('success')
     await expect(standing_trouble(ipad)).toHaveCount(0)

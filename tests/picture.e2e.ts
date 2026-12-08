@@ -12,6 +12,7 @@ import {
   board_linked,
   chat_open,
   field,
+  field_holds,
   mine,
   selection_button,
   send_button,
@@ -82,7 +83,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await ipad.keyboard.press('Escape')
 
     // The words are kept, the field has the focus back, and nothing has been sent yet.
-    await expect(field(ipad)).toHaveValue('What is wrong on this screen?')
+    await field_holds(field(ipad), 'What is wrong on this screen?')
     expect(bound('poll').events).toEqual([])
 
     // A reload keeps the picture with the draft.
@@ -91,7 +92,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await expect(thumb).toHaveAttribute('src', url!)
 
     await send_button(ipad).click()
-    await expect(field(ipad)).toHaveValue('')
+    await field_holds(field(ipad), '')
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
     // Sent, the picture is a tile of its own above the words; pressed, it opens whole.
     const sent = mine(ipad, 'What is wrong on this screen?')
@@ -194,9 +195,9 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     }, bytes)
     const label = 'Inspect attachment: Picture · 400 × 300'
     await expect(selection_button(ipad)).toHaveAccessibleName(label)
-    await expect(field(ipad)).toHaveValue('Pasted.')
+    await field_holds(field(ipad), 'Pasted.')
     await send_button(ipad).click()
-    await expect(field(ipad)).toHaveValue('')
+    await field_holds(field(ipad), '')
     expect(bound('poll').events[0]).toMatchObject({ crop: { width: 400, height: 300 } })
 
     // The Mac only watches the canvas. Its paperclip opens the picker at once.
@@ -209,7 +210,7 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     await field(stage).fill('From the Mac.')
     await stage.screenshot({ path: test.info().outputPath('mac.png') })
     await send_button(stage).click()
-    await expect(field(stage)).toHaveValue('')
+    await field_holds(field(stage), '')
     const mac = mine(stage, 'From the Mac.')
     await expect(mac.getByRole('button', { name: 'Open picture' })).toBeVisible()
 
@@ -298,7 +299,7 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(rows).toHaveCount(9)
     await paste(ipad, screen_quarters(360, 240))
     await expect(rows).toHaveCount(10)
-    await expect(field(ipad)).toHaveValue(words)
+    await field_holds(field(ipad), words)
     expect(bound('poll').events).toEqual([])
 
     // A reload keeps every picture with the draft, in order.
@@ -308,7 +309,7 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(row('Picture 10 of 10 · 360 × 240')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('held.png') })
     await send_button(ipad).click()
-    await expect(field(ipad)).toHaveValue('')
+    await field_holds(field(ipad), '')
     await expect(rows).toHaveCount(0)
     await expect(selection_button(ipad)).toHaveAccessibleName('Add attachment')
 

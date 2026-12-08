@@ -14,6 +14,7 @@ import { pictures_count_max, type CropDraft } from '../shared/chat_crop'
 import { pictures_full, pictures_of, selection_capture, SendError } from './chat_delivery'
 import { icon_delete } from './icons'
 import { Presence } from './motion'
+import { plain_text_focus } from './plain_text'
 import type { ChatProps } from './chat_pane'
 
 export type Attachment = ReturnType<typeof use_attachment>
@@ -38,10 +39,13 @@ export function use_attachment(props: ChatProps) {
   const finish = () => {
     close()
     requestAnimationFrame(() => {
-      const target = editing.current
-        ? root.current?.closest('.chat__composer')?.querySelector('textarea')
-        : root.current?.querySelector('button')
-      target?.focus({ preventScroll: true })
+      const field = editing.current
+        ? root.current?.closest('.chat__composer')?.querySelector<HTMLElement>('.chat__field')
+        : null
+
+      if (field) return plain_text_focus(field)
+
+      if (!editing.current) root.current?.querySelector('button')?.focus({ preventScroll: true })
     })
   }
   use_popover(panel === 'menu' || panel === 'inspect', root, ticket, close, finish)

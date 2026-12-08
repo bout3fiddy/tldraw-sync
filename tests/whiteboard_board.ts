@@ -3,7 +3,7 @@
 // person has on a board's chat: the Chat button, the field, Attach selection and Send. Nothing here
 // touches a live board. Opening ends on the canvas, so every journey starts ready to draw.
 
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import jsQR from 'jsqr'
+import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
 import { port_free } from './board_child'
 import { pencil_owned } from './finger'
@@ -200,6 +201,13 @@ export const chat_button = (page: Page) => page.getByRole('button', { name: /^Ch
 // What stands in the way of chatting, at the head of the chat: not whether an agent is there.
 export const standing_trouble = (page: Page) => page.locator('.chat__standing:not([data-present])')
 export const field = (page: Page) => page.getByRole('textbox', { name: 'Message to agent' })
+
+// The field is a box of plain words, not a form control, so it has no value to read: the
+// words it holds are read as the page reads them (`plain_text.ts`).
+export async function field_holds(box: Locator, words: string) {
+  await expect.poll(() => box.evaluate(plain_text_read)).toBe(words)
+}
+
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
 
 // With nothing to send, Send is quiet, or the microphone has its place.
@@ -345,7 +353,7 @@ export async function chat_send(page: Page, words: string, with_selection = fals
   await expect(attached).toHaveCount(with_selection ? 1 : 0)
   await field(page).fill(words)
   await send_button(page).click()
-  await expect(field(page)).toHaveValue('')
+  await field_holds(field(page), '')
   await expect(attached).toHaveCount(0)
 }
 
@@ -566,14 +574,14 @@ export async function open_link(
   await expect(standing_trouble(ipad)).toHaveCount(0)
   await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, not connected. Chats')
   await expect(chat_button(ipad)).toHaveAccessibleName(/^Chat\W+no agent connected$/)
-  await expect(field(ipad)).toHaveAttribute('placeholder', 'Message')
+  await expect(field(ipad)).toHaveAttribute('aria-placeholder', 'Message')
   await field(ipad).fill('Hello')
   await expect(send_button(ipad)).toBeEnabled()
   await ipad.reload()
 
   // The words and the open chat outlive the reload.
   await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
-  await expect(field(ipad)).toHaveValue('Hello')
+  await field_holds(field(ipad), 'Hello')
   await expect(send_button(ipad)).toBeEnabled()
   expect(new URL(ipad.url()).hash.length).toBe(0)
 
