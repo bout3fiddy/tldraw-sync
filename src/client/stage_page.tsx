@@ -259,7 +259,7 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
           </button>
         </header>
         <p className="pair__how">Point its camera at the code.</p>
-        <p className="pair__only">Opens this board only</p>
+        <p className="pair__only">For your own devices: it opens every board</p>
       </div>
     </aside>
   )

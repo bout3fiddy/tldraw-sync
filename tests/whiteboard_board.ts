@@ -562,11 +562,13 @@ export async function open_link(
   const scanned = await scan(stage)
   const printed = new URL(String(linked.draw_url))
 
-  // The host may be the tailnet address the stage prefers; the address is otherwise the same.
-  expect(scanned.href).toBe(`${scanned.origin}${printed.pathname}`)
+  // The host may be the tailnet address the stage prefers; the address is otherwise the same, and
+  // carries the code that pairs the device that scans it: only loopback is let in unpaired.
+  expect(scanned.search).toMatch(/^\?device=[0-9a-f]{32}$/)
+  expect(scanned.href).toBe(`${scanned.origin}${printed.pathname}${scanned.search}`)
   expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
   expect(scanned.pathname).toBe(`/s/${linked.session}/draw`)
-  expect(scanned.hash + scanned.search + scanned.username).toBe('')
+  expect(scanned.hash + scanned.username).toBe('')
   await ipad.goto(new URL(linked.stage_url).origin + scanned.pathname)
   await chat_open(ipad)
 

@@ -176,7 +176,8 @@ test('device codes come only from the Mac with its key; its pairings spend the c
     const text = JSON.stringify(body)
     const headers = { 'content-type': 'application/json', 'content-length': `${text.length}` }
     const url = 'http://mac.local/api/devices/pair'
-    return device_pair_route(new Request(url, { method: 'POST', body: text, headers }))
+    const request = new Request(url, { method: 'POST', body: text, headers })
+    return device_pair_route(request, false, false)
   }
   expect((await pair({ code: 'nope' })).status).toBe(403)
   const { token } = await (await pair({ code })).json()

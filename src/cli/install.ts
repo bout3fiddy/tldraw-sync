@@ -19,7 +19,7 @@ import { data_directory, repo_root } from './board_process'
 import { api_request, board_find } from './board_client'
 import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
-import { path_pairing } from '../shared/constants'
+import { path_pairing, path_status } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
 import { https_here, https_setup } from './install_https'
 import { names_client } from '../server/own_name'
@@ -201,6 +201,11 @@ async function https_install(): Promise<void> {
       const url = answer.kind === 'answer' ? answer.body.url : null
       return typeof url === 'string' ? url : null
     },
+    door: async () => {
+      const answer = await api_request(port!, `${path_status}?server=1`, null)
+      const door = answer.kind === 'answer' ? answer.body.door : null
+      return typeof door === 'string' ? door : null
+    },
     wait: (ms) => Bun.sleep(ms),
     say,
   })
@@ -215,6 +220,29 @@ function transcriber(): string | null {
   if ((!apple && os.platform() !== 'linux') || Bun.which('uv') === null) return null
 
   return fs.existsSync(program) ? program : null
+}
+
+// `tldraw-sync unpair`: every paired device forgotten, on every network at once. The door is
+// told by the running board (relay_client.ts), with nothing for this command to do.
+export async function unpair_main(): Promise<number> {
+  const found = await board_find(data_directory())
+
+  if (found.kind !== 'running') {
+    process.stderr.write('not_running: start the board first: tldraw-sync start\n')
+    return 1
+  }
+
+  const port = found.status.port
+  const answer = await api_request(port, '/api/devices/forget', '{}', machine_headers())
+
+  if (answer.kind !== 'answer' || answer.status !== 200) {
+    process.stderr.write('unpair_refused: the board did not forget them; restart it and retry\n')
+    return 1
+  }
+
+  assert(answer.body.code === 'forgotten', 'the board says it forgot them')
+  say('Every device is forgotten. Pair each of yours again: tldraw-sync pair')
+  return 0
 }
 
 // `tldraw-sync pair`: a one-time code for one of the person's devices, as an address to open
@@ -243,10 +271,11 @@ export async function pair_main(): Promise<number> {
     null,
     { [header_board_stage]: 'browser-qr' },
   )
+  // The stage's address carries a code of its own; this one carries the code just asked for.
   const urls = [shown.kind === 'answer' ? shown.body.url : null, found.status.draw_url]
-  const draw = urls.find(
-    (url): url is string => typeof url === 'string' && /^https?:\/\//.test(url),
-  )!
+  const draw = urls
+    .find((url): url is string => typeof url === 'string' && /^https?:\/\//.test(url))!
+    .split(/[?#]/)[0]!
   const pairing = pairing_device(draw, code)
   say('  Scan this with your phone or iPad camera, or open the address on it, within ten')
   say('  minutes. Add the page it opens to the Home Screen and the icon is paired too:')

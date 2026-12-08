@@ -24,8 +24,11 @@ type Entry = { secret_sha256: string; created_ms: number }
 
 const label_alphabet = 'abcdefghijkmnpqrstuvwxyz23456789'
 const label_length = 12
+// 26 characters of 32: 130 bits, never guessed. Longer than a name, so never one.
+const door_length = 26
 const secret_pattern = /^[0-9a-f]{64}$/
 const label_pattern = /^[a-z2-9]{12}$/
+export const door_pattern = /^[a-km-np-z2-9]{26}$/
 const challenge_pattern = /^[A-Za-z0-9_-]{43}$/
 const body_bytes_max = 1024
 const claims_per_hour_max = 10
@@ -56,6 +59,7 @@ export async function names_handle(request: Request, env: Env, dns: Dns, now_ms:
   if (url.pathname === '/address') return address(dns, owned, (body as any).address)
   if (url.pathname === '/challenge') return challenge(dns, owned, (body as any).value)
   if (url.pathname === '/challenge/clear') return challenge(dns, owned, null)
+  if (url.pathname === '/door') return door(env, owned, (body as any).secret)
 
   return answer(404, { error: 'no_such_door' })
 }
@@ -70,7 +74,7 @@ async function claim(request: Request, env: Env, now_ms: number): Promise<Respon
   await env.NAMES.put(counter, String(count + 1), { expirationTtl: 7200 })
 
   for (let tries = 0; tries < 4; tries++) {
-    const label = random_label()
+    const label = random_label(label_length)
     if ((await env.NAMES.get(`name:${label}`)) !== null) continue
 
     const secret = hex(crypto.getRandomValues(new Uint8Array(32)))
@@ -96,6 +100,33 @@ async function owner(env: Env, body: Record<string, unknown>): Promise<string | 
 
   const entry = JSON.parse(stored) as Entry
   return entry.secret_sha256 === (await sha256_hex(secret)) ? name : null
+}
+
+// The Mac's door (src/relay/worker.ts): an address of its own that no DNS record or certificate
+// lists, reached by the wildcard record. It is asked for with the name's secret and kept with
+// that secret's digest, which the door checks when the Mac calls it. The same name always gets
+// the same door, so a Mac that lost its note of it finds it again.
+async function door(env: Env, name: string, secret: string): Promise<Response> {
+  assert(secret_pattern.test(secret), 'a door is asked for with the secret that owns the name')
+  const label = name.slice(0, -(env.ZONE_NAME.length + 1))
+  const kept = await env.NAMES.get(`door_of:${label}`)
+
+  if (kept !== null && door_pattern.test(kept)) {
+    return answer(200, { door: `${kept}.${env.ZONE_NAME}` })
+  }
+
+  for (let tries = 0; tries < 4; tries++) {
+    const door_label = random_label(door_length)
+    if ((await env.NAMES.get(`door:${door_label}`)) !== null) continue
+
+    const entry = { secret_sha256: await sha256_hex(secret), name }
+    await env.NAMES.put(`door:${door_label}`, JSON.stringify(entry))
+    await env.NAMES.put(`door_of:${label}`, door_label)
+    assert(door_pattern.test(door_label), 'a door label is long and plain')
+    return answer(200, { door: `${door_label}.${env.ZONE_NAME}` })
+  }
+
+  return answer(503, { error: 'no_free_door' })
 }
 
 async function address(dns: Dns, name: string, value: unknown): Promise<Response> {
@@ -139,10 +170,11 @@ export function address_private(value: string): boolean {
   )
 }
 
-function random_label(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(label_length))
+function random_label(length: number): string {
+  assert(256 % label_alphabet.length === 0, 'each character is as likely as any other')
+  const bytes = crypto.getRandomValues(new Uint8Array(length))
   const label = [...bytes].map((byte) => label_alphabet[byte % label_alphabet.length]).join('')
-  assert(label_pattern.test(label), 'a label is twelve plain characters')
+  assert(label.length === length, 'a label is as long as asked')
   return label
 }
 

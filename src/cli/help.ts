@@ -120,6 +120,7 @@ export const commands = [
   'agent-host',
   'install',
   'pair',
+  'unpair',
 ] as const
 export type Command = (typeof commands)[number]
 
@@ -309,7 +310,8 @@ Linked whiteboards (one board per host binding):
 
 Agents a board starts (set up once on the Mac):
   install     Set up the agents a board can start, and pair your iPad
-  pair        Let a device start, end and allow agents from a board
+  pair        Pair a phone or iPad: only paired devices open boards from elsewhere
+  unpair      Forget every paired device, at once, on every network
   agent-host  Run one agent for one board; Start on a board runs it
 
 ${request_workflow}
@@ -648,10 +650,14 @@ and fetches its certificate from Let's Encrypt, and pairs your iPad, as pair doe
 https address: voice and paste work
 there. The board keeps the address and the certificate up to date by itself.`,
   pair: `Usage: tldraw-sync pair
-Pair one of your devices with this Mac, so it can start, end and allow agents from a board.
+Pair one of your devices with this computer. Only a paired device opens its boards from
+anywhere but this computer: from home, and from any network through its door, the address of
+its own under tldraw-sync.com. A paired device reads, draws, and starts, ends and allows agents.
 Prints a QR code and an address good for one device for ten minutes; scan it or open it there.
-Add the page it opens to the Home Screen and the icon is paired too.
-Anyone who can open a board can still read it, draw and talk to its agents without pairing.`,
+Add the page it opens to the Home Screen and the icon is paired too. The stage's QR pairs too.`,
+  unpair: `Usage: tldraw-sync unpair
+Forget every paired device. Each is turned away at once, at home and at the door, until it
+pairs again. For a device lost, or one no longer yours.`,
   'whiteboard-next': `Usage: tldraw-sync whiteboard-next --spool <dir>
 Print the oldest request that whiteboard-listen --spool <dir> has kept, as its one JSON line,
 and exit 0. With nothing kept, wait for one. This is the waiter for a runtime that is woken

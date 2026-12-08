@@ -1,8 +1,8 @@
-// The person's own devices: the ones that may start, end and allow agents on this Mac. Anyone
-// who can open a board's link may read it, draw and talk to its agents; starting an agent, ending
-// one or answering what one asks before it acts is more, so a device is paired for it once. The
-// Mac mints a code (`tldraw-sync pair`), good for one device for a few minutes; the device trades
-// it for a token it keeps. Only a digest of each token is kept here. An icon saved to the home
+// The person's own devices: the only ones that may open a board from anywhere but this Mac
+// itself (http_gate.ts), and so read it, draw, talk to its agents, and start, end and allow
+// them. A device is paired once. The Mac mints a code (its stage's QR, or `tldraw-sync pair`),
+// good for a few minutes; the device trades it for a token it keeps, in a cookie and in its own
+// storage. Only a digest of each token is kept here. An icon saved to the home
 // screen keeps its own storage, apart from the browser it was saved from, so a code pairs a few
 // times: the browser that opens it, and the icon that opens it again.
 
@@ -21,6 +21,7 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
 
 export class Devices {
   private readonly codes = new Map<string, { until: number; pairs: number }>()
+  private listener: (() => void) | null = null
 
   private constructor(
     private readonly disk: Disk,
@@ -62,6 +63,7 @@ export class Devices {
     const code = randomBytes(16).toString('hex')
     this.codes.set(code, { until: now_ms + device_code_ms, pairs: 0 })
     assert(this.codes.size <= codes_max, 'few codes wait at a time')
+    this.listener?.()
     return code
   }
 
@@ -93,7 +95,42 @@ export class Devices {
     )
     this.digests = digests
     assert(this.paired(token), 'a paired device is known at once')
+    this.listener?.()
     return token
+  }
+
+  // Every device is forgotten: each must pair again. For a device lost, or one no longer trusted.
+  forget_all(): void {
+    assert(this.digests.length <= devices_max, 'the devices kept are few')
+    assert(this.codes.size <= codes_max, 'the codes waiting are few')
+    const payload = new TextEncoder().encode(JSON.stringify([]))
+    this.disk.write_atomic(
+      'devices.registry',
+      envelope_encode({ kind: 'devices', label: '-', payload }),
+    )
+    this.digests = []
+    this.codes.clear()
+    assert(this.digests.length === 0 && this.codes.size === 0, 'nothing is left to come in with')
+    this.listener?.()
+  }
+
+  // Told whenever the devices or the codes change: the door keeps the same list (relay_client).
+  on_change(listener: () => void): void {
+    assert(this.listener === null, 'one listener hears the devices')
+    this.listener = listener
+    assert(this.listener === listener, 'the listener is kept')
+  }
+
+  // The digests of the devices' tokens, and of the codes still good: whom the door may let in.
+  // Neither a token nor a code leaves this Mac; only their digests do.
+  admitted(now_ms: number): { devices: string[]; codes: [string, number][] } {
+    assert(Number.isFinite(now_ms) && now_ms >= 0, 'admission is judged at a time')
+    const codes: [string, number][] = []
+    for (const [code, { until }] of this.codes) {
+      if (until > now_ms) codes.push([digest(code), until])
+    }
+    assert(codes.length <= codes_max, 'few codes wait at a time')
+    return { devices: [...this.digests], codes }
   }
 
   paired(token: string | null): boolean {
@@ -102,6 +139,7 @@ export class Devices {
     if (token === null || !token_pattern.test(token)) return false
 
     const wanted = Buffer.from(digest(token), 'hex')
+    assert(wanted.length === 32, 'a digest is 32 bytes')
     return this.digests.some((known) => timingSafeEqual(Buffer.from(known, 'hex'), wanted))
   }
 }

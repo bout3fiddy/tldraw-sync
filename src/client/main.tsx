@@ -12,7 +12,7 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
-import { device_pair, device_token, pair_heard } from './chat_delivery'
+import { device_pair, pair_heard } from './chat_delivery'
 import './styles.css'
 
 const root = document.getElementById('root')
@@ -36,12 +36,11 @@ if (native) {
   window.addEventListener('hashchange', device_paired)
 }
 
-// An address from `tldraw-sync pair` carries a code: it pairs this device with the Mac, so it
-// can start, end and allow agents. The code stays in the address while this page is open: an
-// icon saved to the home screen from here keeps its own storage, apart from the browser's, and
-// pairs itself with the same code when it first opens. It is kept in the query, not after the
-// #, which the person's saved icons lost. A page already paired leaves it for that icon, and a
-// code refused goes.
+// An address from the stage's QR or `tldraw-sync pair` carries a code: it paired this device
+// with the Mac as the page opened (http_gate.ts). The code stays in the address while this page
+// is open: an icon saved to the home screen from here keeps its own storage and cookies, apart
+// from the browser's, and pairs itself with the same code when it first opens. It is kept in the
+// query, not after the #, which the person's saved icons lost. A code refused goes.
 function device_paired(): void {
   const query = new URLSearchParams(location.search)
   const found = [query.get('device'), /^#device=(.*)$/.exec(location.hash)?.[1]]
@@ -57,14 +56,15 @@ function device_paired(): void {
   }
   address(code)
 
-  if (device_token() !== null) return
-
-  const heard = (paired: boolean) => {
-    if (!paired) address(null)
-    document.documentElement.setAttribute('data-device', paired ? 'paired' : 'refused')
-    pair_heard(paired)
+  // Opened by its code, the page has a cookie already: the board tells it the token that goes
+  // with it, which replaces any an earlier pairing left here.
+  const heard = (outcome: 'paired' | 'kept' | 'refused') => {
+    if (outcome === 'kept') return
+    if (outcome === 'refused') address(null)
+    document.documentElement.setAttribute('data-device', outcome)
+    pair_heard(outcome === 'paired')
   }
-  void device_pair(code).then(heard, () => heard(false))
+  void device_pair(code).then(heard, () => heard('refused'))
 }
 
 document.documentElement.dataset.role = page.role

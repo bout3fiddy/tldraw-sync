@@ -614,7 +614,8 @@ export function pair_listen(tell: (paired: boolean) => void): () => void {
 }
 
 // Pairs this device with the Mac, with the code the Mac showed. True once it is paired.
-export async function device_pair(code: string): Promise<boolean> {
+// 'kept' when this page already held the token it is told: opened again, it says nothing.
+export async function device_pair(code: string): Promise<'paired' | 'kept' | 'refused'> {
   const response = await fetch('/api/devices/pair', {
     ...fetch_options(),
     method: 'POST',
@@ -623,10 +624,11 @@ export async function device_pair(code: string): Promise<boolean> {
   })
   const answer = response.ok ? await response.json().catch(() => null) : null
 
-  if (typeof answer?.token !== 'string' || !/^[0-9a-f]{64}$/.test(answer.token)) return false
+  if (typeof answer?.token !== 'string' || !/^[0-9a-f]{64}$/.test(answer.token)) return 'refused'
 
+  const kept = window.localStorage.getItem(device_key) === answer.token
   window.localStorage.setItem(device_key, answer.token)
-  return true
+  return kept ? 'kept' : 'paired'
 }
 
 // The person stops a request not yet answered. The chat that follows shows it stopped; false

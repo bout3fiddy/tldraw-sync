@@ -12,6 +12,7 @@
     "build:site": "vite build && rm -rf dist-site && cp -R site dist-site && cp -R dist/demo.html dist/assets dist-site/ && find dist-site/assets -name '*.br' -delete -o -name '*.gz' -delete && bun src/server/site_license.ts dist-site",
     "test": "bun test",
     "test:browser": "bun run build && playwright test",
+    "test:door": "DOOR_E2E=1 bun test src/relay/door_e2e.test.ts",
     "simulate": "NODE_ENV=test bun src/simulation/main.ts",
     "typecheck": "tsc --noEmit"
   },

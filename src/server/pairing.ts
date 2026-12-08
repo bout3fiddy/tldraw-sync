@@ -65,7 +65,9 @@ export function pairing_secure(origin: string, page: string): Pairing {
 
 function pairing_encode(url: string): Pairing {
   assert(/^https?:\/\//.test(url), 'a pairing is a web address')
-  const code = qrcode(0, 'M')
+  // Least error correction: a screen is not torn or smudged, and the code carries a pairing
+  // code too, so larger modules read more surely than spare ones.
+  const code = qrcode(0, 'L')
   code.addData(url)
   code.make()
 

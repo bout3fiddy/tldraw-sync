@@ -15,8 +15,8 @@ import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
 import type { Devices } from './devices'
+import { device_cookie_header, device_token } from './http_gate'
 
-export const device_header = 'x-board-device'
 export const starting_ms_max = 120_000
 
 // Runs the host for one agent on one board, in a new chat or carrying on the one named; says
@@ -70,13 +70,12 @@ export function agents_offer(registry: BoardRegistry, session: string) {
 
 export function agents_power(request: Request, local: boolean): boolean {
   assert(typeof local === 'boolean', 'a request is from the Mac or not')
-  const token = request.headers.get(device_header)
-  const paired = state !== null && state.devices.paired(token)
-  assert(!paired || token !== null, 'only a device that shows a token is paired')
+  const token = device_token(request, false, device_paired)
+  const paired = token !== null
+  assert(!paired || device_paired(token), 'only a device that shows a known token is paired')
 
   if (!local && !paired) {
-    const shown = token === null ? 'no token' : 'a token not known'
-    console.error(`pairing: ${device_named(request)} not paired, with ${shown}, asked for an agent`)
+    console.error(`pairing: ${device_named(request)}, not paired, asked for an agent`)
   }
   return local || paired
 }
@@ -86,7 +85,11 @@ export function device_named(request: Request): string {
   const agent = request.headers.get('user-agent') ?? ''
   const device = ['iPhone', 'iPad', 'Android', 'Macintosh'].find((d) => agent.includes(d))
   const browser = agent.includes('CriOS') ? 'Chrome' : agent.includes('Safari') ? 'Safari' : 'icon'
-  return `${device ?? 'a device'} ${browser}`
+  const named = `${device ?? 'a device'} ${browser}`
+  // A log line names a device by a few words of ours, never by anything it sent.
+  assert(/^[A-Za-z ]+$/.test(named), 'a device is named in plain words')
+  assert(named.length < 40, 'a device is named briefly')
+  return named
 }
 
 export async function agent_start_route(
@@ -174,27 +177,92 @@ export function device_code_route(local: boolean, authorized: boolean) {
     return json_error(403, 'forbidden', 'Not authorized.')
   }
 
+  assert(local && authorized, 'only the Mac itself mints a code')
   const code = state.devices.code(state.now_ms())
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
   return json_no_store({ code })
 }
 
-export async function device_pair_route(request: Request) {
+// A device already paired, by the cookie its page opened with, is told its own token again;
+// another trades a code for a new one. Either way it keeps the token in a cookie as well.
+export async function device_pair_route(request: Request, secure: boolean, relay: boolean) {
+  assert(request.method === 'POST', 'a device pairs by a POST')
+  assert(!relay || secure, 'the door is always https')
   const body = await body_read(request, 1024)
 
   if (!body.ok) return body.response
 
-  const code = (body.value as { code?: unknown } | null)?.code
-  const token = state?.devices.pair(code, state.now_ms()) ?? null
-  assert(token === null || /^[0-9a-f]{64}$/.test(token), 'a token is 256 bits of hex')
+  const shown = device_token(request, relay, device_paired)
 
-  const told = token === null ? 'a code refused to' : 'paired'
-  console.error(`pairing: ${told} ${device_named(request)}`)
+  if (shown !== null) return token_given(shown, secure)
+
+  const code = (body.value as { code?: unknown } | null)?.code
+  const token = device_pair_code(code, request)
 
   if (token === null) return json_error(403, 'pair_refused', 'That code is spent or too old.')
 
-  assert(state !== null && state.devices.paired(token), 'a token given out is known')
-  return json_no_store({ token })
+  return token_given(token, secure)
+}
+
+// A page paired before cookies keeps its token in its own storage: it trades it for the cookie
+// that now opens the board.
+export async function device_cookie_route(request: Request, secure: boolean) {
+  assert(request.method === 'POST', 'a cookie is asked for by a POST')
+  assert(typeof secure === 'boolean', 'a cookie is secure or plain')
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  const token = device_token(request, false, device_paired)
+
+  if (token === null) return unpaired()
+
+  return token_given(token, secure)
+}
+
+// Every device is forgotten, for the Mac's own command line only (`tldraw-sync unpair`).
+// Each device's open pages are closed with it: `forgotten` closes their live connections.
+export function device_forget_route(local: boolean, authorized: boolean, forgotten: () => void) {
+  if (state === null || !local || !authorized) {
+    return json_error(403, 'forbidden', 'Not authorized.')
+  }
+
+  assert(typeof forgotten === 'function', 'what the devices kept open is closed')
+  state.devices.forget_all()
+  assert(!state.devices.paired(null), 'no device is paired once forgotten')
+  forgotten()
+  console.error('pairing: every device forgotten')
+  return json_no_store({ status: 'success', code: 'forgotten' })
+}
+
+function token_given(token: string, secure: boolean): Response {
+  assert(device_paired(token), 'a token given out is known')
+  const response = json_no_store({ token })
+  response.headers.append('set-cookie', device_cookie_header(token, secure))
+  assert(response.headers.get('cache-control') === 'no-store', 'a token is never cached')
+  return response
+}
+
+export function device_paired(token: string | null): boolean {
+  const paired = state !== null && state.devices.paired(token)
+  assert(!paired || token !== null, 'only a token shown is paired')
+  return paired
+}
+
+// A code traded for a token, or null when the code is spent, too old or no code at all.
+export function device_pair_code(code: unknown, request: Request): string | null {
+  const token = state?.devices.pair(code, state.now_ms()) ?? null
+  assert(token === null || /^[0-9a-f]{64}$/.test(token), 'a token is 256 bits of hex')
+  const told = token === null ? 'a code refused to' : 'paired'
+  console.error(`pairing: ${told} ${device_named(request)}`)
+  return token
+}
+
+// A fresh code for a QR the Mac's own stage shows.
+export function device_code_mint(): string | null {
+  const code = state?.devices.code(state.now_ms()) ?? null
+  assert(code === null || /^[0-9a-f]{32}$/.test(code), 'a code is 128 bits of hex')
+  return code
 }
 
 export const unpaired = () => {

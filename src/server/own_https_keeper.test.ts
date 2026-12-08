@@ -17,6 +17,7 @@ function keeper(dir: string, address: { now: string | null }, opened: string | n
     claim: async () => identity,
     address: async (_, value) => void calls.push(`address ${value}`),
     challenge: async (_, value) => void calls.push(`challenge ${value}`),
+    door: async () => 'b'.repeat(26) + '.tldraw-sync.com',
   }
   const kept = new HttpsKeeper(
     {

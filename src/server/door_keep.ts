@@ -1,0 +1,71 @@
+// Keeps this Mac reachable from any network while the board runs, through its door
+// (src/relay/worker.ts): the door is asked of the phone book once and kept beside the name; a
+// listener on loopback takes what comes through it, treating every request as from elsewhere
+// (http.ts, relay_origin); and one connection to the door, kept open, carries visitors to that
+// listener (relay_client.ts). Without a name from `tldraw-sync install` nothing is asked.
+
+import path from 'node:path'
+import type { Server } from 'bun'
+import { assert } from '../shared/assert'
+import type { Devices } from './devices'
+import { door_ensure, identity_read, type Names } from './own_name'
+import { RelayClient } from './relay_client'
+
+export type DoorDeps = {
+  readonly directory: string
+  readonly names: Names
+  readonly devices: Devices
+  // Opens the listener the door's connection reaches, for requests from this origin.
+  readonly listen: (relay_origin: string) => Server<unknown>
+  readonly now_ms: () => number
+  readonly log: (line: string) => void
+}
+
+export type DoorKeep = {
+  // The door's address while the Mac is connected to it: the QR may lead there.
+  origin(): string | null
+  servers(): Server<unknown>[]
+}
+
+const ask_again_ms = 60_000
+// Until install has named this Mac, the name is looked for often: install waits on the door.
+const look_again_ms = 5_000
+
+export function door_keep(deps: DoorDeps): DoorKeep {
+  assert(path.isAbsolute(deps.directory), 'the data directory is an absolute path')
+  let origin: string | null = null
+  let server: Server<unknown> | null = null
+  let client: RelayClient | null = null
+
+  const look = async () => {
+    const door = await door_ensure(deps.directory, deps.names).catch((error: Error) => {
+      deps.log(`door: ${error.message}`)
+      return null
+    })
+    const identity = identity_read(deps.directory)
+
+    if (door === null || identity === null || 'refused' in identity) {
+      setTimeout(look, identity === null ? look_again_ms : ask_again_ms).unref()
+      return
+    }
+
+    assert(server === null && client === null, 'a door opens once')
+    origin = `https://${door}`
+    server = deps.listen(origin)
+    assert(server.hostname === '127.0.0.1', 'the door reaches only a loopback listener')
+    client = new RelayClient({
+      door_url: `wss://${door}/.relay/mac`,
+      secret: identity.secret,
+      local: `http://127.0.0.1:${server.port}`,
+      devices: deps.devices,
+      now_ms: deps.now_ms,
+      log: deps.log,
+    })
+  }
+
+  void look()
+  return {
+    origin: () => (client?.up ? origin : null),
+    servers: () => (server ? [server] : []),
+  }
+}

@@ -42,12 +42,33 @@ import {
   type Role,
 } from '../shared/constants'
 import { generation_header, generation_valid } from '../shared/generation'
+import { owner_pattern } from '../shared/whiteboard'
 import { png_signed, png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, json_error, lookup_error } from './http_body'
 import { authorized } from './whiteboard_keys'
-import { device_code_route, device_named, device_pair_route } from './http_agents'
+import {
+  device_code_mint,
+  device_code_route,
+  device_cookie_route,
+  device_forget_route,
+  device_named,
+  device_pair_code,
+  device_pair_route,
+  device_paired,
+} from './http_agents'
+import {
+  device_cookie_header,
+  device_token,
+  gate_path,
+  origin_ours,
+  page_guard_headers,
+  pair_page,
+  relay_request,
+  request_secure,
+  request_writes,
+} from './http_gate'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
 import { path_render } from '../shared/board_render'
@@ -67,7 +88,13 @@ import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
-import { pairing_board, pairing_option, pairing_secure, type Pairing } from './pairing'
+import {
+  pairing_board,
+  pairing_device,
+  pairing_option,
+  pairing_secure,
+  type Pairing,
+} from './pairing'
 
 export type ServerOptions = {
   readonly work?: HttpWork
@@ -91,6 +118,13 @@ export type ServerOptions = {
 
   // The canvas library's licence key. Without one it draws nothing on an https address.
   readonly canvas_license?: string | null
+
+  // Set on the listener the door's connection reaches (relay_client.ts): every request on it
+  // came from elsewhere, through this Mac's door at this origin, and is never the Mac's own.
+  readonly relay_origin?: string
+
+  // The door's origin, once the Mac is connected to it: the address its stage's QR shows first.
+  readonly door_origin?: () => string | null
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -126,11 +160,24 @@ export type BoardStatus = {
 export type DaemonStatus = Pick<
   BoardStatus,
   'app' | 'pid' | 'port' | 'protocol' | 'draw_url' | 'stage_url' | 'stage_connected'
-> & { readonly session: string | null; readonly generation?: string; readonly native_only?: true }
+> & {
+  readonly session: string | null
+  readonly generation?: string
+  readonly native_only?: true
+  // The door's address while this Mac is connected to it (door_keep.ts).
+  readonly door?: string
+}
 
 // `session_id` is the sync library's id for one page's connection; `board` is the board session
 // the connection draws on or presents.
-type DrawingData = { session_id: string; role: Role; board: string; parts: boolean }
+// A page's live connection. `device`: let in by a paired device's token, not the Mac's own.
+type DrawingData = {
+  session_id: string
+  role: Role
+  board: string
+  parts: boolean
+  device: boolean
+}
 type SocketData = DrawingData | RequestListener
 type Socket = ServerWebSocket<SocketData>
 type Route = Response | Promise<Response> | undefined
@@ -140,6 +187,19 @@ const static_files_count_max = 4096
 // The app is under seven megabytes with its compressed copies; this is room to grow.
 const static_bytes_max = 64 * 1024 * 1024
 const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
+
+// Every page's live connection a paired device opened, on every listener: when the devices are
+// forgotten, each is closed at once, at home and through the door alike.
+const device_sockets = new Set<Socket>()
+
+export function device_sockets_close(): void {
+  const open = [...device_sockets]
+  device_sockets.clear()
+  for (const socket of open) socket.close(4001, 'This device was unpaired.')
+  assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
+  const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
+  assert(open.every(devices_only), 'only pages of devices are closed')
+}
 
 export function server_start(options: ServerOptions): Server<SocketData> {
   assert(options.static_files.has('/index.html'), 'the client has been built')
@@ -159,11 +219,8 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     // and each route refuses one larger than its own limit, by its Content-Length, before
     // reading a byte of it (`body_read`, `image_put`).
     maxRequestBodySize: Math.max(image_size_bytes_max, video_bytes_max),
-    fetch: (request, server) => {
-      const routed = () =>
-        body_oversized(request)
-          ? body_refused(request)
-          : route(request, server, options, page, fronted)
+    fetch: (sent, server) => {
+      const routed = () => request_route(sent, server, options, page, fronted)
       return guard(() => work.run(routed), () => text(500, 'Internal error.'))
     },
     websocket: {
@@ -178,6 +235,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
 
             if (socket.data instanceof RequestListener) return socket.data.open(socket)
 
+            if (socket.data.device) device_sockets.add(socket)
             socket_open(registry, socket, socket.data)
           },
           () => undefined,
@@ -200,6 +258,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
           () => {
             if (socket.data instanceof RequestListener) return socket.data.close()
 
+            device_sockets.delete(socket)
             const board = registry.board_open(socket.data.board)
             board?.session_close(socket.data.session_id, socket_minimal(socket))
           },
@@ -283,6 +342,7 @@ function guard_create(on_fatal: (error: AssertionError) => void) {
 // that needs it, and nowhere else: not to plain-http visitors, logs, status or agents.
 // Whether a page, an icon saved to the home screen above all, opens with its pairing code.
 function page_code_note(url: URL, request: Request): void {
+  assert(request.method === 'GET', 'only a page opened is noted')
   if (!url.searchParams.has('device')) return
 
   console.error(`pairing: ${device_named(request)} opened a page with a code`)
@@ -328,6 +388,20 @@ function stale_generation(request: Request, url: URL, generation: string | null)
   return supplied !== generation
 }
 
+// Through the door a body's length comes in its own header, and is restored before any route.
+const request_route = (
+  sent: Request,
+  server: Server<SocketData>,
+  options: ServerOptions,
+  native_html: string,
+  fronted_html: string,
+): Route => {
+  const request = options.relay_origin === undefined ? sent : relay_request(sent)
+  return body_oversized(request)
+    ? body_refused(request)
+    : route(request, server, options, native_html, fronted_html)
+}
+
 function route(
   request: Request,
   server: Server<SocketData>,
@@ -338,6 +412,21 @@ function route(
   const url = new URL(request.url)
   const pathname = url.pathname
   assert(pathname.startsWith('/'), 'a request path is absolute')
+  const relay = options.relay_origin ?? null
+  const local = loopback_request(url, server, request, options)
+  let cookie: string | null = null
+
+  if (!local) {
+    const gated = gate(request, url, options, relay)
+
+    if (gated instanceof Response || gated instanceof Promise) return gated
+
+    cookie = gated
+  } else if (request_writes(request) && !local_writer(request, url)) {
+    return body_discard(request).then(() =>
+      json_error(403, 'foreign_origin', 'Only a page of this board may write to it.'),
+    )
+  }
 
   // Offline cutover restarts the daemon: no admitted request or socket spans generations.
   // Compare before lookup (opening a cold board persists its restart clock).
@@ -351,33 +440,12 @@ function route(
     })
   }
 
-  if (pathname.startsWith('/api/devices/')) return devices_route(request, url, server, options)
+  if (pathname.startsWith('/api/devices/')) {
+    return devices_route(request, url, server, options, request_secure(url, relay !== null))
+  }
 
   if (pathname.startsWith('/api/') || pathname === path_sync) {
-    const target = url.searchParams.get('session')
-
-    if (target !== null && !board_id_pattern.test(target)) {
-      return json_error(400, 'malformed_session', 'A session id is 16 hex digits, or default.')
-    }
-
-    const home = options.registry.list()[0]?.id ?? null
-    const reading = request.method === 'GET' && pathname !== path_sync
-
-    if (reading && target === null) {
-      if (pathname.startsWith(whiteboard_path)) return denied(request)
-
-      if (pathname === path_status && url.searchParams.get('server') === '1') {
-        return daemon_status(options, server.port, home)
-      }
-
-      if (pathname === path_pairing) return json_no_store(options.pairing)
-    }
-
-    const id = target ?? (reading ? home : board_default_id)
-
-    if (id === null) return json_error(404, 'no_boards', 'Create a board to get started.')
-
-    return board_route(request, url, id, server, options)
+    return api_route(request, url, server, options)
   }
 
   if (request.method !== 'GET') return text(405, 'Method not allowed.')
@@ -387,20 +455,70 @@ function route(
   if (page === '/index.html') {
     page_code_note(url, request)
 
-    // Over https the canvas needs the key: the board's own https port, or Tailscale's front.
-    const secure = url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
-    return new Response(secure ? fronted_html : native_html, {
-      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    // Over https the canvas needs the key: the door, the board's own https port, or Tailscale's
+    // front. A device that paired with this very visit keeps its cookie from here.
+    const secure = request_secure(url, relay !== null)
+    const headers = new Headers({
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      ...page_guard_headers,
     })
+    if (cookie !== null) headers.append('set-cookie', cookie)
+    return new Response(secure ? fronted_html : native_html, { headers })
   }
 
   return static_response(options.static_files, page, request)
+}
+
+// A board's own routes, and the few that name none.
+function api_route(
+  request: Request,
+  url: URL,
+  server: Server<SocketData>,
+  options: ServerOptions,
+): Route {
+  assert(url.pathname.startsWith('/api/') || url.pathname === path_sync, 'only the api is here')
+  const target = url.searchParams.get('session')
+
+  if (target !== null && !board_id_pattern.test(target)) {
+    return json_error(400, 'malformed_session', 'A session id is 16 hex digits, or default.')
+  }
+
+  const home = options.registry.list()[0]?.id ?? null
+  const reading = request.method === 'GET' && url.pathname !== path_sync
+
+  if (reading && target === null) {
+    if (url.pathname.startsWith(whiteboard_path)) return denied(request)
+
+    if (url.pathname === path_status && url.searchParams.get('server') === '1') {
+      return daemon_status(options, server.port, home)
+    }
+
+    if (url.pathname === path_pairing) return json_no_store(options.pairing)
+  }
+
+  const id = target ?? (reading ? home : board_default_id)
+
+  if (id === null) return json_error(404, 'no_boards', 'Create a board to get started.')
+
+  return board_route(request, url, id, server, options)
+}
+
+// On the Mac itself, its own programs send no page's address, and its stage sends its own. A page
+// of any other site open in the Mac's browser reaches localhost too: it may not write.
+function local_writer(request: Request, url: URL): boolean {
+  assert(request_writes(request), 'only a write is asked where it came from')
+  const named = request.headers.has('origin')
+  const ours = named && origin_ours(request, url, null)
+  assert(!ours || named, 'only a page that names itself is ours')
+  return !named || ours
 }
 
 function daemon_status(options: ServerOptions, port: number | undefined, home: string | null) {
   assert(port !== undefined && port > 0, 'discovery names the listening port')
   const room = home === null ? null : options.registry.board_open(home)
   assert(room === null || room.session === home, 'only the home stage is advertised')
+  const door = options.door_origin?.() ?? null
   const status: DaemonStatus = {
     app: 'tldraw-sync',
     pid: process.pid,
@@ -412,6 +530,7 @@ function daemon_status(options: ServerOptions, port: number | undefined, home: s
     draw_url: options.pairing.url,
     stage_url: `http://localhost:${port}`,
     stage_connected: (room?.sessions_count('stage') ?? 0) > 0,
+    ...(door === null ? {} : { door }),
   }
   return json_no_store(status)
 }
@@ -459,7 +578,7 @@ function board_route(
   const pathname = url.pathname
   assert(board_id_pattern.test(id), 'a routed board id is well formed')
 
-  const local = loopback_request(url, server, request)
+  const local = loopback_request(url, server, request, options)
 
   if (pathname === stream_path) {
     const data = RequestListener.admit(request, registry, options.machine_key, local)
@@ -479,7 +598,7 @@ function board_route(
     })
   }
 
-  if (pathname === path_sync) return sync_upgrade(request, url, id, server, registry)
+  if (pathname === path_sync) return sync_upgrade(request, url, id, server, registry, !local)
 
   if (pathname === path_drawing_png) {
     if (method === 'GET') return board_with(registry, id, (board) => image_get(board))
@@ -534,29 +653,34 @@ async function board_pairing(
     return json_no_store(pairing_board(options.pairing, page))
   }
 
-  // Only the Mac's own stage learns the tailnet address. The QR is the board's plain draw link.
+  // Only the Mac's own stage learns the tailnet address. The QR is the board's draw link with a
+  // code that pairs the device scanning it, good for a few minutes: no other device may open it.
   const address = await options.tailnet_address?.()
 
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
 
   const host = new URL(options.pairing.url).hostname
   assert(port !== undefined && port > 0, 'a stage shows the listening port')
-  const local = pairing_option(host, port, page)
+  const code = device_code_mint()
+  const paired = (shown: Pairing) => (code === null ? shown : pairing_device(shown.url, code))
+  const local = paired(pairing_option(host, port, page))
 
-  // An https address comes first: only there may a page use the microphone. The Mac's own
-  // name before a Tailscale front: it needs nothing installed on the iPad. Without a licence
-  // key the canvas would be blank there.
+  // An https address comes first: only there may a page use the microphone. The door first,
+  // which reaches this Mac from any network; then the Mac's own name, then a Tailscale front.
+  // Without a licence key the canvas would be blank on any of them.
   const secure = options.canvas_license
-    ? (options.own_origin?.() ?? (await options.secure_origin?.(port)))
+    ? (options.door_origin?.() ??
+      options.own_origin?.() ??
+      (await options.secure_origin?.(port)))
     : null
 
-  if (secure) return json_no_store({ ...pairing_secure(secure, page), local })
+  if (secure) return json_no_store({ ...paired(pairing_secure(secure, page)), local })
 
   if (!address || address === host) return json_no_store(local)
 
   if (options.hostname !== '0.0.0.0' && options.hostname !== address) return json_no_store(local)
 
-  return json_no_store({ ...pairing_option(address, port, page), local })
+  return json_no_store({ ...paired(pairing_option(address, port, page)), local })
 }
 
 const generation_moved = (request: Request) =>
@@ -575,28 +699,127 @@ function devices_route(
   url: URL,
   server: Server<SocketData>,
   options: ServerOptions,
+  secure: boolean,
 ): Route {
   assert(url.pathname.startsWith('/api/devices/'), 'only device routes come here')
+  const relay = options.relay_origin !== undefined
 
   if (request.method === 'POST' && url.pathname === '/api/devices/pair') {
-    return device_pair_route(request)
+    return device_pair_route(request, secure, relay)
   }
 
-  const local = loopback_request(url, server, request)
+  if (request.method === 'POST' && url.pathname === '/api/devices/cookie') {
+    return device_cookie_route(request, secure)
+  }
+
+  const local = loopback_request(url, server, request, options)
   const key = options.machine_key
-  const mac = key !== undefined && authorized(request, key)
-  const coding = request.method === 'POST' && url.pathname === '/api/devices/code'
+  const mac = !relay && key !== undefined && authorized(request, key)
+  const posted = request.method === 'POST'
   assert(!mac || key !== undefined, 'only the machine key proves the Mac')
+  return body_discard(request).then(() => {
+    if (posted && url.pathname === '/api/devices/code') return device_code_route(local, mac)
+    if (posted && url.pathname === '/api/devices/forget') {
+      return device_forget_route(local, mac, device_sockets_close)
+    }
+    return json_error(404, 'unknown_route', 'No such route.')
+  })
+}
+
+// Whether a request from elsewhere may go on: null or a cookie to set if so (a page that pairs
+// with this very visit), the refusal if not. See http_gate.ts.
+function gate(
+  request: Request,
+  url: URL,
+  options: ServerOptions,
+  relay: string | null,
+): Response | Promise<Response> | string | null {
+  const kind = gate_path(url.pathname)
+  assert(relay === options.relay_origin || (relay === null && !options.relay_origin), 'one door')
+  assert(kind === 'open' || kind === 'page' || kind === 'closed', 'every path is judged')
+
+  // The Mac's own programs use its key over loopback, which never comes here. An agent elsewhere
+  // on the home network shows its binding's own credential; a browser, the page it writes from.
+  const agent = relay === null && agent_credential(request, url, options)
+
+  if (request_writes(request) && !agent && !origin_ours(request, url, relay)) {
+    return body_discard(request).then(() =>
+      json_error(403, 'foreign_origin', 'Only a page of this board may write to it.'),
+    )
+  }
+
+  if (kind === 'open' || agent) return null
+
+  if (device_token(request, relay !== null, device_paired) !== null) return null
+
+  if (kind === 'page' && request.method === 'GET') {
+    const code = url.searchParams.get('device')
+
+    if (code === null || !/^[0-9a-f]{32}$/.test(code)) return pair_page(false)
+
+    const token = device_pair_code(code, request)
+
+    if (token === null) return pair_page(true)
+
+    return device_cookie_header(token, request_secure(url, relay !== null))
+  }
+
   return body_discard(request).then(() =>
-    coding ? device_code_route(local, mac) : json_error(404, 'unknown_route', 'No such route.'),
+    json_error(403, 'unpaired', 'Pair this device first: scan the code on your computer.'),
   )
 }
 
-function loopback_request(url: URL, server: Server<SocketData>, request: Request): boolean {
+// The Mac itself, at its own address. Never over the door: its listener is on loopback too, and
+// everything that comes in by it comes from elsewhere.
+// A binding's credential for the board the request names: what an agent on another computer
+// shows. Any other bearer, however formed, is no one's.
+function agent_credential(request: Request, url: URL, options: ServerOptions): boolean {
+  assert(options.relay_origin === undefined, 'no agent comes in by the door')
+  assert(url.pathname.startsWith('/'), 'a request path is absolute')
+  const key = options.machine_key
+  const session = url.searchParams.get('session') ?? ''
+  const owner = request.headers.get('x-board-owner') ?? ''
+
+  if (key === undefined || !url.pathname.startsWith(whiteboard_path)) return false
+
+  if (!board_id_pattern.test(session) || !owner_pattern.test(owner)) return false
+
+  if (options.registry.member_for_owner(session, owner) === null) return false
+
+  return authorized(request, options.registry.credential(key, session, owner))
+}
+
+const proxy_headers = [
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+  'tailscale-user-login',
+  'tailscale-user-name',
+  'tailscale-headers-info',
+]
+
+function loopback_request(
+  url: URL,
+  server: Server<SocketData>,
+  request: Request,
+  options: ServerOptions,
+): boolean {
+  if (options.relay_origin !== undefined) return false
+
+  assert(url.protocol === 'http:' || url.protocol === 'https:', 'a request is web')
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return false
 
+  // A proxy on the Mac, as Tailscale's front is, connects from loopback with a visitor's own
+  // Host: what it forwarded came from elsewhere.
+  if (proxy_headers.some((name) => request.headers.has(name))) return false
+
+  // The address the connection really came from, never one the request names.
   const address = server.requestIP(request)?.address ?? ''
-  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)
+  assert(!local || address.length > 0, 'loopback is a real address')
+  return local
 }
 
 // Runs a route on the named board, opened if need be, or says why it cannot be served.
@@ -619,6 +842,7 @@ function sync_upgrade(
   board: string,
   server: Server<SocketData>,
   registry: BoardRegistry,
+  device: boolean,
 ): Response | undefined {
   assert(board_id_pattern.test(board), 'a sync connection names a valid board')
   const role = roles.find((candidate) => candidate === url.searchParams.get('role'))
@@ -635,7 +859,7 @@ function sync_upgrade(
 
   // Only a drawing page that says it can take an opening in parts is sent one.
   const parts = role === 'draw' && url.searchParams.get('parts') === '1'
-  const upgraded = server.upgrade(request, { data: { session_id, role, board, parts } })
+  const upgraded = server.upgrade(request, { data: { session_id, role, board, parts, device } })
   return upgraded ? undefined : text(400, 'Expected a WebSocket connection.')
 }
 
@@ -852,6 +1076,7 @@ function static_response(static_files: StaticFiles, pathname: string, request: R
 // came. Checked before anything else, and without waiting, so no route ever sees such a body.
 function body_oversized(request: Request): boolean {
   const declared = Number(request.headers.get('content-length') ?? 0)
+  assert(image_size_bytes_max < video_bytes_max, 'only a video is larger than an image')
 
   if (!(declared > image_size_bytes_max)) return false
 

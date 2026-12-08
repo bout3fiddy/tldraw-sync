@@ -75,19 +75,11 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
     const origin = `http://${address}:${port}`
+    // An iPad not paired with the Mac is told how to pair, even at home, and sees no board.
     await ipad.goto(`${origin}/s/${session}/draw`)
-    await chat_open(ipad)
-
-    // No agent yet: the chat offers the one set up on the Mac.
-    const start = ipad.getByRole('button', { name: 'Start Claude' })
-    await expect(ipad.getByText('No agent here yet.')).toBeVisible()
-    await expect(start).toBeVisible()
-    await shot(ipad, '1-no-agent')
-
-    // An iPad not paired with the Mac is told how to pair, and nothing starts.
-    await start.click()
-    await expect(ipad.getByText(/Pair this iPad first/)).toBeVisible()
-    await shot(ipad, '2-pair-first')
+    await expect(ipad.getByRole('heading', { name: 'Pair this device first' })).toBeVisible()
+    await expect(ipad.locator('.tl-canvas')).toHaveCount(0)
+    await shot(ipad, '1-pair-first')
     const paired = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', 'pair'], {
       env: { ...process.env, BOARD_DATA_DIR: root },
       encoding: 'utf8',
@@ -110,12 +102,11 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(icon.locator('html')).toHaveAttribute('data-device', 'paired')
     await icon.close()
 
-    // A code not good says so, and goes from the address.
+    // A code not good says so, and lets nothing in.
     const stranger = await ipad.context().browser()!.newPage()
-    await stranger.goto(`${origin}/s/${session}/draw#device=${'f'.repeat(32)}`)
-    await expect(stranger.getByRole('status').filter({ hasText: 'used or too old' })).toBeVisible()
-    expect(new URL(stranger.url()).hash).toBe('')
-    expect(new URL(stranger.url()).search).toBe('')
+    await stranger.goto(`${origin}/s/${session}/draw?device=${'f'.repeat(32)}`)
+    await expect(stranger.getByText('That code was used up or is too old.')).toBeVisible()
+    await expect(stranger.locator('.tl-canvas')).toHaveCount(0)
     await stranger.close()
 
     // Opened where it is already paired, nothing is said and the code stays for an icon: the
@@ -125,6 +116,11 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(new URL(ipad.url()).searchParams.get('device')).toBe(code)
     await expect(ipad.locator('html')).not.toHaveAttribute('data-device')
     await chat_open(ipad)
+
+    // No agent yet: the chat offers the one set up on the Mac.
+    await expect(ipad.getByText('No agent here yet.')).toBeVisible()
+    await expect(ipad.getByRole('button', { name: 'Start Claude' })).toBeVisible()
+    await shot(ipad, '2-no-agent')
 
     // Paired, Start starts it: it joins under the name it chose, named by the pill at the head.
     await ipad.getByRole('button', { name: 'Start Claude' }).click()

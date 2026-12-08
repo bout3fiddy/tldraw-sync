@@ -23,6 +23,7 @@ import { acme_production } from './acme'
 import { https_port, own_https_read, own_origin, type OwnHttps } from './own_https'
 import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
 import { home_address, names_client } from './own_name'
+import { door_keep, type DoorKeep } from './door_keep'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
 
@@ -59,39 +60,54 @@ export function server_run(options: ServerRunOptions): ServerRunResult {
   return result
 }
 
-function board_serve(options: ServerRunOptions): ServerRunResult {
-  assert(Number.isInteger(options.port), 'port is an integer')
-  let registry: BoardRegistry
-  let key: string
-  let wake: BoardWake
-  const on_fatal = (error: Error) => {
-    server_state_release(options.data_directory)
-    console.error(error.stack ?? error.message)
-    process.exit(1)
-  }
+// The boards, the machine's key and the paired devices, from the data directory; or why not.
+type Opened =
+  | { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake }
+  | { damaged: string }
+
+function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => void): Opened {
+  assert(path.isAbsolute(options.data_directory), 'storage is opened by its full path')
 
   try {
     const disk = disk_open(options.data_directory)
-    registry = BoardRegistry.open({
+    const registry = BoardRegistry.open({
       time: time_real,
       disk,
       ...session_storage(options.data_directory),
       id_create: board_id_random,
     })
-    key = machine_key(disk)
-    agents_serve(Devices.open(disk))
-    wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })
+    const key = machine_key(disk)
+    const devices = Devices.open(disk)
+    agents_serve(devices)
+    assert(registry.generation === null || registry.generation.length > 0, 'a generation or none')
+    assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
+    const wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
     wake.recover()
+    return { registry, key, devices, wake }
   } catch (error) {
     if (!(error instanceof StorageError)) throw error
-    return { kind: 'storage_damaged', message: error.message }
+    return { damaged: error.message }
   }
+}
 
+function board_serve(options: ServerRunOptions): ServerRunResult {
+  assert(Number.isInteger(options.port), 'port is an integer')
+  const on_fatal = (error: Error) => {
+    server_state_release(options.data_directory)
+    console.error(error.stack ?? error.message)
+    process.exit(1)
+  }
+  const opened = storage_open(options, on_fatal)
+
+  if ('damaged' in opened) return { kind: 'storage_damaged', message: opened.damaged }
+
+  const { registry, key, devices, wake } = opened
   const pairing = pairing_create(pairing_host(), options.port)
   const work = new HttpWork()
   // Set once the https port listens: until then, and without it, the QR stays plain http.
   const own: { origin: string | null } = { origin: null }
+  const door: { keep: DoorKeep | null } = { keep: null }
   const shared = {
     work,
     registry,
@@ -106,6 +122,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     secure_origin: secure_discovery(),
     canvas_license: license_read(options.data_directory),
     own_origin: () => own.origin,
+    door_origin: () => door.keep?.origin() ?? null,
     on_fatal,
   }
   let server
@@ -119,9 +136,10 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     return { kind: 'port_busy' }
   }
 
-  const door = https_door(options, shared, own)
-  https_keep(options, door, on_fatal)
-  const servers = () => [server, ...door.servers()]
+  const https = https_door(options, shared, own)
+  https_keep(options, https, on_fatal)
+  door.keep = shared.canvas_license ? door_open(options, shared, devices) : null
+  const servers = () => [server, ...https.servers(), ...(door.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
@@ -169,6 +187,26 @@ function https_door(
     open,
     servers: () => (server ? [server] : []),
   }
+}
+
+// The door, which reaches this Mac from any network, is opened only where the board has a
+// tldraw key: without one the canvas is blank on any https address, the door's as well.
+function door_open(
+  options: ServerRunOptions,
+  shared: Omit<ServerOptions, 'port' | 'tls'>,
+  devices: Devices,
+): DoorKeep {
+  assert(Boolean(shared.canvas_license), 'a door opens only for a board with its key')
+  assert(path.isAbsolute(options.data_directory), 'the door is kept beside the boards')
+  return door_keep({
+    directory: options.data_directory,
+    names: names_client(),
+    devices,
+    listen: (relay_origin) =>
+      server_start({ ...shared, hostname: '127.0.0.1', port: 0, relay_origin }),
+    now_ms: () => Date.now(),
+    log: (line) => console.error(line),
+  })
 }
 
 // Once `tldraw-sync install` has given this Mac a name, keep it pointed here and its certificate
