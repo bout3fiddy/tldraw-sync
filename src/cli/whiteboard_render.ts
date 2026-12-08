@@ -15,6 +15,7 @@ import {
 } from '../shared/board_render'
 import { board_query } from '../shared/board_session'
 import { png_size } from '../shared/png'
+import { page_id_pattern } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
 import { output_directory, session_find, stage_open, type Options } from './commands'
@@ -34,10 +35,14 @@ const usage = (message: string) =>
 
 // What the flags ask to see, or why they ask for nothing.
 export function render_ask_of(options: Options): RenderAsk | Outcome {
-  const { shapes, area } = options
+  const { shapes, area, page } = options
 
   if ((shapes === undefined) === (area === undefined)) {
     return usage('Give --shapes <id,id,…> or --area=<x,y,w,h>, one of them.')
+  }
+
+  if (page !== undefined && (area === undefined || !page_id_pattern.test(page))) {
+    return usage('Give --page <page:id> with --area, for the page the area is of.')
   }
 
   if (shapes !== undefined) {
@@ -47,7 +52,8 @@ export function render_ask_of(options: Options): RenderAsk | Outcome {
   }
 
   const box = area_parse(area!)
-  return box ? { area: box } : usage('Give --area=<x,y,w,h> in page units, w and h above 0.')
+  const asked = box && { area: box, ...(page !== undefined && { page }) }
+  return asked ?? usage('Give --area=<x,y,w,h> in page units, w and h above 0.')
 }
 
 export async function render_command(binding: Binding, options: Options): Promise<Outcome> {

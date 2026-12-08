@@ -117,6 +117,9 @@ export type BoardStatus = {
   readonly linked: boolean
   readonly protocol: number
   readonly agent_revision: number
+
+  // A request may name the page it was sent from. A board from before pages says nothing.
+  readonly pages: true
 }
 
 // Discovery is about the daemon even when it has no board (or home cannot open).
@@ -662,6 +665,7 @@ function status_read(
     linked: options.registry.members(id).length !== 0,
     protocol: whiteboard_protocol,
     agent_revision: board.native.revision,
+    pages: true,
   }
 }
 

@@ -409,7 +409,8 @@ button {
 
 .title,
 .strip,
-.chat-toggle {
+.chat-toggle,
+.pages-pill {
   box-sizing: border-box;
   border-radius: var(--round);
   background: var(--sheet);
@@ -434,6 +435,7 @@ button {
 /* Only the stones themselves take a press. What holds them lets it through to the canvas, where
    the Pencil writes past them. */
 .title,
+.pages-pill,
 .views__pill,
 .switch {
   pointer-events: auto;
@@ -453,8 +455,28 @@ button {
   }
 }
 
+/* Where it is narrow, the name gives way first, down to its button, and only then a drawing's
+   views. The pages stone keeps its size. */
 .headline__slot {
-  flex: none;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.headline__slot .views {
+  min-width: 0;
+}
+
+.headline__slot .views__pill button {
+  width: 100%;
+  min-width: 0;
+}
+
+.headline > .title {
+  flex-shrink: 1000;
+  min-width: calc(var(--control) + var(--frame) + 18px);
 }
 
 /* The board's name, with the list of boards a press away on its left. */
@@ -4058,5 +4080,419 @@ button.chat__asked-head {
   :is(.chat__add, .chat__voice, .chat__send):active > :is(svg, img, span) {
     transform: scale(0.96);
     transition: transform var(--quick) var(--ease);
+  }
+}
+
+/* The board's pages. After the name, and after a drawing's views, a stone with the page icon
+   and, once there are several, the number of the page in front. Open, it lies in moss, as a
+   chosen thing does. */
+
+.pages-pill {
+  order: 1;
+  flex: none;
+  padding: var(--frame);
+  font-family: var(--type);
+}
+
+.pages-pill[data-open='true'] {
+  background: var(--moss);
+}
+
+.pages-pill__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: var(--control);
+  height: var(--control);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pages-pill__button:has(.pages-pill__number) {
+  padding-right: 14px;
+}
+
+.pages-pill[data-open='true'] .pages-pill__button {
+  color: var(--green);
+}
+
+.pages-pill__number {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Open, every page of the board: on a wide screen a box in the middle of the board, on a
+   narrow one the whole screen. A press beside the box puts it away. */
+
+.pages {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  color: var(--ink);
+  font-family: var(--type);
+}
+
+.pages__scrim {
+  position: absolute;
+  inset: 0;
+}
+
+.pages__box {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(752px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 96px);
+  padding: 20px 24px 24px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+  translate: -50% -50%;
+  animation: pages-arrive var(--quick) var(--ease);
+}
+
+@keyframes pages-arrive {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+
+.pages__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: var(--control);
+}
+
+.pages__count {
+  padding-left: 4px;
+  color: var(--lead);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.pages__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: var(--wash);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pages__scroll {
+  min-height: 0;
+  margin: 0 -8px -8px;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.pages__items {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pages__item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pages__item:disabled {
+  cursor: default;
+}
+
+.pages__shot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 14 / 9;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+}
+
+.pages__shot img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pages__item[data-here='true'] .pages__shot {
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+
+.pages__item--new .pages__shot {
+  background: var(--moss);
+  color: var(--green);
+}
+
+.pages__item--new:disabled .pages__shot {
+  color: var(--ink-quiet);
+}
+
+.pages__words {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 4px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.pages__number {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pages__day {
+  overflow: hidden;
+  color: var(--lead);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pages__lead {
+  font-weight: 600;
+}
+
+.pages__item--new .pages__lead {
+  color: var(--green);
+}
+
+.pages__more {
+  color: var(--lead);
+}
+
+.pages__item[data-here='true'] :is(.pages__number, .pages__day, .pages__more, .pages__lead) {
+  color: var(--green);
+}
+
+/* Beside the open chat the box stands over what is left of the board, not under the chat. */
+@media (min-width: 721px) {
+  body:has(.board[data-chat='true']) .pages__box {
+    left: calc((100% - var(--drawer-width)) / 2);
+    width: min(752px, calc(100% - var(--drawer-width) - 2 * var(--edge)));
+  }
+}
+
+/* The whole screen, on a phone: a list, each page's picture with its number and day beside. */
+
+.pages[data-whole='true'] {
+  background: var(--vellum);
+}
+
+.pages[data-whole='true'] .pages__box {
+  inset: 0;
+  gap: 20px;
+  width: auto;
+  max-height: none;
+  padding: calc(env(safe-area-inset-top) + var(--edge))
+    calc(env(safe-area-inset-right) + var(--edge)) 0 calc(env(safe-area-inset-left) + var(--edge));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  translate: none;
+  animation-name: pages-cover;
+}
+
+@keyframes pages-cover {
+  from {
+    opacity: 0;
+  }
+}
+
+.pages[data-whole='true'] .pages__head {
+  justify-content: flex-start;
+}
+
+.pages__stone {
+  flex: none;
+  padding: var(--frame);
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+}
+
+.pages__stone .pages__close {
+  background: transparent;
+}
+
+.pages__title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pages__name {
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pages__title .pages__count {
+  padding-left: 0;
+  font-weight: 400;
+}
+
+.pages[data-whole='true'] .pages__scroll {
+  flex: 1;
+  margin: 0 -6px;
+  padding: 0 0 calc(env(safe-area-inset-bottom) + var(--edge));
+}
+
+.pages[data-whole='true'] .pages__items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pages[data-whole='true'] .pages__item {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 6px;
+  border-radius: calc(18px * var(--turn));
+  corner-shape: var(--corner);
+}
+
+.pages[data-whole='true'] .pages__shot {
+  width: 128px;
+  padding: 8px;
+  aspect-ratio: 8 / 5;
+}
+
+.pages[data-whole='true'] .pages__words {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-left: 0;
+}
+
+.pages[data-whole='true'] .pages__lead {
+  font-size: 17px;
+  line-height: 22px;
+}
+
+/* On an upright phone the stone is one of the top row's: 40px round, on a 44px reach, the
+   page's number beside its icon once there are several. The list over the whole screen sets
+   its close where the top row's first stone stands. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .headline > .title {
+    min-width: 0;
+  }
+
+  .pages-pill {
+    padding: 0;
+  }
+
+  .pages-pill__button {
+    position: relative;
+    gap: 4px;
+    min-width: var(--phone-stone);
+    height: var(--phone-stone);
+    padding: 0;
+  }
+
+  .pages-pill__button:has(.pages-pill__number) {
+    padding: 0 14px 0 10px;
+  }
+
+  .pages-pill__button::after {
+    position: absolute;
+    inset: -2px;
+    border-radius: var(--round);
+    content: '';
+  }
+
+  .pages-pill svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.8;
+  }
+
+  .pages-pill__number {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .pages[data-whole='true'] .pages__box {
+    padding: calc(env(safe-area-inset-top) + var(--phone-edge))
+      calc(env(safe-area-inset-right) + var(--phone-edge)) 0
+      calc(env(safe-area-inset-left) + var(--phone-edge));
+  }
+
+  .pages__stone {
+    position: relative;
+    padding: 0;
+  }
+
+  .pages__stone .pages__close {
+    width: var(--phone-stone);
+    height: var(--phone-stone);
+  }
+
+  .pages__stone .pages__close::after {
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    content: '';
+  }
+
+  .pages__name {
+    font-size: 17px;
+    line-height: 22px;
   }
 }

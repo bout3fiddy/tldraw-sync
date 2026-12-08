@@ -127,7 +127,9 @@ function board_content(
   // Each board is mounted afresh: its sketch, canvas, chat and draft are its own.
   const title = board_label(session)
 
-  if (role === 'draw') return <DrawPage key={board} session={board} title={title} />
+  if (role === 'draw') {
+    return <DrawPage key={board} session={board} title={title} started_ms={session.created_at_ms} />
+  }
 
   return <StagePage key={`${board}:${session.created_at_ms}`} session={board} title={title} />
 }

@@ -71,7 +71,7 @@ export const takes_held_max = 4
 
 export const take_id_pattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
 const shape_id_pattern = /^shape:[\w.-]{1,128}$/
-const page_id_pattern = /^page:[\w.-]{1,128}$/
+export const page_id_pattern = /^page:[\w.-]{1,128}$/
 const controls = /[\x00-\x1f\x7f\ud800-\udfff]+/gu
 
 // Where a phrase stands: being said; said and waiting to be heard; heard, with its words;

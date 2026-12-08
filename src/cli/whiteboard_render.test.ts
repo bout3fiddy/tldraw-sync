@@ -62,6 +62,10 @@ test('a host body is read as exactly one ask', () => {
   expect(render_ask_read({ area: { x: 0, y: 0, w: 1, h: 1 } })).toEqual({
     area: { x: 0, y: 0, w: 1, h: 1 },
   })
+  expect(render_ask_read({ area: { x: 0, y: 0, w: 1, h: 1 }, page: 'page:b' })).toEqual({
+    area: { x: 0, y: 0, w: 1, h: 1 },
+    page: 'page:b',
+  })
 
   for (const body of [
     null,
@@ -76,6 +80,8 @@ test('a host body is read as exactly one ask', () => {
     { area: { x: 0, y: 0, w: 1, h: Infinity } },
     { area: { x: '0', y: 0, w: 1, h: 1 } },
     { shapes: ids(render_ids_count_max + 1) },
+    { shapes: ['shape:a'], page: 'page:b' },
+    { area: { x: 0, y: 0, w: 1, h: 1 }, page: 'shape:b' },
   ]) {
     expect(render_ask_read(body), JSON.stringify(body)).toBeNull()
   }

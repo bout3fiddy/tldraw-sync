@@ -353,3 +353,26 @@ test('journal recovery never exposes an uncommitted transition (replay SEED=n)',
     expect(BoardEvents.open(disk).outstanding()).toEqual([])
   }
 })
+
+// Each device turns its own page, so only the request says where the person was.
+test('a request names its page, kept across restart and handed to the host', async () => {
+  const { env, registry, session, visit, run, poll } = await linked()
+  const words = { kind: 'sketch_notify', request_id, include_sketch: false, text: 'Draw it here.' }
+  const send = (value: object) => run(visit('event/v2', value))
+
+  for (const page of ['page', 'shape:a', 5, null, `page:${'a'.repeat(129)}`]) {
+    expect((await send({ ...words, page })).status).toBe(400)
+  }
+
+  expect((await send({ ...words, page: 'page:second' })).status).toBe(200)
+  expect((await (await run(poll)).json()).events).toMatchObject([{ page: 'page:second' }])
+  registry.close()
+  const reopened = BoardRegistry.open(env)
+  const again = (req: Request) => whiteboard_route(req, reopened, session, key, true)
+  expect((await (await again(poll)).json()).events).toMatchObject([{ page: 'page:second' }])
+
+  // A retry is the same request wherever the device has turned to since.
+  const retried = await (await again(visit('event/v2', { ...words, page: 'page:third' }))).json()
+  expect(retried.page).toBe('page:second')
+  reopened.close()
+})

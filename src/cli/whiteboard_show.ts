@@ -26,6 +26,7 @@ import {
 } from '../shared/board_block'
 import { board_query } from '../shared/board_session'
 import { native_route_edit, native_route_scene, sequence_valid } from '../shared/native_scene'
+import { page_id_pattern } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request } from './board_client'
 import type { Options } from './commands'
@@ -175,6 +176,10 @@ export async function show_block(port: number, binding: Binding, options: Option
     return usage('Give --x and --y together, as numbers on the page.')
   }
 
+  if (options.page !== undefined && !page_id_pattern.test(options.page)) {
+    return usage('Give --page <page:id>, such as the page a request was sent from.')
+  }
+
   const route = (name: string) => `${whiteboard_path}${name}?${board_query(binding.session)}`
   const headers = binding_headers(binding)
   const read = await api_request(port, route(native_route_scene), null, headers)
@@ -189,7 +194,7 @@ export async function show_block(port: number, binding: Binding, options: Option
 
   // The scene read here is the base of the edit: had the board moved on since, the edit is
   // refused as stale and nothing is written.
-  const found = block_place(records, source.block.first + source.lines.length - 1)
+  const found = block_place(records, source.block.first + source.lines.length - 1, options.page)
   const place = { ...found, x: at.x ?? found.x, y: at.y ?? found.y }
   const shape = block_shape(source.lines, source.block, place)
   const edit = { base_sequence, adds: [shape], updates: [], deletes: [] }

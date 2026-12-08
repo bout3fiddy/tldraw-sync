@@ -12,6 +12,7 @@ import { block_card_box } from './block_reach'
 import type { AgentMarks, Marks, Note } from './agent_marks'
 import { markers_place, type Point } from './comment_drafts'
 import { icon_check_small } from './icons'
+import { in_front } from './page_in_front'
 
 const marker_px = 36
 const corner_gap_px = 10
@@ -46,7 +47,7 @@ function rect_of(editor: Editor, ids: readonly string[]): Rect | null {
   const boxes = ids.flatMap((id) => {
     const shape = editor.getShape(id as TLShapeId)
 
-    if (shape === undefined || editor.isShapeHidden(shape)) return []
+    if (shape === undefined || editor.isShapeHidden(shape) || !in_front(editor, shape)) return []
 
     const box = block_card_box(editor, shape) ?? editor.getShapePageBounds(shape)
     return box === undefined ? [] : [box]

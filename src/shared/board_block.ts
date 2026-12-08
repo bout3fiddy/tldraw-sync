@@ -276,11 +276,18 @@ const number_of = (value: unknown, otherwise: number): number =>
 // Where a new block goes on a scene: on its first page, under everything there with a gap, its
 // card's edge at the left edge of what is there, and in front. `last` is its last line's
 // number, which sets how wide its gutter is. An estimate from the records alone: a turned
-// shape is taken as it lay before it was turned.
-export function block_place(records: readonly unknown[], last: number): BlockPlace {
+// shape is taken as it lay before it was turned. `named` is the page to go on, when one is.
+export function block_place(
+  records: readonly unknown[],
+  last: number,
+  named?: string,
+): BlockPlace {
   const held = records.filter((r): r is Json => r !== null && typeof r === 'object')
   const pages = held.filter((record) => record.typeName === 'page')
-  const page = pages.find((record) => record.id === 'page:page') ?? pages[0]
+  const page =
+    pages.find((record) => record.id === named) ??
+    pages.find((record) => record.id === 'page:page') ??
+    pages[0]
   const parent = typeof page?.id === 'string' ? page.id : 'page:page'
   const shapes = new Map(
     held.filter((r) => r.typeName === 'shape' && typeof r.id === 'string').map((r) => [r.id, r]),

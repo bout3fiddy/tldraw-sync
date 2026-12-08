@@ -259,6 +259,15 @@ test('a new block goes under everything on the page, at its left edge and in fro
     parent: 'page:first',
     index: 'a5V',
   })
+
+  // On the page a request names, under what is there and nothing on the others.
+  const other = { id: 'page:other', typeName: 'page', index: 'a2' }
+  expect(block_place([...records, other], 40, 'page:other')).toEqual({
+    x: gutter,
+    y: 9000 + block_gap_px,
+    parent: 'page:other',
+    index: 'aZV',
+  })
 })
 
 test('a new block goes under the window of a long one, not under all its lines', () => {

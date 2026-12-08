@@ -15,6 +15,7 @@ import { block_rows_default } from '../shared/block_window'
 import { block_card_box } from './block_reach'
 import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
 import { camera_fit } from './surface_fit'
+import { in_front, shapes_page } from './page_in_front'
 
 export type Place = { readonly ids: readonly string[]; readonly line?: number }
 
@@ -38,7 +39,9 @@ let washes_count = 0
 function shapes_shown(editor: Editor, ids: readonly string[]): TLShape[] {
   return ids.flatMap((id) => {
     const shape = editor.getShape(id as TLShapeId)
-    return shape !== undefined && !editor.isShapeHidden(shape) ? [shape] : []
+    return shape !== undefined && !editor.isShapeHidden(shape) && in_front(editor, shape)
+      ? [shape]
+      : []
   })
 }
 
@@ -107,6 +110,11 @@ export type Going = 'note' | 'walk'
 
 // Brings the view to a place and washes it. Says whether there was anything to go to.
 export function place_go(editor: Editor, place: Place, going: Going = 'note'): boolean {
+  // A place on another page of the board brings that page to the front first.
+  const page = shapes_page(editor, place.ids)
+
+  if (page !== null && page !== editor.getCurrentPageId()) editor.setCurrentPage(page)
+
   const found = place_find(editor, place)
 
   if (found === null) return false

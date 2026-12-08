@@ -6,6 +6,7 @@
 
 import { assert } from './assert'
 import type { SketchBounds } from './canvas_types'
+import { page_id_pattern } from './take'
 import {
   document_hash_pattern,
   image_bounds_units_max,
@@ -40,7 +41,9 @@ export const render_requests_count_max = 8
 // Room left around named shapes, in page units, so their edges show.
 export const render_margin_units = 32
 
-export type RenderAsk = { readonly shapes: readonly string[] } | { readonly area: SketchBounds }
+// An area is of one page: the one named, or else the page the stage shows.
+export type RenderAsk =
+  { readonly shapes: readonly string[] } | { readonly area: SketchBounds; readonly page?: string }
 
 // What a stage is sent. It renders the board as it is once its records hash to document_hash,
 // or as it is when its wait is over.
@@ -115,18 +118,22 @@ export function shape_ids_parse(flag: string): string[] | null {
 export function render_ask_read(value: unknown): RenderAsk | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
 
-  const { shapes, area, ...rest } = value as Record<string, unknown>
+  const { shapes, area, page, ...rest } = value as Record<string, unknown>
   assert(typeof rest === 'object', 'the rest of a body is an object')
 
   if (Object.keys(rest).length > 0 || (shapes === undefined) === (area === undefined)) return null
 
-  if (shapes !== undefined) return shape_ids_valid(shapes) ? { shapes: [...shapes] } : null
+  if (shapes !== undefined) {
+    return shape_ids_valid(shapes) && page === undefined ? { shapes: [...shapes] } : null
+  }
+
+  if (page !== undefined && (typeof page !== 'string' || !page_id_pattern.test(page))) return null
 
   const box = area as Record<string, unknown> | null
   const read = box && { x: box.x, y: box.y, w: box.w, h: box.h }
   const valid = read !== null && Object.keys(box!).length === 4 && area_valid(read)
   assert(!valid || typeof read!.w === 'number', 'a valid area is numbers')
-  return valid ? { area: read as SketchBounds } : null
+  return valid ? { area: read as SketchBounds, ...(page !== undefined && { page }) } : null
 }
 
 // A stage's answer, read from its untrusted body, or null. The picture itself is checked by

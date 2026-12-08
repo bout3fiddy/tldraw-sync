@@ -13,6 +13,7 @@ import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
 import { Copy } from '@phosphor-icons/react/dist/csr/Copy'
 import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus'
+import { Files } from '@phosphor-icons/react/dist/csr/Files'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
 import { Microphone } from '@phosphor-icons/react/dist/csr/Microphone'
@@ -109,6 +110,9 @@ export const icon_boards = (
   </svg>
 )
 export const icon_plus = glyph(Plus, 20)
+// The board's pages, one on top of another.
+export const icon_pages = glyph(Files)
+export const icon_plus_page = glyph(Plus, 28)
 export const icon_agent = glyph(Asterisk, 20)
 export const icon_microphone = glyph(Microphone, 20)
 export const icon_run = glyph(Play, 18)

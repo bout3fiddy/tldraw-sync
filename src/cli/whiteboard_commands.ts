@@ -82,7 +82,8 @@ export type BoardFlags = Partial<
     | 'board'
     | 'wait'
     | 'shapes'
-    | 'area',
+    | 'area'
+    | 'page',
     string
   >
 > & { readonly stream?: boolean; readonly dry_run?: boolean }
@@ -673,6 +674,20 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   return success('polled', JSON.stringify(data), binding.session, data)
 }
 
+// What a request carries beside its words, as a host is handed it: the page it was sent from,
+// its pictures, recording, video and selection.
+function carried_handed(event: BoardEvent) {
+  const { page, crop, crops, voice, video, selection, selected_shapes } = event
+  return {
+    ...(page !== undefined && { page }),
+    ...(crop && { crop }),
+    ...(crops && { crops, pictures_count: 1 + crops.length }),
+    ...(voice && { voice }),
+    ...(video && { video }),
+    ...(selection && { selection, selected_shapes }),
+  }
+}
+
 // Select only public protocol fields. Text is an opaque value, not a bag of fields to redact.
 function poll_checked(body: Record<string, unknown>, binding: Binding) {
   const { session, owner, sketch_hash, agent_revision, events } = body
@@ -722,7 +737,6 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
 
     // Preserve the old whole-sketch meaning only when the original event requested it.
     const sketch = include_sketch === undefined ? {} : { include_sketch }
-    const { selection, selected_shapes } = event
     pending.push({
       id,
       kind,
@@ -732,11 +746,7 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       state,
       text,
       ...sketch,
-      ...(event.crop && { crop: event.crop }),
-      ...(event.crops && { crops: event.crops, pictures_count: 1 + event.crops.length }),
-      ...(event.voice && { voice: event.voice }),
-      ...(event.video && { video: event.video }),
-      ...(selection && { selection, selected_shapes }),
+      ...carried_handed(event),
       ...(asked_by !== undefined && { asked_by, ...(asked_from !== undefined && { asked_from }) }),
     })
   }

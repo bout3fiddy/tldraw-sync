@@ -771,22 +771,24 @@ const top_row = (page: Page) => ({
   boards: page.getByRole('button', { name: 'Boards', exact: true }),
   name: page.locator('.title__name'),
   views: page.getByRole('button', { name: /Views of this drawing$/ }),
+  pages: page.getByRole('button', { name: /^Pages/ }),
   chat: chat_button(page),
   count: page.getByTestId('chat-unread'),
   plus: page.getByRole('button', { name: 'Start an agent' }),
   agent: page.locator('.chat__switch'),
 })
 
-// A name too long for the row ends in an ellipsis, short of Chat.
+// A name too long for the row ends in an ellipsis, short of the pages and Chat.
 async function name_long({ page, cli, session }: Row) {
-  const { boards, name, chat } = top_row(page)
+  const { boards, name, pages, chat } = top_row(page)
   const long = 'Onboarding sketches for the second launch of the coffee app'
   const rename = (to: string) => cli('session-rename', '--session', session, '--name', to)
   expect(rename(long).status).toBe('success')
   await expect(name).toHaveText(long)
-  await row_apart(page, { Boards: boards, Name: name, Chat: chat })
-  const [pill, chat_at] = [await box(name), await box(chat)]
-  expect(Math.abs(chat_at.x - (pill.x + pill.width) - 8)).toBeLessThan(1)
+  await row_apart(page, { Boards: boards, Name: name, Pages: pages, Chat: chat })
+  const [pill, pages_at, chat_at] = [await box(name), await box(pages), await box(chat)]
+  expect(Math.abs(pages_at.x - (pill.x + pill.width) - 8)).toBeLessThan(1)
+  expect(Math.abs(chat_at.x - (pages_at.x + pages_at.width) - 8)).toBeLessThan(1)
   expect(await uncut(name)).toBe(false)
   expect(await name.evaluate((element) => getComputedStyle(element).textOverflow)).toBe(
     'ellipsis',
@@ -796,40 +798,42 @@ async function name_long({ page, cli, session }: Row) {
   await expect(name).toHaveText('Product Vision v3')
 }
 
-// Closed: Boards is its icon, the board's name a pill of its own, and Chat its bubble, with
-// the count of news on it. Given views, the view on show stands for the name, which stays a
-// heading for a screen reader.
+// Closed: Boards is its icon, the board’s name a pill of its own, the pages a stone, and Chat
+// its bubble, with the count of news on it. Given views, the view on show stands for the name,
+// which stays a heading for a screen reader.
 async function row_closed(row: Row) {
   const { page } = row
-  const { boards, name, views, chat, count } = top_row(page)
+  const { boards, name, views, pages, chat, count } = top_row(page)
   await expect(name).toHaveText('Product Vision v3')
-  await row_apart(page, { Boards: boards, Name: name, Chat: chat })
+  await row_apart(page, { Boards: boards, Name: name, Pages: pages, Chat: chat })
   expect(await uncut(name)).toBe(true)
   expect(Math.abs((await box(boards)).width - 40)).toBeLessThan(1)
+  expect(Math.abs((await box(pages)).width - 40)).toBeLessThan(1)
   await reach_44(boards)
+  await reach_44(pages)
   await reach_44(chat)
   await name_long(row)
   answer_say(row)
   await expect(count).toBeVisible()
   await expect(chat).toHaveAccessibleName(/^Chat\W.*1 new answer$/)
-  await row_apart(page, { Boards: boards, Name: name, Chat: chat })
+  await row_apart(page, { Boards: boards, Name: name, Pages: pages, Chat: chat })
   expect(Math.abs((await box(chat)).width - 40)).toBeLessThan(1)
   views_write(row)
   await expect(views).toHaveText('Full Vision')
   await expect(page.getByRole('heading', { name: 'Product Vision v3' })).toHaveCount(1)
   expect((await box(name)).width).toBeLessThanOrEqual(1)
-  await row_apart(page, { Boards: boards, View: views, Chat: chat })
+  await row_apart(page, { Boards: boards, View: views, Pages: pages, Chat: chat })
   expect(await uncut(views.locator('.views__name'))).toBe(true)
   await page.screenshot({ path: test.info().outputPath('row-views-news.png') })
 }
 
 // Halfway, Chat is evergreen over the drawing, and the chat's head is a row of its own.
 async function row_half(page: Page) {
-  const { boards, views, chat, count, plus, agent } = top_row(page)
+  const { boards, views, pages, chat, count, plus, agent } = top_row(page)
   await chat_open(page)
   await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
   await expect(count).toHaveCount(0)
-  await row_apart(page, { Boards: boards, View: views, Chat: chat })
+  await row_apart(page, { Boards: boards, View: views, Pages: pages, Chat: chat })
   const green = await chat.evaluate((element) => getComputedStyle(element).backgroundColor)
   expect(green).toBe('rgb(47, 93, 70)')
   await row_apart(page, { Agent: agent, Start: plus })

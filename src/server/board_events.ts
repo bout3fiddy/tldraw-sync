@@ -70,6 +70,7 @@ const event_keys = new Set([
   'steps',
   'request_id',
   'text',
+  'page',
   'include_sketch',
   'selection',
   'selected_shapes',
@@ -1015,6 +1016,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
     ...(request.text === undefined ? {} : { text: request.text }),
+    ...(request.page === undefined ? {} : { page: request.page }),
     ...(request.include_sketch === undefined ? {} : { include_sketch: request.include_sketch }),
     id,
     kind,

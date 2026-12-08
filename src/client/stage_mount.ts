@@ -1,7 +1,7 @@
 // The stage owns a read-only camera. Following frames the whole board; navigating changes
 // only this camera. In either mode the uploader renders all ink, independent of the viewport.
 
-import { react, type Atom, type Editor, type TLEventInfo } from 'tldraw'
+import { react, type Atom, type Editor, type TLEventInfo, type TLPageId } from 'tldraw'
 import {
   image_edge_pixels_max,
   image_padding_px,
@@ -54,6 +54,7 @@ export function stage_mount(
   })
   following.set(true)
 
+  const page_stop = page_follow_start(editor)
   const navigation_stop = navigation_start(editor, following)
   const fit_stop = fit_start(editor, following)
   const upload_stop = upload_start(editor, session, views, image_hash)
@@ -62,11 +63,44 @@ export function stage_mount(
   const render_stop = render_start(editor, session, views)
   return () => {
     hand_stop()
+    page_stop()
     navigation_stop()
     fit_stop()
     upload_stop()
     render_stop()
   }
+}
+
+// Each device turns its own page. The stage shows the page being drawn on: the newest when it
+// opens, then the page of each shape drawn or changed and each page made, so its picture of
+// the drawing is of the page in hand.
+function page_follow_start(editor: Editor): () => void {
+  const newest = editor.getPages().at(-1)
+
+  if (newest !== undefined && newest.id !== editor.getCurrentPageId()) {
+    editor.setCurrentPage(newest.id)
+  }
+
+  return editor.store.listen(
+    ({ changes }) => {
+      const added = Object.values(changes.added)
+      const made = [...added, ...Object.values(changes.updated).map(([, to]) => to)]
+      let page: TLPageId | null = null
+
+      for (const record of made) {
+        if (record.typeName === 'shape') page = editor.getAncestorPageId(record) ?? page
+      }
+
+      for (const record of added) {
+        if (record.typeName === 'page') page = record.id
+      }
+
+      if (page !== null && page !== editor.getCurrentPageId() && editor.getPage(page)) {
+        editor.setCurrentPage(page)
+      }
+    },
+    { scope: 'document' },
+  )
 }
 
 // Observe navigation at its source, not camera record changes: a fit is a camera change too.

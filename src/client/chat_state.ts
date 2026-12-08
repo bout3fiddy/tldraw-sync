@@ -51,6 +51,7 @@ import { media_forget, media_keep } from './media_kept'
 import { use_film, type Film } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { on_return } from './reconnect_watch'
+import { request_page } from './page_in_front'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -736,7 +737,8 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
     const { text, selection, crop, voice, crops, video } = current
     const said = lead === undefined ? text : words_join(lead, text.trim())
     const words = lane_addressed(said, props.chat.agents, props.lane)
-    request = send_prepare(words, selection, crop, voice, crops, video)
+    const page = request_page(props.editor)
+    request = send_prepare(words, selection, crop, voice, crops, video, page)
   } catch (error) {
     if (!(error instanceof SendError)) throw error
 
@@ -821,7 +823,8 @@ async function composer_aside(
   let request: Send
 
   try {
-    request = send_prepare(text, selection)
+    const page = request_page(props.editor)
+    request = send_prepare(text, selection, undefined, undefined, undefined, undefined, page)
   } catch (error) {
     if (error instanceof SendError) return { kind: 'refused', message: error.message }
 

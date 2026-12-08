@@ -1,4 +1,5 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
+import { BoardPages, page_opening_install } from './board_pages_view'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
@@ -53,7 +54,9 @@ function use_pair_notice(notice_show: (text: string) => void) {
   )
 }
 
-export function DrawPage({ session, title }: { session: string; title: string }) {
+type DrawProps = { session: string; title: string; started_ms: number | null }
+
+export function DrawPage({ session, title, started_ms }: DrawProps) {
   const board = use_board_store('draw', session)
   const linked = use_linked(session)
   const [editor, editor_set] = useState<Editor | null>(null)
@@ -70,7 +73,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
   useEffect(() => () => comments.dispose(), [comments])
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
-  const mount = use_draw_mount(session, views, notice_show, editor_set, log)
+  const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
   const talk_board = use_talk_board(session, editor, take, chat_open)
   const fit_pending_set = use_fit_pending(chat_open, editor)
@@ -102,6 +105,7 @@ export function DrawPage({ session, title }: { session: string; title: string })
         <ScriptsLayer store={scripts} />
         <NativeViews choice={views} />
       </Surface>
+      {editor !== null && <BoardPages editor={editor} title={title} started_ms={started_ms} />}
       {notice && <Notice floating text={notice} />}
       {logging && <UndoLogPanel log={log} />}
       <DrawChat
@@ -266,6 +270,7 @@ const lost_text = 'Lost the Mac. Keep drawing: strokes sync when it is back.'
 
 function use_draw_mount(
   session: string,
+  started_ms: number | null,
   views: NativeViewChoice,
   notice_show: (text: string) => void,
   editor_set: (editor: Editor | null) => void,
@@ -287,6 +292,8 @@ function use_draw_mount(
       const stop_repaint = removal_repaint_install(editor)
       const stop_pictures = canvas_pictures_install(editor, session, notice_show)
       const stop_eraser = eraser_ink_first_install(editor)
+      // The page this device was on comes to the front before its camera is taken up.
+      const stop_page = page_opening_install(editor, session, started_ms)
       const stop_view = view_keep_install(editor, session)
       const stop_middle = canvas_middle_install(editor)
 
@@ -304,6 +311,7 @@ function use_draw_mount(
         stop_held()
         stop_middle()
         stop_view()
+        stop_page()
         stop_eraser()
         stop_pictures()
         stop_repaint()
@@ -316,6 +324,6 @@ function use_draw_mount(
         editor_set(null)
       }
     },
-    [session, views, notice_show, editor_set, log],
+    [session, started_ms, views, notice_show, editor_set, log],
   )
 }

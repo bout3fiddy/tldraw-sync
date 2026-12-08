@@ -12,12 +12,22 @@ const points_max = 32000
 const costly = () => Error('Too much detail to capture. Choose a smaller area.')
 let rendering = false
 
+// tldraw's export walks the shapes of every page, not only the page in front, though it draws
+// only those asked for. Walking costs far less than drawing, so a board of many pages, each
+// within bounds, may hold several pages' worth.
+const board_shapes_max = 4 * page_shapes_max
+
+function too_costly(editor: Editor) {
+  const board = editor.getPages().reduce((n, page) => n + editor.getPageShapeIds(page).size, 0)
+  return editor.getCurrentPageShapeIds().size > page_shapes_max || board > board_shapes_max
+}
+
 // Export only leaves. Passing a parent to tldraw expands it to all descendants; passing no
 // ids can mean the whole page. Neither is a safe substitute for an explicit region.
 function region_ids(editor: Editor, box: Box) {
   const candidates = editor.getCurrentPageShapeIds()
 
-  if (editor.getPages().length !== 1 || candidates.size > page_shapes_max) throw costly()
+  if (too_costly(editor)) throw costly()
 
   const ids: TLShapeId[] = []
   let points = 0
@@ -156,8 +166,7 @@ export async function selection_preview(editor: Editor, selection: Selection) {
 
   // A group's record alone has no visible ink; never expand the user's record scope for a preview.
   if (
-    editor.getPages().length !== 1 ||
-    editor.getCurrentPageShapeIds().size > page_shapes_max ||
+    too_costly(editor) ||
     ids.some(
       (id) =>
         editor.isShapeHidden(id) ||

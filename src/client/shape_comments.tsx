@@ -21,6 +21,7 @@ import { comment_length_max } from '../shared/shape_comments'
 import { comment_index, markers_place, type Pinned, type Point } from './comment_drafts'
 import type { CommentStore, Open } from './comment_store'
 import { icon_check_small, icon_delete, icon_send } from './icons'
+import { in_front } from './page_in_front'
 
 const marker_px = 36
 const corner_gap_px = 10
@@ -50,7 +51,11 @@ const nothing: Layer = {
 // The top right corner of these shapes together, on the screen, a little clear of them.
 function corner_of(editor: Editor, ids: readonly string[]): Point | null {
   const boxes = ids
-    .map((id) => editor.getShapePageBounds(id as TLShapeId))
+    .flatMap((id) => {
+      const shape = editor.getShape(id as TLShapeId)
+      return shape !== undefined && in_front(editor, shape) ? [shape] : []
+    })
+    .map((shape) => editor.getShapePageBounds(shape))
     .filter((box) => box !== undefined)
 
   if (boxes.length === 0) return null

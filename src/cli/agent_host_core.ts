@@ -27,6 +27,9 @@ export type HostRequest = {
   state: string
   text?: string
   transcript?: string
+
+  // The page the person was on, named only on a board of several pages.
+  page?: string
   include_sketch?: boolean
   crop?: unknown
   voice?: unknown
@@ -399,6 +402,11 @@ export function request_words(request: HostRequest): string {
         : `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
   const parts = [`${from} says on the board (request ${request.id}):`]
   parts.push(words === undefined || words === '' ? '(no words)' : words)
+
+  if (request.page !== undefined) {
+    parts.push(`The board has several pages; this was sent from ${request.page}. Work there.`)
+  }
+
   const carried: string[] = []
 
   if (request.voice !== undefined) {

@@ -600,9 +600,10 @@ Several requests can be open with you at a time: work on them together when you 
 order, and ack each by its own id.
 Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
-request_id, text, include_sketch, crop, voice, video, take, takes or selection and
+request_id, text, page, include_sketch, crop, voice, video, take, takes or selection and
 selected_shapes; crops and pictures_count when a message carries more than one picture;
-sketch_hash only for legacy shared sketches.
+sketch_hash only for legacy shared sketches. page, on a board of several pages, is the page
+the person sent it from: each of their devices turns its own. Draw and look there.
 arrived_at_ms is when the line reached this listener, by this machine's clock like
 created_at_ms. With a transcriber, a recording's line has heard_ms: how long fetching and
 transcribing it took. Time after arrived_at_ms + heard_ms is the agent's own.
@@ -737,9 +738,9 @@ Which to use. Take the first line that does the job:
 
 A record gives only what it needs. An add needs its id and type, and a binding its fromId and
 toId: every other field takes tldraw's own default, props too. A shape without parentId goes on
-the page when the scene has one; with several pages, name it. A shape without index goes above
-everything on its parent, and adds in one edit stack in the order given. A line's props.points
-may be a list of {"x", "y"}. For example:
+the page when the scene has one; with several pages, name it: the request's page. A shape
+without index goes above everything on its parent, and adds in one edit stack in the order
+given. A line's props.points may be a list of {"x", "y"}. For example:
   {"id":"shape:new-a","type":"geo","x":0,"y":0,"props":{"w":100,"h":60,"text":"hi"}}
 For a card in the board's style, a rectangle with round corners and words inside, use a geo
 shape with "geo": "card". Words an edit writes do not make a geo shape or a card taller, as a
@@ -801,7 +802,8 @@ board keeps: nothing on a canvas shows bytes or pages from anywhere else, so the
 embeds, bookmarks or videos. A picture no shape shows any more is let go when the board next
 opens, or sooner if the board is full: place it in the edit that follows.`,
   'whiteboard-show': `Usage: tldraw-sync whiteboard-show --binding <file> --file <path>
-    [--lines <from>-<to>] [--rows <n>] [--language <name>] [--x=<n> --y=<n>] --json
+    [--lines <from>-<to>] [--rows <n>] [--language <name>] [--x=<n> --y=<n>] [--page <page:id>]
+    --json
 Put a file, or some of its lines, on the canvas as a block of text: the words themselves, which
 the person can select, move, write over and ask about. No picture is drawn and no edit file is
 written. The block is one text shape in the monospace face; a screen colours it by its language
@@ -814,7 +816,8 @@ The language is the file's extension when it is one of:
   ${block_languages.slice(0, 12).join(' ')}
   ${block_languages.slice(12).join(' ')}
 Name another of those with --language; any other file is shown as plain text. The block goes
-under everything on the page, at its left edge, unless --x and --y say where its corner is.
+under everything on the page, at its left edge, unless --x and --y say where its corner is. On
+a board of several pages, --page names the page: the request's page.
 A range that runs past the end of the file stops there. A tab is shown as two spaces, and
 nothing trails a line.
 
@@ -838,13 +841,15 @@ and last line, rows (the lines in view, or null for all), x and y, and the revis
 sequence. The iPad's Undo takes it back in one step. If the scene changed while the command
 ran it is refused as a conflict: run it again.`,
   'whiteboard-render': `Usage: tldraw-sync whiteboard-render --binding <file>
-    (--shapes <id,id,…> | --area=<x,y,w,h>) [--out <png>] [--no-open] --json
+    (--shapes <id,id,…> | --area=<x,y,w,h> [--page <page:id>]) [--out <png>] [--no-open] --json
 See what you drew. Rendering the shapes you drew, or the area you are working in, is part of
 an edit the person asked for. A picture of the whole board still needs their say: see fetch.
 
 --shapes draws those shapes and whatever lies around them, ${render_margin_units} page units out.
---area draws that part of the page. The Mac page draws it with the canvas itself, at up to
-${image_scale_max} pixels a page unit and ${image_edge_pixels_max} pixels a side.
+--area draws that part of the page: the one --page names, such as a request's page, or else
+the page the Mac shows. --shapes draws on the page the shapes are on. The Mac page draws it
+with the canvas itself, at up to ${image_scale_max} pixels a page unit and
+${image_edge_pixels_max} pixels a side.
 
 JSON reports path, bounds (the page area shown), scale (pixels per page unit), width and
 height in pixels, and shapes: each shape in the picture as {id, type, x, y, w, h}, the box it

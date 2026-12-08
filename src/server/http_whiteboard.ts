@@ -40,6 +40,7 @@ import {
   request_id_pattern,
   request_size_bytes_max,
   reply_text_valid,
+  request_page_valid,
   request_text_valid,
   retired_message,
   whiteboard_path,
@@ -92,6 +93,7 @@ export function event_public(event: BoardEvent) {
     state,
     ...(request_id === undefined ? {} : { request_id }),
     ...(text === undefined ? {} : { text }),
+    ...(event.page === undefined ? {} : { page: event.page }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
     ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
@@ -769,7 +771,7 @@ async function crop_submit_route(
 
     const { crop, crops, voice, video, ...fields } = body.value as Record<string, unknown>
     const spoken = action === 'event/voice'
-    const strings = ['kind', 'request_id', 'text']
+    const strings = ['kind', 'request_id', 'text', 'page']
 
     if (
       fields.include_sketch !== false ||
@@ -852,6 +854,7 @@ const send_fields = new Set([
   'text',
   'kind',
   'request_id',
+  'page',
   'sketch_hash',
   'include_sketch',
   'selection',
@@ -900,6 +903,10 @@ function event_submit(
     return json_error(400, 'invalid_text', 'Use up to 4000 Unicode characters without controls.')
   }
 
+  const page = value?.page
+
+  if (page !== undefined && !request_page_valid(page)) return invalid()
+
   const attached = send_attached(value, sketch, session)
 
   if (attached instanceof Response) return attached
@@ -922,6 +929,7 @@ function event_submit(
     ...(video !== undefined && { video }),
     selection,
     ...(text ? { text } : {}),
+    ...(page === undefined ? {} : { page }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
   const pinned = sketch ? (hash as string) : null

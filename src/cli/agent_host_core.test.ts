@@ -209,3 +209,12 @@ test('a listener that stops is started again unless the agent was ended on the b
   expect(waited).toBe(relisten_ms_max)
   expect(relisten_after(gone(1, 'invalid_frame', relisten_ms_max), waited)).toBe(relisten_ms_first)
 })
+
+test('a request from a board of several pages says which page, and one page says none', () => {
+  const { core, written } = host()
+  const paged = core.request({ id: id(1), state: 'queued', text: 'Draw a box', page: 'page:b' })
+  expect(written(paged)[0].message.content[0].text).toContain('sent from page:b. Work there.')
+  const { core: plain, written: plain_written } = host()
+  const one = plain.request({ id: id(2), state: 'queued', text: 'Draw a box' })
+  expect(plain_written(one)[0].message.content[0].text).not.toContain('page')
+})

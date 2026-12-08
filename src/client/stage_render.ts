@@ -4,7 +4,7 @@
 // picture is drawn by the canvas itself, at a scale for its own box, and each box is the
 // canvas's own measure of its shape, so a text shape is as tall as its words wrap.
 
-import { Box, type Editor, type TLShape, type TLShapeId } from 'tldraw'
+import { Box, type Editor, type TLPageId, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
 import {
   area_valid,
@@ -64,11 +64,16 @@ async function picture_of(
   request: RenderRequest,
 ): Promise<RenderAnswer> {
   const hash = await drawing_reached(editor, request.document_hash)
-  const named = 'shapes' in request ? named_box(editor, request.shapes) : Box.From(request.area)
+  const page = render_page(editor, request)
+
+  if (page === null) return { error: 'nothing_there' }
+
+  const named =
+    'shapes' in request ? named_box(editor, page, request.shapes) : Box.From(request.area)
 
   if (!(named instanceof Box)) return named
 
-  const inside = shapes_inside(editor, named)
+  const inside = shapes_inside(editor, page, named)
 
   if (inside.length === 0) return { error: 'nothing_there' }
 
@@ -90,9 +95,21 @@ async function picture_of(
   }
 }
 
-// The named shapes' boxes together, with a margin, or why there is none.
-function named_box(editor: Editor, ids: readonly string[]): Box | RenderAnswer {
-  const page = editor.getCurrentPageId()
+// The page a picture is of: the named shapes' own, or the one named for an area, or else the
+// one this stage shows. Null for a page the board does not hold.
+function render_page(editor: Editor, request: RenderRequest): TLPageId | null {
+  if ('shapes' in request) {
+    const first = editor.getShape(request.shapes[0] as TLShapeId)
+    return first === undefined ? editor.getCurrentPageId() : editor.getAncestorPageId(first)!
+  }
+
+  const named = request.page as TLPageId | undefined
+  return named === undefined ? editor.getCurrentPageId() : (editor.getPage(named)?.id ?? null)
+}
+
+// The named shapes' boxes together, with a margin, or why there is none. Shapes on a page other
+// than the first one's are missing from it.
+function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box | RenderAnswer {
   const shapes = ids.map((id) => editor.getShape(id as TLShapeId))
   const missing = ids.filter((_, n) => {
     const shape = shapes[n]
@@ -109,9 +126,9 @@ function named_box(editor: Editor, ids: readonly string[]): Box | RenderAnswer {
   return area_valid(box_plain(box)) ? box : { error: 'too_large' }
 }
 
-// Every shape whose drawn box meets `box`, in the order they are painted.
-function shapes_inside(editor: Editor, box: Box): TLShape[] {
-  return editor.getCurrentPageShapesSorted().filter((shape) => {
+// Every shape on the page whose drawn box meets `box`, in the order they are painted.
+function shapes_inside(editor: Editor, page: TLPageId, box: Box): TLShape[] {
+  return painted(editor, page).filter((shape) => {
     const drawn = drawn_box(editor, shape)
     return (
       drawn !== undefined &&
@@ -121,6 +138,20 @@ function shapes_inside(editor: Editor, box: Box): TLShape[] {
       drawn.maxY >= box.minY
     )
   })
+}
+
+// A page's shapes back to front, each frame or group before what it holds, as the canvas paints.
+function painted(editor: Editor, parent: TLPageId | TLShapeId, into: TLShape[] = []): TLShape[] {
+  for (const id of editor.getSortedChildIdsForParent(parent)) {
+    const shape = editor.getShape(id)
+
+    if (shape === undefined) continue
+
+    into.push(shape)
+    painted(editor, id, into)
+  }
+
+  return into
 }
 
 // The box a shape is drawn in: a block's card holds its head and line numbers too.

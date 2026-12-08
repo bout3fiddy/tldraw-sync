@@ -45,6 +45,7 @@ import {
   events_count_max,
   request_id_pattern,
   request_size_bytes_max,
+  request_page_valid,
   request_text_valid,
   whiteboard_path,
   whiteboard_protocol,
@@ -66,6 +67,9 @@ export type Send = {
   video?: VideoRef
   selection?: Selection
   text?: string
+
+  // The page this device was on: the agent draws there.
+  page?: string
 }
 
 // Keep the legacy draft flag false on disk, so an old page never upgrades this to a board share.
@@ -339,6 +343,7 @@ function send_valid(value: Partial<Send>): value is Send {
     request_id_pattern.test(value.request_id) &&
     typeof sketch === 'boolean' &&
     (text === undefined || (request_text_valid(text) && text.length > 0)) &&
+    (value.page === undefined || request_page_valid(value.page)) &&
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
     (value.crop === undefined ||
       (!sketch && !value.selection && crop_draft_valid(value.crop, value.crop?.session))) &&
@@ -415,6 +420,7 @@ export function send_prepare(
   voice?: VoiceDraft,
   crops?: CropDraft[],
   video?: VideoRef,
+  page?: string,
 ): Send {
   if (!request_text_valid(text)) {
     throw new SendError('Use up to 4000 characters without control marks.')
@@ -434,6 +440,7 @@ export function send_prepare(
     ...(voice && { voice }),
     ...(video && { video }),
     ...(text ? { text } : {}),
+    ...(page !== undefined && { page }),
   }
 
   const light = { ...body, crop: undefined, crops: undefined, voice: undefined }
@@ -472,12 +479,14 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   }
 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
+  // A board from before pages refuses a page, so it is not told one.
   const heavy = !!send.crop || !!send.voice
   const action = send.voice ? 'event/voice' : send.crop ? 'event/crop' : 'event/v2'
+  const sent = capability.pages === true ? send : { ...send, page: undefined }
   const response = await page_write(`${whiteboard_path}${action}${query}`, {
     ...fetch_options(heavy ? carried_timeout_ms(send) : request_timeout_ms),
     method: 'POST',
-    body: JSON.stringify(send),
+    body: JSON.stringify(sent),
     headers: { 'content-type': 'application/json' },
   })
   const body = await response.json()

@@ -203,3 +203,12 @@ test('a request made beside the field is remembered as such while it waits, and 
     pending: null,
   })
 })
+
+test('a request names the page it was sent from only as a page id', () => {
+  expect(send_prepare('Here', undefined, undefined, undefined, undefined, undefined, 'page:b'))
+    .toMatchObject({ text: 'Here', page: 'page:b' })
+  expect(send_prepare('Here')).not.toHaveProperty('page')
+  expect(() =>
+    send_prepare('Here', undefined, undefined, undefined, undefined, undefined, 'shape:b'),
+  ).toThrow()
+})
