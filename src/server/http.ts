@@ -389,6 +389,8 @@ function stale_generation(request: Request, url: URL, generation: string | null)
 }
 
 // Through the door a body's length comes in its own header, and is restored before any route.
+// A request without a path of its own, as a CONNECT is, goes no further: anyone on the network
+// can send one, and each route takes the path as absolute.
 const request_route = (
   sent: Request,
   server: Server<SocketData>,
@@ -396,6 +398,10 @@ const request_route = (
   native_html: string,
   fronted_html: string,
 ): Route => {
+  if (!URL.parse(sent.url)?.pathname.startsWith('/')) {
+    return body_discard(sent).then(() => text(400, 'Bad request.'))
+  }
+
   const relay = options.relay_origin
   const request = relay === undefined ? sent : relay_request(sent, relay)
   return body_oversized(request)

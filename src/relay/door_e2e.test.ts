@@ -183,6 +183,7 @@ async function device_paired(): Promise<string> {
   expect(set).toContain('Secure')
   expect(set).toContain('HttpOnly')
   expect(page.headers.get('x-frame-options')).toBe('DENY')
+  expect(page.headers.get('cross-origin-resource-policy')).toBe('same-origin')
   expect(await page.text()).toContain(license)
   if (token === undefined) throw new Error('no device cookie')
   await Bun.sleep(300)
@@ -395,4 +396,21 @@ test.skipIf(!run)('labels no Mac owns keep nothing, whatever a stranger sends', 
     expect(answer.status).toBe(404)
   }
   expect(kept()).toBe(before)
+})
+
+// Found in review: browsers send a door's cookie with what any page under tldraw-sync.com
+// fetches, another person's door included. Only the door's own page, or a navigation, comes in.
+test.skipIf(!run)('a page of another door fetches nothing with this door\'s cookie', async () => {
+  const token = await device_paired()
+  const status = `/api/status?session=${board.id}`
+  const from = (site: string, mode: string) => ({
+    cookie: token,
+    headers: { 'sec-fetch-site': site, 'sec-fetch-mode': mode },
+  })
+  expect((await visit(status, from('same-site', 'no-cors'))).status).toBe(404)
+  expect((await visit(status, from('cross-site', 'cors'))).status).toBe(404)
+  expect((await visit(status, from('same-origin', 'cors'))).status).toBe(200)
+  expect((await visit(`/s/${board.id}/draw`, from('same-site', 'navigate'))).status).toBe(200)
+  // A code that is no code wakes no door.
+  expect((await visit(`/s/${board.id}/draw?device=x`)).status).toBe(404)
 })

@@ -6,6 +6,8 @@
 
 import { assert, AssertionError } from '../shared/assert'
 import {
+  cookie_read,
+  device_cookie,
   piece_bytes_max,
   relay_length_header,
   streams_max,
@@ -334,7 +336,8 @@ export class RelayClient {
     assert(!this.lives.has(id), 'a live connection opens once')
     const asked = headers.find(([name]) => name === 'sec-websocket-protocol')?.[1]
     const protocols = asked?.split(',').map((one) => one.trim()).filter(Boolean) ?? []
-    const rest = Object.fromEntries(headers.filter(([name]) => name !== 'sec-websocket-protocol'))
+    const named = headers.filter(([name]) => name !== 'sec-websocket-protocol')
+    const rest = Object.fromEntries(headers_local(named, null))
     let live: WebSocket
 
     // A header or protocol the socket will not send ends this one connection, never the board.
@@ -373,11 +376,19 @@ function length_declared(headers: readonly Header[]): number | null {
 
 // The headers the board's listener is sent. A body reaches it in chunks, which lose its length,
 // so the length goes in a header of this connection's own; whatever the door sent by that name,
-// or any of its own, is left out first.
-function headers_local(headers: readonly Header[], length: number | null): [string, string][] {
-  const kept: [string, string][] = headers
-    .filter(([name]) => name !== 'content-length' && !name.startsWith('x-relay-'))
-    .map(([name, value]) => [name, value])
+// or any of its own, is left out first. Of the cookies only the door's device cookie goes on, as
+// the door already keeps: the plain one of the home network never pairs a device through the door.
+export function headers_local(
+  headers: readonly Header[],
+  length: number | null,
+): [string, string][] {
+  const kept: [string, string][] = []
+  for (const [name, value] of headers) {
+    if (name === 'content-length' || name.startsWith('x-relay-')) continue
+    if (name !== 'cookie') kept.push([name, value])
+    const ours = name === 'cookie' ? cookie_read(value, device_cookie) : null
+    if (ours !== null) kept.push(['cookie', `${device_cookie}=${ours}`])
+  }
   if (length !== null) kept.push([relay_length_header, String(length)])
   assert(kept.every(([name]) => name !== 'content-length'), 'the length goes by its own name')
   return kept

@@ -341,12 +341,12 @@ export function headers_crossing(headers: Iterable<readonly [string, string]>): 
     if (hop.has(name) || name.startsWith('cf-') || name.startsWith('x-forwarded-')) continue
     if (name.startsWith('x-relay-')) continue
     if (!header_name_pattern.test(name) || !header_value_ok(value)) continue
+    if (kept.length === headers_count_max) break
     if (name === 'cookie') {
       const ours = cookie_read(value, device_cookie)
       if (ours !== null) kept.push(['cookie', `${device_cookie}=${ours}`])
       continue
     }
-    if (kept.length === headers_count_max) break
     kept.push([name, value])
   }
 
@@ -361,13 +361,20 @@ export function headers_crossing(headers: Iterable<readonly [string, string]>): 
 // Clear-Site-Data from one address clears the cookies of every address under tldraw-sync.com.
 export function answer_headers(headers: readonly Header[]): Header[] {
   const kept = headers.filter(
-    ([name, value]) =>
-      name !== 'clear-site-data' &&
-      (name !== 'set-cookie' || value.startsWith(`${device_cookie}=`)),
+    ([name, value]) => name !== 'clear-site-data' && (name !== 'set-cookie' || cookie_own(value)),
   )
   assert(kept.length <= headers.length, 'the door only takes away')
   assert(kept.every(([n, v]) => n !== 'set-cookie' || v.startsWith(device_cookie)), 'one cookie')
   return kept
+}
+
+// A device cookie as the Mac sets one: a token, for this address alone. A Domain would send it
+// to every address under tldraw-sync.com, were it not for the browser's rule for __Host- names.
+function cookie_own(value: string): boolean {
+  const [first, ...attributes] = value.split(';').map((part) => part.trim())
+  assert(first !== undefined, 'a cookie has a name')
+  const token = new RegExp(`^${device_cookie}=[0-9a-f]{64}$`).test(first)
+  return token && attributes.every((a) => !/^domain\s*=/i.test(a))
 }
 
 // One cookie's value from a Cookie header, if it is there once and is a device token.

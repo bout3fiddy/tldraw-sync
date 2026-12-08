@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { address_private, names_handle, type Dns, type Env, type Kv } from './worker'
+import { address_private, claimant, names_handle, type Dns, type Env, type Kv } from './worker'
 
 type Record = { id: string; type: string; name: string; content: string }
 
@@ -75,6 +75,20 @@ test('a name never points at the open internet, and claims are limited', async (
   for (let i = 0; i < 9; i++) expect((await book.post('/claim', {})).status).toBe(200)
   expect((await book.post('/claim', {})).status).toBe(429)
   expect((await book.post('/claim', {}, '192.0.2.2')).status).toBe(200)
+
+  // Every address of one IPv6 /64 is one claimant.
+  for (let i = 1; i <= 10; i++) {
+    expect((await book.post('/claim', {}, `2001:db8:a:b::${i.toString(16)}`)).status).toBe(200)
+  }
+  expect((await book.post('/claim', {}, '2001:db8:a:b:ffff::1')).status).toBe(429)
+  expect((await book.post('/claim', {}, '2001:db8:a:c::1')).status).toBe(200)
+})
+
+test('a claimant is an IPv4 address or an IPv6 /64', () => {
+  expect(claimant('192.0.2.1')).toBe('192.0.2.1')
+  expect(claimant('2001:DB8:0a:b:1:2:3:4')).toBe('2001:db8:a:b::/64')
+  expect(claimant('2001:db8::1')).toBe('2001:db8:0:0::/64')
+  expect(claimant('::1')).toBe('0:0:0:0::/64')
 })
 
 test('home and tailnet addresses are private; nothing else is', () => {

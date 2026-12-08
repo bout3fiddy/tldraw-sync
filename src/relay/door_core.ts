@@ -39,7 +39,7 @@ export type Keys = {
   readonly codes: readonly [string, number][]
 }
 
-export type Refusal = { readonly status: 400 | 404 | 429 | 503; readonly words: string }
+export type Refusal = { readonly status: 400 | 404 | 503; readonly words: string }
 
 export type DoorAction =
   | { kind: 'mac'; bytes: Uint8Array }
@@ -71,7 +71,6 @@ type Live = {
 }
 
 export const nothing_here: Refusal = { status: 404, words: 'Nothing here.' }
-export const too_many: Refusal = { status: 429, words: 'Too many tries. Wait a minute.' }
 export const mac_away: Refusal = {
   status: 503,
   words: 'Your computer is not connected to the door right now. Is it on, and online?',
@@ -80,9 +79,9 @@ const busy: Refusal = { status: 503, words: 'Busy. Try again in a moment.' }
 const unfit: Refusal = { status: 400, words: 'That request is too long or malformed.' }
 const code_life_ms_max = 11 * 60_000
 
-export const failures_per_minute_max = 30
-const failure_ips_max = 1024
-const minute_ms = 60_000
+// What a door holds of live messages its Mac has begun and not finished, over all of them: two
+// boards at their largest. Cloudflare may run other people's doors in the same memory.
+const live_held_bytes_max = 2 * live_message_bytes_max
 
 export class DoorCore {
   private mac = false
@@ -90,7 +89,6 @@ export class DoorCore {
   private codes = new Map<string, number>()
   private readonly streams = new Map<number, Http | Live>()
   private next_id = 1
-  private readonly failures = new Map<string, { since_ms: number; count: number }>()
 
   constructor(private readonly own_origin: string) {
     assert(/^https:\/\/[a-z0-9]+\.[a-z0-9.-]+$/.test(own_origin), 'the door has its own origin')
@@ -142,10 +140,11 @@ export class DoorCore {
 
     if (v.path.startsWith('/.relay')) return { refused: nothing_here }
 
-    if (!key && !pairing) return { refused: this.failed(v.ip, now_ms) }
+    // A refusal is the same however often it is met: a door that counted would show it is real.
+    if (!key && !pairing) return { refused: nothing_here }
 
     // A page elsewhere may not write here, nor open a live connection, with this device's key.
-    if (writes && v.origin !== this.own_origin) return { refused: this.failed(v.ip, now_ms) }
+    if (writes && v.origin !== this.own_origin) return { refused: nothing_here }
 
     if (!request_head_fits(v.method, v.path, v.headers)) return { refused: unfit }
 
@@ -241,7 +240,7 @@ export class DoorCore {
 
     if (f.type === frame.keys) {
       this.keys_set(f)
-      return [{ kind: 'keys_keep', keys: { devices: f.devices, codes: f.codes } }]
+      return [{ kind: 'keys_keep', keys: { devices: f.devices, codes: [...this.codes] } }]
     }
 
     const stream = this.streams.get(f.id)
@@ -293,6 +292,9 @@ export class DoorCore {
           return this.violation('a message changed kind')
         }
         stream.binary = f.binary
+        if (this.held_bytes() + f.bytes.length > live_held_bytes_max) {
+          return this.violation('too much of its messages held')
+        }
         stream.part_bytes += f.bytes.length
         if (stream.part_bytes > live_message_bytes_max) return this.violation('a message too large')
         stream.parts.push(f.bytes)
@@ -320,21 +322,19 @@ export class DoorCore {
   private keys_set(keys: Keys): void {
     assert(keys.devices.length <= 32 && keys.codes.length <= 4, 'the keys are few')
     this.devices = new Set(keys.devices)
-    this.codes = new Map(keys.codes)
+    // A code the door has heard of keeps the life it was first given: said again, it lives no
+    // longer, so no one link stays a way in.
+    const heard = this.codes
+    const first = (d: string, until: number) => Math.min(until, heard.get(d) ?? until)
+    this.codes = new Map(keys.codes.map(([d, until]) => [d, first(d, until)] as const))
+    assert(this.codes.size <= keys.codes.length, 'the door keeps only codes it was told')
   }
 
-  // A refusal for a visitor without a way in, counted against where it came from.
-  private failed(ip: string, now_ms: number): Refusal {
-    const known = this.failures.get(ip)
-    const fresh = known === undefined || now_ms - known.since_ms >= minute_ms
-    const entry = fresh ? { since_ms: now_ms, count: 0 } : known
-    entry.count += 1
-    this.failures.delete(ip)
-    this.failures.set(ip, entry)
-    const oldest = this.failures.keys().next().value!
-    if (this.failures.size > failure_ips_max) this.failures.delete(oldest)
-    assert(this.failures.size <= failure_ips_max, 'the door remembers few visitors')
-    return entry.count > failures_per_minute_max ? too_many : nothing_here
+  private held_bytes(): number {
+    let held = 0
+    for (const s of this.streams.values()) if (s.kind === 'live') held += s.part_bytes
+    assert(held >= 0 && held <= live_held_bytes_max, 'a door holds a bounded amount')
+    return held
   }
 
   private violation(reason: string): DoorAction[] {

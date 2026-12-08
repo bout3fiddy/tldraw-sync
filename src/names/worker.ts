@@ -66,7 +66,7 @@ export async function names_handle(request: Request, env: Env, dns: Dns, now_ms:
 
 async function claim(request: Request, env: Env, now_ms: number): Promise<Response> {
   assert(now_ms > 0, 'a claim happens at a real time')
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
+  const ip = claimant(request.headers.get('cf-connecting-ip') ?? 'unknown')
   const hour = Math.floor(now_ms / 3_600_000)
   const counter = `claims:${ip}:${hour}`
   const count = Number((await env.NAMES.get(counter)) ?? 0)
@@ -84,6 +84,21 @@ async function claim(request: Request, env: Env, now_ms: number): Promise<Respon
   }
 
   return answer(503, { error: 'no_free_name' })
+}
+
+// Who is claiming, as far as the limit counts: one IPv4 address, or a whole IPv6 /64, as anyone
+// given one /64 may send from any of its addresses.
+export function claimant(ip: string): string {
+  if (!ip.includes(':')) return ip
+
+  const [head = '', tail] = ip.toLowerCase().split('::')
+  const left = head === '' ? [] : head.split(':')
+  const right = tail === undefined || tail === '' ? [] : tail.split(':')
+  const zeros: string[] = Array(Math.max(8 - left.length - right.length, 0)).fill('0')
+  const groups = [...left, ...zeros, ...right].slice(0, 4)
+  const network = groups.map((group) => (parseInt(group, 16) || 0).toString(16)).join(':')
+  assert(groups.length <= 4, 'a /64 is four groups')
+  return `${network}::/64`
 }
 
 // The host a request may change: the one whose secret it carries.

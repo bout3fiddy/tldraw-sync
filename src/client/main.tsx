@@ -13,7 +13,11 @@ import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
 import { device_pair, pair_heard } from './chat_delivery'
+import { licence_ping_install } from './licence_ping'
 import './styles.css'
+
+// Before tldraw's licence check can report this page's address with its pairing code in it.
+licence_ping_install(window)
 
 const root = document.getElementById('root')
 assert(root !== null, 'the page has a root element')

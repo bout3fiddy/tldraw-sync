@@ -4,6 +4,7 @@
 // visitor from elsewhere would send (or as the door's own listener, which is never the Mac).
 
 import fs from 'node:fs'
+import net from 'node:net'
 import { beforeEach, expect, test } from 'bun:test'
 import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
@@ -426,6 +427,29 @@ test('a page elsewhere, in the Mac\'s own browser, may not write nor go live', a
     expect(await live(`http://${loopback}`, loopback)).toBe('open')
     expect(await live(null)).toBe('open')
     expect(await live(`http://${local}`, loopback)).toBe('refused')
+  } finally {
+    board.close()
+  }
+})
+
+// Found in review: Bun hands a CONNECT request on with "a:1" for its address, whose path is not
+// absolute, and the router's assertion ended the board for anyone on the network to send it.
+test('a request with no path of its own is refused, and the board goes on', async () => {
+  const board = listener()
+
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      const socket = net.connect(board.port!, '127.0.0.1', () =>
+        socket.write('CONNECT a:1 HTTP/1.1\r\nHost: a\r\n\r\n'),
+      )
+      socket.once('data', (data) => {
+        resolve(String(data).split('\r\n')[0]!)
+        socket.destroy()
+      })
+      socket.once('error', () => resolve('error'))
+    })
+    expect(answer).toContain('400')
+    expect((await board.call(`/api/pairing?session=${board.id}`)).status).toBe(200)
   } finally {
     board.close()
   }

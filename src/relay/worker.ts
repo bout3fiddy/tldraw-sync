@@ -45,7 +45,15 @@ export default {
     // A visitor with neither a device's cookie nor a code is turned away here, as the door would
     // turn it away, without waking any door: a flood of strangers costs no door anything.
     const shown = cookie_read(request.headers.get('cookie'), device_cookie) !== null
-    if (!shown && !url.searchParams.has('device')) return refusal(nothing_here)
+    const code = /^[0-9a-f]{32}$/.test(url.searchParams.get('device') ?? '')
+    if (!shown && !code) return refusal(nothing_here)
+
+    // Browsers count every address under tldraw-sync.com one site, so a page of another door
+    // sends this door's cookie with what it fetches. Only the door's own page, or a navigation
+    // to it, comes in. A browser too old to say where it was sent from is let in.
+    const site = request.headers.get('sec-fetch-site')
+    const navigates = request.headers.get('sec-fetch-mode') === 'navigate'
+    if ((site === 'same-site' || site === 'cross-site') && !navigates) return refusal(nothing_here)
 
     // The door's own words go only from here to the Durable Object: never a visitor's.
     const headers = new Headers(request.headers)
@@ -171,6 +179,7 @@ export class Door {
       headers.set('strict-transport-security', 'max-age=31536000')
       // Whatever the Mac says: no other address under tldraw-sync.com frames a door's pages.
       headers.set('x-frame-options', 'DENY')
+      headers.set('cross-origin-resource-policy', 'same-origin')
       if (!headers.has('referrer-policy')) headers.set('referrer-policy', 'same-origin')
       const encoded = headers.has('content-encoding')
       const empty = head.status === 204 || head.status === 304 || request.method === 'HEAD'
@@ -253,6 +262,8 @@ export class Door {
         for (const ws of this.ctx.getWebSockets('mac')) ws.close(1008, a.reason.slice(0, 60))
         return
       case 'keys_keep':
+        // Only a change is written: a Mac saying the same keys again costs no storage.
+        if (JSON.stringify(this.keys) === JSON.stringify(a.keys)) return
         this.keys = a.keys
         void this.ctx.storage.put('keys', a.keys)
         return

@@ -5,7 +5,8 @@
 import { expect, test } from 'bun:test'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
 import { frame, frame_encode } from '../shared/relay_frames'
-import { answer_headers, type Header } from '../shared/relay_frames'
+import { answer_headers, device_cookie, headers_crossing } from '../shared/relay_frames'
+import type { Header } from '../shared/relay_frames'
 import { DoorCore, type DoorAction, type Visit } from './door_core'
 
 const own = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.tldraw-sync.com'
@@ -101,4 +102,68 @@ test('a message too large for the door ends its connection, never the board', ()
   expect(() => (ended = mac.ws_message(7, 'x'.repeat(17 * 1024 * 1024)))).not.toThrow()
   expect(ended.map((a) => a.kind)).toEqual(['door', 'ws_close'])
   expect(mac.streams_open).toBe(0)
+})
+
+// Found in review: a Mac said the same code anew every few minutes, each time good for ten more,
+// and one link stayed a way in for days. A code heard once keeps the life it was first given.
+test('a code the door has heard of never lives longer for being said again', () => {
+  const now = 10 * minute_ms
+  const pairing = { key_digest: null, code_digest: code }
+  const door = door_with_mac(now + 9 * minute_ms)
+  const codes: [string, number][] = [[code, now + 30 * minute_ms]]
+  const again = frame_encode({ type: frame.keys, id: 0, devices: [key], codes })
+  door.from_mac(again)
+  expect('id' in door.visit(visit('/draw?device=x', [], pairing), now + 8 * minute_ms)).toBe(true)
+  const late = door.visit(visit('/draw?device=x', [], pairing), now + 10 * minute_ms)
+  expect('refused' in late).toBe(true)
+})
+
+// Found in review: one Mac could keep 64 live messages of 16 MB each half sent, a gigabyte held
+// where other people's doors may share the memory. What a door holds unfinished is bounded.
+test('a door holds a bounded amount of unfinished live messages, whatever its Mac sends', () => {
+  const door = door_with_mac()
+  const piece = new Uint8Array(60_000)
+  let dropped = false
+  for (let n = 0; n < 4 && !dropped; n++) {
+    const opened = door.visit(visit('/sync', [], { websocket: true, origin: own }), 1000)
+    if ('refused' in opened) throw new Error('a live connection was refused')
+    door.from_mac(frame_encode({ type: frame.ws_accept, id: opened.id, protocol: null }))
+    for (let sent = 0; sent < 15 * 1024 * 1024 && !dropped; sent += piece.length) {
+      const data = { type: frame.ws_data, id: opened.id, binary: true, more: true, bytes: piece }
+      dropped = door.from_mac(frame_encode(data)).some((a) => a.kind === 'drop_mac')
+    }
+  }
+  expect(dropped).toBe(true)
+})
+
+// Found in review: after thirty misses a real door said "Too many tries" where a label no Mac
+// owns said "Nothing here", which told a stranger the door was real. Both say the same.
+test('a door no visitor may enter looks like no door at all, however often it is tried', () => {
+  const door = door_with_mac()
+  const stranger = { key_digest: 'f'.repeat(64) }
+  for (let n = 0; n < 100; n++) {
+    const tried = door.visit(visit('/', [], stranger), 1000 + n)
+    expect('refused' in tried && tried.refused.status).toBe(404)
+  }
+})
+
+// Found in review: a cookie came through after the cap on headers, and the door failed on it.
+test('a request with too many headers still crosses whole, its cookie included or not', () => {
+  const many = Array.from({ length: 64 }, (_, n) => [`x-${n}`, 'v'] as const)
+  const crossing = headers_crossing([...many, ['cookie', `${device_cookie}=${'a'.repeat(64)}`]])
+  expect(crossing.length).toBeLessThanOrEqual(64)
+})
+
+// Found in review: a Mac's cookie with a Domain of its own reached the visitor, held back only by
+// the browser's own rule for __Host- names.
+test('a Mac sets only its own device cookie, for its own address alone', () => {
+  const token = 'a'.repeat(64)
+  const kept = answer_headers([
+    ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax`],
+    ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; Domain=tldraw-sync.com`],
+    ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; domain=.tldraw-sync.com`],
+    ['set-cookie', `${device_cookie}=x; Path=/; Secure`],
+  ])
+  const set = `${device_cookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax`
+  expect(kept).toEqual([['set-cookie', set]])
 })
