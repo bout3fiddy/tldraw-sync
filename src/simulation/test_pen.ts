@@ -6,6 +6,7 @@
 import { TLSyncClient } from '@tldraw/sync-core'
 import { atom, createTLSchema, createTLStore, type TLRecord, type TLStore } from 'tldraw'
 import { assert } from '../shared/assert'
+import { sleep } from '../runtime/runtime'
 import type { Role } from '../shared/constants'
 import { ClientSocket } from './simulated_client'
 
@@ -15,7 +16,7 @@ const applied_check_interval_ms = 10
 type Connected = { store: TLStore; close: () => void }
 
 // One page's connection to a board session, loaded and in sync.
-async function client_connect(
+export async function client_connect(
   port: number,
   role: Role,
   session: string,
@@ -71,7 +72,7 @@ export async function test_pen_draw(
   while (!(await applied())) {
     checks_count += 1
     assert(checks_count < applied_checks_count_max, 'the server applies the shape')
-    await Bun.sleep(applied_check_interval_ms)
+    await sleep(applied_check_interval_ms)
   }
 
   pen.close()

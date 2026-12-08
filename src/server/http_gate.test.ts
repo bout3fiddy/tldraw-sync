@@ -27,13 +27,13 @@ beforeEach(() => {
   agents_serve(devices)
 })
 
-function listener(relay_origin?: string) {
+async function listener(relay_origin?: string) {
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const linked = registry.link('test-owner')
 
   if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
 
-  const server = server_start({
+  const server = await server_start({
     registry,
     hostname: '127.0.0.1',
     tailnet_address: async () => null,
@@ -80,7 +80,7 @@ async function refused(response: Response, code = 'unpaired') {
 }
 
 test('a stranger on the home network sees only how to pair', async () => {
-  const board = listener()
+  const board = await listener()
   const host = { host: lan }
 
   try {
@@ -123,7 +123,7 @@ test('a stranger on the home network sees only how to pair', async () => {
 })
 
 test('a bearer that is no binding credential is no one; a real binding is an agent', async () => {
-  const board = listener()
+  const board = await listener()
   const chat = `/api/whiteboard/chat?session=${board.id}`
   const bearer = (token: string, owner = 'test-owner') => ({
     host: lan,
@@ -158,7 +158,7 @@ test('a bearer that is no binding credential is no one; a real binding is an age
 })
 
 test('the machine key opens the Mac\'s own routes, and only from the Mac', async () => {
-  const board = listener()
+  const board = await listener()
   const key = { authorization: `Bearer ${machine_key}` }
 
   try {
@@ -178,7 +178,7 @@ test('the machine key opens the Mac\'s own routes, and only from the Mac', async
 })
 
 test('a paired device comes in by its cookie or header; another page cannot write', async () => {
-  const board = listener()
+  const board = await listener()
   const token = paired()
   const chat = `/api/whiteboard/chat?session=${board.id}`
 
@@ -223,7 +223,7 @@ test('a paired device comes in by its cookie or header; another page cannot writ
 })
 
 test('over the door nothing is the Mac, and only the secure cookie counts', async () => {
-  const board = listener(door)
+  const board = await listener(door)
   const token = paired()
   const chat = `/api/whiteboard/chat?session=${board.id}`
   const secure = { cookie: `__Host-tldraw-sync-device=${token}` }
@@ -287,7 +287,7 @@ test('over the door nothing is the Mac, and only the secure cookie counts', asyn
 })
 
 test('a page opened with a good code pairs once per code, and keeps a secure cookie', async () => {
-  const board = listener(door)
+  const board = await listener(door)
   const route = `/s/${board.id}/draw`
 
   try {
@@ -316,7 +316,7 @@ test('a page opened with a good code pairs once per code, and keeps a secure coo
 })
 
 test('a device the Mac forgets is let in nowhere, and its open pages are closed', async () => {
-  const board = listener()
+  const board = await listener()
   const token = paired()
   const headers = { host: lan, cookie: `tldraw-sync-device=${token}` }
   const chat = `/api/whiteboard/chat?session=${board.id}`
@@ -350,7 +350,7 @@ test('a device the Mac forgets is let in nowhere, and its open pages are closed'
 // 127.0.0.1: before this, `Host: localhost` from any device on the tailnet was the Mac itself,
 // and could start and allow agents. A request a proxy forwarded is from elsewhere.
 test('a request a proxy on the Mac forwarded is never the Mac itself', async () => {
-  const board = listener()
+  const board = await listener()
   const local = `localhost:${board.port}`
   const key = { authorization: `Bearer ${machine_key}` }
 
@@ -390,7 +390,7 @@ test('a request a proxy on the Mac forwarded is never the Mac itself', async () 
 // A web page open in the Mac's own browser reaches the board on localhost too. Before this, its
 // WebSocket opened the default board's live connection, to read and write it, with no question.
 test('a page elsewhere, in the Mac\'s own browser, may not write nor go live', async () => {
-  const board = listener()
+  const board = await listener()
   const local = `localhost:${board.port}`
   const generation = board.registry.generation
   const live = (origin: string | null, host = local) =>
@@ -435,7 +435,7 @@ test('a page elsewhere, in the Mac\'s own browser, may not write nor go live', a
 // Found in review: Bun hands a CONNECT request on with "a:1" for its address, whose path is not
 // absolute, and the router's assertion ended the board for anyone on the network to send it.
 test('a request with no path of its own is refused, and the board goes on', async () => {
-  const board = listener()
+  const board = await listener()
 
   try {
     const answer = await new Promise<string>((resolve) => {

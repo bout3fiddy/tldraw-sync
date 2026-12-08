@@ -35,7 +35,7 @@ let work: string
 let dev: ReturnType<typeof Bun.spawn> | null = null
 let door_port = 0
 let devices: Devices
-let board: ReturnType<typeof board_open>
+let board: Awaited<ReturnType<typeof board_open>>
 let client: RelayClient | null = null
 
 beforeAll(async () => {
@@ -56,7 +56,7 @@ beforeAll(async () => {
   await door_ready()
   devices = Devices.open(new SimulatedDisk())
   agents_serve(devices)
-  board = board_open()
+  board = await board_open()
   client = mac_connect(secret)
   await until(() => client!.up)
 }, 60_000)
@@ -117,12 +117,12 @@ async function until(ready: () => boolean, ms = 10_000): Promise<void> {
   throw new Error('waited too long')
 }
 
-function board_open() {
+async function board_open() {
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const linked = registry.link('test-owner')
   if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
   const page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
-  const server = server_start({
+  const server = await server_start({
     registry,
     hostname: '127.0.0.1',
     tailnet_address: async () => null,

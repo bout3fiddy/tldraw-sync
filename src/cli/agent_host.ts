@@ -46,6 +46,7 @@ import type { Options } from './commands'
 import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
+import { run_sync, sleep } from '../runtime/runtime'
 
 const naming_wait_ms = 45_000
 const said_tail_chars = 400
@@ -396,7 +397,7 @@ class AgentHost {
         return
       }
 
-      await Bun.sleep(500 * (attempt + 1))
+      await sleep(500 * (attempt + 1))
     }
 
     this.log(`ack ${action.id} ${action.state} unreachable`)
@@ -501,7 +502,7 @@ async function chat_watch(
 
       if (Array.isArray(body.items)) seen(body.items)
     } catch {
-      await Bun.sleep(1000)
+      await sleep(1000)
     }
   }
 }
@@ -646,7 +647,7 @@ function engine_start({ argv, thread, cwd, log, log_fd, env, read }: EngineStart
 // Codex leaves the commands of a turn it stops running: Stop ends them, with their own.
 function commands_end(codex: number, since_ms: number, log: (line: string) => void) {
   assert(Number.isInteger(codex) && codex > 0, 'Codex is a running process')
-  const listed = Bun.spawnSync(['ps', '-A', '-o', 'pid=,ppid=,etime=']).stdout.toString()
+  const listed = run_sync(['ps', '-A', '-o', 'pid=,ppid=,etime=']).stdout
 
   for (const pid of commands_begun(listed, codex, since_ms, Date.now())) {
     log(`stopping Codex's command ${pid}`)

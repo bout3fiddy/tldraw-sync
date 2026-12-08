@@ -46,6 +46,7 @@ import { binding_directory, binding_install, binding_read } from './whiteboard_f
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { show_block } from './whiteboard_show'
 import { answer_stream } from './whiteboard_stream'
+import { sleep } from '../runtime/runtime'
 
 export type BoardFlags = Partial<
   Record<
@@ -314,7 +315,7 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
         : success('asked_waiting', `Waiting on ${String(to)}.`, event, data)
     }
 
-    await Bun.sleep(ask_look_ms)
+    await sleep(ask_look_ms)
   }
 }
 

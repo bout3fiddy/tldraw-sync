@@ -98,7 +98,7 @@ export class SimulatedDisk implements Disk {
     return { name: hash, bytes: video.bytes, modified_ms: video.modified_ms, head }
   }
 
-  video_blob(hash: string): Blob | null {
+  async video_blob(hash: string): Promise<Blob | null> {
     assert(video_hash_pattern.test(hash), 'a video is named by its sha256')
     const video = this.videos.get(hash)
     return video === undefined ? null : new Blob(video.chunks as BlobPart[])

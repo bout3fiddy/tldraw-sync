@@ -13,7 +13,7 @@ import { pairing_create } from './pairing'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-projects-static-'))
 let registry: BoardRegistry
-let server: ReturnType<typeof server_start>
+let server: Awaited<ReturnType<typeof server_start>>
 let origin: string
 
 beforeAll(() => {
@@ -25,9 +25,9 @@ afterAll(() => {
   fs.rmSync(directory, { recursive: true })
 })
 
-beforeEach(() => {
+beforeEach(async () => {
   registry = BoardRegistry.open(registry_environment_simulated(time_real))
-  server = server_start({
+  server = await server_start({
     registry,
     port: 0,
     hostname: '127.0.0.1',

@@ -14,6 +14,7 @@ import { agent_host_main } from './agent_host'
 import { install_main, pair_main, unpair_main } from './install'
 import { script_try_main } from './script_try'
 import { whiteboard } from './whiteboard_commands'
+import { uuid_v7 } from '../runtime/runtime'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
 import { project_create, project_list, project_move, session_move } from './project_commands'
@@ -182,6 +183,11 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (command === 'script-try') return script_try_main(rest)
 
+  if (command === 'whiteboard-key') {
+    console.log(uuid_v7())
+    return 0
+  }
+
   const parsed = arguments_parse(command, rest)
 
   if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
@@ -208,6 +214,7 @@ type Unparsed =
   | 'pair'
   | 'unpair'
   | 'script-try'
+  | 'whiteboard-key'
 type Parsable = Exclude<Command, Unparsed>
 
 function arguments_parse(command: Parsable, rest: string[]): Parsed {

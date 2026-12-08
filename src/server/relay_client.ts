@@ -29,7 +29,7 @@ export type RelayOptions = {
   readonly connect?: (url: string, headers: Record<string, string>) => WebSocket
 }
 
-// Bun's WebSocket takes headers as well, which the browser's type does not know.
+// Bun's WebSocket and Node's take headers as well, which the browser's type does not know.
 type SocketOptions = { headers?: Record<string, string>; protocols?: string[] }
 const SocketWithHeaders = WebSocket as unknown as new (url: string, o: SocketOptions) => WebSocket
 

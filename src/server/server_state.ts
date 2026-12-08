@@ -56,9 +56,10 @@ export function server_state_claim(data_directory: string, state: ServerState): 
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
+    // A claim naming this very process was left by an earlier one with the same number, as in
+    // Docker, where every board is process 1: it is stale, as this process has claimed nothing.
     const holder = server_state_read(data_directory)
-    if (holder !== null && process_alive(holder.pid)) {
-      assert(holder.pid !== process.pid, 'a process never holds a claim it is making')
+    if (holder !== null && holder.pid !== process.pid && process_alive(holder.pid)) {
       return { kind: 'held', state: holder }
     }
     fs.rmSync(file, { force: true })

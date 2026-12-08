@@ -1,9 +1,7 @@
-# Only the code goes into the image: never boards, builds or the parts made on this computer.
-.git
-data
-dist
-dist-site
-node_modules
-test-results
-*.bundle
-*.tgz
+# Only what the board runs goes into the image: never boards, the code it was built from, or
+# the parts made on this computer.
+*
+!lib/
+!dist/
+!tools/
+!package.json

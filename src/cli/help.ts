@@ -109,6 +109,7 @@ export const commands = [
   'whiteboard-listen',
   'whiteboard-next',
   'whiteboard-say',
+  'whiteboard-key',
   'whiteboard-ask',
   'whiteboard-ack',
   'whiteboard-scene',
@@ -299,6 +300,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-listen Stay attached to a board and read requests as JSON Lines
   whiteboard-next   Print one request from a listener's --spool, then exit
   whiteboard-say    Send standalone text to this board's chat, without a user request
+  whiteboard-key    Print a new key for say or ask to send once
   whiteboard-ask    Ask another agent of this board, and read back its answer
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
@@ -679,10 +681,13 @@ Delivery is not an ack. Reply with whiteboard-ack as in whiteboard-listen --help
 Send 1 to ${text_code_points_max} characters from the agent. No sketch or event is read or changed.
 Instead of --message, --message-file <path> sends the words in a UTF-8 file as they are written.
 ${pinned_help}
-Generate a key once with bun -e 'console.log(Bun.randomUUIDv7())' and save it before sending.
+Generate a key once with tldraw-sync whiteboard-key and save it before sending.
 If confirmation is lost, retry with the same binding, key and exact text. Never generate a new key
 for a retry. An expired or conflicting key is not a confirmation; check the chat before acting.
 Use whiteboard-ack, not say, to answer a particular request.`,
+  'whiteboard-key': `Usage: tldraw-sync whiteboard-key
+Print a new UUIDv7, the --idempotency-key whiteboard-say and whiteboard-ask take. Save it before
+sending, and retry with the same one: the board reads its age from it.`,
   'whiteboard-ask': `Usage: tldraw-sync whiteboard-ask --binding <file> --to <agent>
     [--board <board>] --message <text> --idempotency-key <uuidv7> [--wait <seconds>] --json
        tldraw-sync whiteboard-ask --binding <file> --event <id> [--board <board>]

@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 dist-site/
+lib/
 
 # Wrangler's local state
 .wrangler/

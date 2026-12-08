@@ -20,13 +20,13 @@ import { whiteboard_protocol as protocol, type Binding } from '../src/shared/whi
 
 let root: string
 let registry: BoardRegistry
-let server: ReturnType<typeof server_start>
+let server: Awaited<ReturnType<typeof server_start>>
 let origin: string
 let key: string
 let binding: Binding
 const children = new Set<ReturnType<typeof listener>>()
 
-function start() {
+async function start() {
   const disk = disk_open(root)
   registry = BoardRegistry.open({
     time: time_real,
@@ -37,7 +37,7 @@ function start() {
   key = machine_key(disk)
   const index = path.join(root, 'index.html')
   fs.writeFileSync(index, '<html></html>')
-  server = server_start({
+  server = await server_start({
     registry,
     machine_key: key,
     port: 0,
@@ -67,9 +67,9 @@ function link(owner: string) {
   return { owner, session, token: registry.credential(key, session, owner) }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'listener-')))
-  start()
+  await start()
   binding = link('original')
 })
 
@@ -204,7 +204,7 @@ test('an answer piped to ack --stream is shown as written, then is the answer', 
   // The draft is in the journal: a restart shows the same words, and the answer replaces them.
   await server.stop(true)
   registry.close()
-  start()
+  await start()
   const kept = () => {
     const lookup = registry.board(binding.session)
 
@@ -361,7 +361,7 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
   // must not be lost, whether it lands before or after the new socket opens.
   await server.stop(true)
   registry.close()
-  start()
+  await start()
   const gap = await send('during reconnect')
   expect(await read(reader)).toMatchObject({ id: next.id, state: 'received' })
   expect((await read(reader)).id).toBe(gap.id)
@@ -487,7 +487,7 @@ test('continuous CLI still delivers after eight healthy connections disconnect',
   for (let restart = 0; restart < 8; restart++) {
     await server.stop(true)
     registry.close()
-    start()
+    await start()
     expect((await read(reader)).id).toBe(pending.id)
   }
 

@@ -22,10 +22,10 @@ const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-static-'))
 let registry: BoardRegistry
 let board: Board
-let server: ReturnType<typeof server_start>
+let server: Awaited<ReturnType<typeof server_start>>
 let origin: string
 
-beforeAll(() => {
+beforeAll(async () => {
   fs.writeFileSync(
     path.join(directory, 'index.html'),
     '<!doctype html><html><title>Board</title></html>',
@@ -42,7 +42,7 @@ beforeAll(() => {
 
   registry = BoardRegistry.open(registry_environment_simulated(time_real))
   board = registry.board_open(board_default_id) as Board
-  server = server_start({
+  server = await server_start({
     registry,
     port: 0,
     hostname: '127.0.0.1',

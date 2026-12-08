@@ -18,8 +18,8 @@ if (!process.send || process.env.HOME !== root) throw Error('fixture only')
 const report = (value: object) => process.send!(value)
 
 if (process.argv[3] === 'real') {
-  const result = server_run({
-    port: port_any(),
+  const result = await server_run({
+    port: await port_any(),
     data_directory: root,
     static_directory: path.join(root, 'static'),
   })
@@ -66,7 +66,7 @@ if (process.argv[3] === 'real') {
   }
   const wake = new BoardWake({ disk, registry, key, time, on_fatal })
   wake.recover()
-  const server = server_start({
+  const server = await server_start({
     wake,
     registry,
     machine_key: key,

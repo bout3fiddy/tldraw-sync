@@ -34,12 +34,12 @@ const inactive = () => tailnet_discovery(async () => tailscale('Stopped'), inter
 
 let root: string
 let registry: BoardRegistry
-let server: ReturnType<typeof server_start>
+let server: Awaited<ReturnType<typeof server_start>>
 let data_directory_prior: string | undefined
 let home: string
 let other: string
 
-beforeEach(() => {
+beforeEach(async () => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'status-tailnet-')))
   const disk = disk_open(root)
   registry = BoardRegistry.open({
@@ -57,7 +57,7 @@ beforeEach(() => {
   expect(registry.find(home)).not.toBeNull()
   const index = path.join(root, 'index.html')
   fs.writeFileSync(index, '<html></html>')
-  server = server_start({
+  server = await server_start({
     registry,
     machine_key: machine_key(disk),
     port: 0,

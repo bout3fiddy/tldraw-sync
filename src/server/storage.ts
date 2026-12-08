@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
+import { file_blob, wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
 import { video_bytes_max, video_hash_pattern, video_head_bytes } from '../shared/chat_video'
@@ -21,7 +22,7 @@ export type Disk = {
   picture_remove(hash: string): void
   video_files(): VideoFile[]
   video_info(hash: string): (VideoFile & { head: Uint8Array }) | null
-  video_blob(hash: string): Blob | null
+  video_blob(hash: string): Promise<Blob | null>
   video_upload(now_ms: number): Promise<VideoUpload>
   video_remove(name: string): void
 }
@@ -176,7 +177,7 @@ export function envelope_decode(bytes: Uint8Array, kind: EnvelopeKind): Decoded 
 }
 
 function checksum_hex(payload: Uint8Array): string {
-  const checksum = Bun.hash.wyhash(payload).toString(16).padStart(16, '0')
+  const checksum = wyhash(payload).toString(16).padStart(16, '0')
   assert(checksum.length === 16, 'checksum is sixty-four bits of hex')
   return checksum
 }
@@ -367,11 +368,11 @@ function videos_open(directory: string): Videos {
       assert(head.length <= file.bytes, 'the first bytes are of this file')
       return { ...file, head }
     },
-    video_blob(hash) {
+    async video_blob(hash) {
       assert(video_hash_pattern.test(hash), 'only a kept video is served')
       const file = stat_of(hash)
-      const blob = file === null ? null : Bun.file(file_of(hash))
-      assert(blob === null || blob.name === file_of(hash), 'a video is served from its own file')
+      const blob = file === null ? null : await file_blob(file_of(hash))
+      assert(blob === null || blob.size === file!.bytes, 'a video is served from its own file')
       return blob
     },
     async video_upload() {

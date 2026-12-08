@@ -1,4 +1,4 @@
-import { dlopen } from 'bun:ffi'
+import { parent_reader } from '../runtime/runtime'
 import { fstatSync, readFileSync } from 'node:fs'
 
 // One local kernel sample per second per listener, independent of events, uptime and dials.
@@ -8,12 +8,11 @@ export const owner_unavailable = 'session_owner_unavailable'
 
 function parent_probe() {
 
-  // Bun 1.3.5 snapshots process.ppid. Compare the live relationship, not kill(pid, 0): a
-  // recycled PID could be alive but it cannot become our parent just by recycling the number.
-  if (process.platform === 'darwin') {
-    const libc = dlopen('/usr/lib/libSystem.B.dylib', { getppid: { args: [], returns: 'i32' } })
-    return { read: libc.symbols.getppid, close: () => libc.close() }
-  }
+  // Compare the live relationship, not kill(pid, 0): a recycled PID could be alive but it
+  // cannot become our parent just by recycling the number.
+  const live = parent_reader()
+
+  if (live !== null) return live
 
   if (process.platform !== 'linux') throw Error(owner_unavailable)
 

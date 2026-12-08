@@ -14,6 +14,7 @@ import { HttpWork } from './http_work'
 import { BoardWake } from './board_wake'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load, type ServerOptions } from './http'
+import { sleep } from '../runtime/runtime'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
 import { agents_serve } from './http_agents'
@@ -40,7 +41,7 @@ export type ServerRunResult =
   | { kind: 'port_busy' }
   | { kind: 'storage_damaged'; message: string }
 
-export function server_run(options: ServerRunOptions): ServerRunResult {
+export async function server_run(options: ServerRunOptions): Promise<ServerRunResult> {
   assert(Number.isInteger(options.port), 'port is an integer')
   assert(options.port > 0 && options.port < 65536, 'port fits sixteen bits')
   assert(path.isAbsolute(options.data_directory), 'data directory is an absolute path')
@@ -55,7 +56,7 @@ export function server_run(options: ServerRunOptions): ServerRunResult {
   })
   if (claim.kind === 'held') return claim
 
-  const result = board_serve(options)
+  const result = await board_serve(options)
   if (result.kind !== 'serving') server_state_release(options.data_directory)
   return result
 }
@@ -91,7 +92,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
   }
 }
 
-function board_serve(options: ServerRunOptions): ServerRunResult {
+async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> {
   assert(Number.isInteger(options.port), 'port is an integer')
   const on_fatal = (error: Error) => {
     server_state_release(options.data_directory)
@@ -128,7 +129,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
   let server
 
   try {
-    server = server_start({ ...shared, port: options.port })
+    server = await server_start({ ...shared, port: options.port })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
     void wake.close().catch(on_fatal)
@@ -136,7 +137,7 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
     return { kind: 'port_busy' }
   }
 
-  const https = https_door(options, shared, own)
+  const https = await https_door(options, shared, own)
   https_keep(options, https, on_fatal)
   door.keep = shared.canvas_license ? door_open(options, shared, devices) : null
   const servers = () => [server, ...https.servers(), ...(door.keep?.servers() ?? [])]
@@ -148,39 +149,50 @@ function board_serve(options: ServerRunOptions): ServerRunResult {
 // The https port is the same board: a second door, not a second board. It opens with the
 // certificate on disk, and again with each new one the keeper brings. Without one, or with its
 // port taken, the board serves plain http alone, as it always has.
+type Server = Awaited<ReturnType<typeof server_start>>
+
 type HttpsDoor = {
   readonly opened: string | null
   open(https: OwnHttps): void
-  servers(): ReturnType<typeof server_start>[]
+  servers(): Server[]
 }
 
-function https_door(
+async function https_door(
   options: ServerRunOptions,
   shared: Omit<ServerOptions, 'port' | 'tls'>,
   own: { origin: string | null },
-): HttpsDoor {
+): Promise<HttpsDoor> {
   assert(own.origin === null, 'the https door is made once')
   const port = https_port(options.port)
-  let server: ReturnType<typeof server_start> | null = null
+  let server: Server | null = null
 
-  const open = (https: OwnHttps) => {
-    void server?.stop(true)
-    server = null
-    own.origin = null
-
+  const listen = async (https: OwnHttps) => {
     try {
-      server = server_start({ ...shared, port, tls: https })
+      const opened = await server_start({ ...shared, port, tls: https })
+      server = opened
       own.origin = own_origin(https, options.port)
-      assert(server.port === port, 'the https door listens where its QR says')
+      assert(opened.port === port, 'the https door listens where its QR says')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
       console.error(`No https: port ${port} is in use. Serving plain http.`)
     }
   }
 
+  // A new certificate: the port is let go of before it is listened on again.
+  let opening = Promise.resolve()
+  const open = (https: OwnHttps) => {
+    const previous = server
+    server = null
+    own.origin = null
+    opening = opening
+      .then(() => previous?.stop(true))
+      .then(() => listen(https))
+      .catch(shared.on_fatal)
+  }
+
   const read = own_https_read(options.data_directory, Date.now())
   if (read.kind === 'refused') console.error(`No https: ${read.reason}. Serving plain http.`)
-  if (read.kind === 'ready') open(read.https)
+  if (read.kind === 'ready') await listen(read.https)
 
   return {
     opened: read.kind === 'ready' && server !== null ? read.https.cert : null,
@@ -222,7 +234,7 @@ function https_keep(options: ServerRunOptions, door: HttpsDoor, on_fatal: (error
       home_address: () => home_address(),
       seen: dns_seen,
       now_ms: () => Date.now(),
-      wait: (ms) => Bun.sleep(ms),
+      wait: sleep,
       open: door.open,
       log: (line) => console.error(line),
     },
@@ -235,7 +247,7 @@ function https_keep(options: ServerRunOptions, door: HttpsDoor, on_fatal: (error
 
 function shutdown_install(
   root: string,
-  servers: () => ReturnType<typeof server_start>[],
+  servers: () => Server[],
   work: HttpWork,
   wake: BoardWake,
   registry: BoardRegistry,

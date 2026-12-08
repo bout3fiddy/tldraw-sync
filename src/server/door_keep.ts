@@ -5,7 +5,7 @@
 // listener (relay_client.ts). Without a name from `tldraw-sync install` nothing is asked.
 
 import path from 'node:path'
-import type { Server } from 'bun'
+import type { Server } from '../runtime/serve'
 import { assert } from '../shared/assert'
 import type { Devices } from './devices'
 import { door_ensure, identity_read, type Names } from './own_name'
@@ -16,7 +16,7 @@ export type DoorDeps = {
   readonly names: Names
   readonly devices: Devices
   // Opens the listener the door's connection reaches, for requests from this origin.
-  readonly listen: (relay_origin: string) => Server<unknown>
+  readonly listen: (relay_origin: string) => Promise<Server<unknown>>
   readonly now_ms: () => number
   readonly log: (line: string) => void
 }
@@ -51,8 +51,9 @@ export function door_keep(deps: DoorDeps): DoorKeep {
 
     assert(server === null && client === null, 'a door opens once')
     origin = `https://${door}`
-    server = deps.listen(origin)
+    server = await deps.listen(origin)
     assert(server.hostname === '127.0.0.1', 'the door reaches only a loopback listener')
+    assert(server.port > 0, 'the door reaches a listener already listening')
     client = new RelayClient({
       door_url: `wss://${door}/.relay/mac`,
       secret: identity.secret,

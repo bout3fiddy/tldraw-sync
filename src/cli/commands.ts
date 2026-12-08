@@ -29,6 +29,7 @@ import {
 import { exit_codes, failure, success, type Outcome } from './output'
 
 import type { BoardFlags } from './whiteboard_commands'
+import { sleep } from '../runtime/runtime'
 
 export type Options = BoardFlags & {
   readonly port: number | null
@@ -162,7 +163,7 @@ async function running_wait(
     }
     if (spawned !== null && spawned.exited()) return { kind: 'not_running' }
     if (spawned === null && found.kind === 'not_running') return found
-    await Bun.sleep(poll_interval_ms)
+    await sleep(poll_interval_ms)
   }
   return found
 }
@@ -214,7 +215,7 @@ export async function port_pick(requested: number | null): Promise<number | Outc
       { action: 'run', command: command_start })
   }
   if (await port_free(port_default)) return port_default
-  return port_any()
+  return await port_any()
 }
 
 export function not_running(found: Found): Outcome {
@@ -278,7 +279,7 @@ export async function stop(): Promise<Outcome> {
   process.kill(pid, 'SIGTERM')
   for (let waited_ms = 0; waited_ms < stop_wait_ms_max; waited_ms += poll_interval_ms) {
     if (!process_alive(pid)) return success('stopped', 'The board is saved and stopped.', '', {})
-    await Bun.sleep(poll_interval_ms)
+    await sleep(poll_interval_ms)
   }
   return failure('stop_timeout', `The board (pid ${pid}) did not stop in time.`,
     { action: 'ask_human', message: `Stop process ${pid}.` })
@@ -353,7 +354,7 @@ export async function stage_open(
     const found = await session_find(board.session)
     if ('kind' in found) return found
     if (found.status.stage_connected) return null
-    await Bun.sleep(poll_interval_ms)
+    await sleep(poll_interval_ms)
   }
   return failure('image_not_ready', 'The Mac page was opened but did not connect in time.',
     { action: 'ask_human', message: ask }, exit_codes.not_ready)
@@ -395,7 +396,7 @@ export async function serve(options: Options): Promise<Outcome> {
   const port = await port_pick(options.port)
   if (typeof port !== 'number') return port
 
-  const result = server_run({ port, data_directory: directory, static_directory })
+  const result = await server_run({ port, data_directory: directory, static_directory })
   if (result.kind === 'held') {
     return failure('already_running', `A board (pid ${result.state.pid}) is already running.`,
       { action: 'run', command: command_stop })

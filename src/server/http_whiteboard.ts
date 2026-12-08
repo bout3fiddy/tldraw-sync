@@ -258,7 +258,10 @@ function page_sound({ registry, session, url, request, action }: ScopedRequest, 
 
 // The video of a request, as it was sent, for the member it was delivered to. It is read from
 // the disk as it goes out, never held whole.
-function video_get_route({ registry, session, url, request }: ScopedRequest, member: string) {
+async function video_get_route(
+  { registry, session, url, request }: ScopedRequest,
+  member: string,
+) {
   if (url.searchParams.get('session') !== session) return denied(request)
 
   const lookup = registry.board(session)
@@ -267,7 +270,7 @@ function video_get_route({ registry, session, url, request }: ScopedRequest, mem
 
   const board = lookup.board
   const video = board.events.video_of(url.searchParams.get('event') ?? '', member)
-  const blob = video === null ? null : board.videos.blob(video)
+  const blob = video === null ? null : await board.videos.blob(video)
 
   if (video === null || blob === null) {
     return json_error(404, 'no_video', 'No active delivered video for this event.')

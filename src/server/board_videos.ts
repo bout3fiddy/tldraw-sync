@@ -61,13 +61,13 @@ export class BoardVideos {
   }
 
   // The bytes of a video the board holds whole, to be read as they are sent.
-  blob(video: VideoKept): Blob | null {
+  async blob(video: VideoKept): Promise<Blob | null> {
     assert(video.bytes > 0, 'a video has bytes')
     const file = this.disk.video_info(video.sha256)
 
     if (file === null || file.bytes !== video.bytes) return null
 
-    const blob = this.disk.video_blob(video.sha256)
+    const blob = await this.disk.video_blob(video.sha256)
     assert(blob === null || blob.size === video.bytes, 'the bytes served are the bytes kept')
     return blob
   }

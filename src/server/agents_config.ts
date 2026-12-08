@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
@@ -68,7 +69,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
   let parsed: Record<string, unknown>
 
   try {
-    parsed = Bun.TOML.parse(text) as Record<string, unknown>
+    parsed = toml_parse(text)
   } catch {
     return { error: 'The agents file is not TOML.' }
   }

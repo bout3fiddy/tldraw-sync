@@ -5,6 +5,7 @@ import { networkInterfaces } from 'node:os'
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
 import { path_draw } from '../shared/constants'
+import { run_sync } from '../runtime/runtime'
 
 // Rows of the QR code, top to bottom. Each row is a string of '1' (dark) and '0' (light).
 export type Pairing = { readonly url: string; readonly modules: readonly string[] }
@@ -116,11 +117,11 @@ export function pairing_host(): string {
 function host_bonjour_read(): string | null {
   if (process.platform !== 'darwin') return null
 
-  const result = Bun.spawnSync(['scutil', '--get', 'LocalHostName'], { timeout: 2000 })
+  const result = run_sync(['scutil', '--get', 'LocalHostName'], { timeout_ms: 2000 })
 
-  if (result.exitCode !== 0) return null
+  if (result.exit_code !== 0) return null
 
-  const name = result.stdout.toString().trim()
+  const name = result.stdout.trim()
 
   if (!/^[A-Za-z0-9-]{1,63}$/.test(name)) return null
 

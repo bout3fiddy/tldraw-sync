@@ -1,5 +1,5 @@
 import { pictures_deliverable, pictures_level, type PicturesLevel } from './crop_images'
-import type { ServerWebSocket } from 'bun'
+import type { ServerSocket } from '../runtime/serve'
 import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { request_frame, stream_busy, stream_detached } from '../shared/request_stream'
@@ -7,7 +7,7 @@ import { events_count_max, whiteboard_protocol } from '../shared/whiteboard'
 import type { BoardRegistry } from './board_registry'
 import { authorized } from './whiteboard_keys'
 
-type Peer = Pick<ServerWebSocket, 'send' | 'close'>
+type Peer = Pick<ServerSocket<unknown>, 'send' | 'close'>
 
 // No subscription is installed until the authenticated upgrade opens. Register, then catch up
 // synchronously from the durable queue. A commit before registration is seen by catch-up; a later

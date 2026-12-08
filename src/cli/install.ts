@@ -15,6 +15,7 @@ import {
   type Permissions,
 } from '../server/agents_config'
 import { assert } from '../shared/assert'
+import { sleep, which } from '../runtime/runtime'
 import { data_directory, repo_root } from './board_process'
 import { api_request, board_find } from './board_client'
 import { machine_headers } from './whiteboard_scope'
@@ -82,7 +83,7 @@ export async function install_main(args: string[]): Promise<number> {
   if (!kept) {
     const permissions = given ?? permissions_choose()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    const here = { codex: Bun.which('codex') !== null, transcriber: transcriber() }
+    const here = { codex: which('codex') !== null, transcriber: transcriber() }
     const text = agents_default(permissions, shown, here)
     fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
   }
@@ -98,7 +99,7 @@ export async function install_main(args: string[]): Promise<number> {
 
   for (const agent of agents) {
     const program = agent.start.split(/\s+/u)[0]!
-    if (Bun.which(program) !== null) continue
+    if (which(program) !== null) continue
     say(`  ! ${agent.name} needs ${program}: ${program_hint(program)}`)
   }
 
@@ -206,7 +207,7 @@ async function https_install(): Promise<void> {
       const door = answer.kind === 'answer' ? answer.body.door : null
       return typeof door === 'string' ? door : null
     },
-    wait: (ms) => Bun.sleep(ms),
+    wait: sleep,
     say,
   })
 }
@@ -217,7 +218,7 @@ function transcriber(): string | null {
   const program = path.join(repo_root, 'tools', 'hear.py')
   const apple = os.platform() === 'darwin' && os.arch() === 'arm64'
 
-  if ((!apple && os.platform() !== 'linux') || Bun.which('uv') === null) return null
+  if ((!apple && os.platform() !== 'linux') || which('uv') === null) return null
 
   return fs.existsSync(program) ? program : null
 }

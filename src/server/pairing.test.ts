@@ -106,7 +106,7 @@ function cookie_of(response: Response): string {
   return pair
 }
 
-function stage_fixture(
+async function stage_fixture(
   hostname: string,
   tailnet_address: () => Promise<string | null>,
   front: {
@@ -122,7 +122,7 @@ function stage_fixture(
   if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
 
   const id = linked.session.id
-  const server = server_start({
+  const server = await server_start({
     registry,
     hostname,
     tailnet_address,
@@ -162,7 +162,7 @@ function stage_fixture(
 // A code pairs the browser, and an icon saved from it, then is spent: a further device
 // scanning the same picture is asked to pair. The first device's cookie comes back.
 async function code_spent(
-  board: ReturnType<typeof stage_fixture>,
+  board: Awaited<ReturnType<typeof stage_fixture>>,
   address: string,
   host: { host: string },
 ): Promise<string> {
@@ -187,7 +187,7 @@ async function code_spent(
 
 // The paired device reads this board's chat on either address, and nothing of a host's.
 async function paired_reads(
-  board: ReturnType<typeof stage_fixture>,
+  board: Awaited<ReturnType<typeof stage_fixture>>,
   addresses: string[],
   cookie: string,
 ) {
@@ -226,7 +226,7 @@ test('both QR addresses scan to the board link, and pair the one device that sca
     }),
     () => now,
   )
-  const board = stage_fixture('0.0.0.0', discover)
+  const board = await stage_fixture('0.0.0.0', discover)
 
   try {
     const sheet = await board.sheet()
@@ -276,7 +276,7 @@ test('both QR addresses scan to the board link, and pair the one device that sca
 
 test('public requests cannot probe the tailnet; a loopback listener stays local', async () => {
   let probes = 0
-  const board = stage_fixture('127.0.0.1', async () => {
+  const board = await stage_fixture('127.0.0.1', async () => {
     probes += 1
     return tail_ip
   })
@@ -319,7 +319,7 @@ test('public requests cannot probe the tailnet; a loopback listener stays local'
 })
 
 test('the board link reads and sends chat; even on loopback it cannot act as host', async () => {
-  const board = stage_fixture('127.0.0.1', async () => null)
+  const board = await stage_fixture('127.0.0.1', async () => null)
   const origin = `http://127.0.0.1:${board.port}`
   const route = (action: string, id = board.id) =>
     `${origin}/api/whiteboard/${action}?session=${id}`
@@ -375,7 +375,7 @@ test('the board link reads and sends chat; even on loopback it cannot act as hos
 })
 
 test('an unlinked board shows its plain link too', async () => {
-  const board = stage_fixture('0.0.0.0', async () => tail_ip)
+  const board = await stage_fixture('0.0.0.0', async () => tail_ip)
 
   try {
     const pair = await board.sheet(qr, 'default')
@@ -394,7 +394,7 @@ test('an unlinked board shows its plain link too', async () => {
 test('removing the board during a probe issues neither QR', async () => {
   const probing = Promise.withResolvers<void>()
   const done = Promise.withResolvers<string | null>()
-  const board = stage_fixture('0.0.0.0', () => {
+  const board = await stage_fixture('0.0.0.0', () => {
     probing.resolve()
     return done.promise
   })
@@ -418,11 +418,11 @@ test('with a licence key the QR is https, and only that page carries the key', a
   const key = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
   const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
   const fronted = { host: 'mac-mini.tail1234.ts.net' }
-  const licensed = stage_fixture('0.0.0.0', async () => tail_ip, {
+  const licensed = await stage_fixture('0.0.0.0', async () => tail_ip, {
     canvas_license: key,
     secure_origin,
   })
-  const bare = stage_fixture('0.0.0.0', async () => tail_ip, { secure_origin })
+  const bare = await stage_fixture('0.0.0.0', async () => tail_ip, { secure_origin })
 
   try {
     const sheet = await licensed.sheet()
@@ -473,13 +473,13 @@ test('with its own certificate the board serves https, and its QR is that name',
   const key = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
   const own_origin = () => 'https://mac-one.example:50443'
   const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
-  const plain = stage_fixture('0.0.0.0', async () => tail_ip, {
+  const plain = await stage_fixture('0.0.0.0', async () => tail_ip, {
     canvas_license: key,
     own_origin,
     secure_origin,
   })
-  const keyless = stage_fixture('0.0.0.0', async () => tail_ip, { own_origin })
-  const secure = stage_fixture('0.0.0.0', async () => tail_ip, {
+  const keyless = await stage_fixture('0.0.0.0', async () => tail_ip, { own_origin })
+  const secure = await stage_fixture('0.0.0.0', async () => tail_ip, {
     canvas_license: key,
     own_origin,
     tls: test_pair('mac-one.example'),

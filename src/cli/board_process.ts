@@ -4,13 +4,21 @@
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { assert } from '../shared/assert'
+import { run_sync } from '../runtime/runtime'
+import { https_port_offset } from '../server/own_https'
 
-// The command runs from any folder, through a link; every path is relative to the repository.
-export const repo_root = path.resolve(import.meta.dir, '../..')
+// The command runs from any folder, through a link; every path is relative to its folder: the
+// repository, from this file in src/cli, or an install, from the one built file in lib/ that a
+// release holds in its place (`bun run build:cli`).
+const module_file = fileURLToPath(import.meta.url)
+export const built = !module_file.endsWith('.ts')
+export const repo_root = path.resolve(path.dirname(module_file), built ? '..' : '../..')
 export const static_directory = path.join(repo_root, 'dist')
-export const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
+export const cli_entry = built ? module_file : path.join(repo_root, 'src', 'cli', 'main.ts')
 
 export function data_directory(): string {
   return path.resolve(process.env.BOARD_DATA_DIR ?? path.join(repo_root, 'data'))
@@ -20,8 +28,9 @@ export function log_file(directory: string): string {
   return path.join(directory, 'server.log')
 }
 
+// A release holds what it runs; the repository needs its packages installed.
 export function installed(): boolean {
-  return fs.existsSync(path.join(repo_root, 'node_modules', 'tldraw', 'package.json'))
+  return built || fs.existsSync(path.join(repo_root, 'node_modules', 'tldraw', 'package.json'))
 }
 
 // Everything the client build reads. A build is needed when any of it is newer than the last
@@ -31,9 +40,10 @@ const build_inputs = ['index.html', 'vite.config.ts', 'package.json', 'bun.lock'
 const build_input_files_count_max = 10_000
 
 export function build_stale(): boolean {
-  const built = path.join(static_directory, 'index.html')
-  if (!fs.existsSync(built)) return true
-  const built_ms = fs.statSync(built).mtimeMs
+  const page = path.join(static_directory, 'index.html')
+  if (!fs.existsSync(page)) return true
+  if (built) return false
+  const built_ms = fs.statSync(page).mtimeMs
   const pending = build_inputs.map((input) => path.join(repo_root, input))
   let files_count = 0
 
@@ -53,13 +63,12 @@ export function build_stale(): boolean {
 }
 
 export function build(): { ok: true } | { ok: false; output: string } {
-  const result = Bun.spawnSync([process.execPath, 'run', 'build', '--logLevel', 'warn'], {
+  assert(!built, 'a release comes with its page built')
+  const result = run_sync([process.execPath, 'run', 'build', '--logLevel', 'warn'], {
     cwd: repo_root,
-    stdout: 'pipe',
-    stderr: 'pipe',
   })
-  if (result.exitCode === 0) return { ok: true }
-  const output = `${result.stdout.toString()}${result.stderr.toString()}`
+  if (result.exit_code === 0) return { ok: true }
+  const output = `${result.stdout}${result.stderr}`
   return { ok: false, output: output.trim().split('\n').slice(-20).join('\n') }
 }
 
@@ -68,31 +77,48 @@ export function build(): { ok: true } | { ok: false; output: string } {
 // interfaces, but it would still answer every request sent to localhost.
 export async function port_free(port: number): Promise<boolean> {
   assert(Number.isInteger(port) && port > 0 && port < 65536, 'port fits sixteen bits')
-  for (const hostname of ['127.0.0.1', '::1']) {
-    try {
-      const socket = await Bun.connect({ hostname, port, socket: { data() {} } })
-      socket.end()
-      return false
-    } catch {
-      // Nothing answered on this address.
-    }
+  for (const host of ['127.0.0.1', '::1']) {
+    if (await port_answers(host, port)) return false
   }
-  try {
-    const listener = Bun.listen({ hostname: '0.0.0.0', port, socket: { data() {} } })
-    listener.stop(true)
-    return true
-  } catch {
-    return false
-  }
+  return (await port_listen(port)) !== null
 }
 
-// Any free port, chosen by the system.
-export function port_any(): number {
-  const listener = Bun.listen({ hostname: '0.0.0.0', port: 0, socket: { data() {} } })
-  const port = listener.port
-  listener.stop(true)
-  assert(port > 0, 'the system assigned a port')
-  return port
+// Any free port among those the system keeps for passing use, with room above it for the board's
+// https port. Chosen here at random: this Mac hands its own out in order, and near the top of the
+// range every one it offered left no room, so a board given one failed as it started.
+export async function port_any(): Promise<number> {
+  for (let tries = 0; tries < port_any_tries_max; tries++) {
+    const port = port_any_first + Math.floor(Math.random() * (port_any_last - port_any_first + 1))
+    if (await port_free(port)) return port
+  }
+  throw new Error('No free port was found for the board. Choose one with --port.')
+}
+
+const port_any_first = 49152
+const port_any_last = 65535 - https_port_offset
+const port_any_tries_max = 64
+
+function port_answers(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port })
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.once('error', () => resolve(false))
+  })
+}
+
+// Listens on all interfaces and lets go at once: the port it had, or null when it could not.
+function port_listen(port: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    const listener = net.createServer()
+    listener.once('error', () => resolve(null))
+    listener.listen(port, '0.0.0.0', () => {
+      const address = listener.address() as net.AddressInfo
+      listener.close(() => resolve(address.port))
+    })
+  })
 }
 
 export type Spawned = { pid: number; exited: () => boolean }
@@ -133,6 +159,5 @@ export function browser_open(url: string): boolean {
     : process.platform === 'linux' ? 'xdg-open'
       : null
   if (command === null) return false
-  const result = Bun.spawnSync([command, url], { stdout: 'ignore', stderr: 'ignore' })
-  return result.exitCode === 0
+  return run_sync([command, url]).exit_code === 0
 }

@@ -216,8 +216,9 @@ async function attempt_stream(
 
   const url = `ws://127.0.0.1:${port}${stream_path}?${query}&protocol=${whiteboard_protocol}`
 
-  // This Bun CLI uses Bun's header-capable constructor, not the browser DOM overload.
-  type HostConstructor = new (url: string, options: Bun.WebSocketOptions) => WebSocket
+  // Bun's WebSocket and Node's both take headers, which the browser's type does not know.
+  type HostOptions = { headers: Record<string, string> }
+  type HostConstructor = new (url: string, options: HostOptions) => WebSocket
   const HostSocket = WebSocket as unknown as HostConstructor
 
   if (signal.aborted) return 'stopped'

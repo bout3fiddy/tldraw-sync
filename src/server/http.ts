@@ -10,7 +10,8 @@ import { record_plain } from '../shared/ink_points'
 import { license_bind, license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Server, ServerWebSocket } from 'bun'
+import { file_type } from '../runtime/runtime'
+import { serve, type Server, type ServerSocket } from '../runtime/serve'
 import type { WebSocketMinimal } from '@tldraw/sync-core'
 import { opening_parts } from './opening_parts'
 import { assert, AssertionError } from '../shared/assert'
@@ -179,7 +180,7 @@ type DrawingData = {
   device: boolean
 }
 type SocketData = DrawingData | RequestListener
-type Socket = ServerWebSocket<SocketData>
+type Socket = ServerSocket<SocketData>
 type Route = Response | Promise<Response> | undefined
 
 const static_files_count_max = 4096
@@ -201,7 +202,7 @@ export function device_sockets_close(): void {
   assert(open.every(devices_only), 'only pages of devices are closed')
 }
 
-export function server_start(options: ServerOptions): Server<SocketData> {
+export function server_start(options: ServerOptions): Promise<Server<SocketData>> {
   assert(options.static_files.has('/index.html'), 'the client has been built')
   const { registry } = options
   const guard = guard_create(options.on_fatal)
@@ -209,7 +210,7 @@ export function server_start(options: ServerOptions): Server<SocketData> {
   const fronted = licensed_page(options, page)
   const work = options.work ?? new HttpWork()
 
-  return Bun.serve<SocketData>({
+  return serve<SocketData>({
     port: options.port,
     hostname: options.hostname,
     ...(options.tls ? { tls: { cert: options.tls.cert, key: options.tls.key } } : {}),
@@ -218,16 +219,13 @@ export function server_start(options: ServerOptions): Server<SocketData> {
     // Any other body larger than an image is refused before a route sees it (`body_oversized`),
     // and each route refuses one larger than its own limit, by its Content-Length, before
     // reading a byte of it (`body_read`, `image_put`).
-    maxRequestBodySize: Math.max(image_size_bytes_max, video_bytes_max),
+    max_body_bytes: Math.max(image_size_bytes_max, video_bytes_max),
     fetch: (sent, server) => {
       const routed = () => request_route(sent, server, options, page, fronted)
       return guard(() => work.run(routed), () => text(500, 'Internal error.'))
     },
     websocket: {
-      maxPayloadLength: sync_message_size_bytes_max,
-
-      // One compressor for all sockets, reset after each message: no memory held per socket.
-      perMessageDeflate: { compress: 'shared', decompress: 'shared' },
+      max_message_bytes: sync_message_size_bytes_max,
       open: (socket) =>
         guard(
           () => {
@@ -1130,7 +1128,7 @@ export function static_files_load(directory: string): StaticFiles {
         bytes_count += bytes.length
         assert(bytes_count <= static_bytes_max, 'the built app fits in memory')
         const served = `/${path.relative(directory, file).split(path.sep).join('/')}`
-        static_files.set(served, { bytes, type: Bun.file(file).type })
+        static_files.set(served, { bytes, type: file_type(file) })
       }
 
       assert(static_files.size <= static_files_count_max, 'static files are bounded')

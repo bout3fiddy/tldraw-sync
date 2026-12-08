@@ -8,6 +8,7 @@ import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
 import { png_blank } from '../shared/png'
 import { port_any, port_free } from './board_process'
 import { port_pick } from './commands'
+import { https_port_offset } from '../server/own_https'
 
 const entry = path.join(import.meta.dir, 'main.ts')
 const directories: string[] = []
@@ -95,7 +96,7 @@ test('help describes native operations; retired commands and unsupported flags f
 
 async function daemon() {
   const dir = directory_create()
-  const port = port_any()
+  const port = await port_any()
   const run = async (...args: string[]) => (await cli(dir, ...args, '--json')).json
   expect((await run('status')).exit_code).toBe(2)
   const start = () => run('start', '--no-open', '--port', String(port))
@@ -139,7 +140,7 @@ test('start, fetch and stop are idempotent and ink and PNG survive restart', asy
 
 test('a stale process file permits startup and a busy port is never selected', async () => {
   const dir = directory_create()
-  const port = port_any()
+  const port = await port_any()
   fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ pid: 999_999, port }))
   expect((await cli(dir, 'status', '--json')).exit_code).toBe(2)
   expect((await cli(dir, 'start', '--no-open', '--json', '--port', String(port))).json.code).toBe(
@@ -152,6 +153,14 @@ test('a stale process file permits startup and a busy port is never selected', a
   await cli(dir, 'stop', '--json')
   expect(await port_free(port)).toBe(true)
 }, 30_000)
+
+// The system's own choice of port could be one of its last, with no room for the https port
+// above it, and the board failed as it started there.
+test('a port chosen for the board leaves room for its https port', async () => {
+  for (let tries = 0; tries < 200; tries++) {
+    expect((await port_any()) + https_port_offset).toBeLessThan(65536)
+  }
+})
 
 test('capture follows home, but explicit retired targets never do', async () => {
   const board = await daemon()

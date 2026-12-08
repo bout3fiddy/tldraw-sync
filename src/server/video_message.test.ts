@@ -341,7 +341,8 @@ test('on disk a video is written as it comes, renamed whole, and goes with its b
     await upload.keep(sha(bytes), now_ms)
     expect(fs.readdirSync(videos)).toEqual([sha(bytes)])
     expect(disk.video_info(sha(bytes))).toMatchObject({ bytes: bytes.length, modified_ms: now_ms })
-    expect(Buffer.from(await disk.video_blob(sha(bytes))!.arrayBuffer()).equals(bytes)).toBe(true)
+    const kept = await disk.video_blob(sha(bytes))
+    expect(Buffer.from(await kept!.arrayBuffer()).equals(bytes)).toBe(true)
 
     // One thrown away leaves nothing; nor does a link or a stranger's file count as a video.
     const thrown = await disk.video_upload(0)

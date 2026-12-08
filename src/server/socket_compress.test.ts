@@ -22,7 +22,7 @@ import { wire_frames } from './socket_wire'
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-wire-'))
 let registry: BoardRegistry
 let board: Board
-let server: ReturnType<typeof server_start>
+let server: Awaited<ReturnType<typeof server_start>>
 
 // The pinned sync library's protocol, as the other raw-socket tests name it.
 const sync_protocol_version = 8
@@ -38,12 +38,12 @@ const connect = JSON.stringify({
 const sync = (page: string) =>
   `/sync?role=stage&sessionId=${page}&session=${board_default_id}`
 
-beforeAll(() => {
+beforeAll(async () => {
   const page = '<!doctype html><html><title>Board</title></html>'
   fs.writeFileSync(path.join(directory, 'index.html'), page)
   registry = BoardRegistry.open(registry_environment_simulated(time_real))
   board = registry.board_open(board_default_id) as Board
-  server = server_start({
+  server = await server_start({
     registry,
     port: 0,
     hostname: '127.0.0.1',
