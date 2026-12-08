@@ -47,13 +47,15 @@ export const carried_message = 'Carried on with your next message; the answer is
 // Said of a request in a turn that the person stopped from a later one.
 export const stopped_along_message = 'Stopped, with the message after it.'
 
-// Why a listener stopped decides what comes after it. Ended on the board, or the board it
-// joined gone, the agent's work there is over. Anything else, such as a request its code could
-// not read once the board was updated, and a fresh listener takes over, running the code as it
-// is now: the agent stays. Listeners that keep stopping are started again less and less often.
+// Why a listener stopped decides what comes after it. Ended on the board, the board it joined
+// gone, or the boards' data deleted, the agent's work there is over. Anything else, such as a
+// request its code could not read once the board was updated, or a signal from any process (a
+// listener stopped so exits 0), and a fresh listener takes over, running the code as it is now:
+// the agent stays. The host's own stop is no stop here: it is ending already. Listeners that
+// keep stopping are started again less and less often.
 export const relisten_ms_first = 1000
 export const relisten_ms_max = 60_000
-const listener_reasons_final = ['binding_rejected', 'generation_changed']
+const listener_reasons_final = ['binding_rejected', 'generation_changed', 'board_gone']
 
 export type ListenerGone = { code: number | null; reason: string; ran_ms: number }
 
@@ -61,7 +63,7 @@ export function relisten_after(gone: ListenerGone, waited_ms: number): number | 
   assert(gone.ran_ms >= 0, 'a listener ran for a while')
   assert(waited_ms >= 0 && waited_ms <= relisten_ms_max, 'the last wait was within its bounds')
 
-  if (gone.code === 0 || listener_reasons_final.includes(gone.reason)) return null
+  if (listener_reasons_final.includes(gone.reason)) return null
 
   if (gone.ran_ms >= relisten_ms_max || waited_ms === 0) return relisten_ms_first
 

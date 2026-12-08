@@ -5,6 +5,8 @@ export type StreamResult =
   | 'retry'
   | 'retry_after_healthy'
   | 'generation_changed'
+  // The boards' data directory is deleted: no board it could join will answer again.
+  | 'board_gone'
   | 'upgrade_required'
   | 'binding_rejected'
   | 'listener_busy'

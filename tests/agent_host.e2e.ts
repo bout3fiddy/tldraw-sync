@@ -139,7 +139,8 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
 
     // Its listener stopping for anything but End leaves it on the board: a fresh listener takes
     // over and the next message is answered. Fern was lost to one that could not read a voice
-    // message the board had since learnt to send.
+    // message the board had since learnt to send; eleven agents to listeners sent SIGTERM, which
+    // a listener answers by exiting 0, as it does when it is cancelled.
     const listening = () =>
       spawnSync('pgrep', ['-f', `whiteboard-listen --binding ${root}`], { encoding: 'utf8' })
         .stdout.trim()
@@ -147,7 +148,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
         .filter(Boolean)
     const [first_listener] = listening()
     expect(first_listener).toBeDefined()
-    process.kill(Number(first_listener), 'SIGKILL')
+    process.kill(Number(first_listener), 'SIGTERM')
     await expect.poll(listening, { timeout: joined_ms }).not.toContain(first_listener)
     await expect.poll(() => listening().length, { timeout: joined_ms }).toBe(1)
     await expect(agent).toBeVisible({ timeout: joined_ms })

@@ -227,15 +227,18 @@ test('a listener that stops is started again unless the agent was ended on the b
     reason,
     ran_ms,
   })
-  // Ended on the board, its board gone, or stopped by the host: the agent's work is over.
+  // Ended on the board, its board gone, or the boards' data deleted: the agent's work is over.
   expect(relisten_after(gone(1, 'binding_rejected'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'generation_changed'), 0)).toBeNull()
-  expect(relisten_after(gone(0, ''), 0)).toBeNull()
+  expect(relisten_after(gone(1, 'board_gone'), 0)).toBeNull()
 
-  // A frame its code could not read, a board upgraded under it, a crash: listen again.
+  // A frame its code could not read, a board upgraded under it, a crash: listen again. So for
+  // a listener stopped by a signal, which exits 0: all eleven agents on this Mac were ended when
+  // their listeners were sent SIGTERM while clearing a cache under their transcribers.
   expect(relisten_after(gone(1, 'invalid_frame'), 0)).toBe(relisten_ms_first)
   expect(relisten_after(gone(1, 'upgrade_required'), 0)).toBe(relisten_ms_first)
   expect(relisten_after(gone(null, ''), 0)).toBe(relisten_ms_first)
+  expect(relisten_after(gone(0, ''), 0)).toBe(relisten_ms_first)
 
   // One that keeps stopping is started less and less often, and never less than once a minute;
   // one that ran a good while starts the count again.

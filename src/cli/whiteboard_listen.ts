@@ -1,4 +1,4 @@
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { AssertionError } from '../shared/assert'
@@ -190,6 +190,10 @@ async function attempt_stream(
   // A transcriber that stays may be handed voice messages as they are recorded.
   staying = false,
 ) {
+  // A board stopped is waited for, as agents outlive its restarts; one whose data was deleted,
+  // as a test's or a recording's is, never answers again.
+  if (!existsSync(data_directory())) return 'board_gone'
+
   // The WebSocket API hides HTTP refusal statuses. Check the existing non-polling binding route
   // on each dial; never send the binding to a different generation or via a redirect.
   const daemon = await board_find(data_directory(), signal)

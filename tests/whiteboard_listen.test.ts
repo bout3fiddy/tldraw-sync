@@ -92,6 +92,7 @@ function listener(
   host = binding,
   flags = ['--jsonl'],
   launch: 'direct' | 'owner' | 'adapter' | 'virtual_clock' = 'direct',
+  data = root,
 ) {
   const file = path.join(root, crypto.randomUUID())
   fs.writeFileSync(file, JSON.stringify(host), { mode: 0o600 })
@@ -104,7 +105,7 @@ function listener(
   if (launch === 'adapter') args.unshift('tests/fixtures/listener_adapter.ts')
 
   const child = spawn(process.execPath, args, {
-    env: { ...process.env, BOARD_DATA_DIR: root, TEST_LISTENER_CLOCK: launch },
+    env: { ...process.env, BOARD_DATA_DIR: data, TEST_LISTENER_CLOCK: launch },
     stdio: [flags.includes('--session-stdin') ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   })
   const lines = createInterface({ input: child.stdout! })[Symbol.asyncIterator]()
@@ -792,6 +793,18 @@ test('deleting the board terminates its live listener', async () => {
   expect(await reader.exited).toBe(1)
   expect(reader.diagnostic()).toBe('binding_rejected\n')
   expect((await reader.lines.next()).done).toBe(true)
+})
+
+// A board stopped is waited for; boards whose data was deleted, as a finished test's or a
+// recording's is, are not: two agents from a recording run went on dialling for hours after it.
+test('deleting the boards\' data ends a listener waiting for them', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'listener-data-'))
+  const reader = listener(binding, ['--jsonl'], 'direct', data)
+  const waiting = Bun.sleep(500).then(() => 'waiting')
+  expect(await Promise.race([reader.exited, waiting])).toBe('waiting')
+  fs.rmSync(data, { recursive: true, force: true })
+  expect(await reader.exited).toBe(1)
+  expect(reader.diagnostic()).toBe('board_gone\n')
 })
 
 test('protocol mismatch stops discovery before sending a credential', async () => {
