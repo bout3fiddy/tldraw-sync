@@ -4,6 +4,7 @@
 // deletes no board, and a registry with nesting is one an older daemon refuses to rewrite.
 
 import { expect, test } from 'bun:test'
+import { boards_within } from '../shared/board_project'
 import { project_depth_max } from '../shared/constants'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -106,7 +107,7 @@ test('nesting survives a restart in a format an older daemon refuses, and leaves
   board(registry, 'FastBridge', tempo)
   const flat = payload(env.disk.read('sessions.registry')!)
   expect(flat.format).toBe('tldraw-sync.sessions.v10')
-  expect(flat.projects[1]).toMatchObject({ id: tempo, parent: work })
+  expect(flat.projects[0]).toMatchObject({ id: tempo, parent: work })
   const saved = registry.projects()
   registry.close()
 
@@ -178,10 +179,12 @@ test('a project is put at a place among the projects of one place, with all it h
   const top = () => registry.projects().filter((one) => one.parent === undefined).map((p) => p.id)
   const inside = (id: string) =>
     registry.projects().filter((one) => one.parent === id).map((p) => p.id)
-  expect(top()).toEqual([work, rowing, fun])
+
+  // A new project stands first, where the list of boards names it.
+  expect(top()).toEqual([fun, rowing, work])
 
   // Rearranged at the top, counted without itself.
-  expect(registry.project_move(fun, null, null, 0)).toMatchObject({ kind: 'project' })
+  expect(registry.project_move(work, null, null, 1)).toMatchObject({ kind: 'project' })
   expect(top()).toEqual([fun, work, rowing])
   expect(registry.project_move(fun, null, null, 3)).toEqual({ kind: 'stale' })
 
@@ -194,5 +197,19 @@ test('a project is put at a place among the projects of one place, with all it h
   expect(top()).toEqual([fun, work, rowing])
   expect(registry.project_move(rowing, crew, null, 0)).toEqual({ kind: 'inside' })
   expect(registry.project_move(rowing, null, work, 0)).toEqual({ kind: 'stale' })
+  registry.destroy()
+})
+
+test('a project lists its own boards first, then those of the projects in it, as made', () => {
+  const { registry } = fixture()
+  const work = project(registry, 'Work')
+  const tempo = project(registry, 'Tempo', work)
+  const bridge = board(registry, 'FastBridge', tempo)
+  const roadmap = board(registry, 'Roadmap', work)
+
+  // Tempo is newer, so kept first, yet Work's own board comes before Tempo's.
+  expect(registry.projects().map((one) => one.id)).toEqual([tempo, work])
+  expect(boards_within(registry.projects(), work)).toEqual([roadmap, bridge])
+  expect(boards_within(registry.projects(), tempo)).toEqual([bridge])
   registry.destroy()
 })

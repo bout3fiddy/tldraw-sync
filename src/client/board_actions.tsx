@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
-import { icon_actions, icon_delete, icon_rename } from './icons'
+import { icon_delete, icon_rename } from './icons'
 import { Fold } from './motion'
 
 type Props = {
@@ -10,56 +17,75 @@ type Props = {
 
   // The board on screen's own actions, offered by its page; empty for every other board.
   extra: readonly BoardMenuItem[]
+
+  // Whether the menu is open, and asking to open or close it: the list keeps one open at most.
+  open: boolean
+  onOpen(open: boolean): void
+
+  // The board's link, which the focus goes back to as the menu is put away.
+  link: RefObject<HTMLAnchorElement>
   onRename(): void
   onRemove(id: string): void
   onError(): void
   onExtra(): void
+
+  // The row itself: the board's link and what waits on it.
+  children: ReactNode
 }
 
-// The button is deliberately separate from the link. Secondary clicks, long presses and
-// modifier clicks on that link keep the browser's normal navigation choices.
-export function BoardActions({ session, extra, onRename, onRemove, onError, onExtra }: Props) {
-  const [open, open_set] = useState(false)
+// A board's row, and its menu under it. The row carries no button for the menu: it is the
+// row's second thing, brought by a hold, a right-click or Shift+F10 (see rail_drag), and a
+// screen reader finds it at a button only it is given. A plain or modifier click on the link
+// still opens the board.
+export function BoardActions(props: Props) {
+  const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
   const [confirm, confirm_set] = useState<BoardSession | null>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const { busy, remove } = use_board_delete(button, onRemove, onError)
+  const menu = useRef<HTMLDivElement>(null)
+  const { busy, remove } = use_board_delete(link, onRemove, onError)
   const label = `Actions for ${board_label(session)}`
+  use_menu_focus(menu, open)
 
   const dismiss = () => {
-    open_set(false)
-    button.current?.focus()
+    onOpen(false)
+    link.current?.focus()
   }
 
   return (
     <>
-      <button
-        type="button"
-        className="rail__options"
-        ref={button}
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={busy}
-        onClick={() => open_set(!open)}
-      >
-        {icon_actions}
-      </button>
+      <div className="rail__row">
+        {props.children}
+        <button
+          type="button"
+          className="visually-hidden"
+          ref={button}
+          tabIndex={-1}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={busy}
+          onClick={() => onOpen(!open)}
+        />
+      </div>
       <Fold open={open} className="rail__menu-fold">
         <ActionMenu
           session={session}
           extra={extra}
+          menu={menu}
           trigger={button}
-          onOutside={() => open_set(false)}
+          onOutside={() => onOpen(false)}
           onDismiss={dismiss}
-          onRename={onRename}
+          onRename={() => {
+            onOpen(false)
+            onRename()
+          }}
           onExtra={(item) => {
-            open_set(false)
+            onOpen(false)
             onExtra()
             item.run()
           }}
           onDelete={() => {
-            open_set(false)
+            onOpen(false)
             confirm_set(session)
           }}
         />
@@ -73,7 +99,7 @@ export function BoardActions({ session, extra, onRename, onRemove, onError, onEx
           }}
           onCancel={() => {
             confirm_set(null)
-            button.current?.focus()
+            link.current?.focus()
           }}
         />
       )}
@@ -83,13 +109,13 @@ export function BoardActions({ session, extra, onRename, onRemove, onError, onEx
 
 // Deletes a confirmed board: busy while the board answers, then focus goes where the row was.
 function use_board_delete(
-  button: RefObject<HTMLButtonElement>,
+  link: RefObject<HTMLAnchorElement>,
   onRemove: (id: string) => void,
   onError: () => void,
 ) {
   const [busy, busy_set] = useState(false)
   const remove = async (selected: BoardSession) => {
-    const rail = button.current?.closest('aside')
+    const rail = link.current?.closest('aside')
     busy_set(true)
     const removed = await session_delete(selected)
     busy_set(false)
@@ -97,17 +123,17 @@ function use_board_delete(
     if (removed) onRemove(selected.id)
     else onError()
 
-    restore_focus(rail, removed ? null : button.current)
+    restore_focus(rail, removed ? null : link.current)
   }
   return { busy, remove }
 }
 
 // Once React removes the row, restore keyboard focus without stealing it from a new choice.
-function restore_focus(rail: HTMLElement | null | undefined, button: HTMLButtonElement | null) {
+function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElement | null) {
   window.requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return
 
-    const next = button ?? rail?.querySelector<HTMLAnchorElement>('[aria-current="page"]')
+    const next = row ?? rail?.querySelector<HTMLAnchorElement>('[aria-current="page"]')
     const target = next ?? rail?.querySelector<HTMLButtonElement>('.rail__new')
     target?.focus()
   })
@@ -116,6 +142,7 @@ function restore_focus(rail: HTMLElement | null | undefined, button: HTMLButtonE
 type MenuProps = {
   session: BoardSession
   extra: readonly BoardMenuItem[]
+  menu: RefObject<HTMLDivElement>
   trigger: RefObject<HTMLButtonElement>
   onOutside(): void
   onDismiss(): void
@@ -125,11 +152,7 @@ type MenuProps = {
 }
 
 function ActionMenu(props: MenuProps) {
-  const { session, extra, trigger, onOutside, onDismiss, onRename, onExtra, onDelete } = props
-  const menu = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    menu.current?.querySelector('button')?.focus()
-  }, [])
+  const { session, extra, menu, trigger, onOutside, onDismiss, onRename, onExtra, onDelete } = props
   use_menu_outside(menu, trigger, onOutside)
 
   return (
@@ -159,6 +182,13 @@ function ActionMenu(props: MenuProps) {
       </button>
     </div>
   )
+}
+
+// Each time a menu opens, even turning back as it folds away, it takes the focus.
+export function use_menu_focus(menu: RefObject<HTMLDivElement>, open: boolean): void {
+  useEffect(() => {
+    if (open) menu.current?.querySelector('button')?.focus()
+  }, [menu, open])
 }
 
 // A press or a focus anywhere but the menu and its button closes the menu. A null menu is

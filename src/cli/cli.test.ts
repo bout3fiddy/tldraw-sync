@@ -511,8 +511,8 @@ test('a project goes inside another and back to the top, never inside itself', a
   expect(tempo).toMatchObject({ name: 'Tempo', parent: work })
   const inside = (await run('session-create', '--name', 'FastBridge', '--project', tempo.id))
   expect((await run('project-list')).projects).toMatchObject([
-    { id: work, boards: [] },
     { id: tempo.id, parent: work, boards: [inside.session.id] },
+    { id: work, boards: [] },
   ])
 
   const into_itself = ['--project', work, '--in', tempo.id]
@@ -521,7 +521,7 @@ test('a project goes inside another and back to the top, never inside itself', a
     code: 'project_moved',
     project: { id: tempo.id },
   })
-  expect((await run('project-list')).projects[1].parent).toBeUndefined()
+  expect((await run('project-list')).projects[0].parent).toBeUndefined()
   expect(await run('project-move', '--project', work, '--in', tempo.id)).toMatchObject({
     project: { id: work, parent: tempo.id },
   })

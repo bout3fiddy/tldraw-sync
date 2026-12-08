@@ -12,7 +12,6 @@ import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
 import { Copy } from '@phosphor-icons/react/dist/csr/Copy'
-import { DotsThreeVertical } from '@phosphor-icons/react/dist/csr/DotsThreeVertical'
 import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
@@ -125,7 +124,6 @@ export const icon_copied = glyph(Check, 20)
 export const icon_close = glyph(X)
 export const icon_close_small = glyph(X, 20)
 export const icon_pin = glyph(PushPin)
-export const icon_actions = glyph(DotsThreeVertical)
 export const icon_delete = glyph(Trash, 20)
 export const icon_rename = glyph(PencilSimpleLine, 20)
 export const icon_pair = glyph(QrCode)

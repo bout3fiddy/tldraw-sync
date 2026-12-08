@@ -52,12 +52,13 @@ export async function at_rest(page: Page, selector: string): Promise<string> {
   return last
 }
 
-// Runs one action from the board's own menu: the ⋮ beside the board on screen.
+// Runs one action from the board's own menu: the menu of the board on screen's row in the list,
+// brought by a right-click as by a hold.
 export async function board_menu(page: Page, item: string | RegExp) {
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const rail = page.getByRole('complementary', { name: 'Boards' })
   const active = rail.locator('li', { has: page.locator('[aria-current="page"]') })
-  await active.getByRole('button', { name: /^Actions for / }).click()
+  await active.getByRole('link').click({ button: 'right' })
   await active.getByRole('menuitem', { name: item }).click()
   await expect(rail).toBeHidden()
 }

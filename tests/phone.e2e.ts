@@ -1,15 +1,18 @@
 // The board on a phone, either way up. Upright: the board's name stays, the drawing tools lie
 // along the bottom, the chat rises from the bottom and rests halfway with the drawing's middle
 // kept in sight above it, pulled up it shares its top row with Chat, and the list of boards
-// takes the whole screen with nothing over it. Its top row is round stones of the phone's own
-// size, none over another in any state. Sideways: every tool is on screen, and the chat lies
-// beside the drawing as on the iPad. The iPad itself keeps its column of tools and its pills.
+// takes the whole screen with nothing over it: one face on one lane, its menus held rather than
+// dotted down the side, a new project named where it will stand. Its top row is round stones of
+// the phone's own size, none over another in any state. Sideways: every tool is on screen, and
+// the chat lies beside the drawing as on the iPad. The iPad itself keeps its column of tools and
+// its pills.
 
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
+import { rail_hold, rail_slide } from './rail_slide'
 import {
   board_linked,
   chat_button,
@@ -162,6 +165,38 @@ async function message_field(page: Page) {
   await input.fill('')
   expect((await box(input)).height).toBe(44)
   await expect(voice).toBeVisible()
+}
+
+// Where the words of each row of the list of boards begin: New board's, each project's and
+// board's name, and the heading over the boards in none.
+function lanes(list: Locator) {
+  return list.evaluate((rail) => {
+    const words = '.rail > .rail__new span, .rail__project-name, .rail__name, .rail__loose'
+    return [...rail.querySelectorAll(words)].map((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return Math.round(range.getBoundingClientRect().left)
+    })
+  })
+}
+
+// The face of a project's name and of a board's, the one not on screen.
+function faces(list: Locator) {
+  return list.evaluate((rail) =>
+    ['.rail__project-name', '.rail__item:not([data-active="true"]) .rail__name'].map((one) => {
+      const style = getComputedStyle(rail.querySelector(one)!)
+      return [style.fontFamily, style.fontSize, style.fontWeight, style.color]
+    }),
+  )
+}
+
+// The buttons a row of the list shows: only a caret, and an open project's plus.
+function buttons_shown(list: Locator) {
+  return list.locator('.rail__nav button').evaluateAll((buttons) =>
+    buttons
+      .filter((button) => button.getBoundingClientRect().width > 1)
+      .map((button) => button.getAttribute('aria-label')),
+  )
 }
 
 // The drawer's top, once it has come to rest.
@@ -322,6 +357,72 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               await close.click()
               await expect(list).toHaveCount(0)
               await expect(chat_button(page)).toBeVisible()
+            },
+          ],
+          [
+            'the list of boards: one face on one lane, no dots, held for its menu',
+            async () => {
+              expect(cli('session-create', '--name', 'Menu').status).toBe('success')
+              await page.getByRole('button', { name: 'Boards', exact: true }).click()
+              const list = page.getByRole('complementary', { name: 'Boards' })
+              const untitled = list.getByRole('link', { name: 'Untitled board' })
+              const menu = list.getByRole('link', { name: 'Menu' })
+              await expect(menu).toBeVisible()
+              const starts = await lanes(list)
+              expect(starts.length).toBeGreaterThanOrEqual(4)
+              expect(new Set(starts).size).toBe(1)
+              const [project, board] = await faces(list)
+              expect(board).toEqual([project![0], '16px', '400', project![3]])
+              expect(project!.slice(1, 3)).toEqual(['16px', '600'])
+              const shown = await buttons_shown(list)
+              for (const name of shown) expect(name).toMatch(/^(Fold|New board in) /)
+              await expect(list.getByRole('button', { name: /^Actions for / })).toHaveCount(4)
+              await page.screenshot({ path: test.info().outputPath('phone-boards.png') })
+
+              // Folded, a project says how many boards it holds, in its plus's place.
+              await list.getByRole('button', { name: 'Fold Coffee app' }).click()
+              await expect(list.getByRole('link', { name: /^Coffee app/ })).toContainText('1 board')
+              await expect(list.getByRole('button', { name: /^New board in/ })).toHaveCount(0)
+              await list.getByRole('button', { name: 'Fold Coffee app' }).click()
+
+              // Held and let go, a row brings its menu; held and moved, it is filed.
+              await rail_hold(page, untitled)
+              await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete'])
+              await page.keyboard.press('Escape')
+              await expect(list.getByRole('menu')).toHaveCount(0)
+              const coffee = list.locator('.rail__project-head', { hasText: 'Coffee app' })
+              await rail_slide(page, menu, -1, coffee.and(list.locator('[data-target]')))
+              const filed = list.getByRole('region', { name: 'Coffee app' })
+              await expect(filed.getByRole('link', { name: 'Menu' })).toBeVisible()
+              await expect(list.getByRole('menu')).toHaveCount(0)
+              await list.getByRole('button', { name: 'Close the list of boards' }).click()
+              await expect(list).toHaveCount(0)
+            },
+          ],
+          [
+            'a new project is named where it will stand, with nothing opening under it',
+            async () => {
+              await page.getByRole('button', { name: 'Boards', exact: true }).click()
+              const list = page.getByRole('complementary', { name: 'Boards' })
+              const first = list.locator('.rail__project-head').first()
+              await expect(first).toBeVisible()
+              const before = await box(first)
+              await list.getByRole('button', { name: 'New project' }).click()
+              const field = list.getByRole('textbox', { name: 'Project name' })
+              await expect(field).toBeFocused()
+              const named = await box(field)
+              expect(Math.abs(named.y - before.y)).toBeLessThan(1)
+              const under = (await box(first)).y - (named.y + named.height)
+              expect(under).toBeGreaterThanOrEqual(0)
+              expect(under).toBeLessThanOrEqual(8)
+              await page.screenshot({ path: test.info().outputPath('phone-new-project.png') })
+              await field.fill('Kitchen')
+              await field.press('Enter')
+              const made = list.locator('.rail__project-head', { hasText: 'Kitchen' })
+              await expect(made).toBeVisible()
+              expect(Math.abs((await box(made)).y - named.y)).toBeLessThan(1)
+              await list.getByRole('button', { name: 'Close the list of boards' }).click()
+              await expect(list).toHaveCount(0)
             },
           ],
           [

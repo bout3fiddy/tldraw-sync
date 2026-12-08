@@ -1,16 +1,17 @@
 // A project in the list of boards: a heading over its projects and boards. The heading is not a
 // board, so it is never the chosen row. Its caret folds what it holds away; its name is the
-// project's own link, and touched, the list stands in the project; held, it is moved by hand
-// (see rail_drag). It makes a new board among its boards, and is renamed or deleted. Deleting a
+// project's own link, and touched, the list stands in the project; held, it is moved by hand,
+// and held and let go, it brings its menu (see rail_drag). Open, it makes a new board among its
+// boards; folded, it says how many it holds. It is renamed or deleted from its menu. Deleting a
 // project hands what it held to the project it was in, or leaves it at the top, in no project.
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { projects_removed, type BoardProject } from '../shared/board_project'
 import { board_name_clean } from '../shared/board_session'
 import { board_name_length_max, type Role } from '../shared/constants'
-import { menu_keys, use_menu_outside } from './board_actions'
+import { menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
 import { project_delete, project_rename, projects_with, type SessionsState } from './board_sessions'
-import { icon_actions, icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
+import { icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
 import { mark_words, RailMark } from './rail_mark'
 import { Fold } from './motion'
 import { project_href } from './rail_stand'
@@ -37,6 +38,10 @@ type SectionProps = {
   carried: ReactNode
   sessions: SessionsState
   creating: boolean
+
+  // Whether its menu is open, and asking to open or close it.
+  menu_open: boolean
+  onMenuOpen(open: boolean): void
   onToggle(): void
   onStand(): void
   onCreate(): void
@@ -48,6 +53,7 @@ export function ProjectSection(props: SectionProps) {
   const { project, open, empty, sessions, creating, held, target, carried } = props
   const { onToggle, onCreate, onProblem, children } = props
   const [editing, editing_set] = useState(false)
+  const link = useRef<HTMLAnchorElement>(null)
 
   const rename = async (name: string | null) => {
     editing_set(false)
@@ -79,21 +85,15 @@ export function ProjectSection(props: SectionProps) {
         {editing ? (
           <NameField initial={project.name} label="Project name" onDone={(n) => void rename(n)} />
         ) : (
-          <ProjectOpen {...props} />
+          <ProjectOpen {...props} link={link} />
         )}
-        <button
-          type="button"
-          className="rail__options"
-          aria-label={`New board in ${project.name}`}
-          title={`New board in ${project.name}`}
-          disabled={creating}
-          onClick={onCreate}
-        >
-          {icon_plus}
-        </button>
+        {open && <ProjectNew name={project.name} creating={creating} onCreate={onCreate} />}
         <ProjectActions
           project={project}
           sessions={sessions}
+          open={props.menu_open}
+          link={link}
+          onOpen={props.onMenuOpen}
           onRename={() => editing_set(true)}
           onDeleted={() => sessions.file((all) => projects_removed(all, project.id))}
           onProblem={onProblem}
@@ -113,15 +113,36 @@ export function ProjectSection(props: SectionProps) {
   )
 }
 
+type NewProps = { name: string; creating: boolean; onCreate(): void }
+
+// Open, a project makes a new board among its boards; folded, it counts them instead.
+function ProjectNew({ name, creating, onCreate }: NewProps) {
+  return (
+    <button
+      type="button"
+      className="rail__project-new"
+      aria-label={`New board in ${name}`}
+      title={`New board in ${name}`}
+      disabled={creating}
+      onClick={onCreate}
+    >
+      {icon_plus}
+    </button>
+  )
+}
+
 // The project's name, as its own link. Folded, it says how many boards it holds and what
 // waits on them.
-function ProjectOpen(props: SectionProps) {
+function ProjectOpen(props: SectionProps & { link: RefObject<HTMLAnchorElement> }) {
   const { role, project, open, count, unread, working, onStand } = props
   return (
     <a
+      ref={props.link}
       className="rail__project-open"
       href={project_href(role, project.id)}
       draggable={false}
+      aria-description="Hold for actions"
+      aria-keyshortcuts="Shift+F10"
       onClick={(event) => {
         // A plain touch stands the list in the project; a modifier click opens its link.
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
@@ -131,57 +152,64 @@ function ProjectOpen(props: SectionProps) {
       }}
     >
       <span className="rail__project-name">{project.name}</span>
-      {!open && <span className="rail__project-count">{count}</span>}
+      {!open && <span className="rail__project-count">{boards_text(count)}</span>}
       {!open && <RailMark unread={unread} working={working} />}
       {!open && <span className="visually-hidden">{mark_words({ unread, working })}</span>}
     </a>
   )
 }
 
+function boards_text(count: number): string {
+  return `${count} ${count === 1 ? 'board' : 'boards'}`
+}
+
 type ActionsProps = {
   project: BoardProject
   sessions: SessionsState
+  open: boolean
+  onOpen(open: boolean): void
+
+  // The project's name, which the focus goes back to as the menu is put away.
+  link: RefObject<HTMLAnchorElement>
   onRename(): void
   onDeleted(): void
   onProblem(text: string | null): void
 }
 
-function ProjectActions({ project, sessions, onRename, onDeleted, onProblem }: ActionsProps) {
-  const [open, open_set] = useState(false)
+// The project's menu, under its heading. As a board's, it has no button of its own on show: a
+// screen reader finds it at a button only it is given.
+function ProjectActions(props: ActionsProps) {
+  const { project, sessions, open, onOpen, link, onRename, onDeleted, onProblem } = props
   const button = useRef<HTMLButtonElement>(null)
-  const { confirm, confirm_set, remove } = use_project_delete(project, button, onDeleted, onProblem)
+  const { confirm, confirm_set, remove } = use_project_delete(project, link, onDeleted, onProblem)
   const menu = useRef<HTMLDivElement>(null)
   const label = `Actions for project ${project.name}`
-  use_menu_outside(open ? menu : null, button, () => open_set(false))
-  useEffect(() => {
-    if (open) menu.current?.querySelector('button')?.focus()
-  }, [open])
+  use_menu_outside(open ? menu : null, button, () => onOpen(false))
+  use_menu_focus(menu, open)
 
   return (
     <>
       <button
         type="button"
-        className="rail__options"
+        className="visually-hidden"
         ref={button}
+        tabIndex={-1}
         aria-label={label}
-        title={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => open_set(!open)}
-      >
-        {icon_actions}
-      </button>
+        onClick={() => onOpen(!open)}
+      />
       <Fold open={open} className="rail__menu-fold">
         <div
           role="menu"
           className="rail__menu"
           aria-label={label}
           ref={menu}
-          onClick={() => open_set(false)}
+          onClick={() => onOpen(false)}
           onKeyDown={(event) =>
             menu_keys(event, () => {
-              open_set(false)
-              button.current?.focus()
+              onOpen(false)
+              link.current?.focus()
             })
           }
         >
@@ -200,7 +228,7 @@ function ProjectActions({ project, sessions, onRename, onDeleted, onProblem }: A
           onConfirm={() => void remove()}
           onCancel={() => {
             confirm_set(false)
-            button.current?.focus()
+            link.current?.focus()
           }}
         />
       )}
@@ -211,7 +239,7 @@ function ProjectActions({ project, sessions, onRename, onDeleted, onProblem }: A
 // Deleting a project, once the person has confirmed it in a dialog of its own.
 function use_project_delete(
   project: BoardProject,
-  button: RefObject<HTMLButtonElement>,
+  link: RefObject<HTMLAnchorElement>,
   onDeleted: () => void,
   onProblem: (text: string | null) => void,
 ) {
@@ -222,7 +250,7 @@ function use_project_delete(
     onProblem(deleted ? null : 'Project not deleted. Check the list and try again.')
 
     if (deleted) onDeleted()
-    else button.current?.focus()
+    else link.current?.focus()
   }
   return { confirm, confirm_set, remove }
 }

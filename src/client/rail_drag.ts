@@ -4,9 +4,10 @@
 // sideways moves nothing. Over a project's name it goes in at the top, and a folded project
 // opens when held over a moment. Near the list's top or bottom the list scrolls; standing in a
 // project, above the list is the level up, and held there a moment, the list rises to it.
-// Letting go keeps the place; a press that never moves, or one cancelled, changes nothing.
-// Alt with an arrow key moves the focused board or project one place the same way. Rows glide
-// from place to place rather than jump, and so does the held one as it latches.
+// Letting go keeps the place; a press cancelled changes nothing. A hold let go without moving
+// brings the row's menu instead, as a right-click does, and Shift+F10 or the menu key on the
+// focused row. Alt with an arrow key moves the focused board or project one place the same way.
+// Rows glide from place to place rather than jump, and so does the held one as it latches.
 
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -58,6 +59,9 @@ export type DragWiring = {
 
   // Keeps a move: `held` from `from` to `to`, which files everything as `next` has it.
   place(held: Held, from: Place, to: Place, next: Filing): void
+
+  // Opens the menu of a row, or with null closes whichever is open.
+  menu(held: Held | null): void
 }
 
 type Wired = { readonly current: DragWiring }
@@ -97,9 +101,9 @@ function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
     ['pointercancel', () => slide.end(false)],
     ['click', (event: Event) => slide.still(event), { capture: true }],
     ['touchmove', (event: Event) => slide.still(event), { passive: false }],
-    ['contextmenu', (event: Event) => slide.still(event)],
+    ['contextmenu', (event: Event) => slide.context(event)],
     ['dragstart', (event: Event) => slide.still(event)],
-    ['keydown', (event: KeyboardEvent) => drag_keys(event, nav, wired.current)],
+    ['keydown', (event: KeyboardEvent) => row_keys(event, nav, wired.current)],
   ]
 
   for (const [type, listener, options] of heard) {
@@ -115,7 +119,16 @@ function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
   }
 }
 
-type Press = { held: Held; pointer: number; x: number; y: number; timer: number; taken: boolean }
+// A press, and once it has taken hold, whether the finger has moved from where it pressed.
+type Press = {
+  held: Held
+  pointer: number
+  x: number
+  y: number
+  timer: number
+  taken: boolean
+  moved: boolean
+}
 
 // One press on the list: waiting to take hold, holding, or neither.
 class Slide {
@@ -149,10 +162,12 @@ class Slide {
 
     const pointer = event.pointerId
     const timer = window.setTimeout(() => this.take(pointer), drag_hold_ms)
-    this.press = { held, pointer, x: event.clientX, y: event.clientY, timer, taken: false }
+    const { clientX: x, clientY: y } = event
+    this.press = { held, pointer, x, y, timer, taken: false, moved: false }
   }
 
-  // The press has been held long enough: the held one lifts where it is.
+  // The press has been held long enough: the held one lifts where it is, and any open menu
+  // closes, so the row lifts alone.
   private take(pointer: number): void {
     const press = this.press
 
@@ -166,7 +181,7 @@ class Slide {
     this.y = press.y
     this.nav.setPointerCapture(pointer)
     this.shown = { held: press.held, filing, target: null, rising: false }
-    this.show(this.shown)
+    this.show(this.shown, () => this.wired.current.menu(null))
     this.frame = window.requestAnimationFrame(() => this.step())
   }
 
@@ -175,12 +190,15 @@ class Slide {
 
     if (press === null || event.pointerId !== press.pointer) return
 
+    const strayed = Math.hypot(event.clientX - press.x, event.clientY - press.y) > drag_slop_px
+
     if (press.taken) {
       this.y = event.clientY
+      press.moved ||= strayed
       return
     }
 
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > drag_slop_px) this.end(false)
+    if (strayed) this.end(false)
   }
 
   // Once a frame while held: the list scrolls near an edge, and the held one latches to where
@@ -288,8 +306,9 @@ class Slide {
     this.end(true)
   }
 
-  // Lets go. The place is kept only when the press was let go where it was held. Quietly, as the
-  // list leaves the page, nothing is shown.
+  // Lets go. The place is kept only when the press was let go where it was held; one let go
+  // where it lifted, never moved, opens its row's menu. Quietly, as the list leaves the page,
+  // nothing is shown.
   end(commit: boolean, quiet = false): void {
     const press = this.press
 
@@ -314,7 +333,13 @@ class Slide {
     // Kept where it latched in the same showing as it is set down, so it never shows where it
     // was in between.
     const kept = commit && shown !== null && !places_same(from, at) ? shown : null
-    this.show(null, () => kept !== null && this.keep(press.held, from, at, kept.filing))
+    const asked = commit && kept === null && !press.moved
+
+    this.show(null, () => {
+      if (kept !== null) this.keep(press.held, from, at, kept.filing)
+
+      if (asked) this.wired.current.menu(press.held)
+    })
   }
 
   // A project counts boards, not projects: one let go in a folded project opens it, so the
@@ -325,6 +350,25 @@ class Slide {
     if (held.kind === 'project' && at.to !== null && wiring.folded(at.to)) wiring.unfold(at.to)
 
     wiring.place(held, from, at, filing)
+  }
+
+  // A right-click, or a Mac's Control-click, brings a row's menu at once, in place of the
+  // browser's own; a press that was waiting to take hold is no hold. While something is held,
+  // or over an open menu, the browser's menu stays away.
+  context(event: Event): void {
+    if (this.press?.taken === true) return event.preventDefault()
+
+    const target = event.target as Element
+
+    if (target.closest('.rail__menu') !== null) return event.preventDefault()
+
+    const held = held_at(target)
+
+    if (held === null) return
+
+    event.preventDefault()
+    this.end(false)
+    this.wired.current.menu(held)
   }
 
   // While something is held the list does not scroll under the finger, open a link's menu or
@@ -432,6 +476,20 @@ function box_standing(element: HTMLElement, nav: HTMLElement): Box {
   const top = laid_top(element, nav)
   const height = element.offsetHeight
   return { top, bottom: top + height, height }
+}
+
+// Shift+F10 or the menu key opens the focused row's menu; Alt with an arrow moves it.
+function row_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): void {
+  const asked = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')
+
+  if (!asked) return drag_keys(event, nav, wiring)
+
+  const held = held_at(event.target as Element)
+
+  if (held === null) return
+
+  event.preventDefault()
+  wiring.menu(held)
 }
 
 // Alt with an arrow moves the focused board or project to the next place up or down the list,

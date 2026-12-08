@@ -248,7 +248,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     await step('the shared drawing has no bulk ownership actions', async () => {
       await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
       const row = ipad.locator('li', { has: ipad.locator('[aria-current="page"]') })
-      await row.getByRole('button', { name: /^Actions for / }).click()
+      await row.getByRole('link').click({ button: 'right' })
       await expect(row.getByRole('menuitem', { name: 'Rename' })).toBeEnabled()
       await expect(
         row.getByRole('menuitem', { name: /clear|replace|revision|my ink/i }),

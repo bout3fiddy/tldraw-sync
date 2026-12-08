@@ -1072,10 +1072,13 @@ button {
   }
 }
 
+/* Words and controls for assistive technology alone: a hidden button is a point, too. */
 .visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
+  padding: 0;
+  border: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -3442,6 +3445,13 @@ button.chat__asked-head {
   background: var(--sheet);
   touch-action: manipulation;
   box-shadow: var(--lift);
+  /* Every row is one face and one height, and every name in it, New board's too, starts on
+     one lane: in from the row's edge, past a slot for a project's caret that a board leaves
+     empty. */
+  --rail-row: 48px;
+  --rail-inset: 16px;
+  --rail-slot: 18px;
+  --rail-lane: calc(var(--rail-inset) + var(--rail-slot) + 12px);
 }
 
 .shell[data-rail='open'] .rail {
@@ -3492,7 +3502,7 @@ button.chat__asked-head {
 }
 
 .rail__icon,
-.rail__options {
+.rail__project-new {
   display: grid;
   flex: none;
   place-items: center;
@@ -3506,8 +3516,20 @@ button.chat__asked-head {
   cursor: pointer;
 }
 
+/* The header's buttons are round stones on the blotter, 40 across within their 44 to touch. */
+.rail__icon:not(.rail__up) {
+  padding: 2px;
+  background: var(--blotter);
+  background-clip: content-box;
+}
+
+.rail__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
 .rail__icon[aria-pressed='true'] {
-  background: var(--green);
+  background-color: var(--green);
   color: var(--sheet);
 }
 
@@ -3522,6 +3544,22 @@ button.chat__asked-head {
   background: var(--blotter);
   font-weight: 500;
   cursor: pointer;
+}
+
+/* New board is a row of the list: its plus in the slot, its words on the names' lane. */
+.rail > .rail__new {
+  flex: none;
+  gap: 12px;
+  min-height: var(--rail-row);
+  padding: 0 var(--rail-inset);
+  font-size: 1rem;
+  line-height: 1.375;
+}
+
+.rail > .rail__new svg {
+  flex: none;
+  width: var(--rail-slot);
+  height: var(--rail-slot);
 }
 
 .rail__new:disabled {
@@ -3552,22 +3590,21 @@ button.chat__asked-head {
 .rail__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   margin: 0;
-  padding: 4px 0 0;
+  padding: 0;
   list-style: none;
 }
 
-.rail__item {
+/* A board's row; its menu, while open, lies under it in its item. */
+.rail__row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
+  min-height: var(--rail-row);
+  border-radius: var(--round);
 }
 
 /* Lifting, setting down and the moss come and go softly, as the rows glide. */
-.rail__item,
+.rail__row,
 .rail__project-head,
 .rail__up {
   transition:
@@ -3588,35 +3625,37 @@ button.chat__asked-head {
   pointer-events: none;
 }
 
-.rail__item[data-held='true'],
+.rail__item[data-held='true'] > .rail__row,
 .rail__project[data-held='true'] > .rail__project-head {
   background: var(--sheet);
   box-shadow: var(--lift);
   scale: 1.02;
 }
 
-.rail__item[data-held='true'][data-active='true'] {
-  background: var(--green);
-}
-
-/* The board on screen is set in solid ink, like the chosen tool and the chosen view. */
-.rail__item[data-active='true'] {
+/* The board on screen is set in solid ink, like the chosen tool and the chosen view, the whole
+   width of its row. */
+.rail__item[data-active='true'] > .rail__row {
   background: var(--green);
   color: var(--sheet);
 }
 
 .rail__link {
-  /* A long press takes hold of the board to rearrange it, so it opens no link sheet and
-     selects no text. */
+  /* A long press takes hold of the board to rearrange it, or brings its menu, so it opens no
+     link sheet and selects no text. */
   -webkit-touch-callout: none;
   -webkit-user-drag: none;
   user-select: none;
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
   min-width: 0;
-  padding: 10px 10px 11px 12px;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
+  padding: 4px var(--rail-inset) 4px var(--rail-lane);
+  border-radius: var(--round);
   color: inherit;
+  font-size: 1rem;
+  line-height: 1.375;
   text-decoration: none;
 }
 
@@ -3660,10 +3699,6 @@ button.chat__asked-head {
   white-space: nowrap;
 }
 
-.rail__name--untitled {
-  color: var(--lead);
-}
-
 .rail__meta {
   margin-top: 2px;
   color: var(--lead);
@@ -3672,7 +3707,7 @@ button.chat__asked-head {
   font-weight: 400;
 }
 
-.rail__item[data-active='true'] :is(.rail__name--untitled, .rail__meta) {
+.rail__item[data-active='true'] .rail__meta {
   color: var(--paper-quiet);
 }
 
@@ -3681,26 +3716,12 @@ button.chat__asked-head {
   font-weight: 600;
 }
 
-.rail__item[data-active='true'] .rail__options {
-  color: var(--vellum);
-}
-
 /* On solid ink the focus ring is drawn inside, in paper. */
-.rail__item[data-active='true'] > :focus-visible,
+.rail__item[data-active='true'] > .rail__row > :focus-visible,
 .chat-toggle__button[aria-expanded='true']:focus-visible,
 .strip__button[aria-pressed='true']:focus-visible {
   outline-color: var(--vellum);
   outline-offset: -4px;
-}
-
-/* Visible even without hover. The full control remains a touch target. */
-.rail__options {
-  opacity: 0.65;
-}
-
-.rail__item:focus-within .rail__options,
-.rail__item[data-active='true'] .rail__options {
-  opacity: 1;
 }
 
 .rail__menu,
@@ -3771,19 +3792,38 @@ button.chat__asked-head {
   min-width: 0;
 }
 
-/* A project: a heading in the serif over its boards. It is never the chosen row, so it never
-   takes the evergreen; only a board can be the one on screen. */
-/* Projects are set apart by space alone: the one rule in the list is the one above it. */
+/* A name typed in the list is typed where it will stand: on the names' lane, in a row's
+   height. A new project's field stands where the project will, at the top of the projects. */
+:is(.rail__item, .rail__naming) .rail__input {
+  min-height: var(--rail-row);
+  padding: 0 var(--rail-inset) 0 var(--rail-lane);
+  border-radius: var(--round);
+}
+
+.rail__project-head .rail__input {
+  min-height: var(--control);
+  margin-left: -12px;
+  padding-left: 12px;
+  border-radius: var(--round);
+}
+
+.rail__naming {
+  margin-bottom: 8px;
+}
+
+/* A project: a heading over its boards, in the same face as they are, a step bolder. It is
+   never the chosen row, so it never takes the evergreen; only a board can be the one on
+   screen. Projects are set apart by space alone. */
 .rail__project {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .rail__project-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
+  min-height: var(--rail-row);
+  border-radius: var(--round);
 }
 
 /* The project a held board or project would go into, at the top, takes the moss. */
@@ -3792,16 +3832,17 @@ button.chat__asked-head {
   background: var(--moss);
 }
 
+/* The caret sits in the slot, and its button reaches to the names' lane. */
 .rail__project-fold {
   display: grid;
   flex: none;
-  place-items: center;
-  width: 30px;
-  min-height: var(--control);
-  padding: 0 0 0 6px;
+  place-items: center start;
+  box-sizing: border-box;
+  width: var(--rail-lane);
+  min-height: var(--rail-row);
+  padding: 0 0 0 var(--rail-inset);
   border: 0;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
+  border-radius: var(--round);
   background: transparent;
   cursor: pointer;
 }
@@ -3814,13 +3855,13 @@ button.chat__asked-head {
   user-select: none;
   display: flex;
   flex: 1;
+  align-self: stretch;
   align-items: center;
   gap: 6px;
   min-width: 0;
   min-height: var(--control);
-  padding: 0 8px 0 2px;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
+  padding: 0 var(--rail-inset) 0 0;
+  border-radius: var(--round);
   color: inherit;
   text-decoration: none;
 }
@@ -3829,6 +3870,7 @@ button.chat__asked-head {
   display: grid;
   flex: none;
   place-items: center;
+  width: var(--rail-slot);
   color: var(--lead);
   transition: transform var(--quick) var(--ease);
 }
@@ -3841,41 +3883,40 @@ button.chat__asked-head {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-family: var(--serif);
-  font-size: 1.3125rem;
-  line-height: 1.25;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.375;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.rail__project-count,
-.rail__loose {
+/* Folded, a project says how many boards it holds, in the place its plus has when open. */
+.rail__project-count {
+  flex: none;
   color: var(--lead);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
 }
 
-/* A project's boards sit in from its heading, under the name and clear of the caret. Once
-   there is a project, the boards in none keep the same lane under their own label. */
-.rail__project .rail__list,
-.rail__list[data-headed='true'] {
-  padding: 0 0 0 20px;
+.rail__project-new {
+  margin-right: 2px;
+  color: var(--lead);
+}
+
+.rail__project-new svg {
+  width: var(--rail-slot);
+  height: var(--rail-slot);
 }
 
 .rail__project .rail__problem {
-  padding: 0 0 6px 28px;
+  padding: 0 0 6px var(--rail-lane);
 }
 
-/* A project inside another sits in from its heading, as that project's boards do, and its
-   name is set a step smaller. */
+/* A project inside another steps in by one slot, so its caret stands on the lane of the names
+   around it, and its own names one step further in. */
 .rail__project .rail__project {
   margin-bottom: 0;
-  padding-left: 20px;
-}
-
-.rail__project .rail__project .rail__project-name {
-  font-size: 1.1875rem;
+  padding-left: calc(var(--rail-slot) + 12px);
 }
 
 /* Standing in a project, the arrow before its name goes up a level; the name keeps the place
@@ -3889,9 +3930,20 @@ button.chat__asked-head {
   margin-right: -12px;
 }
 
+/* The heading over the boards in no project, small and spaced, on the names' lane. */
 .rail__loose {
-  margin: 0;
-  padding: 12px 12px 4px;
+  display: flex;
+  align-items: flex-end;
+  box-sizing: border-box;
+  min-height: 40px;
+  margin: 2px 0 0;
+  padding: 0 var(--rail-inset) 6px var(--rail-lane);
+  color: var(--lead);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.375;
+  text-transform: uppercase;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3943,10 +3995,17 @@ button.chat__asked-head {
   .pair__button:not([aria-expanded='true']):hover,
   .chat__add:not([aria-pressed='true'], :disabled):hover,
   .chat__open:hover,
-  .rail__icon:not([aria-pressed='true']):hover,
-  .rail__options:hover,
-  .rail__item:not([data-active='true']):hover {
+  .rail__project-new:hover,
+  .rail__item:not([data-active='true']) > .rail__row:hover {
     background: var(--wash);
+  }
+
+  .rail__icon.rail__up:hover {
+    background: var(--wash);
+  }
+
+  .rail__icon:not(.rail__up, [aria-pressed='true']):hover {
+    background-color: color-mix(in srgb, var(--ink) 5%, var(--blotter));
   }
 
   .chat-toggle__button:not([aria-expanded='true']):hover .chat-toggle__presence {
@@ -3958,13 +4017,6 @@ button.chat__asked-head {
     background: var(--blotter);
   }
 
-  .rail__item[data-active='true'] .rail__options:hover {
-    background: rgb(246 247 244 / 0.14);
-  }
-
-  .rail__item:hover .rail__options {
-    opacity: 1;
-  }
 }
 
 @keyframes rail-arrive {
@@ -3979,7 +4031,7 @@ button.chat__asked-head {
   .chat-toggle__button[aria-expanded='true'],
   .strip__button[aria-pressed='true'],
   .pair__button[aria-expanded='true'],
-  .rail__item[data-active='true'],
+  .rail__item[data-active='true'] > .rail__row,
   .chat__add[aria-pressed='true'] {
     outline: 2px solid CanvasText;
     outline-offset: -2px;

@@ -732,7 +732,8 @@ export class BoardRegistry {
     return this.filed.find((project) => project.id === id) ?? null
   }
 
-  // Makes a project at the top, or in `parent`.
+  // Makes a project at the top, or in `parent`, first among the projects there: the newest is
+  // where the list of boards names it, as the newest board is first among the boards.
   project_create(name: string, parent: string | null = null): ProjectResult {
     assert(board_name_clean(name, board_name_length_max) === name, 'a project name is clean')
     assert(parent === null || project_id_pattern.test(parent), 'a parent is a project or none')
@@ -754,7 +755,7 @@ export class BoardRegistry {
       boards: [],
     }
     assert(project.boards.length === 0, 'a new project is empty')
-    this.commit_projects([...this.filed, project])
+    this.commit_projects([project, ...this.filed])
     assert(this.project_find(id) === project, 'a created project is listed')
     assert(this.filed.length <= board_projects_count_max, 'projects are bounded')
     return { kind: 'project', project }

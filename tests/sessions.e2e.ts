@@ -17,7 +17,7 @@ import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_ready, child_start, child_stop, contexts_close } from './board_child'
 import { pen_take, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
-import { rail_slide } from './rail_slide'
+import { rail_hold, rail_slide } from './rail_slide'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -233,19 +233,19 @@ test('row actions preserve native links, confirm the exact target and isolate ot
   await rail_open(page)
   const list = rail(page)
   await rename_inactive(page, peer)
-  const options = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
+  const row = (name: string) => list.getByRole('link', { name })
   await expect(page).toHaveURL(`${origin}/s/${first}/draw`)
-  await options('Revised sketch').click()
+  await row('Revised sketch').click({ button: 'right' })
   await list.getByRole('menuitem', { name: 'Delete' }).click()
   const confirm = page.getByRole('dialog', { name: 'Delete “Revised sketch”?' })
   await expect(confirm.getByText(/cannot be undone/)).toBeVisible()
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await confirm.getByRole('button', { name: 'Cancel' }).click()
-  await expect(options('Revised sketch')).toBeFocused()
+  await expect(row('Revised sketch')).toBeFocused()
   expect(await status(second)).toMatchObject({ session_name: 'Revised sketch' })
   expect(await status(first)).toMatchObject({ session_name: 'Current sketch' })
 
-  await options('Revised sketch').click()
+  await row('Revised sketch').click({ button: 'right' })
   await list.getByRole('menuitem', { name: 'Delete' }).click()
   const rename = await peer.request.post(`${origin}/api/sessions/rename`, {
     headers,
@@ -255,13 +255,13 @@ test('row actions preserve native links, confirm the exact target and isolate ot
   await confirm.getByRole('button', { name: 'Delete board' }).click()
   await expect(list.getByText(/Deletion not confirmed/)).toBeVisible()
   expect(await status(second)).toMatchObject({ session_name: 'Final review' })
-  await options('Final review').click()
+  await row('Final review').click({ button: 'right' })
   await list.getByRole('menuitem', { name: 'Delete' }).click()
   await page
     .getByRole('dialog', { name: 'Delete “Final review”?' })
     .getByRole('button', { name: 'Delete board' })
     .click()
-  await expect(options('Final review')).toHaveCount(0)
+  await expect(row('Final review')).toHaveCount(0)
   await expect(list.getByRole('link', { name: 'Current sketch' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -308,7 +308,6 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
 
   // Filing a board changes where it is listed and nothing else; the list stays open. Held and
   // slid onto a project's name, the name takes the moss, and let go there, the board goes in.
-  const actions = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
   const head = (name: string) => list.getByRole('region', { name }).locator('[data-project]')
   const sketch = list.getByRole('link', { name: 'Loose sketch' })
   const tempo_target = head('Tempo').and(list.locator('[data-target]'))
@@ -329,8 +328,9 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await page.reload()
   await rail_open(page)
   await expect(boards_in(tempo)).toHaveCount(2)
-  // A board's menu files nothing: a board is moved by hand.
-  await actions('Loose sketch').click()
+  // Held and let go where it lifted, a board brings its menu, which files nothing: a board is
+  // moved by hand.
+  await rail_hold(page, list.getByRole('link', { name: 'Loose sketch' }))
   await page.screenshot({ path: test.info().outputPath('rail-menu.png') })
   await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete'])
   await page.keyboard.press('Escape')
@@ -345,7 +345,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await expect(boards_in(tempo)).toHaveCount(1)
 
   // Deleting the project leaves every board in the list, at its own address.
-  await list.getByRole('button', { name: 'Actions for project Tempo' }).click()
+  await head('Tempo').locator('.rail__project-open').click({ button: 'right' })
   await list.getByRole('menuitem', { name: 'Delete project' }).click()
   await page
     .getByRole('dialog', { name: 'Delete the project “Tempo”?' })
@@ -401,28 +401,31 @@ async function rearrange(page: Page, origin: string, [first, second]: [string, s
 async function rename_inactive(page: Page, peer: Page) {
   const list = rail(page)
   const link = list.getByRole('link', { name: 'Review sketch' })
+  const rename = list.getByRole('menuitem', { name: 'Rename' })
 
-  // Right click stays a native link action, not an alternate trigger for the app menu.
-  await link.click({ button: 'right' })
-  expect(
-    await link.evaluate((a) =>
-      a.dispatchEvent(
-        new MouseEvent('contextmenu', {
-          bubbles: true,
-          cancelable: true,
-          button: 2,
-        }),
-      ),
-    ),
-  ).toBe(true)
+  // A right-click brings the row's menu in place of the browser's, at its first item, and
+  // Escape gives the focus back to the row.
   await expect(list.getByRole('menu')).toHaveCount(0)
-  const options = (name: string) => list.getByRole('button', { name: `Actions for ${name}` })
-  await options('Review sketch').press('Space')
-  await expect(list.getByRole('menuitem', { name: 'Rename' })).toBeFocused()
+  const opened = await link.evaluate((a) =>
+    a.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })),
+  )
+  expect(opened).toBe(false)
+  await expect(rename).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(options('Review sketch')).toBeFocused()
-  await options('Review sketch').press('Enter')
-  await list.getByRole('menuitem', { name: 'Rename' }).click()
+  await expect(link).toBeFocused()
+  await link.click({ button: 'right' })
+  await expect(rename).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // From the keys, Shift+F10 on the row; for a screen reader, a button no one else sees.
+  await link.press('Shift+F10')
+  await expect(rename).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(link).toBeFocused()
+  const options = list.getByRole('button', { name: 'Actions for Review sketch' })
+  expect((await options.boundingBox())!.width).toBeLessThanOrEqual(1)
+  await options.press('Enter')
+  await rename.click()
   const field = list.getByRole('textbox', { name: 'Board name' })
   await field.fill('Revised sketch')
   await field.press('Enter')
@@ -433,7 +436,7 @@ async function rename_inactive(page: Page, peer: Page) {
 
 async function delete_current(page: Page, origin: string) {
   const list = rail(page)
-  await list.getByRole('button', { name: 'Actions for Current sketch' }).click()
+  await list.getByRole('link', { name: 'Current sketch' }).press('ContextMenu')
   await list.getByRole('menuitem', { name: 'Delete' }).click()
   await page
     .getByRole('dialog', { name: 'Delete “Current sketch”?' })
@@ -490,9 +493,7 @@ test('both role homes follow deletion through an empty list and a new first boar
   expect(creation.ok()).toBe(true)
   const second = (await creation.json()).session.id
   const remove = async (name: string) => {
-    await rail(ipad)
-      .getByRole('button', { name: `Actions for ${name}` })
-      .click()
+    await rail(ipad).getByRole('link', { name }).click({ button: 'right' })
     await rail(ipad).getByRole('menuitem', { name: 'Delete' }).click()
     await ipad.getByRole('dialog').getByRole('button', { name: 'Delete board' }).click()
   }
@@ -625,7 +626,7 @@ async function rename_beats_title(ipad: Page, host: Host): Promise<void> {
   await expect(rail(ipad)).toBeHidden()
   await rail_open(ipad)
   const active = rail(ipad).locator('li', { has: ipad.locator('[aria-current="page"]') })
-  await active.getByRole('button', { name: /^Actions for / }).click()
+  await active.getByRole('link').click({ button: 'right' })
   await active.getByRole('menuitem', { name: 'Rename' }).click()
   const field = rail(ipad).getByRole('textbox', { name: 'Board name' })
   await field.fill('Mine')

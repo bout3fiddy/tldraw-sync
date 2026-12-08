@@ -54,7 +54,7 @@ async function ready(page: Page) {
 async function pairing_controls_absent(page: Page) {
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const row = page.locator('li', { has: page.locator('[aria-current="page"]') })
-  await row.getByRole('button', { name: /^Actions for / }).click()
+  await row.getByRole('link').click({ button: 'right' })
   await expect(row.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /pair/i })).toHaveCount(0)
 
@@ -63,7 +63,7 @@ async function pairing_controls_absent(page: Page) {
   const gone = /fit drawing|add picture|paste picture|talk while sketching/i
   await expect(page.getByRole('menuitem', { name: gone })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await row.getByRole('button', { name: /^Actions for / }).press('Escape')
+  await row.getByRole('link').press('Escape')
   await expect(page.getByRole('complementary', { name: 'Boards' })).toBeHidden()
   await chat_open(page)
   await expect(page.getByRole('button', { name: /pair|scan|forget/i })).toHaveCount(0)

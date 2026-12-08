@@ -245,12 +245,13 @@ export function projects_refiled(
   )
 }
 
-// The projects with `project` as the board now has it: in its place, or added at the end.
+// The projects with `project` as the board now has it: in its place, or, new, at the top, as
+// the board puts it.
 export function projects_with(
   projects: readonly BoardProject[],
   project: BoardProject,
 ): readonly BoardProject[] {
-  if (!projects.some((other) => other.id === project.id)) return [...projects, project]
+  if (!projects.some((other) => other.id === project.id)) return [project, ...projects]
 
   return projects.map((other) => (other.id === project.id ? project : other))
 }

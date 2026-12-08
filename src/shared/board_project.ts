@@ -89,11 +89,21 @@ export function projects_within(projects: readonly BoardProject[], id: string): 
   return within
 }
 
-// The boards in a project and in every project inside it.
+// The boards in a project and in every project inside it: its own first, in its order, then
+// those of each project inside it, in the order they are kept. The order never hangs on which
+// project was made first, so the first is the project's own first board when it has one.
 export function boards_within(projects: readonly BoardProject[], id: string): string[] {
-  const within = projects_within(projects, id)
-  const boards = projects.filter((project) => within.has(project.id)).flatMap((p) => p.boards)
+  const boards: string[] = []
+  const visit = (at: string, depth: number) => {
+    boards.push(...(projects.find((project) => project.id === at)?.boards ?? []))
+
+    if (depth < project_depth_max) {
+      for (const inner of projects_in(projects, at)) visit(inner.id, depth + 1)
+    }
+  }
+  visit(id, 1)
   assert(new Set(boards).size === boards.length, 'a board is in one project at most')
+  assert(boards.length <= projects.flatMap((project) => project.boards).length, 'filed boards')
   return boards
 }
 
