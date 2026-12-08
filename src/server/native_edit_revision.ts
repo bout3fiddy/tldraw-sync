@@ -1524,7 +1524,7 @@ function changes_read(value: unknown): RevisionChange[] | string {
 }
 
 // The room validates every record against its schema when a revert puts it back; here a saved
-// record is either the shape or binding its change names, or a narrow controls image.
+// record is either the shape, binding or page its change names, or a narrow controls image.
 function saved_record_valid(id: string, value: unknown): boolean {
   assert(id.length > 0, 'a change names a record')
 
@@ -1537,5 +1537,5 @@ function saved_record_valid(id: string, value: unknown): boolean {
   const record = value as { id?: unknown; typeName?: unknown }
   const type_name = id.slice(0, id.indexOf(':'))
   const valid = record.id === id && record.typeName === type_name
-  return valid && (type_name === 'shape' || type_name === 'binding')
+  return valid && (type_name === 'shape' || type_name === 'binding' || type_name === 'page')
 }

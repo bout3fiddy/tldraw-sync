@@ -1102,6 +1102,11 @@ test('an edit adds a named page, moves shapes to it, renames it; Undo takes it b
   expect(renamed).toMatchObject({ status: 200, result: 'written', sequence: 2 })
   expect(await page_of(page!)).toMatchObject({ name: 'Sign-in flow', index: made.index })
 
+  // The board opens again over a journal that holds pages: one that did not kept every board
+  // from starting.
+  restart(native, true)
+  expect(await page_of(page!)).toMatchObject({ name: 'Sign-in flow', index: made.index })
+
   // A page is named on one line, has no type, and is not deleted by an edit.
   const wrong = async (body: Json) => {
     const base = { base_sequence: renamed.base_sequence, adds: [], updates: [], deletes: [] }
