@@ -6,7 +6,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <!-- Opened from the iPad Home Screen, the board fills the screen with no browser bars. -->
+    <!-- Opened from the iPad Home Screen, the board fills the screen with no browser bars. The
+         manifest makes every board part of the icon: without it the icon held only the board it
+         was saved from, and showed a browser bar on any other. It names no start_url, so the
+         icon opens the page it was saved from, a pairing code with it. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Board" />
