@@ -404,7 +404,7 @@ class AgentHost {
 
   // A question before acting is put on the request in hand, for the person to answer there.
   private async question_ask(action: Ask) {
-    const event = this.core.holding().at(-1)
+    const event = this.core.in_hand().at(-1)
 
     if (event === undefined) return this.act(this.core.answer(action.key, false))
 

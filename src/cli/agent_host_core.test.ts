@@ -120,6 +120,41 @@ test('a message mid-turn steers it: the turn answers the newest, and the first s
   ])
 })
 
+test('another agent asking mid-turn waits for its own turn; the person keeps theirs', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Any attack vector?' }))
+  core.claude(replay(first.uuid))
+  const thistle = { asked_by: 'Thistle', asked_from: 'f53bef65e9000013' }
+  const asked = core.request({ id: id(2), state: 'queued', text: 'Split the work?', ...thistle })
+  expect(asked).toEqual([{ kind: 'ack', id: id(2), state: 'received' }])
+  const [steer] = written(core.request({ id: id(3), state: 'queued', text: 'Only the cert' }))
+  core.claude(replay(steer.uuid))
+  expect(core.in_hand()).toEqual([id(1), id(3)])
+  expect(core.holding()).toEqual([id(1), id(3), id(2)])
+  expect(core.brief()).not.toContain('Split the work?')
+
+  const ended = core.claude(result('No: the cert only signs.'))
+  expect(ended.filter((action) => action.kind === 'ack')).toEqual([
+    { kind: 'ack', id: id(1), state: 'updated', message: carried_message },
+    { kind: 'ack', id: id(3), state: 'updated', message: 'No: the cert only signs.' },
+  ])
+  const [handed] = written(ended)
+  expect(handed.message.content[0].text).toContain('Thistle, an agent of board f53bef65e9000013')
+  expect(core.claude(replay(handed.uuid))).toEqual([{ kind: 'ack', id: id(2), state: 'working' }])
+  expect(core.claude(result('Yes, split it.'))).toEqual([
+    { kind: 'ack', id: id(2), state: 'updated', message: 'Yes, split it.' },
+  ])
+  expect(core.holding()).toEqual([])
+
+  // A held request the person stops is never handed over.
+  const [again] = written(core.request({ id: id(4), state: 'queued', text: 'A' }))
+  core.claude(replay(again.uuid))
+  core.request({ id: id(5), state: 'queued', text: 'B', ...thistle })
+  expect(core.stop(id(5))).toEqual([])
+  expect(written(core.claude(result('Done A.')))).toEqual([])
+  expect(core.busy()).toBe(false)
+})
+
 test('Stop interrupts the turn once; the stopped request is not answered, the rest say why', () => {
   const { core, written } = host()
   const [first] = written(core.request({ id: id(1), state: 'queued', text: 'A' }))

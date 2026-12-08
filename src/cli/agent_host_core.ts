@@ -1,8 +1,9 @@
 // What the host does between a board and the Claude Code it runs, with no clock, process or
 // network of its own: each thing that happens goes in, and what to do about it comes out. The
 // person's requests are handed to Claude as they come, even mid-turn, so a second message
-// steers the work in hand; Claude's steps become the request's work line; its last words are
-// the answer. A request the person stops ends the turn it is in.
+// steers the work in hand; one from someone else, such as another agent asking, waits for the
+// turn to end and has a turn of its own. Claude's steps become the request's work line; its last
+// words are the answer. A request the person stops ends the turn it is in.
 
 import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
@@ -145,6 +146,11 @@ export class HostCore {
 
   // Taken into the turn now running, in the order they were taken.
   private turn: string[] = []
+
+  // Who sent each request in hand. One from someone else waits in held, in order, until the
+  // turn ends: it is not the sender's next message, and its answer is not theirs.
+  private readonly from = new Map<string, string>()
+  private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
   private readonly said = new Map<string, string>()
 
@@ -195,19 +201,35 @@ export class HostCore {
 
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
-    const known = [...this.sent.values(), ...this.turn].includes(request.id)
+    const known = this.holding().includes(request.id)
 
     if (known || this.stopped.has(request.id)) return []
 
-    const uuid = this.uuid()
-    this.sent.set(uuid, request.id)
-    this.wants.set(request.id, request.transcript ?? request.text ?? '(a drawing)')
     const actions: HostAction[] = []
 
     if (request.state === 'queued') actions.push({ kind: 'ack', id: request.id, state: 'received' })
 
-    actions.push({ kind: 'write', line: user_line(uuid, request_words(request)) })
-    return actions
+    const [first] = this.in_hand()
+
+    if (first !== undefined && this.from.get(first) !== sender_of(request)) {
+      this.held.push(request)
+      return actions
+    }
+
+    return [...actions, this.handed(request)]
+  }
+
+  private handed(request: HostRequest): HostAction {
+    const sender = sender_of(request)
+    assert(
+      this.in_hand().every((id) => this.from.get(id) === sender),
+      'the requests in hand are from one sender',
+    )
+    const uuid = this.uuid()
+    this.sent.set(uuid, request.id)
+    this.from.set(request.id, sender)
+    this.wants.set(request.id, request.transcript ?? request.text ?? '(a drawing)')
+    return { kind: 'write', line: user_line(uuid, request_words(request)) }
   }
 
   // Each line Claude prints, parsed.
@@ -229,6 +251,13 @@ export class HostCore {
 
   // The person stopped a request on the board. The board has ended it already.
   stop(id: string): HostAction[] {
+    const held = this.held.findIndex((request) => request.id === id)
+
+    if (held >= 0) {
+      this.held.splice(held, 1)
+      return []
+    }
+
     const waiting = [...this.sent.values()].includes(id)
 
     if (!waiting && !this.turn.includes(id)) return []
@@ -258,7 +287,13 @@ export class HostCore {
     return [{ kind: 'write', line }]
   }
 
+  // Every request the host holds: those handed to Claude, then those waiting their turn.
   holding(): readonly string[] {
+    return [...this.in_hand(), ...this.held.map((request) => request.id)]
+  }
+
+  // The requests handed to Claude: those not yet taken, then the turn's; the last is in front.
+  in_hand(): readonly string[] {
     return [...this.sent.values(), ...this.turn]
   }
 
@@ -269,7 +304,7 @@ export class HostCore {
 
   // What the agent is doing now, in a few lines: the requests in hand and the latest steps.
   brief(): string {
-    const asked = this.holding().map((id) => `- "${this.wants.get(id) ?? ''}"`)
+    const asked = this.in_hand().map((id) => `- "${this.wants.get(id) ?? ''}"`)
     const steps = this.steps.map((step) => `- ${step}`)
     return [
       asked.length > 0 ? `Working on:\n${asked.join('\n')}` : 'Not working on anything.',
@@ -339,8 +374,18 @@ export class HostCore {
       this.said.delete(id)
       this.stopped.delete(id)
       this.wants.delete(id)
+      this.from.delete(id)
     }
 
+    return [...this.answered(open, interrupted, message, words), ...this.released()]
+  }
+
+  private answered(
+    open: readonly string[],
+    interrupted: boolean,
+    message: Record<string, unknown>,
+    words: string,
+  ): HostAction[] {
     if (open.length === 0) return []
 
     if (interrupted) {
@@ -363,6 +408,18 @@ export class HostCore {
     ]
   }
 
+  // Once Claude has nothing in hand, the next sender's held requests are handed to it together.
+  private released(): HostAction[] {
+    if (this.busy() || this.held.length === 0) return []
+
+    const next = sender_of(this.held[0]!)
+    const theirs = this.held.filter((request) => sender_of(request) === next)
+    const rest = this.held.filter((request) => sender_of(request) !== next)
+    this.held.splice(0, this.held.length, ...rest)
+    assert(theirs.length > 0, 'a held request is released')
+    return theirs.map((request) => this.handed(request))
+  }
+
   private asked(message: Record<string, unknown>): HostAction[] {
     const request = message.request as Record<string, unknown> | undefined
     const request_id = message.request_id
@@ -374,6 +431,11 @@ export class HostCore {
     this.asks.set(key, { request_id, input })
     return [{ kind: 'ask', key, tool: String(request.tool_name), input }]
   }
+}
+
+// Who a request is from: the person, or an agent of a board, named as the board names it.
+function sender_of(request: HostRequest): string {
+  return request.asked_by === undefined ? '' : `${request.asked_by} ${request.asked_from ?? ''}`
 }
 
 const interrupt = (request_id: string): HostAction => ({
