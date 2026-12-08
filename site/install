@@ -181,10 +181,11 @@ row_aside() {
 # The person's terminal: `curl … | sh` gives this script no input of its own.
 terminal() { (: </dev/tty) 2>/dev/null; }
 
+# ask <question> [<answer if the person ends with Ctrl-D>]
 ask() {
   printf '%s' "$1" >/dev/tty
   answer=''
-  read -r answer </dev/tty || answer=''
+  read -r answer </dev/tty || { answer=${2:-}; printf '\n' >/dev/tty; }
 }
 
 permissions_ask() {
@@ -531,7 +532,7 @@ signin() {
     note "$1 is not signed in. Sign in: ${inside_tty:+$inside_tty }$4"
     return
   fi
-  ask "  $1 is not signed in. Sign in now? (Y/n): "
+  ask "  $1 is not signed in. Sign in now? (Y/n): " n
   case $answer in n* | N*) note "Sign in later: ${inside_tty:+$inside_tty }$4" && return ;; esac
   # shellcheck disable=SC2086
   $inside_tty $4 </dev/tty || true
