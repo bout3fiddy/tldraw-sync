@@ -8,6 +8,7 @@ import tls from 'node:tls'
 import { assert } from '../shared/assert'
 import { https_port } from '../server/own_https'
 import { identity_read, identity_write, type Identity, type Names } from '../server/own_name'
+import { machine_word } from './machine_word'
 
 export type HttpsSetup = {
   readonly directory: string
@@ -33,19 +34,19 @@ export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
   if (identity === null) return 'no_name'
 
   if (setup.port === null) {
-    setup.say(`  ✓ This Mac is ${identity.name}; the board serves it once it runs`)
+    setup.say(`  ✓ This ${machine_word()} is ${identity.name}; the board serves it once it runs`)
     return 'not_running'
   }
 
   const origin = `https://${identity.name}:${https_port(setup.port)}`
-  setup.say(`  … This Mac is ${identity.name}: getting its certificate`)
+  setup.say(`  … This ${machine_word()} is ${identity.name}: getting its certificate`)
 
   for (let tries = 0; tries < waits_max; tries++) {
     if (await setup.serving(origin).catch(() => false)) {
       const shown = await setup.shown().catch(() => null)
 
       if (shown?.startsWith(origin)) {
-        setup.say(`  ✓ https at ${origin}: voice and paste work on the iPad`)
+        setup.say(`  ✓ https at ${origin}: voice and paste work on the phone or iPad`)
         return 'https'
       }
 
