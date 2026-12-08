@@ -175,7 +175,7 @@ async function board_ready(status: DaemonStatus, code: string, options: Options)
     code === 'started' ? 'The board is running.' : 'The board was already running.',
     '',
     ...(pairing === null ? []
-      : ['Scan with the iPad camera to draw:', '', pairing_terminal(pairing), '']),
+      : ['Scan with your phone or iPad camera to draw:', '', pairing_terminal(pairing), '']),
     `  Draw      ${status.draw_url}`,
     `  Present   ${status.stage_url}${stage_opened ? '  (opened in your browser)' : ''}`,
     `  Fetch     ${command_fetch}`,
@@ -416,7 +416,7 @@ export async function serve(options: Options): Promise<Outcome> {
   assert(result.kind === 'serving', 'every other result was handled')
   const stage_url = `http://localhost:${result.port}`
   const lines = [
-    ...(options.terminal ? ['Scan with the iPad camera to draw:', '',
+    ...(options.terminal ? ['Scan with your phone or iPad camera to draw:', '',
       pairing_terminal(result.pairing), ''] : []),
     `  Draw      ${result.pairing.url}`,
     `  Present   ${stage_url}`,

@@ -442,11 +442,11 @@ export async function expect_marks_clear(page: Page, count: number): Promise<Mar
 }
 
 export async function scan(stage: Page) {
-  const pair = stage.getByRole('button', { name: 'Open on iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on phone or iPad' })
   const qr = stage.locator('.guide__code')
   await expect(pair).toBeVisible()
   await expect(pair).toHaveText('')
-  await expect(pair).toHaveAttribute('title', 'Open on iPad')
+  await expect(pair).toHaveAttribute('title', 'Open on phone or iPad')
   await expect(qr).toHaveCount(0)
   await expect(stage.locator('.guide__address')).toHaveCount(0)
   await pair.press('Enter')

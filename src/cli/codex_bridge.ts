@@ -12,6 +12,9 @@ export type CodexThread = {
   readonly cwd: string
   readonly approval: 'never' | 'on-request' | 'untrusted'
   readonly sandbox: 'danger-full-access' | 'workspace-write' | 'read-only'
+  // Who answers Codex's requests to act: the person on the board, or Codex's own reviewer, which
+  // lets the safe ones through and asks the person only of the rest.
+  readonly reviewer?: 'auto_review'
   readonly instructions: string
   readonly model?: string
   readonly effort?: string
@@ -56,10 +59,11 @@ export class CodexBridge {
   // The handshake, written as soon as Codex starts.
   open(): string[] {
     assert(this.next_id === 1, 'the handshake comes first')
-    const { cwd, approval, sandbox, instructions, model, ephemeral } = this.thread
+    const { cwd, approval, sandbox, reviewer, instructions, model, ephemeral } = this.thread
     const settings = {
       cwd,
       approvalPolicy: approval,
+      ...(reviewer !== undefined && { approvalsReviewer: reviewer }),
       sandbox,
       developerInstructions: instructions,
       ...(model !== undefined && { model }),

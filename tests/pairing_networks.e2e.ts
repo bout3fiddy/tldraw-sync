@@ -8,11 +8,11 @@ test.use({ trace: 'off' })
 
 // Compare in memory: a failed scan must not print an address or attach a screenshot.
 async function expect_code(stage: Page, expected: string) {
-  const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
+  const sheet = stage.getByRole('complementary', { name: 'Open on phone or iPad' })
   await expect(sheet.getByRole('img', { name: 'QR code for the draw page' })).toBeVisible()
   await expect(sheet.locator('.guide__code')).toHaveCount(1)
   // The sheet names itself and says what to do; it never spells an address out.
-  await expect(sheet.getByRole('heading', { name: 'Open on iPad' })).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: 'Open on phone or iPad' })).toBeVisible()
   expect(await sheet.innerText()).not.toMatch(/\d|\.local|:\/\//)
   // A wide card with the code at the left of the words, and no line drawn round either.
   const [card, tile] = [(await sheet.boundingBox())!, sheet.locator('.pair__tile')]
@@ -38,8 +38,8 @@ test('the sheet shows only the recommended QR, including after a retry or local 
     const path = `/s/${session}/draw`
     const recommended = pairing_board(pairing_create('100.64.0.2', 4000), path)
     const local = pairing_board(pairing_create('fixture.local', 4000), path)
-    const pair = stage.getByRole('button', { name: 'Open on iPad' })
-    const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
+    const pair = stage.getByRole('button', { name: 'Open on phone or iPad' })
+    const sheet = stage.getByRole('complementary', { name: 'Open on phone or iPad' })
     let requests = 0
 
     await stage.route('**/api/pairing?*', async (route) => {

@@ -196,12 +196,13 @@ export function codex_argv(agent: AgentConfig): string[] {
 }
 
 // How Codex asks, for each way of asking: never, with nothing walled off, as the person's
-// `--dangerously-bypass-approvals-and-sandbox`; as it decides; or before anything not known safe.
+// `--dangerously-bypass-approvals-and-sandbox`; past its own reviewer first, as the person's
+// `--approve-for-me`, as Claude's auto mode is; or before anything not known safe.
 const codex_asking = {
   'never-ask': { approval: 'never', sandbox: 'danger-full-access' },
-  auto: { approval: 'on-request', sandbox: 'workspace-write' },
+  auto: { approval: 'on-request', sandbox: 'workspace-write', reviewer: 'auto_review' },
   ask: { approval: 'untrusted', sandbox: 'workspace-write' },
-} as const satisfies Record<Permissions, Pick<CodexThread, 'approval' | 'sandbox'>>
+} as const satisfies Record<Permissions, Pick<CodexThread, 'approval' | 'sandbox' | 'reviewer'>>
 
 export function codex_thread(agent: AgentConfig, instructions: string): CodexThread {
   const thread = { cwd: agent_folder(agent), instructions, ...codex_asking[agent.permissions] }

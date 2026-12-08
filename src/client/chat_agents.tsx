@@ -354,8 +354,8 @@ type RowsProps = {
   press: (name: string) => void
 }
 
-// Each agent set up on the Mac in a place of its own: its mark, its name and what it is, a line
-// each, and one press at the end of the row, in reach of the thumb.
+// Each agent set up on the computer in a place of its own: its mark, its name and what it is, a
+// line each, and one press at the end of the row, in reach of the thumb.
 function AgentRows({ names, verb, description, press }: RowsProps) {
   return (
     <ul className="chat__start-places">
@@ -364,7 +364,7 @@ function AgentRows({ names, verb, description, press }: RowsProps) {
           <span className="chat__start-mark">{icon_agent}</span>
           <span className="chat__start-what">
             <span className="chat__start-name">{name}</span>
-            <span className="chat__start-line">Works here, on your Mac</span>
+            <span className="chat__start-line">Runs on your computer</span>
           </span>
           <button
             type="button"

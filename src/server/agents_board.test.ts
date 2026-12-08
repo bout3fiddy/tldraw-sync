@@ -3,6 +3,7 @@
 // Method: drive `whiteboard_route` on a simulated registry, with the host's launch recorded.
 
 import { afterAll, expect, test } from 'bun:test'
+import { CodexBridge } from '../cli/codex_bridge'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -232,6 +233,17 @@ test('an agent started with codex is ChatGPT, through its app server, asking as 
     approval: 'untrusted',
     sandbox: 'workspace-write',
   })
+  // Auto is Codex's own reviewer, as --approve-for-me: the safe steps go ahead unasked.
+  const auto = { ...chatgpt, permissions: 'auto' as const }
+  expect(codex_thread(auto, 'board')).toMatchObject({
+    approval: 'on-request',
+    sandbox: 'workspace-write',
+    reviewer: 'auto_review',
+  })
+  expect(new CodexBridge(codex_thread(auto, 'board')).open()[2]).toContain(
+    '"approvalsReviewer":"auto_review"',
+  )
+  expect(new CodexBridge(codex_thread(chatgpt, 'board')).open()[2]).not.toContain('Reviewer')
   const never = { ...chatgpt, permissions: 'never-ask' as const }
   expect(codex_thread(never, 'board')).toMatchObject({
     approval: 'never',

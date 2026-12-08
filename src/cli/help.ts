@@ -631,8 +631,10 @@ Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agent
 (an existing one is kept; edit it to change an agent): Claude, and ChatGPT when codex is on
 PATH (Codex on your ChatGPT plan), working in --folder (your home without it). An agent whose
 start is codex is run through codex app-server; any other command is run as Claude Code.
-Permissions: "ask" (the default) shows Allow and Deny on the board before the agent acts;
-"auto" lets the agent decide what is safe; "never-ask" acts without asking. With uv, on Apple
+Permissions, asked once in a terminal when not given: "auto" (suggested, and taken without a
+terminal) lets each step the agent's own reviewer finds safe go ahead and asks of the rest, as
+Claude's auto mode and Codex's --approve-for-me do; "ask" shows Allow and Deny on the board
+before the agent acts; "never-ask" acts without asking. With uv, on Apple
 silicon or Linux, recordings are heard on this computer by one ear every agent shares
 (tools/hear.py: mlx-whisper on Apple silicon, faster-whisper on Linux): it loads its speech
 models once, so a new agent hears at once. Then it gives this Mac a name

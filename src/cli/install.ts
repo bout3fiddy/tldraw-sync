@@ -21,6 +21,7 @@ import { path_pairing } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
 import { https_here, https_setup } from './install_https'
 import { names_client } from '../server/own_name'
+import { permissions_ask, permissions_suggested, terminal_open } from './install_permissions'
 
 const say = (line: string) => process.stdout.write(`${line}\n`)
 
@@ -36,9 +37,9 @@ export async function install_main(args: string[]): Promise<number> {
     values = { permissions: 'none' }
   }
 
-  const permissions = (values.permissions ?? 'ask') as Permissions
+  const given = (values.permissions ?? null) as Permissions | null
 
-  if (!permissions_modes.includes(permissions)) {
+  if (given !== null && !permissions_modes.includes(given)) {
     process.stderr.write(`usage_error: --permissions is one of ${permissions_modes.join(', ')}\n`)
     return 2
   }
@@ -50,6 +51,7 @@ export async function install_main(args: string[]): Promise<number> {
   if (fs.existsSync(file)) {
     say(`Kept ${file}: it is yours to edit.`)
   } else {
+    const permissions = given ?? permissions_choose()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const here = { codex: Bun.which('codex') !== null, transcriber: transcriber() }
     const text = agents_default(permissions, shown, here)
@@ -78,6 +80,19 @@ export async function install_main(args: string[]): Promise<number> {
   await https_install()
   say('')
   return pair_main()
+}
+
+// Asked on the person's terminal when there is one; the suggested way when there is not.
+function permissions_choose(): Permissions {
+  const terminal = terminal_open()
+
+  if (terminal === null) return permissions_suggested
+
+  try {
+    return permissions_ask(terminal)
+  } finally {
+    terminal.close()
+  }
 }
 
 // The name, and the wait for its certificate, against the running board if there is one.
@@ -145,7 +160,7 @@ export async function pair_main(): Promise<number> {
     (url): url is string => typeof url === 'string' && /^https?:\/\//.test(url),
   )!
   const pairing = pairing_device(draw, code)
-  say('Scan with the iPad camera, or open this address on it, within ten minutes.')
+  say('Scan this with your phone or iPad camera, or open the address on it, within ten minutes.')
   say('Add the page it opens to the Home Screen and the icon is paired too:')
   say('')
   say(pairing_terminal(pairing))

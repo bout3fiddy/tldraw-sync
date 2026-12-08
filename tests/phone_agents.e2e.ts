@@ -128,8 +128,8 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const closed = await plus.evaluate((one) => getComputedStyle(one).backgroundColor)
     await plus.click()
     await expect(offer.getByRole('listitem')).toHaveText([
-      'ClaudeWorks here, on your MacStart',
-      'CodexWorks here, on your MacStart',
+      'ClaudeRuns on your computerStart',
+      'CodexRuns on your computerStart',
     ])
     await rested(page)
     await offer_fits(offer)

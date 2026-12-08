@@ -108,7 +108,7 @@ export function StageOpening({ url, failed }: { url: string; failed: (text: stri
     // An initial connection gets one bounded window for the SDK's automatic reconnects.
     // On failure the parent releases it. Never time out a board that has already opened.
     const timer = window.setTimeout(
-      () => failed('Could not sync. Check the Mac connection.'),
+      () => failed('Could not sync. Check the connection to the computer.'),
       30_000,
     )
     return () => window.clearTimeout(timer)

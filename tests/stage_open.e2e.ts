@@ -23,7 +23,7 @@ async function release_connect(page: Page) {
 }
 
 async function interactive(page: Page, visit: string) {
-  await page.getByRole('button', { name: 'Open on iPad', exact: true }).click()
+  await page.getByRole('button', { name: 'Open on phone or iPad', exact: true }).click()
   await expect(page.locator('#stage-pair')).toBeVisible()
   const sample = await page.evaluate(() => (window as any).stageOpenSample)
   console.log(`${visit} (ms from navigation or link click):`, JSON.stringify(sample))
@@ -81,7 +81,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
     await expect(house).toBeInViewport()
     await interactive(page, 'cold A')
     await expect.poll(() => puts, { timeout: 30_000 }).toBe(1)
-    const pair = page.getByRole('button', { name: 'Open on iPad', exact: true })
+    const pair = page.getByRole('button', { name: 'Open on phone or iPad', exact: true })
     await choose(page, empty)
     await expect(pair).toBeVisible()
     await expect(house).toHaveCount(0)

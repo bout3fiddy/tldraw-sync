@@ -213,8 +213,8 @@ function StagePair({ session }: { session: string }) {
           type="button"
           className="pair__button"
           ref={trigger}
-          title="Open on iPad"
-          aria-label="Open on iPad"
+          title="Open on phone or iPad"
+          aria-label="Open on phone or iPad"
           aria-expanded={open}
           aria-controls={pair_sheet_id}
           onClick={(event) => {
@@ -234,7 +234,12 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
   const pairing = use_pairing(session)
 
   return (
-    <aside id={pair_sheet_id} className="pair__sheet" aria-label="Open on iPad" tabIndex={-1}>
+    <aside
+      id={pair_sheet_id}
+      className="pair__sheet"
+      aria-label="Open on phone or iPad"
+      tabIndex={-1}
+    >
       <div className="pair__tile">
         {pairing ? (
           <QrCode modules={pairing.modules} />
@@ -248,12 +253,12 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
       </div>
       <div className="pair__words">
         <header className="pair__head">
-          <h2 className="pair__title">Open on iPad</h2>
+          <h2 className="pair__title">Open on phone or iPad</h2>
           <button type="button" className="pair__close" aria-label="Close" onClick={onClose}>
             {icon_close_small}
           </button>
         </header>
-        <p className="pair__how">Point the iPad’s camera at the code.</p>
+        <p className="pair__how">Point its camera at the code.</p>
         <p className="pair__only">Opens this board only</p>
       </div>
     </aside>

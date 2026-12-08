@@ -191,7 +191,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const plus = ipad.getByRole('button', { name: 'Start an agent' })
     const offer = ipad.getByRole('group', { name: 'Start an agent' })
     await plus.click()
-    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeWorks here, on your MacStart'])
+    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeRuns on your computerStart'])
     await expect(plus).toHaveCSS('background-color', 'rgb(168, 50, 74)')
     const turned = 'matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)'
     await expect(plus.locator('svg')).toHaveCSS('transform', turned)

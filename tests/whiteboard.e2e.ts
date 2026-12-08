@@ -208,8 +208,8 @@ async function stage_seen(stage: Page): Promise<StageSeen> {
 // Escape puts it away.
 async function geometry_stage(stage: Page, info: TestInfo, name: string) {
   await expect.poll(async () => stage_problems(await stage_seen(stage))).toEqual([])
-  const pair = stage.getByRole('button', { name: 'Open on iPad' })
-  const sheet = stage.getByRole('complementary', { name: 'Open on iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on phone or iPad' })
+  const sheet = stage.getByRole('complementary', { name: 'Open on phone or iPad' })
   const canvas = await surface(stage).boundingBox()
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
   await expect(sheet).toHaveCount(0)

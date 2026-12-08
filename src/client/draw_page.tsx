@@ -81,7 +81,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   if (board.status === 'loading') return <Notice text="Opening the board" />
 
   if (board.status === 'error') {
-    return <Notice text="The board is not answering. Start it on your Mac, then reload." />
+    return <Notice text="The board is not answering. Start it on your computer, then reload." />
   }
 
   view_render_expect(board.store, views)
