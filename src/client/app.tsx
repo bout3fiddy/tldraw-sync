@@ -131,5 +131,12 @@ function board_content(
     return <DrawPage key={board} session={board} title={title} started_ms={session.created_at_ms} />
   }
 
-  return <StagePage key={`${board}:${session.created_at_ms}`} session={board} title={title} />
+  return (
+    <StagePage
+      key={`${board}:${session.created_at_ms}`}
+      session={board}
+      title={title}
+      started_ms={session.created_at_ms}
+    />
+  )
 }

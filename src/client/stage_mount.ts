@@ -54,7 +54,7 @@ export function stage_mount(
   })
   following.set(true)
 
-  const page_stop = page_follow_start(editor)
+  const page_stop = page_follow_start(editor, following)
   const navigation_stop = navigation_start(editor, following)
   const fit_stop = fit_start(editor, following)
   const upload_stop = upload_start(editor, session, views, image_hash)
@@ -71,17 +71,23 @@ export function stage_mount(
   }
 }
 
-// Each device turns its own page. The stage shows the page being drawn on: the newest when it
-// opens, then the page of each shape drawn or changed and each page made, so its picture of
-// the drawing is of the page in hand.
-function page_follow_start(editor: Editor): () => void {
+// Each device turns its own page. While it follows, the stage shows the page being drawn on:
+// the newest when it opens, then the page of each shape drawn or changed and each page made, so
+// its picture of the drawing is of the page in hand. A page turned to by hand lets go of
+// following, and following again goes back to the page last drawn on.
+function page_follow_start(editor: Editor, following: Atom<boolean>): () => void {
   const newest = editor.getPages().at(-1)
 
   if (newest !== undefined && newest.id !== editor.getCurrentPageId()) {
     editor.setCurrentPage(newest.id)
   }
 
-  return editor.store.listen(
+  let drawn = editor.getCurrentPageId()
+  const show = () => {
+    if (drawn !== editor.getCurrentPageId() && editor.getPage(drawn)) editor.setCurrentPage(drawn)
+  }
+
+  const listen_stop = editor.store.listen(
     ({ changes }) => {
       const added = Object.values(changes.added)
       const made = [...added, ...Object.values(changes.updated).map(([, to]) => to)]
@@ -95,12 +101,29 @@ function page_follow_start(editor: Editor): () => void {
         if (record.typeName === 'page') page = record.id
       }
 
-      if (page !== null && page !== editor.getCurrentPageId() && editor.getPage(page)) {
-        editor.setCurrentPage(page)
-      }
+      if (page === null) return
+
+      drawn = page
+
+      if (following.get()) show()
     },
     { scope: 'document' },
   )
+
+  // Only a change from let go to following moves the page: the reaction also runs as the page
+  // in front changes, and a page just turned to by hand is let go of after it has come.
+  let followed = following.get()
+  const react_stop = react('stage page follow', () => {
+    const follows = following.get()
+    const resumed = follows && !followed
+    followed = follows
+
+    if (resumed) show()
+  })
+  return () => {
+    listen_stop()
+    react_stop()
+  }
 }
 
 // Observe navigation at its source, not camera record changes: a fit is a camera change too.

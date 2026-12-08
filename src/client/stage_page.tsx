@@ -1,6 +1,7 @@
-// The Mac follows the whole board until the viewer navigates. Nothing can be drawn on or taken.
-// The QR sheet opens only when the viewer asks for it.
+// The Mac follows the whole board until the viewer navigates, or turns to a page of their own.
+// Nothing can be drawn on or taken. The QR sheet opens only when the viewer asks for it.
 
+import { BoardPages } from './board_pages_view'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
@@ -32,7 +33,7 @@ const offline_notice = 'The board has stopped. Start it again with “tldraw-syn
 
 // The sketch canvas stays mounted while the chat is open: it renders the image agents fetch.
 // The stage reads and sends chat as the iPad does, by the board's link alone.
-type StageProps = { session: string; title: string }
+type StageProps = { session: string; title: string; started_ms: number | null }
 
 export function StagePage(props: StageProps) {
   const [problem, set_problem] = useState('')
@@ -42,7 +43,9 @@ export function StagePage(props: StageProps) {
   return <StageSession {...props} failed={set_problem} />
 }
 
-function StageSession({ session, title, failed }: StageProps & { failed: (text: string) => void }) {
+type SessionProps = StageProps & { failed: (text: string) => void }
+
+function StageSession({ session, title, started_ms, failed }: SessionProps) {
   const board = use_board_store('stage', session)
   const [chat_open, chat_open_set] = use_chat_open('stage')
   const linked = use_linked(session)
@@ -89,6 +92,7 @@ function StageSession({ session, title, failed }: StageProps & { failed: (text: 
           <ScriptsLayer store={scripts} />
         </Surface>
         {preview && <StagePreview url={preview} />}
+        <StagePages editor={editor} title={title} started_ms={started_ms} following={following} />
         <div className="corner">
           <StageFit following={following} editor={editor} />
           <StagePair key={session} session={session} />
@@ -123,6 +127,22 @@ function use_stage_go(
   const chat_close = useCallback(() => chat_open_set(false), [chat_open_set])
   const let_go = useCallback(() => following.set(false), [following])
   return use_place_go(editor, chat_open, chat_close, let_go)
+}
+
+type PagesProps = {
+  editor: Editor | null
+  title: string
+  started_ms: number | null
+  following: Atom<boolean>
+}
+
+// The Mac turns its own pages. A page turned to by hand lets go of following the board, as a
+// frame moved by hand does; recentring goes back to the page being drawn on.
+function StagePages({ editor, title, started_ms, following }: PagesProps) {
+  if (editor === null) return null
+
+  const turned = () => following.set(false)
+  return <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turned} />
 }
 
 function StageFit({ following, editor }: { following: Atom<boolean>; editor: Editor | null }) {

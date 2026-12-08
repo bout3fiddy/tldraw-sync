@@ -9,6 +9,9 @@
 //
 // The pill stands in the title's slot, where a drawing's views stand too, and never over what
 // is drawn. The Pencil cannot draw through the box: a press outside it puts it away.
+//
+// On a canvas that cannot be drawn on, the Mac's, the pages are only turned: none is made or
+// named there.
 
 import {
   useContext,
@@ -87,9 +90,12 @@ type Props = {
   editor: Editor
   title: string
   started_ms: number | null
+
+  // Told when a page is chosen here by hand, after it has come to the front.
+  onTurn?: () => void
 }
 
-export function BoardPages({ editor, title, started_ms }: Props) {
+export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
   const slot = useContext(TitleSlotContext)
   const [open, open_set] = useState(false)
   const pill = useRef<HTMLButtonElement>(null)
@@ -135,6 +141,7 @@ export function BoardPages({ editor, title, started_ms }: Props) {
           listed={listed}
           current={current}
           close={close}
+          onTurn={onTurn}
         />
       )}
     </>
@@ -148,10 +155,12 @@ type OpenProps = {
   listed: readonly PageListed[]
   current: string
   close: (back?: boolean) => void
+  onTurn?: () => void
 }
 
-function PagesOpen({ id, editor, title, listed, current, close }: OpenProps) {
+function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenProps) {
   const whole = use_media(narrow_query)
+  const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
   const shots = use_shots(editor, listed.length)
   const first = useRef<HTMLButtonElement>(null)
   const now_ms = useMemo(() => Date.now(), [])
@@ -166,10 +175,11 @@ function PagesOpen({ id, editor, title, listed, current, close }: OpenProps) {
 
   const go = (page: string) => {
     page_front(editor, page as TLPageId)
+    onTurn?.()
     close()
   }
   const turn = () => {
-    if (full) return
+    if (full || !editable) return
 
     page_new(editor, listed)
     close()
@@ -189,9 +199,11 @@ function PagesOpen({ id, editor, title, listed, current, close }: OpenProps) {
         <PagesHead whole={whole} title={title} count={count} first={first} close={close} />
         <div className="pages__scroll">
           <ul className="pages__items" role="list">
-            <li>
-              <PageNew full={full} turn={turn} />
-            </li>
+            {editable && (
+              <li>
+                <PageNew full={full} turn={turn} />
+              </li>
+            )}
             {newest_first.map((page, n) => (
               <li key={page.id}>
                 <PageItem
@@ -202,7 +214,7 @@ function PagesOpen({ id, editor, title, listed, current, close }: OpenProps) {
                   shot={shots.get(page.id)}
                   whole={whole}
                   press={() => (page.id === current ? close() : go(page.id))}
-                  rename={(name) => page_rename(editor, page, name)}
+                  rename={editable ? (name) => page_rename(editor, page, name) : null}
                 />
               </li>
             ))}
@@ -291,7 +303,9 @@ type ItemProps = {
   shot: string | null | undefined
   whole: boolean
   press: () => void
-  rename: (name: string | null) => void
+
+  // Null where pages are not named.
+  rename: ((name: string | null) => void) | null
 }
 
 // A page, its picture and what it is called. The page in front has its picture and its name
@@ -306,11 +320,18 @@ function PageItem({ page, day, day_shown, here, shot, whole, press, rename }: It
     <span className="pages__shot">{shot && <img src={shot} alt="" draggable={false} />}</span>
   )
 
-  if (!here) {
+  if (!here || rename === null) {
     return (
-      <button type="button" className="pages__item" aria-label={said} onClick={press}>
+      <button
+        type="button"
+        className="pages__item"
+        data-here={here}
+        aria-current={here ? 'page' : undefined}
+        aria-label={said}
+        onClick={press}
+      >
         {picture}
-        <PageWords page={page} day={day} day_shown={day_shown} here={false} whole={whole} />
+        <PageWords page={page} day={day} day_shown={day_shown} here={here} whole={whole} />
       </button>
     )
   }
@@ -348,7 +369,7 @@ function PageItem({ page, day, day_shown, here, shot, whole, press, rename }: It
           aria-label={page.name === null ? `Name ${title}` : `Rename ${title}`}
           onClick={() => naming_set(true)}
         >
-          <PageWords page={page} day={day} day_shown={day_shown} here whole={whole} />
+          <PageWords page={page} day={day} day_shown={day_shown} here whole={whole} pencil />
         </button>
       )}
     </div>
@@ -361,12 +382,14 @@ type WordsProps = {
   day_shown: boolean
   here: boolean
   whole: boolean
+  pencil?: boolean
 }
 
 // In the grid, the page's number and its name, or the day it was started. In the list, its
-// name over its number, day and whether it is in front. The page in front shows a pencil.
-function PageWords({ page, day, day_shown, here, whole }: WordsProps) {
-  const pencil = here && <span className="pages__pencil">{icon_rename_small}</span>
+// name over its number, day and whether it is in front. A page that can be named shows a
+// pencil while it is in front.
+function PageWords({ page, day, day_shown, here, whole, pencil: named }: WordsProps) {
+  const pencil = named === true && <span className="pages__pencil">{icon_rename_small}</span>
 
   if (!whole) {
     return (

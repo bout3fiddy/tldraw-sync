@@ -185,3 +185,43 @@ test('an agent puts work on a named page of its own, and no screen turns', async
     expect(await there).toBe(2)
   })
 })
+
+// The Mac shows the page being drawn on, and its own pages are a press away beside the board's
+// name: the person found no way to turn the page on the Mac at all. The Mac draws nothing, so it
+// makes and names no page; a page turned to there stays until the board is followed again.
+test('the Mac turns its own page, and following again goes back to the page drawn on', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    await pill(ipad).click()
+    await ipad.getByRole('dialog', { name: 'Pages' }).getByRole('button', { name: 'New page' }).click()
+    await draw(ipad)
+    await expect(pill(stage)).toHaveAccessibleName('Pages, page 2 of 2')
+
+    await pill(stage).click()
+    const pages = stage.getByRole('dialog', { name: 'Pages' })
+    await expect(pages.getByRole('button', { name: /^Page 2, Today, you are here/ })).toBeVisible()
+    await expect(pages.getByRole('button', { name: 'New page' })).toHaveCount(0)
+    await expect(pages.getByRole('button', { name: /^Name / })).toHaveCount(0)
+    await expect(pages.locator('.pages__shot img')).toHaveCount(2)
+    await stage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+    await stage.screenshot({ path: test.info().outputPath('pages-mac.png') })
+    await pages.getByRole('button', { name: /^Page 1/ }).click()
+    await expect(pages).toHaveCount(0)
+    await expect(pill(stage)).toHaveAccessibleName('Pages, page 1 of 2')
+    const shapes = async () =>
+      (await canvas_editor(stage)).evaluate((editor) => editor.getCurrentPageShapeIds().size)
+    expect(await shapes()).toBe(1)
+
+    // Drawing on the iPad's page leaves the Mac on the page it turned to.
+    await stroke(ipad, { x: 420, y: 320 }, { x: 20, y: 15 })
+    await expect.poll(async () =>
+      (await canvas_editor(stage)).evaluate((editor) => editor.getPageShapeIds(editor.getPages()[1]!.id).size),
+    ).toBe(2)
+    await expect(pill(stage)).toHaveAccessibleName('Pages, page 1 of 2')
+
+    await stage.getByRole('button', { name: 'Recenter board', exact: true }).click()
+    await expect(pill(stage)).toHaveAccessibleName('Pages, page 2 of 2')
+    expect(await shapes()).toBe(2)
+  })
+})
