@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { finish_probe, moves, point, pressure, probe, scribble } from './ink_probe'
 import { views_close, views_open } from './one_canvas'
-import { command, ipad_portrait, start_disposable } from './whiteboard_board'
+import { command, ipad_portrait, pen_take, start_disposable } from './whiteboard_board'
 
 const throttle = 4
 const cards = 96
@@ -75,7 +75,7 @@ for (const sheet of ['plain', 'tabs', 'study']) {
       const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
       const scene = `${origin}/api/drawing.json?session=${session}`
       await page.goto(`${origin}/s/${session}/draw`)
-      await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
+      await pen_take(page)
 
       if (sheet !== 'plain') {
         await views_open(page)

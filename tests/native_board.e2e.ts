@@ -22,6 +22,7 @@ import {
   chat_send,
   ipad_portrait,
   navigation_ms,
+  pen_take,
   step,
   type Linked,
 } from './whiteboard_board'
@@ -378,6 +379,7 @@ test('revisions missed while away are placed in order: both iPads walk one histo
     )
     await ipad.reload()
     await expect(undo(ipad)).toBeVisible()
+    await pen_take(ipad)
 
     try {
 

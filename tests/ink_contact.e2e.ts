@@ -18,7 +18,7 @@ import {
 } from './ink_contact_probe'
 import { views_open, views_pill } from './one_canvas'
 import { pixels_read } from './screen_pixels'
-import { command, ipad_portrait, start_disposable } from './whiteboard_board'
+import { command, ipad_portrait, pen_take, start_disposable } from './whiteboard_board'
 
 // Nearly six seconds at 125 Hz crosses the server's maximum unsaved interval.
 const strokes = 20
@@ -57,7 +57,7 @@ async function open_board(root: string, sheet: string, page: Page, stage: Page) 
   await stage.goto(url)
   await expect(stage.locator('.tl-canvas')).toBeVisible()
   await page.goto(`${origin}/s/${session}/draw`)
-  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
+  await pen_take(page)
   const tabs = !['plain', 'blank'].includes(sheet)
 
   if (tabs) await choose(page)
