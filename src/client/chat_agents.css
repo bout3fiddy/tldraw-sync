@@ -86,6 +86,19 @@
   transform: rotate(45deg);
 }
 
+/* On a phone held upright the offer is a sheet over the chat, put away from its tint, and the
+   plus stays a plus. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .chat__crew-button[aria-expanded='true'] {
+    background: var(--blotter);
+    color: var(--ink);
+  }
+
+  .chat__crew-button[aria-expanded='true'] svg {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .chat__crew-button,
   .chat__crew-button svg {
@@ -297,6 +310,14 @@
   min-width: 0;
 }
 
+/* The name and what it is keep a line each, cut short rather than wrapped. */
+.chat__start-name,
+.chat__start-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat__start-name {
   color: var(--ink);
   font: 600 16px / 20px var(--type);
@@ -310,4 +331,67 @@
 
 .chat__start-place .chat__sheet-start {
   flex-shrink: 0;
+}
+
+/* In a sheet from the foot of the chat the rows follow its heading straight on. */
+.bottom-sheet__body {
+  display: grid;
+  gap: 10px;
+}
+
+.bottom-sheet .chat__start-places {
+  margin: 0;
+}
+
+/* An earlier chat, carried on: in the field's own place and at its height, on the field's
+   blotter, one line saying who has left and the agent to add at its end, framed as the field
+   frames Send. */
+.chat__carry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: calc(var(--control) + 2 * 4px);
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+}
+
+.chat__carry-line {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__carry .chat__start-button {
+  flex: none;
+  gap: 8px;
+  min-height: var(--control);
+  padding: 0 18px 0 8px;
+  font-size: 15px;
+}
+
+.chat__carry .chat__disc {
+  width: 28px;
+  height: 28px;
+}
+
+/* Joining, its chip stands where the agent to add stood, on the blotter itself. */
+.chat__carry .chat__agent {
+  order: 1;
+  padding-right: 4px;
+  background: transparent;
+}
+
+@media (forced-colors: active) {
+  .chat__carry {
+    outline: 1px solid CanvasText;
+  }
 }

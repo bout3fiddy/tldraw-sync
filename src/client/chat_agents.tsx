@@ -9,9 +9,12 @@ import type { Question } from '../shared/whiteboard'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
+import { BottomSheet } from './bottom_sheet'
+import { sheet_query } from './chat_sheet'
 import { icon_agent, icon_plus } from './icons'
 import { Fold } from './motion'
 import { use_press_hold } from './press_hold'
+import { use_media } from './use_media'
 import './chat_agents.css'
 
 export const unpaired_text = 'Pair this iPad first: run tldraw-sync pair on the Mac.'
@@ -33,61 +36,117 @@ type StartProps = {
 // Where no agent is: the agents set up on the Mac, each to start with a press. While one
 // starts, its place says so until it joins. In an earlier chat each is added to that chat.
 export function AgentsStart({ startable, starting, actions, carry }: StartProps) {
-  const place = carry ? 'chat__start chat__carry' : 'chat__start'
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
   const [pressed, pressed_set] = useState<string | null>(null)
   const joining = starting ?? (outcome === 'done' ? pressed : null)
   assert(startable.length > 0 || joining !== null, 'a start offers an agent')
+  const press: Press = {
+    busy: pressed !== null && outcome === null,
+    told: outcome_text(outcome),
+    start: async (name) => {
+      pressed_set(name)
+      outcome_set(null)
+      outcome_set(await actions.start(name, carry?.chat))
+    },
+  }
+
+  if (carry) {
+    return <CarryBar left={carry.left} startable={startable} joining={joining} {...press} />
+  }
 
   if (joining !== null) {
     return (
-      <div className={place} role="status">
-        <span className="chat__agent chat__agent--joining" data-working="true">
-          <AgentDisc name={joining} agents={[joining]} />
-          {joining}
-        </span>
-        <p className="chat__start-note">
-          {carry ? 'Joining, having read this chat.' : 'Joining.'} It names itself as it does.
-        </p>
+      <div className="chat__start" role="status">
+        <JoiningChip name={joining} />
+        <p className="chat__start-note">Joining. It names itself as it does.</p>
       </div>
     )
   }
 
   return (
-    <div className={place} {...(carry && { role: 'group', 'aria-label': 'Carry this chat on' })}>
-      {carry ? (
-        <div className="chat__carry-words">
-          <p className="chat__empty-title">{carry.left} has left this chat</p>
-          <p className="chat__start-note">
-            Add an agent to carry it on. It reads what is here first.
-          </p>
-        </div>
-      ) : (
-        <p className="chat__empty-title">No agent here yet.</p>
-      )}
+    <div className="chat__start">
+      <p className="chat__empty-title">No agent here yet.</p>
       <div className="chat__start-list">
         {startable.map((name) => (
           <button
             key={name}
             type="button"
             className="chat__start-button"
-            disabled={pressed !== null && outcome === null}
-            onClick={async () => {
-              pressed_set(name)
-              outcome_set(null)
-              outcome_set(await actions.start(name, carry?.chat))
-            }}
+            disabled={press.busy}
+            onClick={() => press.start(name)}
           >
-            {carry ? (
-              <span className="chat__disc">{icon_agent}</span>
-            ) : (
-              <AgentDisc name={name} agents={[name]} />
-            )}
-            {carry ? `Add ${name}` : `Start ${name}`}
+            <AgentDisc name={name} agents={[name]} />
+            Start {name}
           </button>
         ))}
       </div>
-      {outcome_text(outcome) && <p className="chat__start-note">{outcome_text(outcome)}</p>}
+      {press.told && <p className="chat__start-note">{press.told}</p>}
+    </div>
+  )
+}
+
+// A press that starts or adds an agent: whether one is on its way, how the last went, in words,
+// and how to press.
+type Press = { busy: boolean; told: string | null; start: (name: string) => void }
+
+const JoiningChip = ({ name }: { name: string }) => (
+  <span className="chat__agent chat__agent--joining" data-working="true">
+    <AgentDisc name={name} agents={[name]} />
+    {name}
+  </span>
+)
+
+// What an added agent does first, said by the button that adds it.
+const reads_first = 'It reads what is here first.'
+
+type CarryProps = Press & { left: string; startable: readonly string[]; joining: string | null }
+
+// An earlier chat carried on, in the field's own place and at its height: one line, who has
+// left, and the agent to add, so the thread above keeps its last words in sight. Where several
+// could be added, one press offers them all in a sheet from the foot of the chat, as the plus
+// offers agents to start.
+function CarryBar({ left, startable, joining, busy, told, start }: CarryProps) {
+  const [choosing, choosing_set] = useState(false)
+  const only = startable.length === 1 ? startable[0]! : null
+  const add = (name: string) => {
+    choosing_set(false)
+    start(name)
+  }
+
+  return (
+    <div className="chat__foot">
+      <div className="chat__lane">
+        {told && <p className="chat__start-note">{told}</p>}
+        {joining !== null ? (
+          <div className="chat__carry" role="status">
+            <JoiningChip name={joining} />
+            <p className="chat__carry-line">Joining, having read this chat.</p>
+          </div>
+        ) : (
+          <div className="chat__carry" role="group" aria-label="Carry this chat on">
+            <p className="chat__carry-line">{left} has left this chat</p>
+            <button
+              type="button"
+              className="chat__start-button"
+              aria-description={reads_first}
+              aria-expanded={only === null ? choosing : undefined}
+              disabled={busy}
+              onClick={() => (only === null ? choosing_set(!choosing) : add(only))}
+            >
+              <span className="chat__disc">{icon_agent}</span>
+              {only === null ? 'Add an agent' : `Add ${only}`}
+            </button>
+          </div>
+        )}
+      </div>
+      <BottomSheet
+        open={choosing && joining === null}
+        title="Add an agent"
+        line="It reads this chat first, then carries it on."
+        close={() => choosing_set(false)}
+      >
+        <AgentRows names={startable} verb="Add" description={reads_first} press={add} />
+      </BottomSheet>
     </div>
   )
 }
@@ -114,7 +173,8 @@ type CrewProps = {
 
 // Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
 // its own. Holding an agent brings up End for it, which asks first; touching the chat opens the
-// list of chats. One sheet is open at a time, and each opens and closes as a fold.
+// list of chats. One sheet is open at a time, and each opens and closes as a fold, but for the
+// offer on a phone held upright, which rises from the foot of the chat.
 export function AgentsCrew(props: CrewProps) {
   const { agents, startable, starting, actions } = props
   const [open, open_set] = useState<{ end: string } | 'start' | 'chats' | null>(null)
@@ -166,17 +226,15 @@ export function AgentsCrew(props: CrewProps) {
           />
         )}
       </Fold>
-      <Fold open={actions !== undefined && open === 'start'}>
-        {actions && (
-          <StartSheet
-            startable={startable}
-            cancel={() => show(null)}
-            start={(name) => done(actions.start(name))}
-          />
-        )}
-      </Fold>
+      <StartOffer
+        open={actions !== undefined && open === 'start'}
+        startable={startable}
+        told={open === 'start' ? told : null}
+        cancel={() => show(null)}
+        start={(name) => actions && done(actions.start(name))}
+      />
       {open === 'chats' && props.chats?.(() => show(null))}
-      {told && <p className="chat__start-note">{told}</p>}
+      {told && open !== 'start' && <p className="chat__start-note">{told}</p>}
     </>
   )
 }
@@ -232,50 +290,94 @@ function CrewButton({ label, open, press, children }: CrewButtonProps) {
   )
 }
 
-type StartSheetProps = {
+const start_title = 'Start an agent'
+const start_line = 'Each starts in a new chat of its own.'
+
+type OfferProps = {
+  open: boolean
   startable: readonly string[]
+
+  // How the last Start pressed here went, in words, or nothing to say.
+  told: string | null
   cancel: () => void
   start: (name: string) => void
 }
 
-// Each agent set up on the Mac in a place of its own, with its mark and one Start. The plus,
-// now a cross, puts it away, as Escape does.
-function StartSheet({ startable, cancel, start }: StartSheetProps) {
-  return (
-    <div
-      className="chat__sheet"
-      role="group"
-      aria-label="Start an agent"
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return
+// Each agent set up on the Mac, to start in a chat of its own. On a phone held upright the offer
+// rises from the foot of the chat as wide as the screen, and the plus stays a plus; elsewhere it
+// is a card under the plus, which turns to a cross that puts it away. Escape puts either away.
+function StartOffer({ open, startable, told, cancel, start }: OfferProps) {
+  const phone = use_media(sheet_query)
+  const offer = (
+    <>
+      <AgentRows names={startable} verb="Start" press={start} />
+      {told && <p className="chat__start-note">{told}</p>}
+    </>
+  )
 
-        // The offer is put away, and only it: the chat stays open.
-        event.stopPropagation()
-        cancel()
-      }}
-    >
-      <p className="chat__sheet-title">Start an agent</p>
-      <p>Each starts in a new chat of its own.</p>
-      <ul className="chat__start-places">
-        {startable.map((name) => (
-          <li key={name} className="chat__start-place">
-            <span className="chat__start-mark">{icon_agent}</span>
-            <span className="chat__start-what">
-              <span className="chat__start-name">{name}</span>
-              <span className="chat__start-line">Works here, on your Mac</span>
-            </span>
-            <button
-              type="button"
-              className="chat__sheet-start"
-              aria-label={`Start ${name}`}
-              onClick={() => start(name)}
-            >
-              Start
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+  if (phone) {
+    return (
+      <BottomSheet open={open} title={start_title} line={start_line} close={cancel}>
+        {offer}
+      </BottomSheet>
+    )
+  }
+
+  return (
+    <Fold open={open}>
+      <div
+        className="chat__sheet"
+        role="group"
+        aria-label={start_title}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return
+
+          // The offer is put away, and only it: the chat stays open.
+          event.stopPropagation()
+          cancel()
+        }}
+      >
+        <p className="chat__sheet-title">{start_title}</p>
+        <p>{start_line}</p>
+        {offer}
+      </div>
+    </Fold>
+  )
+}
+
+type RowsProps = {
+  names: readonly string[]
+  verb: 'Start' | 'Add'
+
+  // What a press does beyond its name, for a reader to hear.
+  description?: string
+  press: (name: string) => void
+}
+
+// Each agent set up on the Mac in a place of its own: its mark, its name and what it is, a line
+// each, and one press at the end of the row, in reach of the thumb.
+function AgentRows({ names, verb, description, press }: RowsProps) {
+  return (
+    <ul className="chat__start-places">
+      {names.map((name) => (
+        <li key={name} className="chat__start-place">
+          <span className="chat__start-mark">{icon_agent}</span>
+          <span className="chat__start-what">
+            <span className="chat__start-name">{name}</span>
+            <span className="chat__start-line">Works here, on your Mac</span>
+          </span>
+          <button
+            type="button"
+            className="chat__sheet-start"
+            aria-label={`${verb} ${name}`}
+            aria-description={description}
+            onClick={() => press(name)}
+          >
+            {verb}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -322,34 +322,3 @@
     min-width: 0;
   }
 }
-
-/* An earlier chat, carried on: where the field would be, who has left and the agents that can
-   be added to it, on the blotter. */
-.chat__start.chat__carry {
-  justify-items: stretch;
-  gap: 14px;
-  max-width: none;
-  margin: 0 calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 16px) 20px;
-  padding: 18px 18px 18px 20px;
-  border-radius: var(--card);
-  corner-shape: var(--corner);
-  background: var(--blotter);
-  text-align: start;
-}
-
-.chat__carry-words {
-  display: grid;
-  gap: 4px;
-}
-
-.chat__carry .chat__empty-title {
-  margin: 0;
-  font: 400 1.375rem / 1.75rem var(--serif);
-}
-
-.chat__carry .chat__start-list {
-  display: flex;
-  flex-wrap: wrap;
-  justify-items: start;
-  gap: 10px;
-}

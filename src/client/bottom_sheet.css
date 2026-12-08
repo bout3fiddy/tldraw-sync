@@ -1,0 +1,113 @@
+/* A sheet from the foot of the chat (bottom_sheet.tsx). A flat tint of the ink lies over the
+   chat behind it, with no blur and no shade, and the sheet rises as wide as the chat, its top
+   corners turned. Both lie over everything else in the chat, its grip and the way back to the
+   newest message too. */
+.bottom-sheet__tint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgb(38 35 30 / 0.22);
+  animation: bottom-sheet-tint-arrive var(--open) var(--ease) backwards;
+}
+
+.bottom-sheet {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(100% - var(--edge));
+  padding: 0 calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 24px)
+    calc(env(safe-area-inset-left) + 16px);
+  border-radius: calc(28px * var(--turn)) calc(28px * var(--turn)) 0 0;
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  color: var(--lead);
+  font-size: 15px;
+  line-height: 22px;
+  /* Taken down by a finger on its head, it follows it; let go short of away, it goes back. */
+  translate: 0 var(--pull, 0px);
+  transition: translate var(--standard) var(--ease);
+  animation: bottom-sheet-arrive var(--open) var(--ease) backwards;
+}
+
+.bottom-sheet[data-pulling] {
+  transition: none;
+}
+
+/* Put away, it slides down from wherever it is, and the tint goes with it. */
+.presence[data-leaving] > .bottom-sheet {
+  animation: bottom-sheet-leave var(--standard) var(--ease-away) forwards;
+}
+
+.presence[data-leaving] > .bottom-sheet__tint {
+  animation: bottom-sheet-tint-leave var(--standard) var(--ease-away) forwards;
+}
+
+@keyframes bottom-sheet-arrive {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes bottom-sheet-leave {
+  to {
+    translate: 0 100%;
+  }
+}
+
+@keyframes bottom-sheet-tint-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes bottom-sheet-tint-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+/* The head is what a finger pulls down: the grabber, the heading and its line, from the
+   sheet's very top. */
+.bottom-sheet__head {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  padding: 10px 4px 16px;
+  touch-action: none;
+}
+
+.bottom-sheet__grabber {
+  justify-self: center;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 16px;
+  border-radius: 2px;
+  background: var(--ink-quiet);
+}
+
+.bottom-sheet__head > p {
+  margin: 0;
+}
+
+.bottom-sheet .bottom-sheet__title {
+  color: var(--ink);
+  font: 400 1.625rem / 2rem var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.bottom-sheet__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (forced-colors: active) {
+  .bottom-sheet {
+    outline: 1px solid CanvasText;
+  }
+}

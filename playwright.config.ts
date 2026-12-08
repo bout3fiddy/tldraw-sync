@@ -36,6 +36,7 @@ const webkit_journeys = [
   '**/render.e2e.ts',
   '**/phone.e2e.ts',
   '**/tray_steering.e2e.ts',
+  '**/phone_agents.e2e.ts',
 ]
 
 export default defineConfig({
