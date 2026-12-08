@@ -175,6 +175,12 @@ test('a plant stands in the list of boards where an agent is at work, while it i
 
       // With answers waiting it grows round their count, in the same place.
       await expect(plants).toHaveAttribute('data-plant', 'sprig')
+      // Clear of the row's round end, which it once touched.
+      const end = await boards.locator('.rail__mark').evaluate((mark) => {
+        const row = mark.parentElement?.getBoundingClientRect()
+        return row ? row.right - mark.getBoundingClientRect().right : 0
+      })
+      expect(end).toBeGreaterThanOrEqual(10)
       const alone = await place('.rail__mark')
       const key = '00000000-0000-7000-8000-000000000004'
       expect(bound('say', '--idempotency-key', key, '--message', 'Halfway').status).toBe('success')

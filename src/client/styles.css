@@ -3696,6 +3696,12 @@ button.chat__asked-head {
   height: 26px;
 }
 
+/* At the end of a board's row it stands in from the round end, its middle where the middle of
+   a project's caret is from the other end, and clear of the curve. */
+.rail__row > .rail__mark {
+  margin-right: 12px;
+}
+
 /* Answers not yet read on this device: their count on an evergreen stone, as on Chat. */
 .rail__unread {
   display: grid;
