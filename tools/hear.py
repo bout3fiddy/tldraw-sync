@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = [
 #   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
 #   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
@@ -8,7 +8,10 @@
 # ]
 # ///
 # The ear: one resident transcriber for every agent on this computer: on Apple silicon with
-# mlx-whisper, on its GPU; elsewhere, as on Linux, with faster-whisper, on an NVIDIA GPU or the CPU.
+# mlx-whisper, on its GPU; elsewhere, as on Linux, with faster-whisper, on an NVIDIA GPU or, with
+# smaller English models, the CPU. Or, as ~/.config/tldraw-sync/voice.toml chooses, by a service
+# with the person's own key: OpenAI or Groq, or another that answers as OpenAI does (url, model).
+# An ear whose voice.toml changes goes after its next recording; the one after starts anew.
 # Each listener runs this file (whiteboard-listen --transcriber-stays). The first to run starts
 # the ear, which loads the speech models once; each one after only passes it recordings, over a
 # socket only this user can open. An agent started on another board hears at once, with no
@@ -19,14 +22,52 @@
 # A voice message heard as it is recorded (voice-<draft>-so-far.*, then voice-<draft>.* once
 # sent) is heard a stretch at a time, cut at the speaker's pauses, and each stretch once: when
 # it is sent, only what came after the last pause is new.
-import fcntl, os, platform, queue, re, socket, subprocess, sys, threading, time
+import fcntl, io, os, platform, queue, re, socket, subprocess, sys, threading, time, tomllib
+import urllib.request, uuid, wave
 
 HOME = os.environ.get("TLDRAW_SYNC_EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
 IDLE_S = 30 * 60
 QUICK = "mlx-community/whisper-base-mlx"
 GOOD = "mlx-community/whisper-large-v3-turbo"
+FASTER_GPU = {QUICK: "base", GOOD: "large-v3-turbo"}
+FASTER_CPU = {QUICK: "base.en", GOOD: "small.en"}
 APPLE = sys.platform == "darwin" and platform.machine() == "arm64"
+CONFIG = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tldraw-sync", "voice.toml"
+)
+SERVICES = {  # where each service hears, and with which model
+    "openai": ("https://api.openai.com/v1/audio/transcriptions", "gpt-4o-mini-transcribe"),
+    "groq": ("https://api.groq.com/openai/v1/audio/transcriptions", "whisper-large-v3-turbo"),
+}
+
+
+# Where recordings are heard: here, unless voice.toml names a service and the key for it.
+def chosen():
+    try:
+        with open(CONFIG, "rb") as file:
+            told = tomllib.load(file)
+    except FileNotFoundError:
+        return {"hear": "here"}
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"voice.toml: {error}; hearing here", file=sys.stderr, flush=True)
+        return {"hear": "here"}
+    hear, key = told.get("hear", "here"), told.get("key")
+    if hear == "here":
+        return {"hear": "here"}
+    if hear not in SERVICES or not isinstance(key, str) or not key:
+        print(f"voice.toml: hear {hear!r} is one of here, {', '.join(SERVICES)}, and a service"
+              " needs its key; hearing here", file=sys.stderr, flush=True)
+        return {"hear": "here"}
+    url, model = SERVICES[hear]
+    return {"hear": hear, "key": key, "url": told.get("url", url), "model": told.get("model", model)}
+
+
+def config_stamp():
+    try:
+        return os.stat(CONFIG).st_mtime_ns
+    except OSError:
+        return None
 
 
 # The two models, and what hears with them: (sample rate, load_audio(path), heard(sound, name)).
@@ -56,9 +97,11 @@ def models_faster():
     from faster_whisper import WhisperModel
     from faster_whisper.audio import decode_audio
 
+    # On a CPU the large model hears 12 s of speech in 5 s even on fast cores, so the CPU gets
+    # the small English ones: 2 s, and 0.8 s for the words shown while the person speaks.
     gpu = ctranslate2.get_cuda_device_count() > 0
     device, kind = ("cuda", "float16") if gpu else ("cpu", "int8")
-    named = {QUICK: "base", GOOD: "large-v3-turbo"}
+    named = FASTER_GPU if gpu else FASTER_CPU
     models = {name: WhisperModel(named[name], device=device, compute_type=kind) for name in named}
 
     def heard(sound, name):
@@ -69,6 +112,60 @@ def models_faster():
         return " ".join(" ".join(part.text for part in said).split())
 
     return 16000, lambda path: decode_audio(path, sampling_rate=16000), heard
+
+
+# A service hears what it is sent: a recording as it came, a stretch of one as a WAV. Here only
+# the sound is read, to cut it at the speaker's pauses; no model is loaded.
+def models_service(service):
+    if APPLE:
+        from mlx_whisper.audio import SAMPLE_RATE, load_audio
+    else:
+        from faster_whisper.audio import decode_audio
+
+        SAMPLE_RATE = 16000
+        load_audio = lambda path: decode_audio(path, sampling_rate=SAMPLE_RATE)  # noqa: E731
+    import numpy as np
+
+    def wav(sound):
+        out = io.BytesIO()
+        with wave.open(out, "wb") as made:
+            made.setnchannels(1)
+            made.setsampwidth(2)
+            made.setframerate(SAMPLE_RATE)
+            made.writeframes((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
+        return out.getvalue()
+
+    def heard(sound, name):
+        if isinstance(sound, str):
+            with open(sound, "rb") as file:
+                data, called = file.read(), os.path.basename(sound)
+        else:
+            data, called = wav(sound), "stretch.wav"
+        mark = uuid.uuid4().hex
+        fields = {"model": service["model"], "language": "en", "response_format": "text"}
+        body = b"".join(
+            f'--{mark}\r\nContent-Disposition: form-data; name="{field}"\r\n\r\n{value}\r\n'.encode()
+            for field, value in fields.items()
+        )
+        body += (f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="{called}"\r\n'
+                 "Content-Type: application/octet-stream\r\n\r\n").encode() + data
+        body += f"\r\n--{mark}--\r\n".encode()
+        asked = urllib.request.Request(service["url"], data=body, method="POST", headers={
+            "Authorization": f"Bearer {service['key']}",
+            "Content-Type": f"multipart/form-data; boundary={mark}",
+        })
+        with urllib.request.urlopen(asked, timeout=30) as answer:
+            return " ".join(answer.read().decode("utf-8").split())
+
+    return SAMPLE_RATE, load_audio, heard
+
+
+def models():
+    service = chosen()
+    print(f"ear: hearing {service['hear']}", file=sys.stderr, flush=True)
+    if service["hear"] != "here":
+        return models_service(service)
+    return models_mlx() if APPLE else models_faster()
 
 
 def ear():
@@ -87,7 +184,8 @@ def ear():
 
     import numpy as np
 
-    SAMPLE_RATE, load_audio, heard = models_mlx() if APPLE else models_faster()
+    stamp = config_stamp()
+    SAMPLE_RATE, load_audio, heard = models()
     jobs = queue.PriorityQueue()  # a voice message still being recorded waits behind the rest
     order = iter(range(1 << 62))
     state = {"listeners": 0, "quiet_since": time.time()}
@@ -185,6 +283,9 @@ def ear():
         except Exception as error:
             reply.put("")
             print(f"hear failed: {error}", file=sys.stderr, flush=True)
+        if config_stamp() != stamp:  # chosen anew: the next recording starts an ear that reads it
+            os.unlink(SOCKET)
+            os._exit(0)
 
 
 def reach():

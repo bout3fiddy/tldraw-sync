@@ -1,13 +1,15 @@
 // The install asks once how much agents may do without asking, and never leaves the person
 // without an answer: a typo is asked again, and silence takes the suggested way.
 import { expect, test } from 'bun:test'
-import { permissions_answer, permissions_ask, type Terminal } from './install_permissions'
+import { permissions_answer, permissions_ask } from './install_permissions'
+import type { Terminal } from './install_terminal'
 
 function typed(lines: (string | null)[]): Terminal & { shown: string } {
   const terminal = {
     shown: '',
     write: (text: string) => void (terminal.shown += text),
     line: () => (lines.length === 0 ? null : lines.shift()!),
+    hidden: () => {},
   }
   return terminal
 }

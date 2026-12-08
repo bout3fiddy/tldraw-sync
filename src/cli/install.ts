@@ -21,7 +21,17 @@ import { path_pairing } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
 import { https_here, https_setup } from './install_https'
 import { names_client } from '../server/own_name'
-import { permissions_ask, permissions_suggested, terminal_open } from './install_permissions'
+import { permissions_ask, permissions_suggested } from './install_permissions'
+import { terminal_open } from './install_terminal'
+import {
+  key_check,
+  voice_ask,
+  voice_config_path,
+  voice_quick_here,
+  voice_write,
+  type Voice,
+} from './install_voice'
+import { machine_word } from './machine_word'
 
 const say = (line: string) => process.stdout.write(`${line}\n`)
 
@@ -77,6 +87,7 @@ export async function install_main(args: string[]): Promise<number> {
 
   say('Start one from any board: press Start in its chat.')
   say('')
+  await voice_install()
   await https_install()
   say('')
   return pair_main()
@@ -93,6 +104,34 @@ function permissions_choose(): Permissions {
   } finally {
     terminal.close()
   }
+}
+
+// Where recordings become words, asked only where hearing them here is slow, and only once.
+async function voice_install(): Promise<void> {
+  if (transcriber() === null) return
+
+  const file = voice_config_path()
+
+  if (fs.existsSync(file)) {
+    say(`Kept ${file}: it is yours to edit.`)
+    return
+  }
+
+  const terminal = voice_quick_here() ? null : terminal_open()
+  let voice: Voice = { hear: 'here' }
+
+  if (terminal !== null) {
+    try {
+      voice = await voice_ask(terminal, key_check)
+    } finally {
+      terminal.close()
+    }
+  }
+
+  voice_write(file, voice)
+  const by = { here: `on this ${machine_word()}`, openai: 'by OpenAI', groq: 'by Groq' }[voice.hear]
+  say(`  ✓ Voice is heard ${by}`)
+  say('')
 }
 
 // The name, and the wait for its certificate, against the running board if there is one.

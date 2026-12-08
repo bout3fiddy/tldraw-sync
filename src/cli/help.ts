@@ -635,9 +635,11 @@ Permissions, asked once in a terminal when not given: "auto" (suggested, and tak
 terminal) lets each step the agent's own reviewer finds safe go ahead and asks of the rest, as
 Claude's auto mode and Codex's --approve-for-me do; "ask" shows Allow and Deny on the board
 before the agent acts; "never-ask" acts without asking. With uv, on Apple
-silicon or Linux, recordings are heard on this computer by one ear every agent shares
-(tools/hear.py: mlx-whisper on Apple silicon, faster-whisper on Linux): it loads its speech
-models once, so a new agent hears at once. Then it gives this Mac a name
+silicon or Linux, recordings are heard by one ear every agent shares (tools/hear.py): here,
+with mlx-whisper on Apple silicon and faster-whisper on Linux, smaller models on a CPU alone,
+loaded once so a new agent hears at once; or by OpenAI or Groq with the person's key, as
+~/.config/tldraw-sync/voice.toml says (hear = "here", "openai" or "groq", and key). Where
+hearing here is slow, without Apple silicon or an NVIDIA GPU, install asks which, once. Then it gives this Mac a name
 of its own under tldraw-sync.com (asked of names.tldraw-sync.com once, kept in the data folder
 as https.name), waits while the running board points it here and fetches its certificate from
 Let's Encrypt, and pairs your iPad, as pair does, at that https address: voice and paste work

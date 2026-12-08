@@ -3,9 +3,9 @@
 // command stops a person who looked away; one that never asks can do anything. Auto, between
 // them, is suggested: Claude's auto mode and Codex's own reviewer let the safe steps through and
 // ask only of the rest.
-import fs from 'node:fs'
 import { assert } from '../shared/assert'
 import { permissions_modes, type Permissions } from '../server/agents_config'
+import { answer_bytes_max, type Terminal } from './install_terminal'
 
 export const permissions_suggested: Permissions = 'auto'
 
@@ -18,7 +18,6 @@ export const permissions_question = [
 
 const prompt = 'Choose 1, 2 or 3, or press Return for 1: '
 const tries_max = 3
-const answer_bytes_max = 256
 
 // One answer, as typed: a number, a mode's name, or nothing for the suggested one.
 export function permissions_answer(text: string): Permissions | null {
@@ -29,12 +28,6 @@ export function permissions_answer(text: string): Permissions | null {
   if (answer === '2' || answer === 'ask') return 'ask'
   if (answer === '3' || answer === 'never' || answer === 'never-ask') return 'never-ask'
   return null
-}
-
-export type Terminal = {
-  write(text: string): void
-  // The next line typed, or null when there is none to read.
-  line(): string | null
 }
 
 // Asks until an answer is one of the three, a few times at most, then takes the suggested one.
@@ -57,33 +50,4 @@ export function permissions_ask(terminal: Terminal): Permissions {
 
   terminal.write('\n')
   return permissions_suggested
-}
-
-// The person's terminal itself, as `curl … | sh` gives the install no input of its own: null
-// when there is no terminal, as in a script, and then nobody is asked.
-export function terminal_open(): (Terminal & { close(): void }) | null {
-  let fd: number
-
-  try {
-    fd = fs.openSync('/dev/tty', 'r+')
-  } catch {
-    return null
-  }
-
-  return {
-    write: (text) => void fs.writeSync(fd, text),
-    line: () => {
-      const bytes = Buffer.alloc(answer_bytes_max)
-      let read = 0
-
-      try {
-        read = fs.readSync(fd, bytes, 0, bytes.length, null)
-      } catch {
-        return null
-      }
-
-      return read === 0 ? null : bytes.subarray(0, read).toString('utf8').split('\n')[0]!
-    },
-    close: () => fs.closeSync(fd),
-  }
 }
