@@ -84,12 +84,14 @@ export class Tones {
     this.audio.resume().then(woken, woken)
   }
 
-  // Sounds a tone for its script, or does not: false when this page cannot be heard yet or
-  // the script already holds all the tones it may.
-  play(owner: string, tone: Tone): boolean {
+  // Sounds a tone for its owner, or does not: false when this page cannot be heard yet or
+  // the owner already holds all the tones it may. A fade, in seconds, lets the tone die away
+  // like a struck bell instead of ending at once.
+  play(owner: string, tone: Tone, fade?: number): boolean {
     const audio = this.audio
     const held = this.voices.get(owner) ?? new Set<Voice>()
     assert(tone.for > 0 && tone.gain >= 0 && tone.gain <= 1, 'a tone is checked before it sounds')
+    assert(fade === undefined || fade > 0, 'a fade takes time')
 
     if (audio === null || this.out === null) return false
 
@@ -101,7 +103,7 @@ export class Tones {
     const begin = audio.currentTime + tone.at
     const end = begin + tone.for
     const edge = Math.min(tone.for / 4, attack_seconds)
-    const tail = Math.min(tone.for / 4, release_seconds)
+    const tail = Math.min(tone.for - edge, fade ?? Math.min(tone.for / 4, release_seconds))
     const oscillator = audio.createOscillator()
     const level = audio.createGain()
     const voice = { oscillator, level }

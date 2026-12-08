@@ -52,6 +52,7 @@ import { use_film, type Film } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
+import { Chimes } from './chime'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -416,6 +417,26 @@ type BoardChatProps = {
   viewing: boolean
 }
 
+// A chime when an answer arrives or an agent asks, on any view of the board. Any touch on the
+// page lets it be heard: the person has always touched it before an agent answers them.
+function use_chimes(session: string, chat: Chat) {
+  const chimes = useMemo(() => new Chimes(), [session])
+
+  useEffect(() => {
+    const touched = () => chimes.wake()
+    window.addEventListener('pointerup', touched, true)
+    window.addEventListener('keydown', touched, true)
+    return () => {
+      window.removeEventListener('pointerup', touched, true)
+      window.removeEventListener('keydown', touched, true)
+    }
+  }, [chimes])
+
+  useEffect(() => {
+    if (chat.items !== null) chimes.read(chat.answers_count, chat.items)
+  }, [chimes, chat.answers_count, chat.items])
+}
+
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
 // stays current on the tabs, and a message in flight settles even after the chat is left.
 export function use_board_chat(props: BoardChatProps) {
@@ -424,6 +445,7 @@ export function use_board_chat(props: BoardChatProps) {
   const joined = useMemo(() => chat_joined(chat.crew, chat.carrying), [chat.crew, chat.carrying])
   const { lane, lane_set, follow } = use_chat_lane(session, chat, joined)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
+  use_chimes(session, chat)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
   const present = agents_present(chat, linked, props.online)
