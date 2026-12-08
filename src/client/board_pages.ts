@@ -3,25 +3,30 @@
 // each device's own: the iPad can turn to a new page while the phone stays where it was. The
 // pages themselves, and what is on them, are the board's, and every screen sees them change.
 //
-// Here is only what a list of pages is, as plain data: their order, their numbers, the day
-// each was started, and where a device opens. The page record is tldraw's own.
+// Here is only what a list of pages is, as plain data: their order, their numbers, their
+// names, the day each was started, and where a device opens. The page record is tldraw's own.
 
 import { assert } from '../shared/assert'
+import { page_name_numbered } from '../shared/page_name'
 
 export type PageLike = {
   readonly id: string
   readonly index: string
+  readonly name?: string
   readonly meta?: Readonly<Record<string, unknown>>
 }
 
 export type PageListed = {
   readonly id: string
   readonly number: number
+
+  // The name somebody gave it, or null for a page called by its number.
+  readonly name: string | null
   readonly started_ms: number | null
 }
 
-// tldraw's own limit: a board holds no more pages than its editor will make.
-export const pages_max = 40
+// What a page is called: its name, or its number.
+export const page_title = (page: PageListed) => page.name ?? `Page ${page.number}`
 
 export const page_key = (session: string) => `tldraw-sync.page.${session}`
 
@@ -34,9 +39,11 @@ export function pages_listed(pages: readonly PageLike[], board_started_ms: numbe
     const started = page.meta?.['started_ms']
     const own = typeof started === 'number' && Number.isFinite(started) ? started : null
     // The board's first page was there when the board was made, before pages had a day.
+    const name = page.name?.trim() ?? ''
     return {
       id: page.id,
       number: n + 1,
+      name: name === '' || page_name_numbered(name) ? null : name,
       started_ms: own ?? (n === 0 ? board_started_ms : null),
     }
   })

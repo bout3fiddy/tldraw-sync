@@ -3,6 +3,7 @@
 
 import { assert } from '../shared/assert'
 import { scene_record_bytes_max } from '../shared/constants'
+import { page_name_clean, page_name_length_max } from '../shared/page_name'
 import {
   record_canonical,
   record_hash_pattern,
@@ -15,13 +16,15 @@ import { controls_edit_read, type ControlsEdit } from './native_view_edit'
 export type SceneUpdate = { readonly record: SceneRecord; readonly base_hash: string }
 export type SceneDelete = { readonly id: string; readonly base_hash: string }
 
-// Additions use placeholder ids, `shape:new-<key>` or `binding:new-<key>`, which other records
-// in the same request may reference. Updates and deletes name a record and the hash of the
-// version the agent read, as returned by `record_hash`.
+// Additions use placeholder ids, `shape:new-<key>`, `binding:new-<key>` or `page:new-<key>`,
+// which other records in the same request may reference: a shape may be put on a page added
+// with it. Updates and deletes name a record and the hash of the version the agent read, as
+// returned by `record_hash`. A page is added and named, or renamed, but never deleted by an edit:
+// one the agent made goes again only when the person takes the edit back.
 //
 // A record may leave out what the board can fill in (`native_edit_fill.ts`): its typeName, which
-// its id names; a shape's parentId; and, in an update, every field it keeps. A binding added
-// names both its shapes.
+// its id names; a shape's parentId; a page's place among the pages; and, in an update, every
+// field it keeps. A binding added names both its shapes, and a page added its name.
 export type SceneRequest = {
   readonly view_controls?: ControlsEdit
   readonly adds: readonly SceneRecord[]
@@ -39,7 +42,7 @@ const scene_request_bytes_max = 1024 * 1024
 const record_depth_max = 32
 const record_values_max = 20_000
 const request_errors_max = 16
-const placeholder_pattern = /^(shape|binding):new-[A-Za-z0-9_-]{1,64}$/
+const placeholder_pattern = /^(shape|binding|page):new-[A-Za-z0-9_-]{1,64}$/
 const record_type_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const record_id_length_max = 256
 
@@ -187,7 +190,7 @@ function deletes_read(reading: Reading, items: unknown[]): SceneDelete[] {
 
     const id = removal.id
 
-    if (!record_id_valid(id) || placeholder_pattern.test(id)) {
+    if (!record_id_valid(id) || placeholder_pattern.test(id) || id.startsWith('page:')) {
       error_add(reading, 'a deleted id must name an existing shape or binding')
       continue
     }
@@ -211,7 +214,7 @@ function hash_valid(value: unknown): value is string {
 function record_id_valid(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > record_id_length_max) return false
 
-  return value.startsWith('shape:') || value.startsWith('binding:')
+  return value.startsWith('shape:') || value.startsWith('binding:') || value.startsWith('page:')
 }
 
 // `partial` is an update's record, which names only the fields it changes.
@@ -228,7 +231,7 @@ function record_read(reading: Reading, value: unknown, partial: boolean): SceneR
   const record = value as { id?: unknown; typeName?: unknown; type?: unknown }
 
   if (!record_id_valid(record.id)) {
-    error_add(reading, 'a record id must start with shape: or binding:')
+    error_add(reading, 'a record id must start with shape:, binding: or page:')
     return null
   }
 
@@ -240,8 +243,12 @@ function record_read(reading: Reading, value: unknown, partial: boolean): SceneR
     return null
   }
 
-  if (typeof record.type !== 'string' || !record_type_pattern.test(record.type)) {
-    error_add(reading, `${id} must have a type`)
+  // A page has no type: it is only a page.
+  const typed = typeof record.type === 'string' && record_type_pattern.test(record.type)
+
+  if (type_name === 'page' ? record.type !== undefined : !typed) {
+    const wrong = type_name === 'page' ? 'is a page: it has no type' : 'must have a type'
+    error_add(reading, `${id} ${wrong}`)
     return null
   }
 
@@ -253,7 +260,7 @@ function record_read(reading: Reading, value: unknown, partial: boolean): SceneR
     return null
   }
 
-  assert(named.typeName === 'shape' || named.typeName === 'binding', 'a scene record')
+  assert(['shape', 'binding', 'page'].includes(named.typeName), 'a scene record')
   return record_measured(reading, named)
 }
 
@@ -277,9 +284,20 @@ function record_measured(reading: Reading, record: SceneRecord): SceneRecord | n
   return record
 }
 
-// A shape may leave its parent out, and an update its endpoints; what is given must be valid.
+// A shape may leave its parent out, and an update its endpoints or a page's name; what is given
+// must be valid.
 function record_fields_problem(record: SceneRecord, partial: boolean): string | null {
-  assert(record.typeName === 'shape' || record.typeName === 'binding', 'type name was checked')
+  assert(['shape', 'binding', 'page'].includes(record.typeName), 'type name was checked')
+
+  if (record.typeName === 'page') {
+    const name = record['name']
+
+    if (partial && name === undefined) return null
+
+    if (typeof name === 'string' && page_name_clean(name) === name) return null
+
+    return `${record.id} must have a name of one line, 1 to ${page_name_length_max} characters`
+  }
 
   if (record.typeName === 'shape') {
     const parent_id = record['parentId']
@@ -367,7 +385,11 @@ function references_validate(reading: Reading, request: SceneRequest): void {
     for (const reference of record_references(record)) {
       if (!placeholder_pattern.test(reference)) continue
 
-      if (!reference.startsWith('shape:') || !reading.placeholders.has(reference)) {
+      // Only a shape is put on a page; a binding binds shapes.
+      const kind = reference.startsWith('shape:') ||
+        (record.typeName === 'shape' && reference.startsWith('page:'))
+
+      if (!kind || !reading.placeholders.has(reference)) {
         error_add(reading, `${record.id} references ${reference}, which this request does not add`)
       }
     }
@@ -376,10 +398,16 @@ function references_validate(reading: Reading, request: SceneRequest): void {
   assert(records.length <= scene_operations_max, 'references checked are bounded')
 }
 
-function record_references(record: SceneRecord): string[] {
-  assert(record.typeName === 'shape' || record.typeName === 'binding', 'a scene record')
+// The fields in which a record names another: a page names none.
+export const record_reference_fields: Readonly<Record<string, readonly string[]>> = {
+  shape: ['parentId'],
+  binding: ['fromId', 'toId'],
+}
 
-  const fields = record.typeName === 'shape' ? ['parentId'] : ['fromId', 'toId']
+function record_references(record: SceneRecord): string[] {
+  assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
+
+  const fields = record_reference_fields[record.typeName] ?? []
   const references: string[] = []
 
   for (const field of fields) {

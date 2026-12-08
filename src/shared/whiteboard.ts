@@ -11,6 +11,7 @@ import { video_ref_valid, type VideoRef } from './chat_video'
 import type { Selection } from './chat_selection'
 import type { DocumentRecord } from './document_hash'
 import { page_id_pattern } from './take'
+import { page_name_clean } from './page_name'
 
 // Protocol 4: every Send is a sketch_notify. Absent or true include_sketch retains the legacy
 // whole-board meaning. False never shares the board: only words and any explicit selection go.
@@ -70,6 +71,9 @@ export type BoardEvent = {
 
   // The page of the board the person was on when they sent it: each device turns its own.
   page?: string
+
+  // That page's name when it was sent, as every screen shows it, from the board's own page.
+  page_name?: string
   include_sketch?: boolean
   crop?: CropRef
 
@@ -129,6 +133,7 @@ export type EventRequest = Pick<
   | 'request_id'
   | 'text'
   | 'page'
+  | 'page_name'
   | 'include_sketch'
   | 'selection'
   | 'crop'
@@ -259,12 +264,20 @@ export const delivery_text = (event: BoardEvent) =>
 export const request_page_valid = (page: unknown): page is string =>
   typeof page === 'string' && page_id_pattern.test(page)
 
+const request_page_name_valid = (name: unknown): name is string =>
+  typeof name === 'string' && page_name_clean(name) === name
+
 // Words alone need words. A request with a recording, a picture, a video, a selection or a
 // legacy sketch may have none. A recording, a picture or a video goes without a sketch or a
 // selection, and each may go beside the others: what the person is talking about. More
-// pictures than one are the first and the rest. A page it names is a page's id.
+// pictures than one are the first and the rest. A page it names is a page's id, and the name
+// that page had goes only beside it.
 export function event_request_complete(request: EventRequest): boolean {
   if (request.page !== undefined && !request_page_valid(request.page)) return false
+
+  if (request.page_name !== undefined) {
+    if (request.page === undefined || !request_page_name_valid(request.page_name)) return false
+  }
 
   const alone = !request.selection && request.include_sketch === false
   const { crop, crops, video } = request

@@ -4298,11 +4298,16 @@ button.chat__asked-head {
   font-variant-numeric: tabular-nums;
 }
 
-.pages__day {
+.pages__day,
+.pages__called {
   overflow: hidden;
   color: var(--lead);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pages__called {
+  color: var(--ink);
 }
 
 .pages__lead {
@@ -4317,8 +4322,78 @@ button.chat__asked-head {
   color: var(--lead);
 }
 
-.pages__item[data-here='true'] :is(.pages__number, .pages__day, .pages__more, .pages__lead) {
+.pages__item[data-here='true']
+  :is(.pages__number, .pages__day, .pages__called, .pages__more, .pages__lead) {
   color: var(--green);
+}
+
+/* The page in front: its picture puts the pages away, and its name, pressed, is typed over. The
+   name's reach runs into the space around it, so a finger finds it without the row growing. */
+.pages__front,
+.pages__rename {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pages__rename {
+  margin: -10px 0;
+  padding: 10px 0;
+}
+
+.pages__pencil {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  align-self: center;
+  color: var(--green);
+}
+
+.pages__title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pages__naming {
+  min-width: 0;
+}
+
+/* Typed in the label's place, over the space around it, so nothing below moves. */
+.pages__input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  margin: -4px 0 -12px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(12px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--blotter);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
+  font-size: 16px;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+}
+
+.pages__input::placeholder {
+  color: var(--lead);
+  font-weight: 400;
 }
 
 /* Beside the open chat the box stands over what is left of the board, not under the chat. */
@@ -4419,6 +4494,7 @@ button.chat__asked-head {
 }
 
 .pages[data-whole='true'] .pages__words {
+  flex: 1;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
@@ -4426,8 +4502,33 @@ button.chat__asked-head {
 }
 
 .pages[data-whole='true'] .pages__lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   font-size: 17px;
   line-height: 22px;
+}
+
+/* In the list the name takes the rest of the row, its whole height, to be pressed. */
+.pages[data-whole='true'] .pages__front {
+  flex: none;
+  width: auto;
+}
+
+.pages[data-whole='true'] :is(.pages__rename, .pages__naming) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+}
+
+.pages[data-whole='true'] .pages__input {
+  min-height: 44px;
+  margin: 0;
+  font-size: 17px;
 }
 
 /* On an upright phone the stone is one of the top row's: 40px round, on a 44px reach, the

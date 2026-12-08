@@ -133,7 +133,7 @@ function next_valid(hashes: unknown, base_sequence: unknown): boolean {
   if (!sequence_valid(base_sequence) || typeof hashes !== 'object' || hashes === null) return false
 
   const entries = Object.entries(hashes)
-  const named = (id: string) => id.startsWith('shape:') || id.startsWith('binding:')
+  const named = (id: string) => ['shape:', 'binding:', 'page:'].some((kind) => id.startsWith(kind))
   const valid = entries.every(([id, hash]) => named(id) && record_hash_pattern.test(String(hash)))
   return valid && entries.length <= scene_operations_max
 }

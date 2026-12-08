@@ -1,7 +1,10 @@
 // A board is a pad of pages. Turning to a new page keeps what was drawn, each device stays on
-// its own page, and a request names the page it was sent from so the agent draws there.
+// its own page, and a request names the page it was sent from so the agent draws there. A page
+// may be named, by the person or by the agent that made it, and every screen sees the name.
 
 import { expect, test, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { pencil_owned } from './finger'
 import { board_linked, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
@@ -93,5 +96,92 @@ test('a tall page is pictured inside its card, on the iPad and the phone', async
       await ipad.keyboard.press('Escape')
       await expect(ipad.getByRole('dialog', { name: 'Pages' })).toHaveCount(0)
     }
+  })
+})
+
+// The page in front is named by pressing its name. The name is the board's: the pill says it,
+// another device lists it, and a request from the page tells the agent.
+test('a page is named where it stands, and the agent is told its name', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    await pill(ipad).click()
+    const pages = ipad.getByRole('dialog', { name: 'Pages' })
+    await pages.getByRole('button', { name: 'New page' }).click()
+    await pill(ipad).click()
+    await pages.getByRole('button', { name: 'Name Page 2' }).click()
+    const field = pages.getByRole('textbox', { name: 'Name of page 2' })
+    await expect(field).toBeFocused()
+    await field.fill('Login   flow ')
+    await field.press('Enter')
+    await expect(pages.getByRole('button', { name: 'Rename Login flow' })).toBeFocused()
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Login flow')
+
+    // Escape keeps the name it had, and the pages stay open.
+    await pages.getByRole('button', { name: 'Rename Login flow' }).click()
+    await field.fill('Something else')
+    await field.press('Escape')
+    await expect(pages).toBeVisible()
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Login flow')
+    await ipad.screenshot({ path: test.info().outputPath('pages-named.png') })
+
+    // Put away mid-word, the name is kept as typed.
+    await pages.getByRole('button', { name: 'Rename Login flow' }).click()
+    await field.fill('Sign-in flow')
+    await ipad.mouse.click(8, 400)
+    await expect(pages).toHaveCount(0)
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Sign-in flow')
+
+    await chat_send(ipad, 'Draw it here.')
+    expect(bound('poll').events.at(-1)).toMatchObject({ page_name: 'Sign-in flow' })
+
+    // On the phone the name leads its row; a name taken away leaves the page its number.
+    await ipad.setViewportSize({ width: 393, height: 852 })
+    await pill(ipad).click()
+    await expect(pages.getByRole('button', { name: /^Sign-in flow, page 2, Today/ })).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('pages-named-phone.png') })
+    await pages.getByRole('button', { name: 'Rename Sign-in flow' }).click()
+    await field.fill('  ')
+    await field.press('Enter')
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    const name = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPage().name)
+    expect(await name).toBe('Page 2')
+  })
+})
+
+// An agent puts its work on a page of its own, named, in one edit, as whiteboard-edit --help
+// says. Nobody's screen turns to it; the person finds it among the pages by its name.
+test('an agent puts work on a named page of its own, and no screen turns', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, root, cli, file }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    const scene_file = path.join(root, 'scene.json')
+    expect(cli('whiteboard-scene', '--binding', file, '--out', scene_file).code).toBe('scene_read')
+    const scene = JSON.parse(fs.readFileSync(scene_file, 'utf8'))
+    const ink = scene.records.find((record: { typeName: string }) => record.typeName === 'shape')
+    const edit = {
+      base_sequence: scene.base_sequence,
+      adds: [
+        { id: 'page:new-plan', name: 'Agent plan' },
+        { id: 'shape:new-note', type: 'text', parentId: 'page:new-plan', x: 0, y: -80,
+          props: { text: 'Moved here' } },
+      ],
+      updates: [{ record: { id: ink.id, type: ink.type, parentId: 'page:new-plan' },
+        base_hash: scene.hashes[ink.id] }],
+      deletes: [],
+    }
+    const edit_file = path.join(root, 'page.json')
+    fs.writeFileSync(edit_file, JSON.stringify(edit))
+    const written = cli('whiteboard-edit', '--binding', file, '--file', edit_file)
+    expect(written.code, written.message).toBe('edit_written')
+
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 1 of 2')
+    const here = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPageShapeIds().size)
+    expect(await here).toBe(0)
+    await pill(ipad).click()
+    await ipad.getByRole('button', { name: /^Agent plan, page 2/ }).click()
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Agent plan')
+    const there = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPageShapeIds().size)
+    expect(await there).toBe(2)
   })
 })

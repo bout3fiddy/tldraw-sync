@@ -54,6 +54,7 @@ import { BoardRenders, type RenderResult } from './board_renders'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
+import { page_name_clean } from '../shared/page_name'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 import '../shared/card_geo' // the card is a geo value every schema here reads
 
@@ -346,6 +347,15 @@ export class Board {
     const shapes = this.document_records().filter((record) => record.typeName === 'shape')
     assert(shapes.length === this.document_state().shapes_count, 'shapes are counted once')
     return shapes
+  }
+
+  // A page's name as every screen shows it, kept to one short line, or null for no such page.
+  page_name(id: string): string | null {
+    const page = this.room.getRecord(id) as { typeName?: unknown; name?: unknown } | undefined
+
+    if (page?.typeName !== 'page' || typeof page.name !== 'string') return null
+
+    return page_name_clean(page.name)
   }
 
   // The document record's meta, where a native revision leaves its marker for pages.

@@ -50,6 +50,7 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     request_id,
     text: delivery_text(event),
     page: event.page,
+    page_name: event.page_name,
     include_sketch,
     sketch_hash,
     crop: event.crop,
@@ -110,7 +111,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
   const value = carried_known(parsed)
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
   const { include_sketch, sketch_hash, selection, selected_shapes, asked_by, asked_from } = value
-  const { page } = value
+  const { page, page_name } = value
 
   if (!selection_delivery_valid(selection, selected_shapes, include_sketch, binding.session)) {
     return null
@@ -154,6 +155,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     request_id,
     text,
     page,
+    page_name,
     include_sketch,
     sketch_hash,
     crop: value.crop,

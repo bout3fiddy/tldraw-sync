@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test'
-import { page_day, page_opening, pages_listed } from './board_pages'
+import { page_day, page_opening, page_title, pages_listed } from './board_pages'
 import { page_opening_install } from './board_pages_view'
+import { page_name_clean } from '../shared/page_name'
 
-const page = (id: string, index: string, started_ms?: number) => ({
+const page = (id: string, index: string, started_ms?: number, name?: string) => ({
   id,
   index,
+  ...(name !== undefined && { name }),
   ...(started_ms !== undefined && { meta: { started_ms } }),
 })
 
@@ -14,11 +16,30 @@ test('pages are numbered oldest first, and the first is as old as the board', ()
     10,
   )
   expect(listed).toEqual([
-    { id: 'page:page', number: 1, started_ms: 10 },
-    { id: 'page:b', number: 2, started_ms: null },
-    { id: 'page:c', number: 3, started_ms: 30 },
+    { id: 'page:page', number: 1, name: null, started_ms: 10 },
+    { id: 'page:b', number: 2, name: null, started_ms: null },
+    { id: 'page:c', number: 3, name: null, started_ms: 30 },
   ])
   expect(pages_listed([page('page:x', 'a1', Number.NaN)], null)[0]!.started_ms).toBeNull()
+})
+
+// tldraw names a page by its number, as the board's own New page does: that is no name. A page
+// renamed is called by what it was named, on every screen.
+test('a page is called by its name, or by its number until it has one', () => {
+  const listed = pages_listed(
+    [
+      page('page:a', 'a1', 1, 'Page 1'),
+      page('page:b', 'a2', 2, 'Login flow'),
+      page('page:c', 'a3', 3, '  '),
+      page('page:d', 'a4', 4, 'Page 9'),
+    ],
+    null,
+  )
+  expect(listed.map((p) => p.name)).toEqual([null, 'Login flow', null, null])
+  expect(listed.map(page_title)).toEqual(['Page 1', 'Login flow', 'Page 3', 'Page 4'])
+  expect(page_name_clean('  Login \n  flow ')).toBe('Login flow')
+  expect(page_name_clean(' \t ')).toBeNull()
+  expect(page_name_clean('x'.repeat(80))).toBe('x'.repeat(60))
 })
 
 test('a device opens on the page it was on, or else the newest', () => {

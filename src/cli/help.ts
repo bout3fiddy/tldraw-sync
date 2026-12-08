@@ -16,6 +16,7 @@ import {
 import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
 import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
 import { pictures_count_max } from '../shared/chat_crop'
+import { page_name_length_max, pages_max } from '../shared/page_name'
 import { spool_taken_max } from './listen_spool'
 import {
   phrase_seconds_max,
@@ -600,10 +601,11 @@ Several requests can be open with you at a time: work on them together when you 
 order, and ack each by its own id.
 Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
-request_id, text, page, include_sketch, crop, voice, video, take, takes or selection and
-selected_shapes; crops and pictures_count when a message carries more than one picture;
-sketch_hash only for legacy shared sketches. page, on a board of several pages, is the page
-the person sent it from: each of their devices turns its own. Draw and look there.
+request_id, text, page, page_name, include_sketch, crop, voice, video, take, takes or
+selection and selected_shapes; crops and pictures_count when a message carries more than one
+picture; sketch_hash only for legacy shared sketches. page, on a board of several pages, is
+the page the person sent it from, and page_name what that page is called: each of their
+devices turns its own. Draw and look there.
 arrived_at_ms is when the line reached this listener, by this machine's clock like
 created_at_ms. With a transcriber, a recording's line has heard_ms: how long fetching and
 transcribing it took. Time after arrived_at_ms + heard_ms is the agent's own.
@@ -733,7 +735,8 @@ Which to use. Take the first line that does the job:
     kept, and seen on every screen           board.edit, once, when the person has finished
 
   {"base_sequence": n,          from whiteboard-scene, or the last edit's answer
-   "adds": [record, …],         shapes or bindings, using shape:new-<key> or binding:new-<key>
+   "adds": [record, …],         shapes, bindings or pages, each with a placeholder id:
+                                shape:new-<key>, binding:new-<key> or page:new-<key>
    "updates": [{"record": record, "base_hash": hash}, …],   id, type and what changes
    "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
    "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
@@ -755,6 +758,20 @@ base_hash. Its props merge with the record's props; meta, when given, replaces m
 
 A shape's words may be written plainly as props.text in adds and updates: the board keeps them
 as props.richText, which is what the scene shows. A shape that gives richText is kept as given.
+
+A board is a pad of pages, and whiteboard-scene lists them with their names. Each device shows
+its own page; a request from a board of several names its page and page_name: work there unless
+the person says otherwise. To put work on a page of its own, when the person asks or when it is
+a new piece of work that would crowd their page, add the page and what goes on it in one edit,
+the shapes' parentId its placeholder:
+  {"id":"page:new-plan","name":"Plan"}
+  {"id":"shape:new-a","type":"geo","parentId":"page:new-plan","x":0,"y":0}
+A name is one line of 1 to ${page_name_length_max} characters that says what the page is for.
+A new page goes after the others, as the newest. Move shapes onto a page by updating their
+parentId, with the arrows bound to them. Rename a page by updating its name:
+  {"record":{"id":"page:…","name":"Login flow"},"base_hash":hash}
+A page has no type, and an edit never deletes one. A board holds ${pages_max} pages.
+Nobody's screen turns to a new page: name it in your answer; the person opens it from Pages.
 
 A written or replayed edit answers with hashes, the hash of each record it added or changed, by
 its id (minted ids, not placeholders), and base_sequence: build the next edit from them without

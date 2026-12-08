@@ -677,9 +677,10 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
 // What a request carries beside its words, as a host is handed it: the page it was sent from,
 // its pictures, recording, video and selection.
 function carried_handed(event: BoardEvent) {
-  const { page, crop, crops, voice, video, selection, selected_shapes } = event
+  const { page, page_name, crop, crops, voice, video, selection, selected_shapes } = event
   return {
     ...(page !== undefined && { page }),
+    ...(page_name !== undefined && { page_name }),
     ...(crop && { crop }),
     ...(crops && { crops, pictures_count: 1 + crops.length }),
     ...(voice && { voice }),

@@ -1,9 +1,10 @@
 // What an agent's edit leaves out, filled in as tldraw makes a record: the base fields from the
 // schema's own record types, a shape's or binding's props from its util's default props, the
 // page as a shape's parent when the scene has one page, a place above everything on that parent,
-// and a line's points keyed by fractional index. An update names only what it changes: the rest
-// is kept from the record it names, and its props merge one level deep. Its meta is replaced
-// whole when given, so a key can be taken out of it.
+// a line's points keyed by fractional index, and a new page's place above every page and the
+// time it was started, as the board's own New page gives it. An update names only what it
+// changes: the rest is kept from the record it names, and its props merge one level deep. Its
+// meta is replaced whole when given, so a key can be taken out of it.
 //
 // The planner fills a request after hashing it, so a retry is matched against what was sent,
 // not against defaults a later tldraw might change. A record still incomplete is refused by the
@@ -21,6 +22,7 @@ export type EditDefaults = {
   readonly props: (type_name: string, type: string) => Json | null
   // `count` fractional index keys above `below`, in order.
   readonly indices_above: (below: string | null, count: number) => readonly string[]
+  readonly now_ms: () => number
 }
 
 export type EditFilled = {
@@ -64,6 +66,7 @@ function edit_defaults_of(tldraw: typeof import('tldraw')): EditDefaults {
       return made ?? null
     },
     indices_above: (below, count) => tldraw.getIndicesAbove(below as never, count),
+    now_ms: () => Date.now(),
   }
 }
 
@@ -77,12 +80,16 @@ export function edit_filled(
   assert(request.adds.length <= scene_operations_max, 'adds are bounded')
 
   const unplaced = ({ typeName, index, parentId }: SceneRecord) =>
-    typeName === 'shape' && (index === undefined || parentId === undefined)
+    (typeName === 'shape' && (index === undefined || parentId === undefined)) ||
+    (typeName === 'page' && index === undefined)
   const room = request.adds.some(unplaced)
     ? room_places(view)
     : { page: null, tops: new Map<string, string>() }
   const adds = request.adds.map((record) => {
     const based = add_based(record, defaults)
+
+    if (based.typeName === 'page') return page_placed(based, room, defaults)
+
     return based.typeName === 'shape' ? shape_placed(based, room, defaults) : based
   })
   const updates = request.updates.map((update) => ({
@@ -97,26 +104,31 @@ export function edit_filled(
 type RoomPlaces = {
   // The scene's page, when it has exactly one.
   readonly page: string | null
-  // The highest index on each parent: the room's, then each add's in the order given.
+  // The highest index on each parent: the room's, then each add's in the order given. Pages,
+  // which have no parent, are under `pages_top`.
   readonly tops: Map<string, string>
 }
+
+const pages_top = 'pages'
 
 function room_places(view: RoomView): RoomPlaces {
   const pages: string[] = []
   const tops = new Map<string, string>()
 
   for (const { state } of view.documents.values()) {
-    if (state.typeName === 'page') pages.push(state.id)
-
     const { parentId, index } = state as { parentId?: unknown; index?: unknown }
 
-    if (state.typeName !== 'shape' || typeof parentId !== 'string') continue
+    if (state.typeName === 'page') pages.push(state.id)
 
-    if (typeof index !== 'string') continue
+    const parent = state.typeName === 'page' ? pages_top : parentId
 
-    const top = tops.get(parentId)
+    if (state.typeName !== 'shape' && state.typeName !== 'page') continue
 
-    if (top === undefined || index > top) tops.set(parentId, index)
+    if (typeof parent !== 'string' || typeof index !== 'string') continue
+
+    const top = tops.get(parent)
+
+    if (top === undefined || index > top) tops.set(parent, index)
   }
 
   assert(tops.size <= view.documents.size, 'one top for each parent')
@@ -126,7 +138,13 @@ function room_places(view: RoomView): RoomPlaces {
 
 // The schema's base fields and the util's props, under what the agent gave.
 function add_based(record: SceneRecord, defaults: EditDefaults | null): SceneRecord {
-  assert(record.typeName === 'shape' || record.typeName === 'binding', 'a scene record')
+  assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
+
+  if (record.typeName === 'page') {
+    const base = schema.types.page.createDefaultProperties() as Json
+    const started = defaults === null ? {} : { meta: { started_ms: defaults.now_ms() } }
+    return { ...base, ...started, ...record }
+  }
 
   const type = record['type']
   assert(typeof type === 'string', 'a parsed record has a type')
@@ -163,16 +181,36 @@ function shape_placed(
   return { ...record, parentId: parent, ...(index !== undefined && { index }) }
 }
 
+// A new page goes above every page, as the board's own New page puts it: the newest.
+function page_placed(
+  record: SceneRecord,
+  room: RoomPlaces,
+  defaults: EditDefaults | null,
+): SceneRecord {
+  assert(record.typeName === 'page', 'a page is placed among the pages')
+
+  const top = room.tops.get(pages_top) ?? null
+  const index = record['index'] ?? defaults?.indices_above(top, 1)[0]
+
+  if (typeof index === 'string' && (top === null || index > top)) room.tops.set(pages_top, index)
+
+  return { ...record, ...(index !== undefined && { index }) }
+}
+
 // What an update leaves out is kept from the record it names. When that record is gone the
 // update stays as given, and the planner refuses it as missing.
 function update_merged(view: RoomView, record: SceneRecord): SceneRecord {
-  assert(record.typeName === 'shape' || record.typeName === 'binding', 'a scene record')
+  assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
 
   const base = view.documents.get(record.id)?.state
 
   if (base === undefined) return record
 
   assert(base.id === record.id, 'the room names each record by its id')
+
+  // A page has no props: only its name changes.
+  if (record.typeName === 'page') return { ...base, ...record }
+
   const given = record['props']
   const props = given === undefined ? base['props'] : merged(base['props'], given)
   return { ...base, ...record, props }

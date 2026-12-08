@@ -94,6 +94,7 @@ export function event_public(event: BoardEvent) {
     ...(request_id === undefined ? {} : { request_id }),
     ...(text === undefined ? {} : { text }),
     ...(event.page === undefined ? {} : { page: event.page }),
+    ...(event.page_name === undefined ? {} : { page_name: event.page_name }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
     ...(event.claim && { claim: event.claim }),
     ...(event.crop && { crop: event.crop }),
@@ -921,6 +922,7 @@ function event_submit(
   }
 
   const shared = registry.managed(session)
+  const page_name = page === undefined ? null : board.page_name(page)
   const fields_sent = {
     request_id,
     crop: crop?.ref,
@@ -930,6 +932,7 @@ function event_submit(
     selection,
     ...(text ? { text } : {}),
     ...(page === undefined ? {} : { page }),
+    ...(page_name !== null && { page_name }),
     ...(include_sketch === undefined ? {} : { include_sketch }),
   }
   const pinned = sketch ? (hash as string) : null

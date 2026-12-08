@@ -214,6 +214,11 @@ test('a request from a board of several pages says which page, and one page says
   const { core, written } = host()
   const paged = core.request({ id: id(1), state: 'queued', text: 'Draw a box', page: 'page:b' })
   expect(written(paged)[0].message.content[0].text).toContain('sent from page:b. Work there.')
+  const named = core.request({
+    id: id(3), state: 'queued', text: 'Draw a box', page: 'page:c', page_name: 'Login flow',
+  })
+  const named_text = written(named)[0].message.content[0].text
+  expect(named_text).toContain('sent from page "Login flow" (page:c). Work there.')
   const { core: plain, written: plain_written } = host()
   const one = plain.request({ id: id(2), state: 'queued', text: 'Draw a box' })
   expect(plain_written(one)[0].message.content[0].text).not.toContain('page')

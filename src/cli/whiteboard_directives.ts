@@ -100,6 +100,18 @@ const capabilities = [
     ].join(' '),
   },
   {
+    name: 'make and name pages',
+    argv: 'edit',
+    how: [
+      'A board is a pad of named pages; each device shows its own. A request from a board of',
+      'several names its page and page_name: work there. When the person asks, or a new piece',
+      'of work would crowd their page, put it on a page of its own: one edit adds the page,',
+      '{"id": "page:new-<key>", "name": "<what it is for>"}, and its shapes, parentId that',
+      'placeholder. An edit also moves shapes onto a page and renames one. No screen turns to',
+      'a new page: name it in your answer. See whiteboard-edit --help.',
+    ].join(' '),
+  },
+  {
     name: 'see what you drew',
     argv: 'render',
     how: [

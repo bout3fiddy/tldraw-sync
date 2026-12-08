@@ -1063,3 +1063,85 @@ test('an added shape without parentId needs one when the scene has two pages', a
   const named = { ...body, adds: [{ id: 'shape:new-a', type: 'geo', parentId: page_id }] }
   expect(await edit_run(native)(named)).toMatchObject({ status: 200, result: 'written' })
 })
+
+// An agent puts work on a page of its own: it adds the page, named, and moves shapes onto it in
+// one edit, renames it later, and the iPad's Undo takes both back. Nobody's screen is turned.
+test('an edit adds a named page, moves shapes to it, renames it; Undo takes it back', async () => {
+  const native = await native_linked()
+  human(board_of(native))(stroke('shape:rough', rough_points))
+  const read = await scene(native)
+  const run = edit_run(native)
+  const page_of = async (id: string) =>
+    ((await scene(native)).records as SceneRecord[]).find((r) => r.id === id) as Json | undefined
+  const added = await run({
+    request_id: 'page-request-1', base_sequence: read.base_sequence, deletes: [],
+    adds: [
+      { id: 'page:new-flow', name: 'Login flow' },
+      { id: 'shape:new-note', type: 'text', parentId: 'page:new-flow', props: { text: 'Start' } },
+    ],
+    updates: [{
+      record: { id: 'shape:rough', type: 'draw', parentId: 'page:new-flow' },
+      base_hash: read.hashes['shape:rough'],
+    }],
+  })
+  expect(added).toMatchObject({ status: 200, result: 'written', sequence: 1 })
+  const [page, note] = added.minted.map((pair: Json) => pair.id) as string[]
+  expect(page).toMatch(/^page:edit-/)
+  const made = (await page_of(page!))!
+  const started = { started_ms: expect.any(Number) }
+  expect(made).toMatchObject({ typeName: 'page', name: 'Login flow', meta: started })
+  const first = (await page_of(page_id))!
+  expect(made.index > first.index).toBe(true)
+  expect(record(board_of(native), 'shape:rough')!.parentId).toBe(page)
+  expect(record(board_of(native), note!)!.parentId).toBe(page)
+
+  const renamed = await run({
+    request_id: 'page-request-2', base_sequence: added.base_sequence, adds: [], deletes: [],
+    updates: [{ record: { id: page, name: 'Sign-in flow' }, base_hash: added.hashes[page!] }],
+  })
+  expect(renamed).toMatchObject({ status: 200, result: 'written', sequence: 2 })
+  expect(await page_of(page!)).toMatchObject({ name: 'Sign-in flow', index: made.index })
+
+  // A page is named on one line, has no type, and is not deleted by an edit.
+  const wrong = async (body: Json) => {
+    const base = { base_sequence: renamed.base_sequence, adds: [], updates: [], deletes: [] }
+    return (await run({ ...base, ...body })).status
+  }
+  const hash = renamed.hashes[page!]
+  expect(await wrong({ adds: [{ id: 'page:new-x', name: '' }] })).toBe(400)
+  expect(await wrong({ adds: [{ id: 'page:new-x' }] })).toBe(400)
+  expect(await wrong({ adds: [{ id: 'page:new-x', name: 'Two\nlines' }] })).toBe(400)
+  expect(await wrong({ adds: [{ id: 'page:new-x', name: 'x'.repeat(61) }] })).toBe(400)
+  expect(await wrong({ adds: [{ id: 'page:new-x', type: 'geo', name: 'Typed' }] })).toBe(400)
+  expect(await wrong({ deletes: [{ id: page, base_hash: hash }] })).toBe(400)
+  expect(await wrong({ adds: [{ id: 'binding:new-b', type: 'arrow', fromId: 'page:new-x',
+    toId: 'shape:rough' }, { id: 'page:new-x', name: 'Bound' }] })).toBe(400)
+
+  const revert = (sequence: number) =>
+    native.run(request(`native/revert?session=${native.session}`, '', { sequence }))
+  expect((await revert(2)).status).toBe(200)
+  expect(await page_of(page!)).toMatchObject({ name: 'Login flow' })
+  expect((await revert(1)).status).toBe(200)
+  expect(await page_of(page!)).toBeUndefined()
+  expect(record(board_of(native), 'shape:rough')!.parentId).toBe(page_id)
+  expect(record(board_of(native), note!)).toBeUndefined()
+})
+
+// A board holds no more pages than tldraw's editor makes.
+test('an edit that would put more than forty pages on a board is refused', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const pages = (count: number, from = 0) =>
+    Array.from({ length: count }, (_, n) => ({ id: `page:new-p${from + n}`, name: `P${from + n}` }))
+  const run = edit_run(native)
+  const body = {
+    request_id: 'pages-full', base_sequence: read.base_sequence, updates: [], deletes: [],
+  }
+  const full = await run({ ...body, adds: pages(40) })
+  expect(full).toMatchObject({ status: 409, code: 'conflict' })
+  expect(full.conflicts.map((c: Json) => c.reason)).toEqual(['pages_full'])
+  expect(full.message).toContain('40 pages')
+  expect(await run({ ...body, request_id: 'pages-fit', adds: pages(39) })).toMatchObject({
+    status: 200, result: 'written',
+  })
+})

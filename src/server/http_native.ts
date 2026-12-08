@@ -22,6 +22,7 @@ import { body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_request'
 import { edit_defaults_load } from './native_edit_fill'
+import { pages_max } from '../shared/page_name'
 import type { RevisionConflict } from './native_edit_revision'
 import type { NativeOutcome } from './native_scene'
 
@@ -304,6 +305,10 @@ function refused_message(conflicts: readonly RevisionConflict[]): string {
 
   if (reasons.has('dependent_kept')) {
     return 'A delete leaves records behind: delete those in missing too. Nothing was written.'
+  }
+
+  if (reasons.has('pages_full')) {
+    return `A board holds ${pages_max} pages, and this one is full. Nothing was written.`
   }
 
   if (reasons.has('parent_required')) {

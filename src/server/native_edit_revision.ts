@@ -44,6 +44,7 @@ import {
   type SceneRecord,
 } from './native_room_view'
 import {
+  record_reference_fields,
   scene_operations_max,
   type SceneRequest,
   type SceneRoom,
@@ -51,6 +52,7 @@ import {
 } from './native_scene_request'
 import { edit_filled, type EditDefaults } from './native_edit_fill'
 import { error_reason } from '../shared/error_reason'
+import { pages_max } from '../shared/page_name'
 
 export type RevisionChange = {
   readonly id: string
@@ -105,6 +107,7 @@ export type RevisionConflictReason =
   | 'invalid_view'
   | 'parent_cycle'
   | 'binding_endpoint_invalid'
+  | 'pages_full'
 
 export type RevisionConflict = {
   readonly id: string
@@ -464,9 +467,9 @@ function references_rewrite(
   record: SceneRecord,
   mapping: ReadonlyMap<string, string>,
 ): SceneRecord {
-  assert(record.typeName === 'shape' || record.typeName === 'binding', 'a scene record')
+  assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
 
-  const fields = record.typeName === 'shape' ? ['id', 'parentId'] : ['id', 'fromId', 'toId']
+  const fields = ['id', ...(record_reference_fields[record.typeName] ?? [])]
   const rewritten: Record<string, unknown> = { ...record }
 
   for (const field of fields) {
@@ -557,22 +560,42 @@ function unchanged_since_check(checking: Checking, change: RevisionChange, mark:
 }
 
 // The scene after the write must hold together: every put shape's parent and every put
-// binding's endpoints exist, and nothing kept still points at a deleted record. The room
-// itself checks neither (see native_scene_semantics.test.ts).
+// binding's endpoints exist, nothing kept still points at a deleted record, and the board has
+// no more pages than its editor makes. The room itself checks none of these (see
+// native_scene_semantics.test.ts).
 function integrity_check(checking: Checking): void {
   assert(checking.final.size <= scene_operations_max, 'the final state is bounded')
 
   for (const record of checking.final.values()) {
-    if (record === null) continue
+    if (record === null || record.typeName === 'page') continue
 
     if (record.typeName === 'binding') endpoints_check(checking, record)
     else if (record.typeName === 'shape') parent_check(checking, record)
     else assert(record.id === TLDOCUMENT_ID, 'the only other final image is the controls field')
   }
 
+  pages_check(checking)
   dependents_check(checking)
   views_check(checking)
   assert(checking.conflicts_count >= checking.conflicts.length, 'reported is a subset')
+}
+
+function pages_check(checking: Checking): void {
+  const added = [...checking.final.values()].filter(
+    (record) => record?.typeName === 'page' && !checking.view.documents.has(record.id),
+  )
+
+  if (added.length === 0) return
+
+  let pages = added.length
+
+  for (const document of checking.view.documents.values()) {
+    if (document.state.typeName === 'page') pages += 1
+  }
+
+  assert(pages >= added.length, 'the pages counted include the added')
+
+  if (pages > pages_max) conflict_add(checking, added[0]!.id, 'pages_full', null)
 }
 
 // Validate puts against the final controls. When controls change, unchanged shapes on every
@@ -646,6 +669,9 @@ function parent_check(checking: Checking, record: SceneRecord): void {
 
       return
     }
+
+    // A page added or renamed in this edit ends the walk, as one in the room does.
+    if (planned.typeName === 'page') return
 
     if (planned.typeName !== 'shape') {
       return conflict_add(checking, record.id, 'parent_invalid', parent)

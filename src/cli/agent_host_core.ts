@@ -28,8 +28,9 @@ export type HostRequest = {
   text?: string
   transcript?: string
 
-  // The page the person was on, named only on a board of several pages.
+  // The page the person was on, named only on a board of several pages, and its name.
   page?: string
+  page_name?: string
   include_sketch?: boolean
   crop?: unknown
   voice?: unknown
@@ -404,7 +405,9 @@ export function request_words(request: HostRequest): string {
   parts.push(words === undefined || words === '' ? '(no words)' : words)
 
   if (request.page !== undefined) {
-    parts.push(`The board has several pages; this was sent from ${request.page}. Work there.`)
+    const named = request.page_name === undefined ? '' : `page "${request.page_name}" (`
+    const page = `${named}${request.page}${named === '' ? '' : ')'}`
+    parts.push(`The board has several pages; this was sent from ${page}. Work there.`)
   }
 
   const carried: string[] = []

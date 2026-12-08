@@ -376,3 +376,26 @@ test('a request names its page, kept across restart and handed to the host', asy
   expect(retried.page).toBe('page:second')
   reopened.close()
 })
+
+// The host is told the name the page had, read from the board's own page: a page cannot name
+// itself in what it sends.
+test('a request from a named page carries its name to the host', async () => {
+  const { host, visit, run, poll } = await linked()
+  const scene = await (await run(request('native/scene', host))).json()
+  const page_edit = {
+    request_id: 'named-page', base_sequence: scene.base_sequence, updates: [], deletes: [],
+    adds: [{ id: 'page:new-flow', name: 'Login flow' }],
+  }
+  const edited = await (await run(request('native/edit', host, page_edit))).json()
+  const page = edited.minted[0].id as string
+  const words = { kind: 'sketch_notify', include_sketch: false, text: 'Draw it here.' }
+  const forged = { ...words, request_id, page, page_name: 'Elsewhere' }
+  expect((await run(visit('event/v2', forged))).status).toBe(400)
+  expect((await run(visit('event/v2', { ...words, request_id, page }))).status).toBe(200)
+  const other = '00000000-0000-7aaa-8000-000000000002'
+  const unknown = { ...words, request_id: other, page: 'page:gone' }
+  expect((await run(visit('event/v2', unknown))).status).toBe(200)
+  const events = (await (await run(poll)).json()).events
+  expect(events).toMatchObject([{ page, page_name: 'Login flow' }, { page: 'page:gone' }])
+  expect(events[1].page_name).toBeUndefined()
+})
