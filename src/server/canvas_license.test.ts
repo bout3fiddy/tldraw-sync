@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as editor from '@tldraw/editor'
-import { license_file, license_ours, license_read } from './canvas_license'
+import { license_end_ms, license_file, license_ours, license_read } from './canvas_license'
 
 // The canvas's own check, which tldraw exports but leaves out of its typings.
 type Checked = {
@@ -70,5 +70,19 @@ test('our key is good on a door, a name and the site, until it ends', async () =
   } finally {
     if (window_before === undefined) delete (globalThis as { window?: unknown }).window
     else Object.defineProperty(globalThis, 'window', window_before)
+  }
+})
+
+// The person's own key ends after the day it names, the whole of which still counts; a perpetual
+// key never ends here, and a key that names no day is taken as it is.
+test('a key ends the day after the day it names, unless it is perpetual', () => {
+  const key = (flags: number, day: string) =>
+    `tldraw-test/${btoa(JSON.stringify(['t', ['*'], flags, day]))}.c2ln`
+  expect(license_end_ms(key(16, '2026-12-16'))).toBe(Date.parse('2026-12-17T00:00:00Z'))
+  expect(license_end_ms(license_ours)).toBe(Date.parse('2027-12-09T00:00:00Z'))
+  expect(license_end_ms(key(2, '2020-01-01'))).toBeNull()
+
+  for (const odd of ['tldraw-2026-12-01/WyJhYmMiXQ.sig+/=', 'from-env', 'a/b.c', key(16, 'soon')]) {
+    expect(license_end_ms(odd)).toBeNull()
   }
 })

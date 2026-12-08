@@ -8,6 +8,7 @@ import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
+import { license_ours } from './canvas_license'
 import { code_pairs_max, Devices } from './devices'
 import { agents_serve } from './http_agents'
 import { server_start } from './http'
@@ -411,6 +412,32 @@ test('removing the board during a probe issues neither QR', async () => {
   } finally {
     done.resolve(null)
     board.close()
+  }
+})
+
+// tldraw's trial ended on 2026-12-16 under a board that had started with it, and in every shell
+// that had read it: from then on a paired device's page carries ours, while the board runs.
+test("a key of the person's own that has ended gives way to ours on the page", async () => {
+  const key = (day: string) => `tldraw-test/${btoa(JSON.stringify(['t', ['*'], 16, day]))}.c2ln`
+  const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
+  const fronted = { host: 'mac-mini.tail1234.ts.net' }
+  const cases = [
+    { license: key('2026-12-01'), carried: license_ours },
+    { license: key('2099-01-01'), carried: key('2099-01-01') },
+  ]
+
+  for (const { license, carried } of cases) {
+    const front = { canvas_license: license, secure_origin }
+    const board = await stage_fixture('0.0.0.0', async () => tail_ip, front)
+
+    try {
+      const sheet = await board.sheet()
+      const opened = await board.get(`/s/${board.id}/draw?device=${code_of(sheet.url)}`, fronted)
+      expect(opened.status).toBe(200)
+      expect(await opened.text()).toContain(`data-canvas-license="${carried}"`)
+    } finally {
+      board.close()
+    }
   }
 })
 

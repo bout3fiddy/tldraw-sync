@@ -77,6 +77,27 @@ function license_kept(directory: string): string {
   }
 }
 
+// The moment a key stops working, from its middle part: base64 JSON whose third entry is its
+// flags and fourth the day it ends, the whole of which still counts. A perpetual key (flag 2)
+// ends only for canvases newer than that day, so it never ends here. Null when the key says no
+// day that can be read.
+export function license_end_ms(key: string): number | null {
+  assert(typeof key === 'string', 'a key is text')
+  const encoded = key.split('.')[0]?.split('/')[1] ?? ''
+
+  try {
+    const data: unknown = JSON.parse(atob(encoded))
+    if (!Array.isArray(data)) return null
+    if (typeof data[2] !== 'number' || typeof data[3] !== 'string') return null
+    if ((data[2] & 2) !== 0) return null
+
+    const day_ms = Date.parse(data[3])
+    return Number.isFinite(day_ms) ? day_ms + 86_400_000 : null
+  } catch {
+    return null
+  }
+}
+
 // The page with the key on its root, where the canvas reads it.
 export function license_bind(page: string, license: string): string {
   assert(license_valid(license), 'only a plain key enters HTML')

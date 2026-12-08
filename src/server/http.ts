@@ -7,7 +7,7 @@
 // active board: two pages, or a page and an agent, can each work on a board of their own.
 
 import { record_plain } from '../shared/ink_points'
-import { license_bind, license_valid } from './canvas_license'
+import { license_bind, license_end_ms, license_ours, license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
 import { file_type } from '../runtime/runtime'
@@ -221,7 +221,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
     // reading a byte of it (`body_read`, `image_put`).
     max_body_bytes: Math.max(image_size_bytes_max, video_bytes_max),
     fetch: (sent, server) => {
-      const routed = () => request_route(sent, server, options, page, fronted)
+      const routed = () => request_route(sent, server, options, page, fronted(Date.now()))
       return guard(() => work.run(routed), () => text(500, 'Internal error.'))
     },
     websocket: {
@@ -346,14 +346,20 @@ function page_code_note(url: URL, request: Request): void {
   console.error(`pairing: ${device_named(request)} opened a page with a code`)
 }
 
-function licensed_page(options: ServerOptions, page: string): string {
+// The page a paired device opens, with the board's key until that key ends and ours after it: a
+// board runs for days, and the person's own key, such as tldraw's trial, can end while it does.
+function licensed_page(options: ServerOptions, page: string): (now_ms: number) => string {
   const license = options.canvas_license ?? null
   assert(license === null || license_valid(license), 'only a plain key enters HTML')
   assert(page.includes('<html data-board-native="true"'), 'the page is already bound')
 
-  if (license === null) return page
+  if (license === null) return () => page
 
-  return license_bind(page, license)
+  const own = license_bind(page, license)
+  const ours = license_bind(page, license_ours)
+  assert(own.includes(license) && ours.includes(license_ours), 'each page carries its key')
+  const end_ms = license_end_ms(license)
+  return (now_ms) => (end_ms !== null && now_ms >= end_ms ? ours : own)
 }
 
 // Bind the immutable page to its root once, before listening, not on each poll or reconnect.
