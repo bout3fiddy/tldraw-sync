@@ -5,15 +5,17 @@
 #
 # It asks its few questions first, then works without asking: each step a line of its own,
 # drawn again in place while it runs, the steps that need nothing of each other side by side.
-# On a Mac it gets Bun if it is missing and keeps the board running under launchd. On Linux it
+# What it downloads is built already, so nothing is installed or built here: it runs on Node 22
+# or newer where there is one, else on Bun, which it fetches if need be. On a Mac it keeps the
+# board running under launchd. On Linux it
 # runs the board, its agents and its ear in Docker when this user can use Docker, with their
 # home mounted at the same path, so sign-ins, projects and speech models stay theirs; without
 # Docker it runs as on a Mac, under systemd. Either way it fetches the speech models with the
 # rest, sets up the agents a board can start, and prints a code that pairs a phone or an iPad.
 # Nothing needs sudo. Run it again to update: the boards, in ~/.tldraw-sync/data, are kept.
 #
-# TLDRAW_SYNC_HOME chooses another folder, TLDRAW_SYNC_PORT another port, and TLDRAW_SYNC_DOCKER
-# 0 or 1 whether Linux uses Docker.
+# TLDRAW_SYNC_HOME chooses another folder, TLDRAW_SYNC_PORT another port, TLDRAW_SYNC_RUNTIME
+# node or bun which runs it, and TLDRAW_SYNC_DOCKER 0 or 1 whether Linux uses Docker.
 
 set -eu
 
@@ -25,9 +27,11 @@ label=com.tldraw-sync.board
 unit=tldraw-sync.service
 container=tldraw-sync
 image=tldraw-sync:latest
-# The code of main; TLDRAW_SYNC_ARCHIVE gives another, as a test gives a file:// of its own.
-archive=${TLDRAW_SYNC_ARCHIVE:-https://codeload.github.com/bout3fiddy/tldraw-sync/tar.gz/refs/heads/main}
+# The newest build of main (.github/workflows/release.yml); TLDRAW_SYNC_ARCHIVE gives another,
+# as a test gives a file:// of its own.
+archive=${TLDRAW_SYNC_ARCHIVE:-https://github.com/bout3fiddy/tldraw-sync/releases/latest/download/tldraw-sync.tar.gz}
 port_default=7357
+node_version_min=22
 bun_version_min=1.3
 
 # ---- Words on the terminal ----------------------------------------------------------------
@@ -144,12 +148,13 @@ rows_draw() {
 # failed ends the install, with the end of its log, unless it is waited for as `soft`.
 rows_wait() {
   cursor_hide
+  # Drawn after each look, so the last drawing is of every row done.
   while :; do
-    rows_draw
     running=no
     for each in $rows_shown; do
       if [ "$(cat "$rows/$each/state")" = run ]; then running=yes; fi
     done
+    rows_draw
     [ "$running" = yes ] || break
     sleep 0.1
   done
@@ -274,7 +279,28 @@ folder_check() {
   fi
 }
 
-# Bun, found or fetched; its path is left in $tmp/bun for the steps after.
+# What runs tldraw-sync: Node where it is new enough, else Bun, found or fetched. Its path is left
+# in $tmp/runtime for the steps after.
+runtime_get() {
+  wanted=${TLDRAW_SYNC_RUNTIME:-}
+  case $wanted in '' | node | bun) ;; *) fail 'TLDRAW_SYNC_RUNTIME is node or bun.' ;; esac
+  node_why=''
+  if [ "$wanted" != bun ] && node=$(command -v node 2>/dev/null); then
+    version=$("$node" -p process.versions.node 2>/dev/null || echo 0)
+    if [ "${version%%.*}" -ge "$node_version_min" ] 2>/dev/null; then
+      printf '%s' "$node" >"$tmp/runtime"
+      row_put "$row" label "Node $version"
+      return
+    fi
+    node_why="Node $version is older than $node_version_min"
+  fi
+  [ "$wanted" != node ] ||
+    fail "TLDRAW_SYNC_RUNTIME is node, but ${node_why:-Node is not here}."
+  bun_get
+  if [ -n "$node_why" ]; then row_put "$row" detail "$node_why"; fi
+}
+
+# Bun, found or fetched.
 bun_get() {
   bun_home=${BUN_INSTALL:-$HOME/.bun}
   if command -v bun >/dev/null 2>&1; then
@@ -288,7 +314,6 @@ bun_get() {
     curl -fsSL https://bun.sh/install | bash ||
       fail "Bun did not install. Install it with: curl -fsSL https://bun.sh/install | bash"
     bun=$bun_home/bin/bun
-    : >"$tmp/bun_new"
   fi
   [ -x "$bun" ] || fail "Bun is not at $bun."
   version=$("$bun" --version)
@@ -299,7 +324,7 @@ bun_get() {
     { [ "$major" -eq "${bun_version_min%%.*}" ] && [ "$minor" -lt "${bun_version_min#*.}" ]; }; then
     fail "Bun $version is older than $bun_version_min. Update it with bun upgrade, then run this again."
   fi
-  printf '%s' "$bun" >"$tmp/bun"
+  printf '%s' "$bun" >"$tmp/runtime"
   row_put "$row" label "Bun $version"
   row_put "$row" detail ''
 }
@@ -329,7 +354,7 @@ download() {
   mkdir "$tmp/code"
   tar -xzf "$tmp/code.tar.gz" -C "$tmp/code" --strip-components 1 ||
     fail "tldraw-sync did not unpack. Run this again."
-  [ -f "$tmp/code/src/cli/main.ts" ] || fail "The download was not tldraw-sync."
+  [ -f "$tmp/code/lib/tldraw-sync.mjs" ] || fail "The download was not tldraw-sync."
   row_put "$row" label 'tldraw-sync downloaded'
 }
 
@@ -341,25 +366,26 @@ board_stop() {
   else
     systemctl --user stop "$unit" >/dev/null 2>&1 || true
   fi
-  if [ -f "$home/src/cli/main.ts" ] && [ -n "${bun:-}" ]; then
-    "$bun" "$home/src/cli/main.ts" stop </dev/null >/dev/null 2>&1 || true
+  if [ -f "$entry" ] && [ -n "${runtime:-}" ]; then
+    "$runtime" "$entry" stop </dev/null >/dev/null 2>&1 || true
+  elif [ -f "$home/src/cli/main.ts" ] && old=$(command -v bun || command -v "$HOME/.bun/bin/bun"); then
+    "$old" "$home/src/cli/main.ts" stop </dev/null >/dev/null 2>&1 || true
   fi
 }
 
-# Replaces the code. The boards in data/, the parts in node_modules/ and the build in dist/ stay.
+# Replaces what runs. The boards in data/ stay; what an older install built here goes with the
+# rest, and so does its link through Bun.
 code_place() {
   command -v rsync >/dev/null 2>&1 ||
     fail "tldraw-sync needs rsync. Install it (on Ubuntu: sudo apt install rsync), then run this again."
   mkdir -p "$home"
-  rsync -a --delete --exclude /data/ --exclude /node_modules/ --exclude /dist/ \
-    "$tmp/code/" "$home/"
-  row_put "$row" detail 'its parts'
-  (cd "$home" && "$bun" install) || fail "bun install failed in $home."
-  (cd "$home" && "$bun" link) || fail "bun link failed in $home."
-  row_put "$row" detail 'the page'
-  (cd "$home" && "$bun" run build --logLevel warn) || fail "The board did not build in $home."
-  row_put "$row" detail ''
-  row_put "$row" label 'Board built'
+  rsync -a --delete --exclude /data/ "$tmp/code/" "$home/"
+  link=${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/tldraw-sync
+  if [ -L "$link" ] && [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$(cd "$home" && pwd -P)" ]; then
+    rm -f "$link" "${BUN_INSTALL:-$HOME/.bun}/bin/tldraw-sync"
+  fi
+  command_write "exec $(sh_word "$runtime") $(sh_word "$entry") \"\$@\""
+  row_put "$row" label "In $(home_short "$home")"
 }
 
 # The port the board had before, so a paired device's address still works after an update.
@@ -406,7 +432,7 @@ board_up() {
 # Claude, Codex and uv, and nothing else of this shell's environment, like an agent's session,
 # reaches them.
 board_keep() {
-  board_path=$(dirname "$bun"):$global_bin:$HOME/.local/bin:$PATH
+  board_path=$(dirname "$runtime"):$bin:$HOME/.local/bin:$PATH
   mkdir -p "$(dirname "$agent")" "$home/data"
   chmod go-w "$home" "$home/data"
   if [ "$os" = mac ]; then board_launchd; else board_systemd; fi
@@ -427,8 +453,8 @@ board_launchd() {
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$(xml "$bun")</string>
-    <string>$(xml "$home/src/cli/main.ts")</string>
+    <string>$(xml "$runtime")</string>
+    <string>$(xml "$entry")</string>
     <string>serve</string>
     <string>--port</string>
     <string>$port</string>
@@ -457,13 +483,13 @@ EOF
 # logging out and starts it at boot. A % in a path is doubled, as systemd reads % specially.
 board_systemd() {
   systemctl --user show-environment >/dev/null 2>&1 ||
-    fail "systemd does not run services for $(id -un) here. Start the board by hand: $bun $home/src/cli/main.ts start --port $port"
+    fail "systemd does not run services for $(id -un) here. Start the board by hand: $runtime $entry start --port $port"
   cat >"$agent.partial" <<EOF
 [Unit]
 Description=tldraw-sync board
 
 [Service]
-ExecStart=$(unit_word "$bun") $(unit_word "$home/src/cli/main.ts") serve --port $port
+ExecStart=$(unit_word "$runtime") $(unit_word "$entry") serve --port $port
 WorkingDirectory=$(unit_escaped "$home")
 Environment=$(unit_word "PATH=$board_path")
 Restart=on-failure
@@ -612,13 +638,21 @@ container_run() {
   row_put "$row" label 'Board running in Docker, and starts with it'
 }
 
+# A board kept by systemd in place of one Docker kept: the container stops as a board stops, so
+# it lets go of the boards before the board here opens them.
+docker_retire() {
+  [ "$os" = linux ] && command -v docker >/dev/null 2>&1 || return 0
+  docker inspect "$container" >/dev/null 2>&1 || return 0
+  docker stop "$container" >/dev/null 2>&1 || true
+  docker rm "$container" >/dev/null 2>&1 || true
+}
+
 # The tldraw-sync command on this computer, run in the container.
 command_place() {
-  mkdir -p "$HOME/.local/bin"
-  cat >"$HOME/.local/bin/tldraw-sync.partial" <<EOF
-#!/bin/sh
+  command_write "$(
+    cat <<EOF
 # tldraw-sync runs in Docker: each command is run in its container, in this folder when the
-# container can see it. Written by https://tldraw-sync.com/install.
+# container can see it.
 case \${1:-} in
   start) exec docker start $container ;;
   stop) exec docker stop $container ;;
@@ -628,20 +662,48 @@ case \$PWD in "\$HOME" | "\$HOME"/*) set -- -w "\$PWD" $container "\$@" ;; *) se
 if [ -t 0 ] && [ -t 1 ]; then exec docker exec -it "\$@"; fi
 exec docker exec -i "\$@"
 EOF
-  chmod 755 "$HOME/.local/bin/tldraw-sync.partial"
-  mv "$HOME/.local/bin/tldraw-sync.partial" "$HOME/.local/bin/tldraw-sync"
+  )"
+}
+
+# The tldraw-sync command: a short script in $bin, which this shell already looks in when it can.
+command_write() {
+  mkdir -p "$bin"
+  printf '#!/bin/sh\n# Written by https://tldraw-sync.com/install.\n%s\n' "$1" >"$bin/tldraw-sync.partial"
+  chmod 755 "$bin/tldraw-sync.partial"
+  mv "$bin/tldraw-sync.partial" "$bin/tldraw-sync"
+}
+
+# A word the shell reads back as it is, quotes and all.
+sh_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+home_short() {
+  case $1 in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac
+}
+
+# Where this shell looks that a command can go: ~/.local/bin, or Bun's own folder; else the first.
+bin_choose() {
+  bin=$HOME/.local/bin
+  for dir in "$HOME/.local/bin" "${BUN_INSTALL:-$HOME/.bun}/bin"; do
+    case :$PATH: in *":$dir:"*) bin=$dir && return ;; esac
+  done
+}
+
+# Said when the tldraw-sync command is not where this shell looks.
+path_note() {
+  case :$PATH: in
+    *":$bin:"*) ;;
+    *) say '' && say "  To use the tldraw-sync command, add $(home_short "$bin") to your PATH." ;;
+  esac
 }
 
 # ---- The install --------------------------------------------------------------------------
 
 install_native() {
-  job 'Bun' bun_get
+  job 'Node or Bun' runtime_get
   job 'Downloading tldraw-sync' download
   if [ "$ear" = yes ]; then job 'uv' uv_get; fi
   rows_wait
-  bun=$(cat "$tmp/bun")
-  bun_new=no
-  if [ -e "$tmp/bun_new" ]; then bun_new=yes; fi
+  runtime=$(cat "$tmp/runtime")
 
   speech=''
   if [ "$ear" = yes ] && [ "$voice" != openai ] && [ "$voice" != groq ]; then
@@ -650,26 +712,18 @@ install_native() {
     row_aside "$speech"
   fi
 
+  docker_retire
   board_stop
   port_choose
-  job 'Building the board' code_place
+  job 'Placing tldraw-sync' code_place
   rows_wait
-  global_bin=$("$bun" pm bin -g 2>/dev/null || echo "${BUN_INSTALL:-$HOME/.bun}/bin")
-
   job 'Starting the board' board_keep
   rows_wait
   signin_check
-  "$bun" "$home/src/cli/main.ts" install $install_flags </dev/null ||
-    fail "The agents were not set up."
+  # shellcheck disable=SC2086
+  "$runtime" "$entry" install $install_flags </dev/null || fail "The agents were not set up."
   speech_wait
-  if ! command -v tldraw-sync >/dev/null 2>&1; then
-    say ''
-    if [ "$bun_new" = yes ]; then
-      say "  Open a new Terminal window to use the tldraw-sync command."
-    else
-      say "  To use the tldraw-sync command, add $global_bin to your PATH."
-    fi
-  fi
+  path_note
 }
 
 install_docker() {
@@ -698,10 +752,7 @@ install_docker() {
   docker exec -e TLDRAW_SYNC_VOICE_KEY "$container" tldraw-sync install $install_flags \
     </dev/null || fail "The agents were not set up."
   speech_wait
-  case :$PATH: in
-    *":$HOME/.local/bin:"*) ;;
-    *) say '' && say "  To use the tldraw-sync command, add $HOME/.local/bin to your PATH." ;;
-  esac
+  path_note
 }
 
 # The speech models, if they are still coming: the person may scan the code meanwhile. Without
@@ -725,6 +776,8 @@ main() {
   esac
   home=${TLDRAW_SYNC_HOME:-$HOME/.tldraw-sync}
   case $home in /*) ;; *) home=$PWD/$home ;; esac
+  entry=$home/lib/tldraw-sync.mjs
+  bin_choose
   config=${XDG_CONFIG_HOME:-$HOME/.config}/tldraw-sync
   if [ "$os" = mac ]; then
     agent=$HOME/Library/LaunchAgents/$label.plist
@@ -752,7 +805,7 @@ main() {
     ear_quick=yes
   fi
 
-  if [ -f "$config/agents.toml" ] || [ -f "$home/src/cli/main.ts" ]; then
+  if [ -f "$config/agents.toml" ] || [ -f "$entry" ] || [ -f "$home/src/cli/main.ts" ]; then
     say "  ${bold}Updating tldraw-sync${plain} on this $machine"
   else
     say "  ${bold}Installing tldraw-sync${plain} on this $machine"
