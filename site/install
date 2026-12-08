@@ -1,18 +1,24 @@
 #!/bin/sh
-# Installs tldraw-sync on this Mac, or updates it:
+# Installs tldraw-sync on this Mac or Linux computer, or updates it:
 #
 #   curl -fsSL https://tldraw-sync.com/install | sh
 #
 # Gets Bun if it is missing, puts tldraw-sync in ~/.tldraw-sync, keeps the board running (from
-# now on, at every login, and again if it stops by accident), sets up the agents a board can
-# start, and prints a code that pairs an iPad or a phone on this Wi-Fi. Nothing needs sudo. Run
-# it again to update: the boards, in ~/.tldraw-sync/data, are kept.
+# now on, at every login, and again if it stops by accident: launchd on a Mac, systemd on
+# Linux), sets up the agents a board can start, and prints a code that pairs an iPad or a phone
+# on this Wi-Fi. Nothing needs sudo. Run it again to update: the boards, in
+# ~/.tldraw-sync/data, are kept.
 #
 # TLDRAW_SYNC_HOME chooses another folder and TLDRAW_SYNC_PORT another port.
 
 set -eu
 
+# Folders private to this user, as agents' credentials are refused under one others may write
+# to: Linux often gives a user's own group write (umask 002).
+umask 022
+
 label=com.tldraw-sync.board
+unit=tldraw-sync.service
 archive=https://codeload.github.com/bout3fiddy/tldraw-sync/tar.gz/refs/heads/main
 port_default=7357
 bun_version_min=1.3
@@ -39,6 +45,8 @@ bun_find() {
   elif [ -x "$bun_home/bin/bun" ]; then
     bun=$bun_home/bin/bun
   else
+    [ "$os" = mac ] || command -v unzip >/dev/null 2>&1 ||
+      fail "Bun's installer needs unzip. Install it (on Ubuntu: sudo apt install unzip), then run this again."
     say "  Getting Bun, which runs tldraw-sync…"
     curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1 ||
       fail "Bun did not install. Install it with: curl -fsSL https://bun.sh/install | bash"
@@ -69,9 +77,14 @@ download() {
   [ -f "$tmp/code/src/cli/main.ts" ] || fail "The download was not tldraw-sync."
 }
 
-# The board this folder runs, under launchd or started by hand, stops before its code changes.
+# The board this folder runs, under launchd or systemd or started by hand, stops before its code
+# changes.
 board_stop() {
-  launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+  if [ "$os" = mac ]; then
+    launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+  else
+    systemctl --user stop "$unit" >/dev/null 2>&1 || true
+  fi
   if [ -f "$home/src/cli/main.ts" ]; then
     "$bun" "$home/src/cli/main.ts" stop </dev/null >/dev/null 2>&1 || true
   fi
@@ -79,6 +92,8 @@ board_stop() {
 
 # Replaces the code. The boards in data/, the parts in node_modules/ and the build in dist/ stay.
 code_place() {
+  command -v rsync >/dev/null 2>&1 ||
+    fail "tldraw-sync needs rsync. Install it (on Ubuntu: sudo apt install rsync), then run this again."
   mkdir -p "$home"
   rsync -a --delete --exclude /data/ --exclude /node_modules/ --exclude /dist/ \
     "$tmp/code/" "$home/"
@@ -97,25 +112,51 @@ step() {
 # The port the board had before, so a paired device's address still works after an update.
 port_choose() {
   port=${TLDRAW_SYNC_PORT:-}
-  if [ -z "$port" ] && [ -f "$agent" ]; then
+  if [ -z "$port" ] && [ -f "$agent" ] && [ "$os" = mac ]; then
     port=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:4' "$agent" 2>/dev/null || true)
+  elif [ -z "$port" ] && [ -f "$agent" ]; then
+    port=$(sed -n 's/^ExecStart=.* --port \([0-9]*\).*/\1/p' "$agent")
   fi
   port=${port:-$port_default}
   case $port in '' | *[!0-9]*) fail "TLDRAW_SYNC_PORT is a port number, like $port_default." ;; esac
   [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "TLDRAW_SYNC_PORT is from 1 to 65535."
-  if nc -z -G 1 127.0.0.1 "$port" >/dev/null 2>&1; then
+  if port_used "$port"; then
     fail "Port $port is in use by another program. Quit it and run this again, or choose another" \
       "port: curl -fsSL https://tldraw-sync.com/install | TLDRAW_SYNC_PORT=$((port + 1)) sh"
   fi
 }
 
-# A LaunchAgent: launchd starts the board at login, and again if it ends in failure. A stop
-# ends it in success, so `tldraw-sync stop` keeps it stopped until the next login. The board
-# gets only PATH from here, so the board and its agents find Bun, tldraw-sync and Claude, and
-# nothing else of this shell's environment, like an agent's session, reaches them.
+# Whether anything answers on the port: curl fails to connect (7) only when nothing listens.
+port_used() {
+  curl -s -o /dev/null --max-time 1 "http://127.0.0.1:$1/" && return 0
+  [ $? -ne 7 ]
+}
+
+# The board, kept running: launchd or systemd starts it at login, and again if it ends in
+# failure. A stop ends it in success, so `tldraw-sync stop` keeps it stopped until the next
+# login. The board gets only PATH from here, so the board and its agents find Bun, tldraw-sync,
+# Claude and Codex, and nothing else of this shell's environment, like an agent's session,
+# reaches them.
 board_keep() {
   board_path=$(dirname "$bun"):$global_bin:$HOME/.local/bin:$PATH
   mkdir -p "$(dirname "$agent")" "$home/data"
+  chmod go-w "$home" "$home/data"
+  if [ "$os" = mac ]; then board_launchd; else board_systemd; fi
+
+  waited=0
+  until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/status?server=1" 2>/dev/null |
+    grep -q '"app":"tldraw-sync"'; do
+    waited=$((waited + 1))
+    if [ "$waited" -ge 60 ]; then
+      board_stop
+      tail -n 5 "$home/data/server.log" >&2 2>/dev/null || true
+      fail "The board did not start. Its log is $home/data/server.log"
+    fi
+    sleep 1
+  done
+}
+
+board_launchd() {
   cat >"$agent.partial" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -148,19 +189,37 @@ EOF
     sleep 1
     launchctl bootstrap "$domain" "$agent" || fail "launchd did not take the board: $agent"
   }
-
-  waited=0
-  until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/status?server=1" 2>/dev/null |
-    grep -q '"app":"tldraw-sync"'; do
-    waited=$((waited + 1))
-    if [ "$waited" -ge 60 ]; then
-      launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
-      tail -n 5 "$home/data/server.log" >&2 2>/dev/null || true
-      fail "The board did not start. Its log is $home/data/server.log"
-    fi
-    sleep 1
-  done
 }
+
+# A systemd user service. Lingering, where the system allows it, keeps the board running after
+# logging out and starts it at boot. A % in a path is doubled, as systemd reads % specially.
+board_systemd() {
+  systemctl --user show-environment >/dev/null 2>&1 ||
+    fail "systemd does not run services for $(id -un) here. Start the board by hand: $bun $home/src/cli/main.ts start --port $port"
+  cat >"$agent.partial" <<EOF
+[Unit]
+Description=tldraw-sync board
+
+[Service]
+ExecStart=$(unit_word "$bun") $(unit_word "$home/src/cli/main.ts") serve --port $port
+WorkingDirectory=$(unit_escaped "$home")
+Environment=$(unit_word "PATH=$board_path")
+Restart=on-failure
+StandardOutput=append:$(unit_escaped "$home/data/server.log")
+StandardError=append:$(unit_escaped "$home/data/server.log")
+
+[Install]
+WantedBy=default.target
+EOF
+  mv "$agent.partial" "$agent"
+  loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+  systemctl --user daemon-reload || fail "systemd did not read the board's service: $agent"
+  systemctl --user enable "$unit" >/dev/null 2>&1 || fail "systemd did not take the board: $agent"
+  systemctl --user restart "$unit" || fail "systemd did not start the board: $agent"
+}
+
+unit_escaped() { printf '%s' "$1" | sed 's/%/%%/g'; }
+unit_word() { printf '"%s"' "$(unit_escaped "$1")"; }
 
 claude_check() {
   claude=$(command -v claude 2>/dev/null || true)
@@ -176,11 +235,19 @@ claude_check() {
 }
 
 main() {
-  [ "$(uname -s)" = Darwin ] || fail "This installs tldraw-sync on a Mac."
+  case $(uname -s) in
+    Darwin) os=mac ;;
+    Linux) os=linux ;;
+    *) fail "This installs tldraw-sync on a Mac or on Linux." ;;
+  esac
   home=${TLDRAW_SYNC_HOME:-$HOME/.tldraw-sync}
   case $home in /*) ;; *) home=$PWD/$home ;; esac
-  agent=$HOME/Library/LaunchAgents/$label.plist
-  domain=gui/$(id -u)
+  if [ "$os" = mac ]; then
+    agent=$HOME/Library/LaunchAgents/$label.plist
+    domain=gui/$(id -u)
+  else
+    agent=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
+  fi
   # The board and every command below keep boards in $home/data.
   unset BOARD_DATA_DIR
 

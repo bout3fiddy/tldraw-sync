@@ -22,7 +22,8 @@ test('openssl reads the request, checks its signature and finds the one name', a
     expect(read.exitCode).toBe(0)
     expect(said).toMatch(/verify OK/i)
     expect(said).toContain('DNS:k3f9q2.tldraw-sync.com')
-    expect(said).toContain('CN=k3f9q2.tldraw-sync.com')
+    // LibreSSL on a Mac prints CN=name; OpenSSL 3 on Linux, CN = name.
+    expect(said).toMatch(/CN ?= ?k3f9q2\.tldraw-sync\.com/)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

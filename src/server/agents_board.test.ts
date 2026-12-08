@@ -2,7 +2,7 @@
 // Mac, or a device paired with it), what the page is told while one starts, and what is kept.
 // Method: drive `whiteboard_route` on a simulated registry, with the host's launch recorded.
 
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
@@ -63,6 +63,15 @@ async function board() {
     ).json()
   return { now_ms, advance, registry, session, launched, devices, route, chat, end: () => ended() }
 }
+
+// The agents a board offers are one module's state: other files' boards offer none.
+afterAll(() =>
+  agents_serve(
+    Devices.open(new SimulatedDisk()),
+    () => ({ ended: new Promise(() => {}) }),
+    () => [],
+  ),
+)
 
 test('the Mac starts an agent where none is; the page says it starts until it joins', async () => {
   const { registry, session, launched, route, chat } = await board()

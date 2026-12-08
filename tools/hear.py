@@ -1,5 +1,14 @@
-#!/usr/bin/env -S uvx --from mlx-whisper python -u
-# The ear: one resident transcriber for every agent on this Mac, on Apple silicon (mlx-whisper).
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
+#   "av<19; sys_platform != 'darwin' or platform_machine != 'arm64'",  # 19 broke faster-whisper 1.2.1
+# ]
+# ///
+# The ear: one resident transcriber for every agent on this computer: on Apple silicon with
+# mlx-whisper, on its GPU; elsewhere, as on Linux, with faster-whisper, on an NVIDIA GPU or the CPU.
 # Each listener runs this file (whiteboard-listen --transcriber-stays). The first to run starts
 # the ear, which loads the speech models once; each one after only passes it recordings, over a
 # socket only this user can open. An agent started on another board hears at once, with no
@@ -10,13 +19,56 @@
 # A voice message heard as it is recorded (voice-<draft>-so-far.*, then voice-<draft>.* once
 # sent) is heard a stretch at a time, cut at the speaker's pauses, and each stretch once: when
 # it is sent, only what came after the last pause is new.
-import fcntl, os, queue, re, socket, subprocess, sys, threading, time
+import fcntl, os, platform, queue, re, socket, subprocess, sys, threading, time
 
 HOME = os.environ.get("TLDRAW_SYNC_EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
 IDLE_S = 30 * 60
 QUICK = "mlx-community/whisper-base-mlx"
 GOOD = "mlx-community/whisper-large-v3-turbo"
+APPLE = sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+# The two models, and what hears with them: (sample rate, load_audio(path), heard(sound, name)).
+# Both are used from the one thread that loaded them: MLX keeps its GPU stream per thread.
+def models_mlx():
+    import mlx.core as mx, mlx_whisper
+    from mlx_whisper.audio import SAMPLE_RATE, load_audio
+    from mlx_whisper.load_models import load_model
+    from mlx_whisper.transcribe import ModelHolder
+
+    models = {name: load_model(name, dtype=mx.float16) for name in (QUICK, GOOD)}
+
+    def heard(sound, name):
+        ModelHolder.model, ModelHolder.model_path = models[name], name  # no reload
+        words = mlx_whisper.transcribe(
+            sound, path_or_hf_repo=name, language="en", condition_on_previous_text=False,
+            word_timestamps=True, hallucination_silence_threshold=1.0,
+        )
+        return " ".join(words["text"].split())
+
+    return SAMPLE_RATE, load_audio, heard
+
+
+# The same models for faster-whisper, which reads the recording itself (no ffmpeg needed).
+def models_faster():
+    import ctranslate2
+    from faster_whisper import WhisperModel
+    from faster_whisper.audio import decode_audio
+
+    gpu = ctranslate2.get_cuda_device_count() > 0
+    device, kind = ("cuda", "float16") if gpu else ("cpu", "int8")
+    named = {QUICK: "base", GOOD: "large-v3-turbo"}
+    models = {name: WhisperModel(named[name], device=device, compute_type=kind) for name in named}
+
+    def heard(sound, name):
+        said, _ = models[name].transcribe(
+            sound, language="en", condition_on_previous_text=False,
+            word_timestamps=True, hallucination_silence_threshold=1.0,
+        )
+        return " ".join(" ".join(part.text for part in said).split())
+
+    return 16000, lambda path: decode_audio(path, sampling_rate=16000), heard
 
 
 def ear():
@@ -34,26 +86,14 @@ def ear():
     server.listen(16)
 
     import numpy as np
-    import mlx.core as mx, mlx_whisper
-    from mlx_whisper.audio import SAMPLE_RATE, load_audio
-    from mlx_whisper.load_models import load_model
-    from mlx_whisper.transcribe import ModelHolder
 
-    models = {name: load_model(name, dtype=mx.float16) for name in (QUICK, GOOD)}
+    SAMPLE_RATE, load_audio, heard = models_mlx() if APPLE else models_faster()
     jobs = queue.PriorityQueue()  # a voice message still being recorded waits behind the rest
     order = iter(range(1 << 62))
     state = {"listeners": 0, "quiet_since": time.time()}
 
-    # Heard on this thread only, the one the models were loaded on: MLX keeps its GPU stream
-    # per thread. Recordings from every listener wait their turn here.
-    def heard(sound, name):
-        ModelHolder.model, ModelHolder.model_path = models[name], name  # no reload
-        words = mlx_whisper.transcribe(
-            sound, path_or_hf_repo=name, language="en", condition_on_previous_text=False,
-            word_timestamps=True, hallucination_silence_threshold=1.0,
-        )
-        return " ".join(words["text"].split())
-
+    # Recordings from every listener wait their turn, and are heard on the thread that loaded
+    # the models.
     def hear(path):
         voice = re.match(r"voice-([0-9a-f-]{36})(-so-far)?\.", os.path.basename(path))
         if voice:

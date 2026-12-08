@@ -630,9 +630,10 @@ Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agent
 PATH (Codex on your ChatGPT plan), working in --folder (your home without it). An agent whose
 start is codex is run through codex app-server; any other command is run as Claude Code.
 Permissions: "ask" (the default) shows Allow and Deny on the board before the agent acts;
-"auto" lets the agent decide what is safe; "never-ask" acts without asking. On Apple
-silicon with uv, recordings are heard on the Mac by one ear every agent shares (tools/hear.py):
-it loads its speech models once, so a new agent hears at once. Then it gives this Mac a name
+"auto" lets the agent decide what is safe; "never-ask" acts without asking. With uv, on Apple
+silicon or Linux, recordings are heard on this computer by one ear every agent shares
+(tools/hear.py: mlx-whisper on Apple silicon, faster-whisper on Linux): it loads its speech
+models once, so a new agent hears at once. Then it gives this Mac a name
 of its own under tldraw-sync.com (asked of names.tldraw-sync.com once, kept in the data folder
 as https.name), waits while the running board points it here and fetches its certificate from
 Let's Encrypt, and pairs your iPad, as pair does, at that https address: voice and paste work

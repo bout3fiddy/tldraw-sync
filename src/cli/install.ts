@@ -103,11 +103,13 @@ async function https_install(): Promise<void> {
   })
 }
 
-// Recordings are heard on this Mac when it can: Apple silicon with uv for mlx-whisper.
+// Recordings are heard on this computer when it can, with uv to run the ear: on Apple silicon
+// with mlx-whisper, on Linux with faster-whisper.
 function transcriber(): string | null {
   const program = path.join(repo_root, 'tools', 'hear.py')
+  const apple = os.platform() === 'darwin' && os.arch() === 'arm64'
 
-  if (os.platform() !== 'darwin' || os.arch() !== 'arm64' || Bun.which('uvx') === null) return null
+  if ((!apple && os.platform() !== 'linux') || Bun.which('uv') === null) return null
 
   return fs.existsSync(program) ? program : null
 }

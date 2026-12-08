@@ -20,7 +20,7 @@ test('the install script parses as POSIX sh', () => {
   expect(Bun.spawnSync(['sh', '-n', script]).exitCode).toBe(0)
 })
 
-test.skipIf(process.platform !== 'darwin')(
+test.skipIf(!['darwin', 'linux'].includes(process.platform))(
   'the install refuses a folder that holds something else, or a git checkout, and changes nothing',
   () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tldraw-sync-install-'))
