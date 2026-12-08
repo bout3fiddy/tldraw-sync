@@ -1672,7 +1672,8 @@ button {
    what is out of sight is known to be there and nothing meets its edge cut off. The fade is a
    mask, so it is the colour of whatever lies behind; a scroller may keep a clear band at its
    rim before the fade begins, and give each end its own length, none for a hard edge. The fade
-   eases in and out, so no line is caught half gone against a sharp start. */
+   eases in and out, so no line is caught half gone against a sharp start. The fades are its
+   scroll bar: it shows none of its own, which ran into the round ends of what holds it. */
 .scroll-ends {
   --ends-way: to bottom;
   --ends-clear: 0px;
@@ -1702,6 +1703,11 @@ button {
   );
   -webkit-mask-image: var(--ends-mask);
   mask-image: var(--ends-mask);
+  scrollbar-width: none;
+}
+
+.scroll-ends::-webkit-scrollbar {
+  display: none;
 }
 
 /* The steps of a smooth step, from gone to whole. */

@@ -125,6 +125,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
 // A tray with more than its room scrolls within its moss, and fades at an end that holds more
 // rather than cut a line at its rim: the person found a scrolled tray cut its top line off at
 // the edge, where its foot left room under the last. An end with nothing beyond does not fade.
+// The fades stand for its scroll bar: the person saw the bar run into the tray's round ends.
 test('a tray that scrolls fades at an end that holds more, not cutting its lines', async ({
   browser,
 }) => {
@@ -162,8 +163,10 @@ test('a tray that scrolls fades at an end that holds more, not cutting its lines
       shown: one.clientHeight,
       whole: one.scrollHeight,
       tray: one.parentElement!.scrollHeight - one.parentElement!.clientHeight,
+      bar: getComputedStyle(one).scrollbarWidth,
     }))
     expect(room.whole).toBeGreaterThan(room.shown)
+    expect(room.bar).toBe('none')
     expect(room.shown).toBeLessThanOrEqual(400)
     expect(room.tray).toBe(0)
     expect(['none', '']).toContain(await mask(moss))
