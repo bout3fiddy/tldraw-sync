@@ -2329,7 +2329,8 @@ button {
   border-radius: var(--round);
 }
 
-.chat__asked[data-open='true'] {
+/* Open, and while its fold closes: a pill's round ends on a box still tall draw a circle. */
+.chat__asked:has(> .fold) {
   padding-bottom: 12px;
   border-radius: 20px;
 }

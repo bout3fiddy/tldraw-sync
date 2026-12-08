@@ -99,6 +99,20 @@ test('what one agent asked another shows in the asker’s conversation and opens
     await line.locator('.chat__asked-said > li').first().click()
     await expect(head).toHaveAttribute('aria-expanded', 'false')
 
+    // Closing, it keeps its corners until the fold has gone, then it is a pill again: a pill's
+    // round ends on the box while it is still tall drew it as a circle.
+    await head.click()
+    await expect(line.locator('.chat__asked-said > li')).toHaveCount(2)
+    const closing = await line.evaluate(async (li) => {
+      li.querySelector<HTMLElement>('.chat__asked-head')!.click()
+      await new Promise((frame) => requestAnimationFrame(frame))
+      const folding = li.querySelector('.fold[data-open="false"]') !== null
+      return { folding, round: getComputedStyle(li).borderTopLeftRadius }
+    })
+    expect(closing).toEqual({ folding: true, round: '20px' })
+    await expect(line.locator('.fold')).toHaveCount(0)
+    await expect(line).toHaveCSS('border-top-left-radius', '999px')
+
     // Second's conversation shows none of it, and none of it is an answer to the person.
     await chat_choose(ipad, 'Second')
     await expect(line).toHaveCount(0)
