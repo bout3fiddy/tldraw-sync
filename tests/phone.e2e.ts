@@ -13,10 +13,14 @@ import { canvas_editor } from './canvas_editor'
 import {
   board_linked,
   chat_button,
+  chat_choose,
   chat_open,
   command,
+  chat_send,
+  chats_open,
   ipad_portrait,
   phases,
+  room,
   sketch_open,
   start_disposable,
   surface,
@@ -163,7 +167,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               await expect(rows.first()).toBeVisible()
 
               for (const row of await rows.all()) {
-                expect((await box(row)).height).toBeLessThanOrEqual(48)
+                expect(Math.abs((await box(row)).height - 56)).toBeLessThan(1)
                 await expect(row.locator('.chat__room-line')).toBeHidden()
               }
 
@@ -331,6 +335,74 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
       await page.setViewportSize(ipad_portrait)
       await chat_open(page)
       await read_to_edges(page, answer, link, 'ipad')
+    } finally {
+      await page.context().close()
+    }
+  })
+})
+
+// The list of chats on a phone, pulled up. On 2026-12-08 its rows ended two thirds across the
+// screen, the open chat's moss stopping mid-screen and a long name cut with a third of the
+// width empty, and the agent at work had a soft glow round its disc.
+const long_name = 'claude-projects-dashboard-and-the-landing-page'
+
+test('the list of chats on a phone runs the full width, at work with no glow', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, cli, bound, session, origin }) => {
+    const second = path.join(root, 'second.json')
+    const target = ['--session', session]
+    expect(cli('whiteboard-join', ...target, '--label', long_name, '--out', second).code).toBe(
+      'joined',
+    )
+    const key = ['--idempotency-key', '00000000-0000-7000-8000-000000000081']
+    const said = cli('whiteboard-say', '--binding', second, ...key, '--message', 'Hi')
+    expect(said.code).toBe('message_sent')
+    const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
+
+    try {
+      // The first agent takes a request and says it is at work on it.
+      await chat_open(page)
+      await chat_choose(page, 'Agent')
+      await chat_send(page, 'Check the rows')
+      const [event] = bound('poll').events
+      expect(bound('ack', '--event', event.id, '--state', 'received').code).toBe('acknowledged')
+      expect(bound('ack', '--event', event.id, '--state', 'working').code).toBe('acknowledged')
+
+      await grip(page).click()
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+      expect(await rested_top(page)).toBe(0)
+      await chats_open(page)
+      await list_reads_across(page, 'phone')
+      await expect(room(page, 'Agent')).toHaveAttribute('aria-current', 'true')
+
+      // A name is cut only where it meets the time.
+      const long = room(page, long_name)
+      const [name, time] = await Promise.all([
+        box(long.locator('.chat__room-name')),
+        box(long.locator('.chat__room-when')),
+      ])
+      expect(time.x - (name.x + name.width)).toBeLessThan(16)
+      const cut = await long
+        .locator('.chat__room-name')
+        .evaluate((one) => one.scrollWidth - one.clientWidth)
+      expect(cut).toBeGreaterThan(0)
+
+      // The agent at work swells and settles, with no ring and no glow: nothing blurred.
+      const disc = room(page, 'Agent').locator('.chat__disc')
+      await expect(room(page, 'Agent')).toHaveAttribute('data-working', 'true')
+      await expect(disc).toHaveCSS('animation-name', 'chat-disc-pulses')
+      await expect(disc).toHaveCSS('outline-style', 'none')
+      expect(await blur_px(disc)).toBe(0)
+      await expect(disc).toHaveCSS('filter', 'none')
+      await page.screenshot({ path: test.info().outputPath('phone-chats-full.png') })
+
+      // The iPad keeps its list as it was, beside the drawing.
+      await page.setViewportSize(ipad_portrait)
+      await chats_open(page)
+      await rested_top(page)
+      await expect(room(page, 'Agent').locator('.chat__disc')).toHaveCSS('outline-style', 'none')
+      await page.screenshot({ path: test.info().outputPath('ipad-chats.png') })
     } finally {
       await page.context().close()
     }
@@ -630,3 +702,21 @@ test('the top row of an upright phone: no stone over another, whatever it shows'
     await row_ipad(row.page)
   })
 })
+
+// Every row runs the sheet's width, 8pt in from each side, 56pt tall, with its time at its end.
+async function list_reads_across(page: Page, size: string) {
+  const sheet = await box(drawer(page))
+  const rows = page.locator('.chat__room')
+  await expect(rows).toHaveCount(2)
+
+  for (const row of await rows.all()) {
+    const [line, time] = await Promise.all([box(row), box(row.locator('.chat__room-when'))])
+    expect(line.x - sheet.x, size).toBeLessThanOrEqual(16)
+    expect(sheet.x + sheet.width - (line.x + line.width), size).toBeLessThanOrEqual(16)
+    expect(Math.abs(line.height - 56), size).toBeLessThan(1)
+    expect(sheet.x + sheet.width - (time.x + time.width), size).toBeLessThanOrEqual(24)
+    const disc = row.locator('.chat__disc')
+    const sized = await disc.evaluate((one) => [one.offsetWidth, one.offsetHeight])
+    expect(sized, size).toEqual([36, 36])
+  }
+}

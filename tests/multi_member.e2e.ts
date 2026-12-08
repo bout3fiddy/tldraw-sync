@@ -247,11 +247,13 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(pill).toHaveAttribute('data-working', 'false')
 
       // Its disc stays filled, so the person never sees another through it, and pulses, with no
-      // ring round it to get in the way.
+      // ring round it to get in the way and no glow.
       const clear = 'rgba(0, 0, 0, 0)'
       const disc = beside.locator('.chat__disc')
       await expect(disc).not.toHaveCSS('background-color', clear)
       await expect(disc).toHaveCSS('animation-name', 'chat-disc-pulses')
+      await expect(disc).toHaveCSS('outline-style', 'none')
+      await expect(disc).toHaveCSS('box-shadow', 'none')
       expect(await disc.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
       await chats_open(ipad)
       await expect(room(ipad, 'Second')).toHaveAttribute('data-working', 'true')

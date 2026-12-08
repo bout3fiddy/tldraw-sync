@@ -37,7 +37,7 @@
   padding-left: 2px;
 }
 
-/* Each placed, so one that pulses stays under the discs after it. */
+/* Each placed, so the ring of one at work stays under the discs after it. */
 .chat__switch-others > span {
   display: inline-flex;
   position: relative;
@@ -285,13 +285,12 @@
   font: 700 12px / 16px var(--type);
 }
 
-/* On a phone the list is narrow: each chat is one line, its creature, name and time, and the
-   last words wait in the chat itself. */
+/* On a phone each chat is one line, 56pt tall: its creature, its name, cut only where it meets
+   the time, and the time at the row's end. The last words wait in the chat itself. */
 @media (max-width: 720px) {
   .chat__room {
-    min-height: var(--control);
-    padding-top: 6px;
-    padding-bottom: 6px;
+    min-height: 56px;
+    padding: 10px 12px;
   }
 
   .chat__room-name {
@@ -304,21 +303,29 @@
     display: none;
   }
 
-  .chat__room .chat__disc {
-    width: 32px;
-    height: 32px;
-  }
-
-  .chat__room .chat__disc svg {
-    width: 18px;
-    height: 18px;
-  }
-
   /* Its news stands beside the time, so the row stays one line. */
   .chat__room-when {
     grid-auto-flow: column;
     align-items: center;
     gap: 8px;
     min-width: 0;
+  }
+}
+
+/* Upright on a phone the list runs the sheet's whole width, 8pt in from each side, however
+   much room the head keeps at its right for the button beside its own row. The sheet is as
+   wide as the screen, and the head is inset at its left as styles.css sets it: 24px, or the
+   edge on a narrow phone. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .chat__sheet.chat__rooms {
+    --head-left: 24px;
+    margin-left: calc(env(safe-area-inset-left) + 8px - var(--head-left));
+    margin-right: calc(env(safe-area-inset-right) + 8px - (100vw - 100% - var(--head-left)));
+  }
+}
+
+@media (max-width: 640px) and (min-height: 481px) {
+  .chat__sheet.chat__rooms {
+    --head-left: calc(env(safe-area-inset-left) + var(--edge));
   }
 }
