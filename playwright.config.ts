@@ -10,7 +10,8 @@ import { defineConfig } from '@playwright/test'
 import os from 'node:os'
 import path from 'node:path'
 
-// A real licence key never enters a test board, its pages, screenshots or traces.
+// This Mac's own licence key never enters a test board: a test board carries ours, as a new
+// install's does.
 delete process.env.TLDRAW_LICENSE_KEY
 delete process.env.TLDRAW_LICENSE
 

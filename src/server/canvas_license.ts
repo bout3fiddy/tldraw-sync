@@ -1,13 +1,25 @@
 // The canvas library draws on an https address other than localhost only with a licence key.
-// The person running the board keeps theirs beside the saved boards, in a file that is never
-// checked in, or in the environment (TLDRAW_LICENSE_KEY or TLDRAW_LICENSE). A page that draws
-// over https must carry it, so it reaches the browsers that open that address, nothing else.
+// Every board carries ours, which tldraw gave for any address under tldraw-sync.com: each
+// computer's own name, its door and the landing page. A person may keep a key of their own beside
+// the saved boards, in a file that is never checked in, or in the environment (TLDRAW_LICENSE_KEY
+// or TLDRAW_LICENSE), and that one is used instead. A page carries the key on its root, where the
+// browsers that open the board read it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 
 export const license_file = 'tldraw_license_key'
 const license_bytes_max = 4096
+
+// A hobby key, with tldraw's watermark, until 2027-12-08: canvas_license.test.ts checks it as the
+// canvas does. Ask tldraw for the next one before then.
+export const license_ours = [
+  'tldraw-swadhin-nanda-2027-12-08/',
+  'WyJPZHNzbU9JaCIsWyIqLnRsZHJhdy1zeW5jLmNvbSIsIioudGFpbGI4MDIwYS50',
+  'cy5uZXQiXSw3MywiMjAyNy0xMi0wOCJd',
+  '.+2yyJl+Et82G6N7etWWBfTGLm6+//IC+IkvNsfrGkpW+H0PTrZZ+5b5w4hHZeIi',
+  'GoG/kBw48IZAPBsSZNF/m3A',
+].join('')
 
 export function license_valid(key: string): boolean {
   assert(typeof key === 'string', 'a key is text')
@@ -41,34 +53,28 @@ function license_env(env: Record<string, string | undefined>): string {
   return ''
 }
 
-// The key in the environment alone, for a page built away from the boards' data.
-export function license_from_env(env: Record<string, string | undefined>): string | null {
-  const key = license_env(env)
-  assert(key === key.trim(), 'a key is read without the space around it')
-  return license_valid(key) ? key : null
+// A key of the person's own, if it is plainly a key, and ours otherwise.
+export function license_read(directory: string, env = process.env): string {
+  assert(path.isAbsolute(directory), 'the data directory is an absolute path')
+  assert(license_valid(license_ours), 'our key is plainly a key')
+  const key = license_env(env) || license_kept(directory)
+  return license_valid(key) ? key : license_ours
 }
 
-// A key that is not plainly a key is not used, and the board runs as it does without one.
-export function license_read(directory: string, env = process.env): string | null {
-  assert(path.isAbsolute(directory), 'the data directory is an absolute path')
+// The key kept beside the boards, or nothing when there is none or it is far too long for one.
+function license_kept(directory: string): string {
   assert(license_bytes_max < 65536, 'a key fits the entry page')
-  let key = license_env(env)
+  const file = path.join(directory, license_file)
 
-  if (key === '') {
-    try {
-      const file = path.join(directory, license_file)
+  try {
+    if (fs.statSync(file).size > license_bytes_max) return ''
 
-      if (fs.statSync(file).size > license_bytes_max) return null
+    return license_clean(fs.readFileSync(file, 'utf8'))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
 
-      key = license_clean(fs.readFileSync(file, 'utf8'))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-
-      return null
-    }
+    return ''
   }
-
-  return license_valid(key) ? key : null
 }
 
 // The page with the key on its root, where the canvas reads it.

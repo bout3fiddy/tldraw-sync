@@ -2,26 +2,73 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { license_file, license_read } from './canvas_license'
+import * as editor from '@tldraw/editor'
+import { license_file, license_ours, license_read } from './canvas_license'
 
-test('a licence key is read from the environment or the data directory, or not used', () => {
+// The canvas's own check, which tldraw exports but leaves out of its typings.
+type Checked = {
+  readonly isLicenseParseable: boolean
+  readonly isDomainValid?: boolean
+  readonly isAnnualLicenseExpired?: boolean
+  readonly isLicensedWithWatermark?: boolean
+}
+type Check = {
+  verbose: boolean
+  getLicenseFromKey(key: string): Promise<Checked>
+  dispose(): void
+}
+const { LicenseManager } = editor as unknown as { LicenseManager: new (key?: string) => Check }
+
+test('a board carries a key of its own from the environment or the data directory, or ours', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-license-'))
 
   try {
-    expect(license_read(dir, {})).toBeNull()
+    expect(license_read(dir, {})).toBe(license_ours)
     fs.writeFileSync(path.join(dir, license_file), ' tldraw-2026-12-01/WyJhYmMiXQ.sig+/=\n')
     expect(license_read(dir, {})).toBe('tldraw-2026-12-01/WyJhYmMiXQ.sig+/=')
     expect(license_read(dir, { TLDRAW_LICENSE_KEY: 'from-env' })).toBe('from-env')
     expect(license_read(dir, { TLDRAW_LICENSE: 'other-name' })).toBe('other-name')
 
-    // Nothing that could leave the attribute it is written into.
+    // Nothing that could leave the attribute it is written into: ours is used instead.
     for (const bad of ['a"b', 'a b', '<script>', 'x'.repeat(4097), '']) {
       fs.writeFileSync(path.join(dir, license_file), bad)
-      expect(license_read(dir, {})).toBeNull()
+      expect(license_read(dir, {})).toBe(license_ours)
     }
 
-    expect(license_read(dir, { TLDRAW_LICENSE_KEY: 'a">b' })).toBeNull()
+    expect(license_read(dir, { TLDRAW_LICENSE_KEY: 'a">b' })).toBe(license_ours)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// Checked as the canvas checks it, on the addresses it is for. A key copied wrong, or one a newer
+// canvas no longer takes, blanks every board over https five seconds after it opens, and nothing
+// on loopback shows it.
+test('our key is good on a door, a name and the site, until it ends', async () => {
+  const doors = ['b'.repeat(26), 'k3f9q2mz7x4c', 'www'].map((name) => `${name}.tldraw-sync.com`)
+  expect(typeof LicenseManager).toBe('function')
+  const window_before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+
+  try {
+    for (const host of [...doors, 'tldraw-sync.com', 'tldraw-sync.com.example.net']) {
+      const origin = `https://${host}`
+      const location = { href: `${origin}/`, origin, protocol: 'https:', hostname: host }
+      Object.defineProperty(globalThis, 'window', { value: { location }, configurable: true })
+      const canvas = new LicenseManager(undefined)
+      canvas.verbose = false
+      const found = await canvas.getLicenseFromKey(license_ours)
+      canvas.dispose()
+
+      expect(found.isLicenseParseable).toBe(true)
+      expect({ host, domain: found.isDomainValid }).toEqual({
+        host,
+        domain: host !== 'tldraw-sync.com.example.net',
+      })
+      expect(found.isAnnualLicenseExpired).toBe(false)
+      expect(found.isLicensedWithWatermark).toBe(true)
+    }
+  } finally {
+    if (window_before === undefined) delete (globalThis as { window?: unknown }).window
+    else Object.defineProperty(globalThis, 'window', window_before)
   }
 })
