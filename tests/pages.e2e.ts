@@ -4,7 +4,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { canvas_editor } from './canvas_editor'
 import { pencil_owned } from './finger'
-import { board_linked, chat_send, draw, ipad_landscape } from './whiteboard_board'
+import { board_linked, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
 
 const pill = (page: Page) => page.getByRole('button', { name: /^Pages/ })
 const page_in_front = async (page: Page) =>
@@ -51,5 +51,47 @@ test('a page turned on one device stays there, and a request names it', async ({
     await ipad.reload()
     await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
     await phone.close()
+  })
+})
+
+// Inside its card's padding, whatever the page's shape: the person's tall page ran out of the
+// foot of its card, over the ring that marks the page they are on, on the iPad and the phone.
+async function picture_inside(page: Page) {
+  const shot = page.getByRole('dialog', { name: 'Pages' }).locator('.pages__shot:has(img)')
+  await expect(shot).toHaveCount(1)
+  const img = shot.locator('img')
+  await expect.poll(() => img.evaluate((image: HTMLImageElement) => image.naturalHeight)).toBeGreaterThan(0)
+  const [card, picture] = await Promise.all([
+    shot.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const pad = parseFloat(getComputedStyle(element).paddingTop)
+      return { top: box.top + pad, bottom: box.bottom - pad, left: box.left + pad, right: box.right - pad }
+    }),
+    img.evaluate((element) => element.getBoundingClientRect().toJSON()),
+  ])
+  expect(picture.height).toBeGreaterThan(8)
+  expect(picture.top).toBeGreaterThanOrEqual(card.top - 0.5)
+  expect(picture.bottom).toBeLessThanOrEqual(card.bottom + 0.5)
+  expect(picture.left).toBeGreaterThanOrEqual(card.left - 0.5)
+  expect(picture.right).toBeLessThanOrEqual(card.right + 0.5)
+}
+
+test('a tall page is pictured inside its card, on the iPad and the phone', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await ipad.setViewportSize(ipad_landscape)
+
+    // A page far taller than it is wide.
+    await stroke(ipad, { x: 400, y: 80 }, { x: 0, y: 220 })
+    await stroke(ipad, { x: 440, y: 80 }, { x: 4, y: 220 })
+
+    for (const size of [ipad_landscape, { width: 393, height: 852 }]) {
+      await ipad.setViewportSize(size)
+      await pill(ipad).click()
+      await picture_inside(ipad)
+      await ipad.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+      await ipad.screenshot({ path: test.info().outputPath(`pages-${size.width}.png`) })
+      await ipad.keyboard.press('Escape')
+      await expect(ipad.getByRole('dialog', { name: 'Pages' })).toHaveCount(0)
+    }
   })
 })

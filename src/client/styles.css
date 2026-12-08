@@ -4243,6 +4243,10 @@ button.chat__asked-head {
 
 .pages__shot {
   display: grid;
+
+  /* One cell as big as the card inside its padding, so the picture is fitted to the card: in a
+     cell sized by its content, a tall page grew past the card's foot and over its ring. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: none;
   place-items: center;
   box-sizing: border-box;
