@@ -9,7 +9,14 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { command, ipad_portrait, soon, start_disposable, stroke } from './whiteboard_board'
+import {
+  command,
+  ipad_portrait,
+  pen_take,
+  soon,
+  start_disposable,
+  stroke,
+} from './whiteboard_board'
 
 test.use({ viewport: ipad_portrait, hasTouch: true, deviceScaleFactor: 2 })
 
@@ -52,7 +59,7 @@ test('a finger held on the canvas opens no menu, with the pen held or put down',
     const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
     await page.goto(`${origin}/s/${session}/draw`)
     const pen = page.getByRole('button', { name: 'Pen', exact: true })
-    await expect(pen).toHaveAttribute('aria-pressed', 'true')
+    await pen_take(page)
     await page.evaluate(() => {
       const state = { asked: 0 }
       const clipboard = navigator.clipboard

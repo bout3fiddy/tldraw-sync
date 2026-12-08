@@ -98,7 +98,11 @@ async function strip_only(mac: Page) {
   expect(frame.x).toBeLessThan(32)
   expect(frame.width).toBeLessThan(80)
   expect(canvas).toEqual({ x: 0, y: 0, ...design_screen })
-  await held(mac, true, false)
+
+  // Nothing is held when a board opens: on the person's phone, a finger meant to move the board
+  // drew with the pen held from the start.
+  await held(mac, false, false)
+  await expect(strip(mac)).toHaveAttribute('data-tool', 'select')
   await offered(mac, false, false)
 }
 
@@ -134,6 +138,9 @@ async function history(board: Linked, mac: Page) {
   const before = status()
   await fit_drawing(mac)
   await at_rest(mac, '.surface .tl-shape')
+  await held(mac, false, false)
+  await tool(mac, 'Pen').click()
+  await held(mac, true, false)
   await mouse_stroke(mac, await beside_print(mac))
   await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
   await offered(mac, true, false)

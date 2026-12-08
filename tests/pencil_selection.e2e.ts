@@ -10,6 +10,7 @@ import {
   chat_open,
   command,
   ipad_portrait,
+  pen_take,
   selection_button,
   sketch_open,
   start_disposable,
@@ -115,7 +116,7 @@ for (const sheet of ['ink-plain', 'ink-tabs']) {
       const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
       await page.goto(`${origin}/s/${session}/draw`)
       const pen = page.getByRole('button', { name: 'Pen', exact: true })
-      await expect(pen).toHaveAttribute('aria-pressed', 'true')
+      await pen_take(page)
 
       if (sheet === 'ink-tabs') {
         await views_open(page)

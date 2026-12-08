@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { stage_open_probe } from './fixtures/stage_open_probe'
-import { command, start_disposable, stroke } from './whiteboard_board'
+import { command, pen_take, start_disposable, stroke } from './whiteboard_board'
 
 test.use({ trace: 'off', viewport: { width: 1440, height: 900 } })
 
@@ -116,7 +116,7 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
 
     // While it loads, tldraw shows a placeholder `.tl-canvas` under its loading screen, and a
     // stroke then lands on that screen. The Pen button exists only once the editor is mounted.
-    await expect(pen.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
+    await pen_take(pen)
     await stroke(pen, { x: 450, y: 400 }, { x: 20, y: 16 })
     const status = `${new URL(url).origin}/api/status?session=${session}`
     await expect.poll(async () => (await (await fetch(status)).json()).shapes_count).toBe(2737)

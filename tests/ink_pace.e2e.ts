@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { command, ipad_portrait, start_disposable, stroke } from './whiteboard_board'
+import { command, ipad_portrait, pen_take, start_disposable, stroke } from './whiteboard_board'
 
 test.use({ viewport: ipad_portrait, hasTouch: true })
 
@@ -38,8 +38,7 @@ test('a pen alone on the board is heard as it writes', async ({ page }) => {
       return shapes.filter((shape) => shape.type === 'draw' && shape.props.isComplete).length
     }
     await page.goto(`${origin}/s/${session}/draw`)
-    const pen = page.getByRole('button', { name: 'Pen', exact: true })
-    await expect(pen).toHaveAttribute('aria-pressed', 'true')
+    await pen_take(page)
     await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
     const before = await finished()
 

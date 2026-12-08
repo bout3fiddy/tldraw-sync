@@ -33,7 +33,8 @@ import { Surface } from './surface'
 import { view_render_expect, view_render_install } from './view_render_batches'
 import { view_keep_install } from './view_keep'
 import { canvas_middle_install } from './canvas_middle'
-import { drawing_fit, pen_ink_set, ToolStrip } from './tool_strip'
+import { after_paint } from './after_paint'
+import { drawing_fit, pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
@@ -274,7 +275,6 @@ function use_draw_mount(
     (editor: Editor) => {
       editor.user.updateUserPreferences({ colorScheme: 'light', isDynamicSizeMode: true })
       pen_ink_set(editor)
-      editor.setCurrentTool('draw')
       editor.setStyleForNextShapes(DefaultSizeStyle, 's')
       editor.updateInstanceState({ isGridMode: true, isPenMode: touch_screen() && pencil_seen() })
       const revert = revert_request(session)
@@ -290,9 +290,18 @@ function use_draw_mount(
       const stop_view = view_keep_install(editor, session)
       const stop_middle = canvas_middle_install(editor)
 
+      // A board opens with nothing held, so a finger that only meant to move around draws
+      // nothing: the person's phone scribbled where they had meant to move the board. The pen
+      // is put down once the board is on screen, as entering the pointer lays out every shape
+      // on the page, the views not shown too, and would hold up the first paint.
+      const stop_held = after_paint(() => {
+        if (editor.isIn('draw.idle')) editor.setCurrentTool(pointer_tool)
+      })
+
       // The strip's reactive availability checks must subscribe to the shared history.
       editor_set(editor)
       return () => {
+        stop_held()
         stop_middle()
         stop_view()
         stop_eraser()

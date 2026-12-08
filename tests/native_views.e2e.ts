@@ -15,7 +15,8 @@ import path from 'node:path'
 import { pencil_owned } from './finger'
 import { at_rest, fit_drawing, views_close, views_open, views_pill } from './one_canvas'
 import {
-  action_ms, chat_open, command, ipad_portrait, navigation_ms, sketch_open, soon, start_disposable,
+  action_ms, chat_open, command, ipad_portrait, navigation_ms, pen_take, sketch_open, soon,
+  start_disposable,
   step,
 } from './whiteboard_board'
 
@@ -205,7 +206,11 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     })
 
     await step('the iPad moves the house, which every view shares', async () => {
-      await ipad.getByRole('button', { name: 'Pen', exact: true }).click()
+      // Nothing is held since the board opened, so the Pencil takes hold of the house.
+      await expect(ipad.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      )
       const box = (await shape(ipad, 'house').boundingBox())!
       await pen_drag(ipad, { x: box.x + 2, y: box.y + box.height / 2 }, { x: 60, y: 40 })
 
@@ -294,6 +299,7 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     await ipad.goto(`${origin}/s/${session}/draw`)
     await fit_drawing(ipad)
     await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
+    await pen_take(ipad)
     const pill = views_pill(ipad)
     const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
 

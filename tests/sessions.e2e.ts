@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_ready, child_start, child_stop, contexts_close } from './board_child'
-import { scan } from './whiteboard_board'
+import { pen_take, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 import { rail_slide } from './rail_slide'
 
@@ -463,6 +463,7 @@ test('an unlinked board QR retries on request and stays closed when the pen leav
   expect(address.hash.length).toBe(0)
   const pen = await context.newPage()
   await pen.goto(origin + address.pathname)
+  await pen_take(pen)
   await stroke(pen, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
   await expect(stage.locator('.surface .tl-shape')).toHaveCount(1)
@@ -538,6 +539,7 @@ test('both role homes follow deletion through an empty list and a new first boar
 async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   const origin = `http://127.0.0.1:${port}`
   await ipad.goto(`${origin}/draw`)
+  await pen_take(ipad)
   await stroke(ipad, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
 
@@ -553,6 +555,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}\/draw$/)
   await expect(rail(ipad)).toBeHidden()
   const one = board_id_of(ipad)
+  await pen_take(ipad)
   await stroke(ipad, 0)
   await expect.poll(async () => (await status(one)).shapes_count).toBe(1)
   expect(await status()).toMatchObject({ shapes_count: 1 })
@@ -565,6 +568,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await expect(rail(ipad).getByRole('link')).toHaveCount(3)
   await rail(ipad).locator(`a[href="/s/${two}/draw"]`).click()
   await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
+  await pen_take(ipad)
   await stroke(ipad, -40)
   await stroke(ipad, 40)
   await expect.poll(async () => (await status(two)).shapes_count).toBe(2)

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  command, command_at, draw, ipad_portrait, protocol, start_disposable,
+  command, command_at, draw, ipad_portrait, pen_take, protocol, start_disposable,
 } from './whiteboard_board'
 
 const owner = 'native-views-test'
@@ -127,6 +127,7 @@ test('cutover rejects a reconnecting pen and a valid old host edit', async ({ br
     await ipad.reload()
     await expect.poll(() => status().pen_connected).toBe(true)
     await expect(local_ink).toHaveCount(0)
+    await pen_take(ipad)
     await draw(ipad)
     await expect.poll(() => status().shapes_count).toBe(before.shapes_count + 1)
   } finally {

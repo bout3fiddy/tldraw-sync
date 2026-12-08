@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { child_start, child_stop, contexts_close } from './board_child'
 import { expect_framed } from './one_canvas'
 import { pixels_read } from './screen_pixels'
+import { pen_take } from './whiteboard_board'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -121,6 +122,7 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
     await ipad.goto(`${origin}/draw`)
     await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
     await expect(ipad.getByRole('tab')).toHaveCount(0)
+    await pen_take(ipad)
 
     // Exploring the empty stage cannot lose the first incoming ink, even after a large pan.
     await stage.mouse.click(300, 240)

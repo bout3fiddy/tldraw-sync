@@ -74,11 +74,25 @@ test('a finger is the pen until a Pencil touches the board, and the device keeps
     const { origin } = new URL(command(root, 'status', '--session', session).stage_url)
     await page.goto(`${origin}/s/${session}/draw`)
     const pen = page.getByRole('button', { name: 'Pen', exact: true })
-    await expect(pen).toHaveAttribute('aria-pressed', 'true')
+
+    // The board opens with nothing held: one finger moves it and draws nothing. With the pen
+    // held from the start, the person's phone scribbled where they had meant to move the board.
+    await expect(pen).toHaveAttribute('aria-pressed', 'false')
+    const opened = await board(page)
+    expect(opened.pen_mode).toBe(false)
+    await finger_drag(page, { x: 600, y: 900 }, { x: 500, y: 800 })
+    await expect.poll(async () => (await board(page)).camera).not.toEqual(opened.camera)
+    expect((await board(page)).strokes).toEqual(opened.strokes)
+
+    // And back, so the board below lies where the rest expects it.
+    await finger_drag(page, { x: 500, y: 800 }, { x: 600, y: 900 })
+    await expect.poll(async () => (await board(page)).camera).toEqual(opened.camera)
     const before = await board(page)
-    expect(before.pen_mode).toBe(false)
+    expect(before.strokes).toEqual(opened.strokes)
 
     // The pen held: one finger draws, and is told once how the board goes.
+    await pen.tap()
+    await expect(pen).toHaveAttribute('aria-pressed', 'true')
     await finger_drag(page, { x: 300, y: 600 }, { x: 420, y: 660 })
     const line = before.strokes.length
     await expect.poll(async () => (await board(page)).strokes.length).toBe(line + 1)
@@ -126,6 +140,8 @@ test('a finger is the pen until a Pencil touches the board, and the device keeps
     await stroke(page, { x: 300, y: 300 }, { x: 30, y: 10 })
     await expect.poll(async () => (await board(page)).pen_mode).toBe(true)
     await page.reload()
+    await expect(pen).toHaveAttribute('aria-pressed', 'false')
+    await pen.tap()
     await expect(pen).toHaveAttribute('aria-pressed', 'true')
     const kept = await board(page)
     expect(kept.pen_mode).toBe(true)

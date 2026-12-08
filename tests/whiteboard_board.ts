@@ -467,6 +467,18 @@ export async function scan(stage: Page) {
   return new URL(decoded.data)
 }
 
+// A board opens with nothing held, once it is on screen. Takes up the pen, as a person does
+// before writing.
+export async function pen_take(page: Page) {
+  const pen = page.getByRole('navigation', { name: 'Drawing tools' }).getByRole('button', {
+    name: 'Pen',
+    exact: true,
+  })
+  await expect(pen).toHaveAttribute('aria-pressed', 'false')
+  await pen.click()
+  await expect(pen).toHaveAttribute('aria-pressed', 'true')
+}
+
 // One pen stroke, clear of the tools on the left.
 export const draw = (ipad: Page) => stroke(ipad, { x: 280, y: 290 }, { x: 20, y: 15 })
 
@@ -509,7 +521,7 @@ export async function stroke(
 // Link a board as a pih host does, then open it on the iPad from the stage QR. The QR is the
 // board's ordinary draw address, exactly as the command line prints it: no fragment, nothing
 // to enroll. A fresh profile that never paired can write and send at once, and a reload keeps
-// the words. Opening ends with the chat closed, on the canvas, where a pen stroke draws.
+// the words. Opening ends with the chat closed, on the canvas, with the pen taken up.
 export async function open_link(
   root: string,
   file: string,
@@ -570,6 +582,7 @@ export async function open_link(
   await field(ipad).fill('')
   await expect(send_ready(ipad)).toHaveCount(0)
   await sketch_open(ipad)
+  await pen_take(ipad)
   return linked
 }
 

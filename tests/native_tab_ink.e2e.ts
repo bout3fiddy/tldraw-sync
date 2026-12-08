@@ -18,6 +18,7 @@ import {
   command,
   ipad_portrait,
   navigation_ms,
+  pen_take,
   start_disposable,
   stroke,
 } from './whiteboard_board'
@@ -137,6 +138,8 @@ async function open_drawing(page: Page, url: string) {
   } finally {
     await editor.dispose()
   }
+
+  await pen_take(page)
 }
 
 test.use({ viewport: ipad_portrait, hasTouch: true })
@@ -155,10 +158,7 @@ for (const mode of ['active tab', 'no tabs', 'missed pen-up', 'looped ink pixels
 
       for (const client of [page, peer]) {
         await client.goto(draw)
-        await expect(client.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
-          'aria-pressed',
-          'true',
-        )
+        await pen_take(client)
       }
 
       if (mode === 'looped ink pixels') await looped_ink_history(page, peer, scene)

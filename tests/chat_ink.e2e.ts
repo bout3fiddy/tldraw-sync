@@ -18,6 +18,7 @@ import {
   command,
   field,
   ipad_portrait,
+  pen_take,
   sketch_open,
   start_disposable,
   stroke,
@@ -201,7 +202,7 @@ for (const interactive of [true, false]) {
       const scene = `${new URL(url).origin}/api/drawing.json?session=${session}`
       await stage.setViewportSize({ width: 1440, height: ipad_portrait.height })
       await Promise.all([ipad.goto(`${url}/draw`), stage.goto(url)])
-      await expect(ipad.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
+      await pen_take(ipad)
 
       if (interactive) {
         await choose(ipad, 'WINTER')

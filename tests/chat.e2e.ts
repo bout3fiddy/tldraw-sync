@@ -28,6 +28,7 @@ import {
   field,
   mine,
   navigation_ms,
+  pen_take,
   retired_controls,
   send_button,
   sketch_open,
@@ -264,6 +265,7 @@ const event_posted = (page: Page) =>
   page.waitForRequest((request: Request) => request.url().includes('/api/whiteboard/event/v2'))
 
 async function sends({ ipad, bound, cli, session }: Linked) {
+  await pen_take(ipad)
   await draw(ipad)
   await expect.poll(() => cli('status', '--session', session).shapes_count).toBe(1)
   const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
@@ -419,6 +421,7 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   expect(await at_rest(stage, ink)).toBe(fitted)
 
   // A new stroke on the iPad is rendered by the stage, though it shows the chat.
+  await pen_take(ipad)
   await stroke(ipad, { x: 320, y: 420 }, { x: 25, y: -10 })
   await expect.poll(() => cli('status', '--session', session).shapes_count).toBe(3)
   await expect.poll(() => cli('fetch', '--session', session).status).toBe('success')
@@ -534,6 +537,7 @@ async function lost({ ipad, bound }: Linked) {
 async function unreached({ ipad, bound }: Linked) {
   const words = 'Redraw it that way.'
   await sketch_open(ipad)
+  await pen_take(ipad)
   await draw(ipad)
   await select_stroke(ipad)
   await chat_open(ipad)
