@@ -150,6 +150,16 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       expect(list.x + list.width).toBeLessThanOrEqual(canvas.x + canvas.width)
       await ipad.screenshot({ path: test.info().outputPath('list.png') })
 
+      // On a screen too short for it, the list scrolls within its sheet and fades where more
+      // waits, with no scroll bar: the bar ran into the sheet's round corners.
+      const screen = ipad.viewportSize()!
+      await ipad.setViewportSize({ width: screen.width, height: 260 })
+      const window = ipad.locator('.switch__window')
+      await expect(window).toHaveAttribute('data-after', 'true')
+      expect(await window.evaluate((one) => getComputedStyle(one).scrollbarWidth)).toBe('none')
+      await ipad.screenshot({ path: test.info().outputPath('list-short.png') })
+      await ipad.setViewportSize(screen)
+
       // A press anywhere else puts it away.
       await ipad.mouse.click(canvas.x + 200, canvas.y + canvas.height - 120)
       await expect(views_pill(ipad)).toHaveAttribute('aria-expanded', 'false')

@@ -25,6 +25,7 @@ import { assert } from '../shared/assert'
 import type { SceneControl, ViewState } from '../shared/scene_controls'
 import { icon_check_small, icon_fold, icon_step_back, icon_step_next } from './icons'
 import { Presence } from './motion'
+import { use_scroll_ends } from './scroll_ends'
 import { TitleSlotContext } from './title_slot'
 
 // The least the list keeps between itself and the canvas's edges.
@@ -340,8 +341,9 @@ function SwitchRows({ choice, picked }: RowsProps) {
   const controls = choice.controls
   const { start, pager } = use_window(controls.length, rows_per_page, 0, 'controls')
   const alone = choice_alone(choice) !== null
+  const held = use_scroll_ends<HTMLDivElement>('y', `${start}:${controls.length}`)
   return (
-    <>
+    <div className="switch__window scroll-ends" {...held.props}>
       {pager}
       {controls.slice(start, start + rows_per_page).map((control) => {
         const value = choice.state[control.id] ?? ''
@@ -353,7 +355,7 @@ function SwitchRows({ choice, picked }: RowsProps) {
 
         return <ChoiceRow key={control.id} {...props} alone={alone} picked={picked} />
       })}
-    </>
+    </div>
   )
 }
 

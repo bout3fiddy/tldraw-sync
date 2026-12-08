@@ -287,6 +287,12 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(field(ipad)).toBeInViewport({ ratio: 1 })
     await expect(row('Picture 1 of 10 · 400 × 300')).not.toBeInViewport()
 
+    // They fade above, where more waits, and show no scroll bar: it ran into the round corners.
+    const well = ipad.locator('.chat__takes')
+    await expect(well).toHaveAttribute('data-before', 'true')
+    await expect(well).toHaveAttribute('data-after', 'false')
+    expect(await well.evaluate((one) => getComputedStyle(one).scrollbarWidth)).toBe('none')
+
     // An eleventh is refused, and says why where the next choice is made. Nothing is displaced.
     await paste(ipad, screen_quarters(64, 64))
     await expect(ipad.getByRole('alert')).toHaveText(

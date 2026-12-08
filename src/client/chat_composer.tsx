@@ -29,6 +29,7 @@ import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { icon_close_small, icon_film, icon_retry, icon_send } from './icons'
 import { plain_text_focus, plain_text_line_break, use_plain_text } from './plain_text'
+import { use_scroll_ends } from './scroll_ends'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -232,16 +233,17 @@ function Held(props: ChatProps & { voice: Voice }) {
 // the row just added is brought into view.
 function PictureRows({ composer }: ChatProps) {
   const pictures = composer.crop ? pictures_of(composer) : pictures_of(composer.pending ?? {})
-  const rows = useRef<HTMLDivElement>(null)
   const count = pictures.length
+  const held = use_scroll_ends<HTMLDivElement>('y', count)
+  const rows = held.ref
   useEffect(() => {
     if (rows.current) rows.current.scrollTop = rows.current.scrollHeight
-  }, [count])
+  }, [count, rows])
 
   if (count === 0) return null
 
   return (
-    <div ref={rows} className="chat__takes">
+    <div className="chat__takes scroll-ends" {...held.props}>
       {pictures.map((crop, index) => (
         <PictureRow key={index} composer={composer} crop={crop} index={index} count={count} />
       ))}

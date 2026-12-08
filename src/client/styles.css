@@ -736,19 +736,28 @@ button {
 .switch {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   box-sizing: border-box;
   max-height: calc(100dvh - env(safe-area-inset-top) - 108px);
-  padding: 8px;
   border-radius: var(--card);
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--ink);
   font-family: var(--type);
+  box-shadow: var(--lift);
+}
+
+/* On a screen too short for the list, it scrolls in a window as large as the sheet, which
+   stays whole while the rows fade where more waits, as the tray of work does. */
+.switch__window {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  box-shadow: var(--lift);
+  --ends-clear: 12px;
 }
 
 .switch__choice,
@@ -3230,6 +3239,8 @@ button.chat__asked-head {
 }
 
 /* Many pictures scroll in the well, so the field keeps its place above a keyboard. */
+/* More pictures than fit scroll, fading where more waits rather than showing a bar, which ran
+   into the round corners above them. */
 .chat__takes {
   flex: none;
   max-height: min(216px, 32dvh);
@@ -3237,6 +3248,7 @@ button.chat__asked-head {
   overscroll-behavior: contain;
   border-radius: var(--card) var(--card) 0 0;
   corner-shape: var(--corner);
+  --ends-clear: 4px;
 }
 
 /* The picture held for the message, above what is said about it. */
