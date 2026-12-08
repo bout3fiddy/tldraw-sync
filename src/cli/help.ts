@@ -627,6 +627,7 @@ name, joins the board under that name and passes requests in and steps and answe
 the board interrupts the agent; End leaves the board and ends the agent. Logs go to the board's
 data folder, under agents/.`,
   install: `Usage: tldraw-sync install [--permissions ask|auto|never-ask] [--folder <path>]
+    [--voice here|openai|groq]
 Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agents.toml once
 (an existing one is kept; edit it to change an agent): Claude, and ChatGPT when codex is on
 PATH (Codex on your ChatGPT plan), working in --folder (your home without it). An agent whose
@@ -639,7 +640,8 @@ recordings are heard by one ear every agent shares (tools/hear.py): here, with m
 Apple silicon and faster-whisper on Linux, smaller models on a CPU alone, loaded once so a new
 agent hears at once; or by OpenAI or Groq with the person's key, as
 ~/.config/tldraw-sync/voice.toml says (hear = "here", "openai" or "groq", and key). Where
-hearing here is slow, without Apple silicon or an NVIDIA GPU, install asks which, once. Then
+hearing here is slow, without Apple silicon or an NVIDIA GPU, install asks which, once;
+--voice answers it, a service's key given in TLDRAW_SYNC_VOICE_KEY. Then
 it gives this Mac a name of its own under tldraw-sync.com (asked of names.tldraw-sync.com
 once, kept in the data folder as https.name), waits while the running board points it here
 and fetches its certificate from Let's Encrypt, and pairs your iPad, as pair does, at that

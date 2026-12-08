@@ -37,3 +37,28 @@ test('no answer, or typo after typo, takes the suggested auto', () => {
   expect(permissions_ask(typed([null]))).toBe('auto')
   expect(permissions_ask(typed(['x', 'y', 'z', '2']))).toBe('auto')
 })
+
+test('the agents are told in one line, and a voice flag needs its key', async () => {
+  const { agents_line, voice_from } = await import('./install')
+  const agent = { start: 'claude', folder: '~', permissions: 'auto' as const }
+  expect(agents_line([{ ...agent, name: 'Claude' }], null)).toBe(
+    'Agents: Claude, going ahead past a reviewer',
+  )
+  const both = [
+    { ...agent, name: 'Claude' },
+    { ...agent, name: 'ChatGPT', start: 'codex', permissions: 'ask' as const },
+  ]
+  expect(agents_line(both, '/nowhere/agents.toml')).toBe(
+    'Agents: Claude and ChatGPT, going ahead past a reviewer or asking before each step ' +
+      '(as set before)',
+  )
+  expect(voice_from(undefined, 'x')).toBeNull()
+  expect(voice_from('here', undefined)).toEqual({ hear: 'here' })
+  expect(voice_from('groq', 'gsk_0123456789abcdef')).toEqual({
+    hear: 'groq',
+    key: 'gsk_0123456789abcdef',
+  })
+  expect(voice_from('groq', undefined)).toBe('refused')
+  expect(voice_from('groq', 'two words')).toBe('refused')
+  expect(voice_from('loud', 'gsk_0123456789abcdef')).toBe('refused')
+})

@@ -19,6 +19,9 @@ export const service_models: Record<Exclude<Hear, 'here'>, string> = {
 }
 
 const key_pattern = /^[A-Za-z0-9_.-]{16,512}$/
+
+// Whether a key is one line plain enough to keep as it is.
+export const key_plain = (key: string) => key_pattern.test(key)
 const tries_max = 3
 const check_ms = 10_000
 

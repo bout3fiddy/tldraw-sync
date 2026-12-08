@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.11,<3.14"
 # dependencies = [
 #   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
 #   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
@@ -166,6 +166,66 @@ def models():
     if service["hear"] != "here":
         return models_service(service)
     return models_mlx() if APPLE else models_faster()
+
+
+# The speech models this computer hears with, fetched before anything is said, as install asks:
+# "got <bytes> <total>" twice a second as they come, then "done". A service needs none.
+def fetch():
+    # Plain downloads grow in the cache as they come, so they can be counted; quiet, as the
+    # count is what is shown.
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    import fnmatch
+    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    if chosen()["hear"] != "here":
+        print("done", flush=True)
+        return
+    if APPLE:
+        wanted = [(QUICK, None), (GOOD, None)]  # mlx-whisper takes all of each
+    else:
+        import ctranslate2
+        from faster_whisper.utils import _MODELS
+
+        named = FASTER_GPU if ctranslate2.get_cuda_device_count() > 0 else FASTER_CPU
+        patterns = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json",
+                    "vocabulary.*"]  # what faster-whisper's download_model takes
+        wanted = [(_MODELS[named[name]], patterns) for name in (QUICK, GOOD)]
+    total = 0
+    try:
+        for repo, patterns in wanted:
+            files = HfApi().model_info(repo, files_metadata=True).siblings
+            total += sum(file.size or 0 for file in files if patterns is None
+                         or any(fnmatch.fnmatch(file.rfilename, pattern) for pattern in patterns))
+    except Exception as error:  # the sizes are for the count alone
+        print(f"sizes unknown: {error}", file=sys.stderr, flush=True)
+    blobs = [os.path.join(HF_HUB_CACHE, "models--" + repo.replace("/", "--"), "blobs")
+             for repo, _ in wanted]
+
+    def got():
+        count = 0
+        for folder in blobs:
+            for place, _, names in os.walk(folder):
+                for name in names:
+                    try:
+                        count += os.path.getsize(os.path.join(place, name))
+                    except OSError:
+                        pass  # a part finished and renamed as it was counted
+        return min(count, total) if total else count
+
+    done = threading.Event()
+
+    def report():
+        while not done.wait(0.5):
+            print(f"got {got()} {total}", flush=True)
+
+    threading.Thread(target=report, daemon=True).start()
+    for repo, patterns in wanted:
+        snapshot_download(repo, allow_patterns=patterns)
+    done.set()
+    print(f"got {total or got()} {total}", flush=True)
+    print("done", flush=True)
 
 
 def ear():
@@ -337,6 +397,8 @@ class Listener:
 
 if sys.argv[1:] == ["--ear"]:
     ear()
+elif sys.argv[1:] == ["--fetch"]:
+    fetch()
 elif sys.argv[1:]:
     print(Listener().ask(os.path.abspath(sys.argv[1])), flush=True)
 else:

@@ -3,13 +3,17 @@
 #
 #   curl -fsSL https://tldraw-sync.com/install | sh
 #
-# Gets Bun if it is missing, puts tldraw-sync in ~/.tldraw-sync, keeps the board running (from
-# now on, at every login, and again if it stops by accident: launchd on a Mac, systemd on
-# Linux), sets up the agents a board can start, and prints a code that pairs an iPad or a phone
-# on this Wi-Fi. Nothing needs sudo. Run it again to update: the boards, in
-# ~/.tldraw-sync/data, are kept.
+# It asks its few questions first, then works without asking: each step a line of its own,
+# drawn again in place while it runs, the steps that need nothing of each other side by side.
+# On a Mac it gets Bun if it is missing and keeps the board running under launchd. On Linux it
+# runs the board, its agents and its ear in Docker when this user can use Docker, with their
+# home mounted at the same path, so sign-ins, projects and speech models stay theirs; without
+# Docker it runs as on a Mac, under systemd. Either way it fetches the speech models with the
+# rest, sets up the agents a board can start, and prints a code that pairs a phone or an iPad.
+# Nothing needs sudo. Run it again to update: the boards, in ~/.tldraw-sync/data, are kept.
 #
-# TLDRAW_SYNC_HOME chooses another folder and TLDRAW_SYNC_PORT another port.
+# TLDRAW_SYNC_HOME chooses another folder, TLDRAW_SYNC_PORT another port, and TLDRAW_SYNC_DOCKER
+# 0 or 1 whether Linux uses Docker.
 
 set -eu
 
@@ -19,13 +23,244 @@ umask 022
 
 label=com.tldraw-sync.board
 unit=tldraw-sync.service
-archive=https://codeload.github.com/bout3fiddy/tldraw-sync/tar.gz/refs/heads/main
+container=tldraw-sync
+image=tldraw-sync:latest
+# The code of main; TLDRAW_SYNC_ARCHIVE gives another, as a test gives a file:// of its own.
+archive=${TLDRAW_SYNC_ARCHIVE:-https://codeload.github.com/bout3fiddy/tldraw-sync/tar.gz/refs/heads/main}
 port_default=7357
 bun_version_min=1.3
 
+# ---- Words on the terminal ----------------------------------------------------------------
+
+if [ -t 1 ]; then tty=yes; else tty=no; fi
+if [ "$tty" = yes ] && [ -z "${NO_COLOR:-}" ]; then
+  green=$(printf '\033[32m') red=$(printf '\033[31m') yellow=$(printf '\033[33m')
+  dim=$(printf '\033[2m') bold=$(printf '\033[1m') plain=$(printf '\033[0m')
+else
+  green='' red='' yellow='' dim='' bold='' plain=''
+fi
+
 say() { printf '%s\n' "$*"; }
-fail() { printf '  ✗ %s\n' "$*" >&2; exit 1; }
+note() { printf '  %s!%s %s\n' "${yellow}" "${plain}" "$*"; }
+done_line() { printf '  %s✓%s %s\n' "${green}" "${plain}" "$*"; }
+fail() {
+  cursor_show
+  printf '  %s✗%s %s\n' "${red}" "${plain}" "$*" >&2
+  exit 1
+}
+cursor_hide() { [ "$tty" = no ] || printf '\033[?25l'; }
+cursor_show() { [ "$tty" = no ] || printf '\033[?25h'; }
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+megabytes() { printf '%s MB' "$(($1 / 1000000))"; }
+
+# ---- Rows: one line for each step, drawn again in place while the install works ------------
+#
+# A row is a folder in $rows: its label, its state (run, ok or fail), a detail such as how much
+# has come, and when it began. A step run beside others is a background job writing only to
+# its row and its log; the install draws the rows in view ten times a second until each is
+# done. Without a terminal, as in a log, each row is written once, when it is done.
+
+rows_count=0
+rows_shown=''
+drawn=0
+frame=0
+
+row_add() {
+  rows_count=$((rows_count + 1))
+  row=$rows_count
+  mkdir -p "$rows/$row"
+  printf '%s' "$1" >"$rows/$row/label"
+  printf run >"$rows/$row/state"
+  : >"$rows/$row/detail"
+  date +%s >"$rows/$row/began"
+  rows_shown="$rows_shown $row"
+}
+
+# row_put <row> <part> <words>: written whole, as the drawing reads it meanwhile.
+row_put() {
+  printf '%s' "$3" >"$rows/$1/$2.partial"
+  mv "$rows/$1/$2.partial" "$rows/$1/$2"
+}
+
+# job <label> <function> [<argument>…]: the function, run beside the others, in a row of its
+# own. Its row is $row, there and after; what it prints goes to the row's log.
+job() {
+  row_add "$1"
+  shift
+  (
+    trap - EXIT
+    if (set -e; "$@") >"$rows/$row/log" 2>&1 </dev/null; then
+      date +%s >"$rows/$row/ended"
+      row_put "$row" state ok
+    else
+      row_put "$row" state fail
+    fi
+  ) &
+  printf '%s' $! >"$rows/$row/pid"
+}
+
+spin() {
+  case $frame in
+    0) printf '⠋' ;; 1) printf '⠙' ;; 2) printf '⠹' ;; 3) printf '⠸' ;; 4) printf '⠼' ;;
+    5) printf '⠴' ;; 6) printf '⠦' ;; 7) printf '⠧' ;; 8) printf '⠇' ;; *) printf '⠏' ;;
+  esac
+}
+
+row_text() {
+  state=$(cat "$rows/$1/state")
+  detail=$(cat "$rows/$1/detail")
+  ended=$(cat "$rows/$1/ended" 2>/dev/null || date +%s)
+  took=$((ended - $(cat "$rows/$1/began")))
+  case $state in
+    ok) mark="${green}✓${plain}" ;;
+    fail) mark="${red}✗${plain}" ;;
+    *) mark="${dim}$(spin)${plain}" ;;
+  esac
+  if [ -n "$detail" ]; then detail="  ${dim}$detail${plain}"; fi
+  if [ "$took" -ge 2 ]; then detail="$detail  ${dim}${took}s${plain}"; fi
+  printf '%s %s%s' "$mark" "$(cat "$rows/$1/label")" "$detail"
+}
+
+rows_draw() {
+  frame=$(((frame + 1) % 10))
+  if [ "$tty" = yes ]; then
+    if [ "$drawn" -gt 0 ]; then printf '\033[%sA' "$drawn"; fi
+    drawn=0
+    for each in $rows_shown; do
+      printf '\r\033[2K  %s\n' "$(row_text "$each")"
+      drawn=$((drawn + 1))
+    done
+  else
+    for each in $rows_shown; do
+      if [ ! -e "$rows/$each/written" ] && [ "$(cat "$rows/$each/state")" != run ]; then
+        printf '  %s\n' "$(row_text "$each")"
+        : >"$rows/$each/written"
+      fi
+    done
+  fi
+}
+
+# Draws the rows in view until each is done, and then leaves them as they are. A row that
+# failed ends the install, with the end of its log, unless it is waited for as `soft`.
+rows_wait() {
+  cursor_hide
+  while :; do
+    rows_draw
+    running=no
+    for each in $rows_shown; do
+      if [ "$(cat "$rows/$each/state")" = run ]; then running=yes; fi
+    done
+    [ "$running" = yes ] || break
+    sleep 0.1
+  done
+  cursor_show
+  for each in $rows_shown; do
+    if [ "$(cat "$rows/$each/state")" = fail ] && [ "${1:-}" = soft ]; then
+      soft_failed=yes
+    elif [ "$(cat "$rows/$each/state")" = fail ]; then
+      tail -n 12 "$rows/$each/log" | sed 's/^/    /' >&2
+      fail "$(cat "$rows/$each/label") did not finish. Run this again; if it fails again, the" \
+        "lines above say why."
+    fi
+  done
+  rows_shown=''
+  drawn=0
+}
+
+# A row that goes on behind what comes next, shown again when it is waited for.
+row_aside() {
+  kept=''
+  for each in $rows_shown; do
+    if [ "$each" != "$1" ]; then kept="$kept $each"; fi
+  done
+  rows_shown=$kept
+}
+
+# ---- Questions, asked first, so the rest runs while the person does something else ------------
+
+# The person's terminal: `curl … | sh` gives this script no input of its own.
+terminal() { (: </dev/tty) 2>/dev/null; }
+
+ask() {
+  printf '%s' "$1" >/dev/tty
+  answer=''
+  read -r answer </dev/tty || answer=''
+}
+
+permissions_ask() {
+  permissions=auto
+  [ ! -f "$config/agents.toml" ] || { permissions=''; return; }
+  terminal || return 0
+  say "  ${bold}How much may agents do without asking you first?${plain}"
+  say '  1  Auto: they go ahead, and a reviewer stops anything risky (suggested)'
+  say '  2  Ask: they ask you on the board before each command or change'
+  say '  3  Never ask: they do anything at all, unchecked (dangerous)'
+  for _ in 1 2 3; do
+    ask '  Choose 1, 2 or 3, or press Return for 1: '
+    case $answer in
+      '' | 1 | auto) permissions=auto && break ;;
+      2 | ask) permissions=ask && break ;;
+      3 | never | never-ask) permissions=never-ask && break ;;
+    esac
+  done
+  say ''
+}
+
+# Asked only where hearing speech here is slow: no Apple silicon, no NVIDIA GPU, or Docker.
+voice_ask() {
+  voice=here
+  voice_key=''
+  [ ! -f "$config/voice.toml" ] || { voice=''; return; }
+  [ "$ear" = yes ] && [ "$ear_quick" = no ] || return 0
+  terminal || return 0
+  say "  ${bold}Voice: this computer hears speech on its processor, a few seconds behind.${plain}"
+  say '  1  Here: free, and the sound never leaves this computer (suggested)'
+  say '  2  OpenAI: quicker, with your OpenAI API key'
+  say '  3  Groq: quickest, with your Groq API key'
+  for _ in 1 2 3; do
+    ask '  Choose 1, 2 or 3, or press Return for 1: '
+    case $answer in
+      '' | 1 | here) voice=here && break ;;
+      2 | openai) voice=openai && break ;;
+      3 | groq) voice=groq && break ;;
+    esac
+  done
+  if [ "$voice" != here ]; then voice_key_ask; fi
+  say ''
+}
+
+voice_key_ask() {
+  case $voice in
+    openai) named=OpenAI models=https://api.openai.com/v1/models ;;
+    *) named=Groq models=https://api.groq.com/openai/v1/models ;;
+  esac
+  for _ in 1 2 3; do
+    stty -echo </dev/tty 2>/dev/null || true
+    ask "  Paste your $named API key (not shown), or press Return to hear here: "
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >/dev/tty
+    voice_key=$answer
+    if [ -z "$voice_key" ]; then voice=here && return; fi
+    case $voice_key in
+      *[!A-Za-z0-9_.-]*)
+        say '  That is not a key: one line of letters, digits, - and _.'
+        continue
+        ;;
+    esac
+    # The key goes to curl on its input, as an argument would show it to every process here.
+    status=$(printf 'Authorization: Bearer %s\n' "$voice_key" |
+      curl -s -o /dev/null -w '%{http_code}' -H @- --max-time 10 "$models" 2>/dev/null || true)
+    case $status in
+      200) done_line "$named took the key" && return ;;
+      401 | 403) say "  $named refused that key." ;;
+      *) note "$named did not answer; the key is kept unchecked" && return ;;
+    esac
+  done
+  voice=here
+  voice_key=''
+}
+
+# ---- Steps --------------------------------------------------------------------------------
 
 # Only an empty folder, or one that already holds tldraw-sync, is ever written over.
 folder_check() {
@@ -33,13 +268,14 @@ folder_check() {
     [ ! -e "$home/.git" ] ||
       fail "$home is a git checkout. Update it with git pull, or choose another folder: TLDRAW_SYNC_HOME=<folder>"
     grep -q '"name": "tldraw-sync"' "$home/package.json" 2>/dev/null ||
+      [ -d "$home/data" ] ||
       fail "$home holds something else. Move it aside, or choose another folder: TLDRAW_SYNC_HOME=<folder>"
   fi
 }
 
-bun_find() {
+# Bun, found or fetched; its path is left in $tmp/bun for the steps after.
+bun_get() {
   bun_home=${BUN_INSTALL:-$HOME/.bun}
-  bun_new=no
   if command -v bun >/dev/null 2>&1; then
     bun=$(command -v bun)
   elif [ -x "$bun_home/bin/bun" ]; then
@@ -47,14 +283,13 @@ bun_find() {
   else
     [ "$os" = mac ] || command -v unzip >/dev/null 2>&1 ||
       fail "Bun's installer needs unzip. Install it (on Ubuntu: sudo apt install unzip), then run this again."
-    say "  Getting Bun, which runs tldraw-sync…"
-    curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1 ||
+    row_put "$row" detail 'getting it'
+    curl -fsSL https://bun.sh/install | bash ||
       fail "Bun did not install. Install it with: curl -fsSL https://bun.sh/install | bash"
     bun=$bun_home/bin/bun
-    bun_new=yes
+    : >"$tmp/bun_new"
   fi
   [ -x "$bun" ] || fail "Bun is not at $bun."
-
   version=$("$bun" --version)
   major=${version%%.*}
   minor=${version#*.}
@@ -63,29 +298,49 @@ bun_find() {
     { [ "$major" -eq "${bun_version_min%%.*}" ] && [ "$minor" -lt "${bun_version_min#*.}" ]; }; then
     fail "Bun $version is older than $bun_version_min. Update it with bun upgrade, then run this again."
   fi
+  printf '%s' "$bun" >"$tmp/bun"
+  row_put "$row" label "Bun $version"
+  row_put "$row" detail ''
+}
+
+# uv, which runs the ear that hears recordings; its path is left in $tmp/uv.
+uv_get() {
+  if command -v uv >/dev/null 2>&1; then
+    uv=$(command -v uv)
+  elif [ -x "$HOME/.local/bin/uv" ]; then
+    uv=$HOME/.local/bin/uv
+  else
+    row_put "$row" detail 'getting it'
+    curl -LsSf https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh ||
+      fail "uv did not install. Install it with: curl -LsSf https://astral.sh/uv/install.sh | sh"
+    uv=$HOME/.local/bin/uv
+  fi
+  [ -x "$uv" ] || fail "uv is not at $uv."
+  printf '%s' "$uv" >"$tmp/uv"
+  row_put "$row" label "uv $("$uv" --version | sed -n 's/^uv \([^ ]*\).*/\1/p')"
+  row_put "$row" detail ''
 }
 
 # The code of main, downloaded aside first: nothing changes unless all of it arrived.
 download() {
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
   curl -fsSL "$archive" -o "$tmp/code.tar.gz" ||
     fail "tldraw-sync did not download. Check the internet connection, then run this again."
   mkdir "$tmp/code"
   tar -xzf "$tmp/code.tar.gz" -C "$tmp/code" --strip-components 1 ||
     fail "tldraw-sync did not unpack. Run this again."
   [ -f "$tmp/code/src/cli/main.ts" ] || fail "The download was not tldraw-sync."
+  row_put "$row" label 'tldraw-sync downloaded'
 }
 
-# The board this folder runs, under launchd or systemd or started by hand, stops before its code
-# changes.
+# The board this folder runs, under launchd, systemd or Docker or started by hand, stops before
+# its code changes.
 board_stop() {
   if [ "$os" = mac ]; then
     launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
   else
     systemctl --user stop "$unit" >/dev/null 2>&1 || true
   fi
-  if [ -f "$home/src/cli/main.ts" ]; then
+  if [ -f "$home/src/cli/main.ts" ] && [ -n "${bun:-}" ]; then
     "$bun" "$home/src/cli/main.ts" stop </dev/null >/dev/null 2>&1 || true
   fi
 }
@@ -97,21 +352,22 @@ code_place() {
   mkdir -p "$home"
   rsync -a --delete --exclude /data/ --exclude /node_modules/ --exclude /dist/ \
     "$tmp/code/" "$home/"
-  step "bun install failed in $home." install
-  step "bun link failed in $home." link
-  step "The board did not build in $home." run build --logLevel warn
-}
-
-# Runs Bun in the folder quietly, and shows the end of what it said only when it fails.
-step() {
-  message=$1
-  shift
-  log=$(cd "$home" && "$bun" "$@" </dev/null 2>&1) || { say "$log" | tail -n 20 >&2; fail "$message"; }
+  row_put "$row" detail 'its parts'
+  (cd "$home" && "$bun" install) || fail "bun install failed in $home."
+  (cd "$home" && "$bun" link) || fail "bun link failed in $home."
+  row_put "$row" detail 'the page'
+  (cd "$home" && "$bun" run build --logLevel warn) || fail "The board did not build in $home."
+  row_put "$row" detail ''
+  row_put "$row" label 'Board built'
 }
 
 # The port the board had before, so a paired device's address still works after an update.
 port_choose() {
   port=${TLDRAW_SYNC_PORT:-}
+  if [ -z "$port" ] && [ "$docker" = yes ]; then
+    port=$(docker inspect -f '{{join .Config.Cmd " "}}' "$container" 2>/dev/null |
+      sed -n 's/.*--port \([0-9]*\).*/\1/p' || true)
+  fi
   if [ -z "$port" ] && [ -f "$agent" ] && [ "$os" = mac ]; then
     port=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:4' "$agent" 2>/dev/null || true)
   elif [ -z "$port" ] && [ -f "$agent" ]; then
@@ -121,8 +377,8 @@ port_choose() {
   case $port in '' | *[!0-9]*) fail "TLDRAW_SYNC_PORT is a port number, like $port_default." ;; esac
   [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "TLDRAW_SYNC_PORT is from 1 to 65535."
   if port_used "$port"; then
-    fail "Port $port is in use by another program. Quit it and run this again, or choose another" \
-      "port: curl -fsSL https://tldraw-sync.com/install | TLDRAW_SYNC_PORT=$((port + 1)) sh"
+    fail "Port $port is in use by another program. Quit it and run this again, or choose another:
+      curl -fsSL https://tldraw-sync.com/install | TLDRAW_SYNC_PORT=$((port + 1)) sh"
   fi
 }
 
@@ -132,28 +388,33 @@ port_used() {
   [ $? -ne 7 ]
 }
 
+# Whether the board answers on its port within a minute.
+board_up() {
+  waited=0
+  until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/status?server=1" 2>/dev/null |
+    grep -q '"app":"tldraw-sync"'; do
+    waited=$((waited + 1))
+    [ "$waited" -lt 60 ] || return 1
+    sleep 1
+  done
+}
+
 # The board, kept running: launchd or systemd starts it at login, and again if it ends in
 # failure. A stop ends it in success, so `tldraw-sync stop` keeps it stopped until the next
 # login. The board gets only PATH from here, so the board and its agents find Bun, tldraw-sync,
-# Claude and Codex, and nothing else of this shell's environment, like an agent's session,
+# Claude, Codex and uv, and nothing else of this shell's environment, like an agent's session,
 # reaches them.
 board_keep() {
   board_path=$(dirname "$bun"):$global_bin:$HOME/.local/bin:$PATH
   mkdir -p "$(dirname "$agent")" "$home/data"
   chmod go-w "$home" "$home/data"
   if [ "$os" = mac ]; then board_launchd; else board_systemd; fi
-
-  waited=0
-  until curl -fsS --max-time 2 "http://127.0.0.1:$port/api/status?server=1" 2>/dev/null |
-    grep -q '"app":"tldraw-sync"'; do
-    waited=$((waited + 1))
-    if [ "$waited" -ge 60 ]; then
-      board_stop
-      tail -n 5 "$home/data/server.log" >&2 2>/dev/null || true
-      fail "The board did not start. Its log is $home/data/server.log"
-    fi
-    sleep 1
-  done
+  if ! board_up; then
+    board_stop
+    tail -n 5 "$home/data/server.log" 2>/dev/null || true
+    fail "The board did not start. Its log is $home/data/server.log"
+  fi
+  row_put "$row" label 'Board running, and starts at login'
 }
 
 board_launchd() {
@@ -221,27 +482,249 @@ EOF
 unit_escaped() { printf '%s' "$1" | sed 's/%/%%/g'; }
 unit_word() { printf '"%s"' "$(unit_escaped "$1")"; }
 
-claude_check() {
-  claude=$(command -v claude 2>/dev/null || true)
-  if [ -z "$claude" ] && [ -x "$HOME/.local/bin/claude" ]; then claude=$HOME/.local/bin/claude; fi
-  if [ -z "$claude" ]; then
-    say "  ! Claude Code is not installed. Install it, then run claude once to sign in:"
-    say "      curl -fsSL https://claude.ai/install.sh | bash"
-  elif "$claude" auth status </dev/null 2>/dev/null | grep -q '"loggedIn": *true'; then
-    say "  ✓ Claude is signed in"
+# The speech models, fetched beside everything else so voice works from the first message: a
+# row that says how much has come. Run as `speech_fetch <command to run hear.py>…`.
+speech_fetch() {
+  row_put "$row" detail 'its libraries'
+  "$@" --fetch 2>>"$rows/$row/log" | while read -r what got total; do
+    case $what in
+      got) if [ "${total:-0}" -gt 0 ]; then
+        row_put "$row" detail "$(megabytes "$got") of $(megabytes "$total")"
+      fi ;;
+      done) : >"$rows/$row/fetched" ;;
+    esac
+  done
+  [ -e "$rows/$row/fetched" ] || fail 'The speech models did not all come.'
+  row_put "$row" detail ''
+  row_put "$row" label 'Speech models: voice is ready'
+}
+
+# Claude and Codex, signed in during the install when they are not, so the first agent a board
+# starts can work: asked of the person, as signing in opens a page for them. Run as
+# `signin_check` here, or `signin_check <container>` for the container's.
+signin_check() {
+  inside='' inside_tty=''
+  if [ $# -gt 0 ]; then inside="docker exec $1" inside_tty="docker exec -it $1"; fi
+  if [ $# -eq 0 ]; then
+    claude=$(command -v claude 2>/dev/null || echo "$HOME/.local/bin/claude")
+    codex=$(command -v codex 2>/dev/null || true)
   else
-    say "  ! Claude is not signed in. Run claude once in Terminal and sign in."
+    claude=claude codex=codex
+  fi
+  # The agents' own line says how to get a program that is not here.
+  if $inside "$claude" --version >/dev/null 2>&1 </dev/null; then
+    signin Claude "$claude auth status" '"loggedIn": *true' "$claude auth login"
+  fi
+  if [ -n "$codex" ] && $inside "$codex" --version >/dev/null 2>&1 </dev/null; then
+    signin ChatGPT "$codex login status" 'Logged in' "$codex login --device-auth"
+  fi
+}
+
+# signin <name> <status command> <what it says signed in> <sign-in command>
+signin() {
+  # shellcheck disable=SC2086
+  if $inside $2 </dev/null 2>&1 | grep -q "$3"; then
+    done_line "$1 is signed in"
+    return
+  fi
+  if ! terminal; then
+    note "$1 is not signed in. Sign in: ${inside_tty:+$inside_tty }$4"
+    return
+  fi
+  ask "  $1 is not signed in. Sign in now? (Y/n): "
+  case $answer in n* | N*) note "Sign in later: ${inside_tty:+$inside_tty }$4" && return ;; esac
+  # shellcheck disable=SC2086
+  $inside_tty $4 </dev/tty || true
+  # shellcheck disable=SC2086
+  if $inside $2 </dev/null 2>&1 | grep -q "$3"; then
+    done_line "$1 is signed in"
+  else
+    note "$1 is still not signed in. Sign in later: ${inside_tty:+$inside_tty }$4"
+  fi
+}
+
+# ---- Docker, on Linux ---------------------------------------------------------------------
+
+# Whether this install runs in Docker: on Linux, when this user can use it, unless told.
+docker_choose() {
+  docker=no
+  [ "$os" = linux ] || return 0
+  case ${TLDRAW_SYNC_DOCKER:-} in 0 | no) return 0 ;; esac
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    docker=yes
+  elif [ "${TLDRAW_SYNC_DOCKER:-}" = 1 ] || [ "${TLDRAW_SYNC_DOCKER:-}" = yes ]; then
+    fail "Docker is not usable by $(id -un) here: docker info failed."
+  elif command -v docker >/dev/null 2>&1; then
+    note "Docker is here, but $(id -un) cannot use it (not in the docker group?): installing without it"
+  fi
+}
+
+# The image, built from the code just downloaded: a row that counts its steps.
+image_build() {
+  docker build --progress=plain --iidfile "$tmp/image.id" -t "$image" "$tmp/code" 2>&1 |
+    while IFS= read -r line; do
+      printf '%s\n' "$line"
+      case $line in
+        '#'*' ['*'/'*']'*)
+          step=$(printf '%s' "$line" | sed -n 's/^#[0-9]* \[\([^]]*\)\].*/\1/p' | awk '{print $NF}')
+          case $step in
+            *[0-9]/[0-9]*) row_put "$row" detail "step ${step%/*} of ${step#*/}" ;;
+          esac
+          ;;
+      esac
+    done
+  [ -s "$tmp/image.id" ] || fail "The image did not build."
+  # The image this one replaced, now nameless, goes: each update would otherwise keep 2 GB more.
+  docker image prune -f --filter dangling=true --filter label=org.tldraw-sync.board=1 \
+    >/dev/null 2>&1 || true
+  row_put "$row" detail ''
+  row_put "$row" label 'Image built'
+}
+
+# A board kept by Docker in place of one systemd kept: the same boards, at the same port.
+native_retire() {
+  if [ -f "$agent" ]; then
+    systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+    rm -f "$agent"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+  if [ -L "$HOME/.bun/bin/tldraw-sync" ]; then rm -f "$HOME/.bun/bin/tldraw-sync"; fi
+}
+
+# The board in its container: this user's own, with their home at the same path, on this
+# computer's network so the phone and the board's https name reach it, started again by Docker
+# at boot and whenever it stops by accident.
+container_run() {
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  mkdir -p "$home/data"
+  chmod go-w "$home" "$home/data"
+  docker run -d --name "$container" --restart unless-stopped --network host \
+    --user "$(id -u):$(id -g)" \
+    -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
+    -v "$HOME:$HOME" -e HOME="$HOME" -e USER="$(id -un)" -w "$HOME" \
+    -e BOARD_DATA_DIR="$home/data" \
+    "$image" serve --port "$port" >/dev/null || fail "Docker did not start the board."
+  if ! board_up; then
+    docker logs --tail 20 "$container" 2>&1 || true
+    fail "The board did not start in Docker."
+  fi
+  row_put "$row" label 'Board running in Docker, and starts with it'
+}
+
+# The tldraw-sync command on this computer, run in the container.
+command_place() {
+  mkdir -p "$HOME/.local/bin"
+  cat >"$HOME/.local/bin/tldraw-sync.partial" <<EOF
+#!/bin/sh
+# tldraw-sync runs in Docker: each command is run in its container, in this folder when the
+# container can see it. Written by https://tldraw-sync.com/install.
+case \${1:-} in
+  start) exec docker start $container ;;
+  stop) exec docker stop $container ;;
+esac
+set -- tldraw-sync "\$@"
+case \$PWD in "\$HOME" | "\$HOME"/*) set -- -w "\$PWD" $container "\$@" ;; *) set -- $container "\$@" ;; esac
+if [ -t 0 ] && [ -t 1 ]; then exec docker exec -it "\$@"; fi
+exec docker exec -i "\$@"
+EOF
+  chmod 755 "$HOME/.local/bin/tldraw-sync.partial"
+  mv "$HOME/.local/bin/tldraw-sync.partial" "$HOME/.local/bin/tldraw-sync"
+}
+
+# ---- The install --------------------------------------------------------------------------
+
+install_native() {
+  job 'Bun' bun_get
+  job 'Downloading tldraw-sync' download
+  if [ "$ear" = yes ]; then job 'uv' uv_get; fi
+  rows_wait
+  bun=$(cat "$tmp/bun")
+  bun_new=no
+  if [ -e "$tmp/bun_new" ]; then bun_new=yes; fi
+
+  speech=''
+  if [ "$ear" = yes ] && [ "$voice" != openai ] && [ "$voice" != groq ]; then
+    job 'Speech models' speech_fetch "$(cat "$tmp/uv")" run --script "$tmp/code/tools/hear.py"
+    speech=$row
+    row_aside "$speech"
+  fi
+
+  board_stop
+  port_choose
+  job 'Building the board' code_place
+  rows_wait
+  global_bin=$("$bun" pm bin -g 2>/dev/null || echo "${BUN_INSTALL:-$HOME/.bun}/bin")
+
+  job 'Starting the board' board_keep
+  rows_wait
+  signin_check
+  "$bun" "$home/src/cli/main.ts" install $install_flags </dev/null ||
+    fail "The agents were not set up."
+  speech_wait
+  if ! command -v tldraw-sync >/dev/null 2>&1; then
+    say ''
+    if [ "$bun_new" = yes ]; then
+      say "  Open a new Terminal window to use the tldraw-sync command."
+    else
+      say "  To use the tldraw-sync command, add $global_bin to your PATH."
+    fi
+  fi
+}
+
+install_docker() {
+  job 'Downloading tldraw-sync' download
+  rows_wait
+  job 'Building the image' image_build
+  rows_wait
+  native_retire
+  docker stop "$container" >/dev/null 2>&1 || true
+  port_choose
+  job 'Starting the board' container_run
+  rows_wait
+
+  speech=''
+  if [ "$voice" != openai ] && [ "$voice" != groq ]; then
+    job 'Speech models' speech_fetch docker exec "$container" uv run --script \
+      /opt/tldraw-sync/tools/hear.py
+    speech=$row
+    row_aside "$speech"
+  fi
+
+  command_place
+  signin_check "$container"
+  # Its questions were asked above, so it needs no terminal of its own.
+  # shellcheck disable=SC2086
+  docker exec -e TLDRAW_SYNC_VOICE_KEY "$container" tldraw-sync install $install_flags \
+    </dev/null || fail "The agents were not set up."
+  speech_wait
+  case :$PATH: in
+    *":$HOME/.local/bin:"*) ;;
+    *) say '' && say "  To use the tldraw-sync command, add $HOME/.local/bin to your PATH." ;;
+  esac
+}
+
+# The speech models, if they are still coming: the person may scan the code meanwhile. Without
+# them the install is still whole: the ear fetches them when voice is first used.
+speech_wait() {
+  [ -n "$speech" ] || return 0
+  say ''
+  rows_shown=" $speech"
+  soft_failed=no
+  rows_wait soft
+  if [ "$soft_failed" = yes ]; then
+    note 'The speech models did not all come: voice fetches them when it is first used.'
   fi
 }
 
 main() {
   case $(uname -s) in
-    Darwin) os=mac ;;
-    Linux) os=linux ;;
+    Darwin) os=mac machine=Mac ;;
+    Linux) os=linux machine=computer ;;
     *) fail "This installs tldraw-sync on a Mac or on Linux." ;;
   esac
   home=${TLDRAW_SYNC_HOME:-$HOME/.tldraw-sync}
   case $home in /*) ;; *) home=$PWD/$home ;; esac
+  config=${XDG_CONFIG_HOME:-$HOME/.config}/tldraw-sync
   if [ "$os" = mac ]; then
     agent=$HOME/Library/LaunchAgents/$label.plist
     domain=gui/$(id -u)
@@ -251,29 +734,37 @@ main() {
   # The board and every command below keep boards in $home/data.
   unset BOARD_DATA_DIR
 
-  say ""
+  say ''
   folder_check
-  bun_find
-  say "  ✓ Bun $version"
-  download
-  board_stop
-  port_choose
-  code_place
-  global_bin=$("$bun" pm bin -g 2>/dev/null || echo "$bun_home/bin")
-  say "  ✓ tldraw-sync is in $home"
-  board_keep
-  say "  ✓ The board is running, and starts at login"
-  claude_check
-  say ""
-  "$bun" "$home/src/cli/main.ts" install </dev/null || fail "The agents were not set up."
-  say ""
-  if ! command -v tldraw-sync >/dev/null 2>&1; then
-    if [ "$bun_new" = yes ]; then
-      say "Open a new Terminal window to use the tldraw-sync command."
-    else
-      say "To use the tldraw-sync command, add $global_bin to your PATH."
-    fi
+  tmp=$(mktemp -d)
+  rows=$tmp/rows
+  mkdir "$rows"
+  trap 'cursor_show; rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT TERM
+  docker_choose
+
+  # The ear runs where there is uv and a speech library: Apple silicon, Linux and its Docker.
+  ear=no ear_quick=no
+  if [ "$os" = linux ] || [ "$(uname -m)" = arm64 ]; then ear=yes; fi
+  if [ "$os" = mac ] && [ "$ear" = yes ]; then ear_quick=yes; fi
+  if [ "$os" = linux ] && [ "$docker" = no ] && nvidia-smi -L >/dev/null 2>&1; then
+    ear_quick=yes
   fi
+
+  if [ -f "$config/agents.toml" ] || [ -f "$home/src/cli/main.ts" ]; then
+    say "  ${bold}Updating tldraw-sync${plain} on this $machine"
+  else
+    say "  ${bold}Installing tldraw-sync${plain} on this $machine"
+  fi
+  say ''
+  permissions_ask
+  voice_ask
+  install_flags=''
+  if [ -n "$permissions" ]; then install_flags="--permissions $permissions"; fi
+  if [ -n "$voice" ]; then install_flags="$install_flags --voice $voice"; fi
+  export TLDRAW_SYNC_VOICE_KEY="$voice_key"
+
+  if [ "$docker" = yes ]; then install_docker; else install_native; fi
 }
 
 main "$@"

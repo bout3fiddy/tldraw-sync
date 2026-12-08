@@ -1,0 +1,9 @@
+# Only the code goes into the image: never boards, builds or the parts made on this computer.
+.git
+data
+dist
+dist-site
+node_modules
+test-results
+*.bundle
+*.tgz

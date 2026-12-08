@@ -53,3 +53,15 @@ test.skipIf(!['darwin', 'linux'].includes(process.platform))(
     }
   },
 )
+
+// The one-line install asks its questions itself, before anything runs; `tldraw-sync install`
+// asks the same when run by hand. They must offer the same choices in the same words.
+test('the install script asks as tldraw-sync install does', async () => {
+  const { permissions_question } = await import('./install_permissions')
+  const { voice_question } = await import('./install_voice')
+  const text = fs.readFileSync(script, 'utf8')
+
+  for (const line of [...permissions_question.split('\n'), ...voice_question.split('\n')]) {
+    expect(text).toContain(line.trim())
+  }
+})

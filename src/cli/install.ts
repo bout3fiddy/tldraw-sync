@@ -11,8 +11,10 @@ import {
   agents_default,
   agents_read,
   permissions_modes,
+  type AgentConfig,
   type Permissions,
 } from '../server/agents_config'
+import { assert } from '../shared/assert'
 import { data_directory, repo_root } from './board_process'
 import { api_request, board_find } from './board_client'
 import { machine_headers } from './whiteboard_scope'
@@ -25,6 +27,7 @@ import { permissions_ask, permissions_suggested } from './install_permissions'
 import { terminal_open } from './install_terminal'
 import {
   key_check,
+  key_plain,
   voice_ask,
   voice_config_path,
   voice_quick_here,
@@ -41,7 +44,11 @@ export async function install_main(args: string[]): Promise<number> {
   try {
     values = parseArgs({
       args,
-      options: { permissions: { type: 'string' }, folder: { type: 'string' } },
+      options: {
+        permissions: { type: 'string' },
+        folder: { type: 'string' },
+        voice: { type: 'string' },
+      },
     }).values
   } catch {
     values = { permissions: 'none' }
@@ -54,19 +61,30 @@ export async function install_main(args: string[]): Promise<number> {
     return 2
   }
 
+  // Where to hear, as the one-line install asked it before anything ran: a service's key comes
+  // in the environment, as an argument would show it to every process here.
+  const voice_given = voice_from(values.voice, process.env.TLDRAW_SYNC_VOICE_KEY)
+
+  if (voice_given === 'refused') {
+    process.stderr.write(
+      'usage_error: --voice is here, openai or groq, a service with its key in ' +
+        'TLDRAW_SYNC_VOICE_KEY\n',
+    )
+    return 2
+  }
+
   const folder = values.folder ?? os.homedir()
   const shown = folder.startsWith(os.homedir()) ? `~${folder.slice(os.homedir().length)}` : folder
   const file = agents_config_path()
 
-  if (fs.existsSync(file)) {
-    say(`Kept ${file}: it is yours to edit.`)
-  } else {
+  const kept = fs.existsSync(file)
+
+  if (!kept) {
     const permissions = given ?? permissions_choose()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const here = { codex: Bun.which('codex') !== null, transcriber: transcriber() }
     const text = agents_default(permissions, shown, here)
     fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
-    say(`Wrote ${file}.`)
   }
 
   const agents = agents_read(file)
@@ -76,21 +94,56 @@ export async function install_main(args: string[]): Promise<number> {
     return 1
   }
 
+  say(`  ✓ ${agents_line(agents, kept ? file : null)}`)
+
   for (const agent of agents) {
     const program = agent.start.split(/\s+/u)[0]!
-    const found = Bun.which(program) !== null
-    say(
-      `  ${agent.name}: ${agent.start}, ${agent.permissions}, in ${agent.folder}` +
-        (found ? '' : `  (no ${program} on PATH)`),
-    )
+    if (Bun.which(program) !== null) continue
+    say(`  ! ${agent.name} needs ${program}: ${program_hint(program)}`)
   }
 
-  say('Start one from any board: press Start in its chat.')
-  say('')
-  await voice_install()
+  await voice_install(voice_given)
   await https_install()
   say('')
   return pair_main()
+}
+
+// How to get an agent's program that is not here.
+function program_hint(program: string): string {
+  const name = path.basename(program)
+  if (name === 'claude') {
+    return 'install Claude Code, then run claude once to sign in:\n' +
+      '      curl -fsSL https://claude.ai/install.sh | bash'
+  }
+  if (name === 'codex') return 'install it with npm i -g @openai/codex, then run codex to sign in'
+  return 'it is not on PATH'
+}
+
+// The agents a board can start, in one line: who, and how much they do unasked.
+export function agents_line(agents: readonly AgentConfig[], kept: string | null): string {
+  assert(agents.length > 0, 'install writes at least Claude')
+  const names = agents.map((agent) => agent.name)
+  const who =
+    names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  const ways = [...new Set(agents.map((agent) => permissions_words[agent.permissions]))]
+  const kept_words = kept === null ? '' : ' (as set before)'
+  return `Agents: ${who}, ${ways.join(' or ')}${kept_words}`
+}
+
+const permissions_words: Record<Permissions, string> = {
+  auto: 'going ahead past a reviewer',
+  ask: 'asking before each step',
+  'never-ask': 'never asking',
+}
+
+// --voice and its key, as given: none, a choice, or one that cannot be.
+export function voice_from(hear: string | undefined, key: string | undefined) {
+  if (hear === undefined) return null
+  if (hear === 'here') return { hear } satisfies Voice
+  if ((hear === 'openai' || hear === 'groq') && key !== undefined && key_plain(key.trim())) {
+    return { hear, key: key.trim() } satisfies Voice
+  }
+  return 'refused' as const
 }
 
 // Asked on the person's terminal when there is one; the suggested way when there is not.
@@ -107,18 +160,15 @@ function permissions_choose(): Permissions {
 }
 
 // Where recordings become words, asked only where hearing them here is slow, and only once.
-async function voice_install(): Promise<void> {
+async function voice_install(given: Voice | null): Promise<void> {
   if (transcriber() === null) return
 
   const file = voice_config_path()
 
-  if (fs.existsSync(file)) {
-    say(`Kept ${file}: it is yours to edit.`)
-    return
-  }
+  if (fs.existsSync(file)) return
 
-  const terminal = voice_quick_here() ? null : terminal_open()
-  let voice: Voice = { hear: 'here' }
+  const terminal = given !== null || voice_quick_here() ? null : terminal_open()
+  let voice: Voice = given ?? { hear: 'here' }
 
   if (terminal !== null) {
     try {
@@ -131,7 +181,6 @@ async function voice_install(): Promise<void> {
   voice_write(file, voice)
   const by = { here: `on this ${machine_word()}`, openai: 'by OpenAI', groq: 'by Groq' }[voice.hear]
   say(`  ✓ Voice is heard ${by}`)
-  say('')
 }
 
 // The name, and the wait for its certificate, against the running board if there is one.
@@ -199,10 +248,9 @@ export async function pair_main(): Promise<number> {
     (url): url is string => typeof url === 'string' && /^https?:\/\//.test(url),
   )!
   const pairing = pairing_device(draw, code)
-  say('Scan this with your phone or iPad camera, or open the address on it, within ten minutes.')
-  say('Add the page it opens to the Home Screen and the icon is paired too:')
-  say('')
+  say('  Scan this with your phone or iPad camera, or open the address on it, within ten')
+  say('  minutes. Add the page it opens to the Home Screen and the icon is paired too:')
   say(pairing_terminal(pairing))
-  say(pairing.url)
+  say(`  ${pairing.url}`)
   return 0
 }
