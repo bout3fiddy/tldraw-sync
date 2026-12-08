@@ -243,11 +243,38 @@ button {
     padding-top: 28px;
   }
 
-  /* Pulled up, the head shares the top row with the Chat button that puts the chat away. */
+  /* Pulled up, the head shares the top row with the button that takes the chat back down:
+     its stones on the same line as that one, a stone's gap before it. */
   .board[data-sheet='full'] .chat__head,
   .board:has(.chat[data-cramped='true']) .chat__head {
-    padding-top: calc(env(safe-area-inset-top) + var(--edge) + 6px);
-    padding-right: calc(env(safe-area-inset-right) + var(--edge) + 136px);
+    padding-top: calc(env(safe-area-inset-top) + var(--phone-edge));
+    padding-right: calc(
+      env(safe-area-inset-right) + var(--phone-edge) + var(--phone-stone) + var(--phone-gap)
+    );
+  }
+
+  .board[data-sheet='full'] .chat__standing,
+  .board:has(.chat[data-cramped='true']) .chat__standing {
+    min-height: var(--phone-stone);
+  }
+
+  /* Up there the row lies along the grip: its stones take their own presses, and the grip
+     every other along the top. */
+  .board .chat__head-row {
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .board .chat__head-row > * > * {
+    pointer-events: auto;
+  }
+
+  /* The plus that starts an agent is a stone of the row, as tall as the agent's pill. */
+  .board .chat__crew-button {
+    position: relative;
+    width: var(--phone-stone);
+    height: var(--phone-stone);
   }
 
   /* Choosing an area to send, the sheet makes way and the whole canvas is there to choose from. */
@@ -564,6 +591,11 @@ button {
   background: transparent;
 }
 
+/* The way back down, shown only by a phone's chat pulled up. */
+.chat-toggle__down {
+  display: none;
+}
+
 /* The chat, over the right of the canvas. */
 .drawer {
   position: absolute;
@@ -845,6 +877,198 @@ button {
 
   .switch__thumb {
     background: CanvasText;
+  }
+}
+
+/* The top row of an upright phone: round stones of 40px, each on a 44px reach, 12px in from
+   the screen's edges, so the row is 52px deep and the top of a drawing is not under it.
+   Boards is its icon alone. The board's name and its views share one pill: where the drawing
+   has views, the view on show stands for the name, which stays a heading for a screen reader.
+   Chat is its bubble, the count of new answers on the bubble's shoulder; with the chat pulled
+   up over the whole screen, the same stone shows the way back down. */
+@media (max-width: 720px) and (min-height: 481px) {
+  :root {
+    --phone-edge: 12px;
+    --phone-stone: 40px;
+    --phone-gap: 8px;
+  }
+
+  .headline {
+    top: calc(env(safe-area-inset-top) + var(--phone-edge));
+    right: calc(
+      env(safe-area-inset-right) + var(--phone-edge) + var(--phone-stone) + var(--phone-gap)
+    );
+    left: calc(env(safe-area-inset-left) + var(--phone-edge));
+    gap: var(--phone-gap);
+  }
+
+  .corner {
+    top: calc(env(safe-area-inset-top) + var(--phone-edge));
+    right: calc(env(safe-area-inset-right) + var(--phone-edge));
+  }
+
+  /* Two stones of its own, and no press taken between them. */
+  .title {
+    gap: var(--phone-gap);
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
+  .title > * {
+    pointer-events: auto;
+  }
+
+  /* Over `.rail-toggle`, and over its hover, set later on for every screen. */
+  .headline .title .rail-toggle {
+    position: relative;
+    width: var(--phone-stone);
+    height: var(--phone-stone);
+    border-radius: var(--round);
+    background: var(--sheet);
+    box-shadow: var(--lift-near);
+  }
+
+  /* Drawn a size down, in the same weight of line. */
+  .title .rail-toggle svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.8;
+  }
+
+  .title__name,
+  .views__pill button {
+    box-sizing: border-box;
+    height: var(--phone-stone);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .title__name {
+    padding: 10px 16px;
+    border-radius: var(--round);
+    background: var(--sheet);
+    box-shadow: var(--lift-near);
+  }
+
+  .headline:has(.views) .title {
+    flex: none;
+  }
+
+  .headline__slot {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  /* Without views, the slot keeps no gap the name could use. */
+  .headline__slot:empty {
+    display: none;
+  }
+
+  .views__pill button {
+    gap: 6px;
+    max-width: 100%;
+    padding: 0 12px 0 16px;
+  }
+
+  .chat-toggle {
+    padding: 0;
+  }
+
+  .chat-toggle__button {
+    position: relative;
+    justify-content: center;
+    width: var(--phone-stone);
+    height: var(--phone-stone);
+    padding: 0;
+  }
+
+  .headline:has(.views) .title__name,
+  .chat-toggle__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Seen at 40px, pressed at 44. */
+  :is(.title .rail-toggle, .chat-toggle__button, .board .chat__crew-button)::after {
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    content: '';
+  }
+
+  /* The count stands where the dot of an agent does, covering it, and never widens the
+     button into the pill beside it. */
+  .chat-toggle__unread {
+    position: absolute;
+    top: 3px;
+    left: 20px;
+    min-width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0 5px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 14px;
+    box-shadow: 0 0 0 2px var(--sheet);
+  }
+
+  .chat-toggle__button:has(.chat-toggle__unread) .chat-toggle__presence {
+    visibility: hidden;
+  }
+
+  /* Pulled up, the chat lies over the drawing, and its button is a stone of the chat's own top
+     row, as its plus is: the way back down to the drawing. */
+  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+    .chat-toggle:has(.chat-toggle__button[aria-expanded='true']) {
+    background: var(--sheet);
+    box-shadow: var(--lift-near);
+  }
+
+  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+    .chat-toggle__button[aria-expanded='true'] {
+    background: transparent;
+    color: var(--ink);
+  }
+
+  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+    .chat-toggle__button[aria-expanded='true']:focus-visible {
+    outline-color: var(--green);
+    outline-offset: 2px;
+  }
+
+  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+    .chat-toggle__button[aria-expanded='true']
+    :is(.chat-toggle__icon, .chat-toggle__unread) {
+    display: none;
+  }
+
+  :is(.board[data-sheet='full'], .board:has(.chat[data-cramped='true']))
+    .chat-toggle__button[aria-expanded='true']
+    .chat-toggle__down {
+    display: inline-grid;
+  }
+
+  /* Words said while drawing hang by their thread from the middle of the smaller Chat. */
+  .board .talk-strip {
+    top: calc(env(safe-area-inset-top) + var(--phone-edge) + var(--phone-stone) + 28px);
+    right: calc(env(safe-area-inset-right) + var(--phone-edge));
+  }
+
+  .board .talk-strip::before {
+    right: calc(var(--phone-stone) / 2 - 0.75px);
+  }
+}
+
+@media (max-width: 720px) and (min-height: 481px) and (hover: hover) {
+  .headline .title .rail-toggle:hover {
+    background: color-mix(in srgb, var(--ink) 5%, var(--sheet));
   }
 }
 

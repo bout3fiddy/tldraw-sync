@@ -1,19 +1,24 @@
 // The board on a phone, either way up. Upright: the board's name stays, the drawing tools lie
 // along the bottom, the chat rises from the bottom and rests halfway with the drawing's middle
 // kept in sight above it, pulled up it shares its top row with Chat, and the list of boards
-// takes the whole screen with nothing over it. Sideways: every tool is on screen, and the chat
-// lies beside the drawing as on the iPad. The iPad itself keeps its column of tools.
+// takes the whole screen with nothing over it. Its top row is round stones of the phone's own
+// size, none over another in any state. Sideways: every tool is on screen, and the chat lies
+// beside the drawing as on the iPad. The iPad itself keeps its column of tools and its pills.
 
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import {
   board_linked,
   chat_button,
   chat_open,
+  command,
   ipad_portrait,
   phases,
   sketch_open,
+  start_disposable,
   surface,
 } from './whiteboard_board'
 
@@ -371,3 +376,257 @@ async function read_to_edges(page: Page, answer: Locator, link: Locator, size: s
   expect(sideways, size).toBeLessThanOrEqual(0)
   await page.screenshot({ path: test.info().outputPath(`${size}-answer.png`) })
 }
+type Rect = { x: number; y: number; width: number; height: number }
+type Cli = (...args: string[]) => any
+type Row = { page: Page; root: string; cli: Cli; binding: string; session: string }
+
+// Half a pixel of rounding is not an overlap.
+const apart = (a: Rect, b: Rect) =>
+  a.x + a.width <= b.x + 0.5 ||
+  b.x + b.width <= a.x + 0.5 ||
+  a.y + a.height <= b.y + 0.5 ||
+  b.y + b.height <= a.y + 0.5
+
+// The stones of one top row: each 40px tall, on one line, on the screen, and none over another.
+// The count of new answers sits on Chat and over nothing else.
+async function row_apart(page: Page, stones: Record<string, Locator>) {
+  const boxes = await Promise.all(
+    Object.entries(stones).map(async ([name, stone]) => [name, await box(stone)] as const),
+  )
+  const line = boxes[0]![1].y
+
+  for (const [name, at] of boxes) {
+    expect(Math.abs(at.height - 40), `${name} is 40px tall`).toBeLessThan(1)
+    expect(Math.abs(at.y - line), `${name} is on the row`).toBeLessThan(1)
+    expect(at.x + at.width, `${name} is on the screen`).toBeLessThanOrEqual(upright.width)
+  }
+
+  for (const [i, [name, at]] of boxes.entries()) {
+    for (const [other, over] of boxes.slice(i + 1)) {
+      expect(apart(at, over), `${name} is clear of ${other}`).toBe(true)
+    }
+  }
+
+  const count = page.getByTestId('chat-unread')
+
+  if ((await count.count()) === 0) return
+
+  const badge = await box(count)
+  expect(badge.x + badge.width).toBeLessThanOrEqual(upright.width)
+
+  for (const [name, at] of boxes) {
+    if (name !== 'Chat') expect(apart(badge, at), `the count is clear of ${name}`).toBe(true)
+  }
+}
+
+// Where a press at each point lands: on the stone, or on something else.
+function presses_land(stone: Locator, points: readonly (readonly [number, number])[]) {
+  return stone.evaluate(
+    (element, points) =>
+      points.map(([x, y]) => {
+        const there = document.elementFromPoint(x, y)
+        return there !== null && element.contains(there)
+      }),
+    points,
+  )
+}
+
+// A press a pixel and a half outside what is seen still lands, on every side: 44px of reach
+// round 40px, and nothing else over it, the chat's grip included.
+async function reach_44(stone: Locator) {
+  const at = await box(stone)
+  const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
+  const sides = [
+    [at.x - 1.5, y],
+    [at.x + at.width + 1.5, y],
+    [x, at.y - 1.5],
+    [x, at.y + at.height + 1.5],
+  ] as const
+  expect(await presses_land(stone, sides)).toEqual([true, true, true, true])
+}
+
+// Text that shows all of itself.
+const uncut = (text: Locator) =>
+  text.evaluate((element) => element.scrollWidth <= element.clientWidth)
+
+// A board of its own on an upright phone: one agent in, and one more offered to start.
+async function phone_board(browser: Browser, journey: (row: Row) => Promise<void>) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'phone-row-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const start = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
+  const agents = ['[Claude]', `start = "${start}"`, `folder = "${root}"`, ''].join('\n')
+  fs.writeFileSync(path.join(config, 'agents.toml'), agents)
+  const config_before = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  const cli: Cli = (...args) => command(root, ...args)
+  let page: Page | null = null
+
+  try {
+    await start_disposable(root)
+    const made = cli('session-create', '--name', 'Product Vision v3')
+    const session = String(made.session.id)
+    const port = new URL(String(made.stage_url)).port
+    const binding = path.join(root, 'fennel.json')
+    const join = ['--session', session, '--label', 'Fennel', '--out', binding]
+    expect(cli('whiteboard-join', ...join).code).toBe('joined')
+    page = await phone(browser, `http://127.0.0.1:${port}/s/${session}/draw`, upright)
+    await journey({ page, root, cli, binding, session })
+  } finally {
+    await page?.context().close()
+    expect(cli('stop').status).toBe('success')
+    if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = config_before
+
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+// The agent gives the drawing one choice of view.
+function views_write({ root, cli, binding }: Row) {
+  const scene_file = path.join(root, 'scene.json')
+  expect(cli('whiteboard-scene', '--binding', binding, '--out', scene_file).code).toBe(
+    'scene_read',
+  )
+  const scene = JSON.parse(fs.readFileSync(scene_file, 'utf8'))
+  const option = (value: string, label: string) => ({ value, label })
+  const options = [
+    option('full', 'Full Vision'),
+    option('flow', 'Sign-up flow'),
+    option('later', 'Later ideas'),
+  ]
+  const controls = [{ id: 'topic', kind: 'choice', label: 'View', options }]
+  const view_controls = { base_hash: scene.view_controls.base_hash, controls }
+  const edit = { base_sequence: scene.base_sequence, adds: [], updates: [], deletes: [] }
+  const edit_file = path.join(root, 'views.json')
+  fs.writeFileSync(edit_file, JSON.stringify({ ...edit, view_controls }))
+  const written = cli('whiteboard-edit', '--binding', binding, '--file', edit_file)
+  expect(written.code, written.message).toBe('edit_written')
+}
+
+// The agent says something while the chat is closed: news on Chat.
+function answer_say({ cli, binding }: Row) {
+  const key = '018f1f2e-7b3c-7a11-8a22-0123456789ab'
+  const say = ['--binding', binding, '--message', 'Two things.', '--idempotency-key', key]
+  expect(cli('whiteboard-say', ...say).status).toBe('success')
+}
+
+const top_row = (page: Page) => ({
+  boards: page.getByRole('button', { name: 'Boards', exact: true }),
+  name: page.locator('.title__name'),
+  views: page.getByRole('button', { name: /Views of this drawing$/ }),
+  chat: chat_button(page),
+  count: page.getByTestId('chat-unread'),
+  plus: page.getByRole('button', { name: 'Start an agent' }),
+  agent: page.locator('.chat__switch'),
+})
+
+// A name too long for the row ends in an ellipsis, short of Chat.
+async function name_long({ page, cli, session }: Row) {
+  const { boards, name, chat } = top_row(page)
+  const long = 'Onboarding sketches for the second launch of the coffee app'
+  const rename = (to: string) => cli('session-rename', '--session', session, '--name', to)
+  expect(rename(long).status).toBe('success')
+  await expect(name).toHaveText(long)
+  await row_apart(page, { Boards: boards, Name: name, Chat: chat })
+  const [pill, chat_at] = [await box(name), await box(chat)]
+  expect(Math.abs(chat_at.x - (pill.x + pill.width) - 8)).toBeLessThan(1)
+  expect(await uncut(name)).toBe(false)
+  expect(await name.evaluate((element) => getComputedStyle(element).textOverflow)).toBe(
+    'ellipsis',
+  )
+  await page.screenshot({ path: test.info().outputPath('row-long-name.png') })
+  expect(rename('Product Vision v3').status).toBe('success')
+  await expect(name).toHaveText('Product Vision v3')
+}
+
+// Closed: Boards is its icon, the board's name a pill of its own, and Chat its bubble, with
+// the count of news on it. Given views, the view on show stands for the name, which stays a
+// heading for a screen reader.
+async function row_closed(row: Row) {
+  const { page } = row
+  const { boards, name, views, chat, count } = top_row(page)
+  await expect(name).toHaveText('Product Vision v3')
+  await row_apart(page, { Boards: boards, Name: name, Chat: chat })
+  expect(await uncut(name)).toBe(true)
+  expect(Math.abs((await box(boards)).width - 40)).toBeLessThan(1)
+  await reach_44(boards)
+  await reach_44(chat)
+  await name_long(row)
+  answer_say(row)
+  await expect(count).toBeVisible()
+  await expect(chat).toHaveAccessibleName(/^Chat\W.*1 new answer$/)
+  await row_apart(page, { Boards: boards, Name: name, Chat: chat })
+  expect(Math.abs((await box(chat)).width - 40)).toBeLessThan(1)
+  views_write(row)
+  await expect(views).toHaveText('Full Vision')
+  await expect(page.getByRole('heading', { name: 'Product Vision v3' })).toHaveCount(1)
+  expect((await box(name)).width).toBeLessThanOrEqual(1)
+  await row_apart(page, { Boards: boards, View: views, Chat: chat })
+  expect(await uncut(views.locator('.views__name'))).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('row-views-news.png') })
+}
+
+// Halfway, Chat is evergreen over the drawing, and the chat's head is a row of its own.
+async function row_half(page: Page) {
+  const { boards, views, chat, count, plus, agent } = top_row(page)
+  await chat_open(page)
+  await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
+  await expect(count).toHaveCount(0)
+  await row_apart(page, { Boards: boards, View: views, Chat: chat })
+  const green = await chat.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(green).toBe('rgb(47, 93, 70)')
+  await row_apart(page, { Agent: agent, Start: plus })
+  await reach_44(plus)
+  await page.screenshot({ path: test.info().outputPath('row-half.png') })
+}
+
+// Pulled up, the head is the top row: the agent, the plus, and Chat as the way back down.
+async function row_full(page: Page) {
+  const { boards, views, chat, plus, agent } = top_row(page)
+  await grip(page).click()
+  await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+  expect(await rested_top(page)).toBe(0)
+  await expect(chat.locator('.chat-toggle__down')).toBeVisible()
+  await expect(chat.locator('.chat-toggle__icon')).toBeHidden()
+  await row_apart(page, { Agent: agent, Start: plus, Chat: chat })
+  await reach_44(plus)
+  await reach_44(chat)
+  const pill = await box(agent)
+  expect(await presses_land(agent, [[pill.x + pill.width / 2, pill.y + 2]])).toEqual([true])
+  const [start_at, chat_at] = [await box(plus), await box(chat)]
+  expect(Math.abs(chat_at.x - (start_at.x + start_at.width) - 8)).toBeLessThan(1)
+  expect(Math.abs(upright.width - (chat_at.x + chat_at.width) - 12)).toBeLessThan(1)
+  await page.screenshot({ path: test.info().outputPath('row-full.png') })
+  await chat.click()
+  await expect(chat).toHaveAttribute('aria-expanded', 'false')
+  await expect(drawer(page)).toHaveCount(0)
+  await expect(chat.locator('.chat-toggle__icon')).toBeVisible()
+  await expect(chat.locator('.chat-toggle__down')).toBeHidden()
+  await row_apart(page, { Boards: boards, View: views, Chat: chat })
+}
+
+// The iPad keeps its pills: the word Chat, and the board's name beside its views.
+async function row_ipad(page: Page) {
+  const { name, views, chat } = top_row(page)
+  await page.setViewportSize(ipad_portrait)
+  await expect(chat.locator('.chat-toggle__label')).toBeVisible()
+  expect((await box(chat)).height).toBeGreaterThanOrEqual(44)
+  expect((await box(chat)).width).toBeGreaterThan(80)
+  expect((await box(name)).width).toBeGreaterThan(40)
+  expect((await box(views)).height).toBe(52)
+  await page.screenshot({ path: test.info().outputPath('row-ipad.png') })
+}
+
+// On 2026-12-08 the phone wore the iPad's 52px pills: together wider than the screen, the
+// board's name cut to "Pro…", and a new answer's count running Chat into the views pill.
+test('the top row of an upright phone: no stone over another, whatever it shows', async ({
+  browser,
+}) => {
+  await phone_board(browser, async (row) => {
+    await row_closed(row)
+    await row_half(row.page)
+    await row_full(row.page)
+    await row_ipad(row.page)
+  })
+})

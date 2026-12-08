@@ -7,7 +7,7 @@
 
 import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
-import { icon_chat } from './icons'
+import { icon_chat, icon_chat_down } from './icons'
 import { ChatSize, use_chat_width } from './chat_resize'
 import { SheetEdge, sheet_query, type SheetRest } from './chat_sheet'
 import { use_presence } from './motion'
@@ -63,7 +63,9 @@ type ButtonProps = {
 }
 
 // Whether an agent is there is a mark on the bubble, whether the chat is open or not: a filled
-// dot while one is connected, an empty ring once none is.
+// dot while one is connected, an empty ring once none is. On an upright phone the button is its
+// bubble alone, the word kept for its name, and the count of answers sits on the bubble; with
+// the chat pulled up over the whole screen, it shows the way back down instead (`styles.css`).
 export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
   return (
     <div className="chat-toggle">
@@ -85,7 +87,10 @@ export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
             />
           )}
         </span>
-        <span>Chat</span>
+        <span className="chat-toggle__down" aria-hidden="true">
+          {icon_chat_down}
+        </span>
+        <span className="chat-toggle__label">Chat</span>
         {present !== null && (
           <span className="visually-hidden">
             , {present ? 'agent connected' : 'no agent connected'}

@@ -87,6 +87,9 @@ export const icon_paste = drawn([
 ])
 export const icon_chat = drawn([chat_path], 22)
 
+// On a phone, the chat pulled up: the same button takes it back down to the drawing.
+export const icon_chat_down = drawn(['M6 9.5l6 6 6-6'], 20, 1.9)
+
 // The view switch: the chosen answer's tick and the step controls.
 export const icon_check_small = drawn(['M5 12.5l4.5 4.5L19 7.5'], 20, 2)
 export const icon_step_back = drawn(['M14.5 6L8.5 12l6 6'], 20, 1.75)
