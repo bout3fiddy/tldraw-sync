@@ -6,11 +6,17 @@
 //   start = "claude"
 //   permissions = "never-ask"   # or "ask", or "auto"
 //   folder = "~/Projects/git/tldraw-sync"
+//
+//   [ChatGPT]
+//   start = "codex"
+//   permissions = "never-ask"
+//   folder = "~/Projects/git/tldraw-sync"
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import type { CodexThread } from '../cli/codex_bridge'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
 export type Permissions = (typeof permissions_modes)[number]
@@ -126,8 +132,16 @@ export function agent_folder(agent: AgentConfig): string {
   return folder
 }
 
-// Only Claude Code is started by the host for now. Its own command, as the person runs it,
-// then how the host talks to it, then how it asks: never, through the board, or as it decides.
+// The program an agent starts with decides how the host talks to it: Codex through its app
+// server, on the person's ChatGPT plan; anything else as Claude Code.
+export function agent_speaks(agent: AgentConfig): 'claude' | 'codex' {
+  const program = agent.start.split(/\s+/u)[0]!
+  assert(program !== '', 'a command has a program')
+  return path.basename(program) === 'codex' ? 'codex' : 'claude'
+}
+
+// Claude Code's own command, as the person runs it, then how the host talks to it, then how it
+// asks: never, through the board, or as it decides.
 export function claude_argv(agent: AgentConfig, system: string): string[] {
   const words = agent.start.split(/\s+/u)
   assert(words.length > 0 && words[0] !== '', 'a command has a program')
@@ -175,24 +189,74 @@ export function desk_argv(agent: AgentConfig, system: string): string[] {
   ]
 }
 
-// What install writes when there is no file yet: Claude, asking first unless told otherwise.
-export function agents_default(permissions: Permissions, folder: string): string {
+// Codex's own command, as the person runs it, serving the host instead of a terminal.
+export function codex_argv(agent: AgentConfig): string[] {
+  assert(agent_speaks(agent) === 'codex', 'only Codex has an app server')
+  return [...agent.start.split(/\s+/u), 'app-server']
+}
+
+// How Codex asks, for each way of asking: never, with nothing walled off, as the person's
+// `--dangerously-bypass-approvals-and-sandbox`; as it decides; or before anything not known safe.
+const codex_asking = {
+  'never-ask': { approval: 'never', sandbox: 'danger-full-access' },
+  auto: { approval: 'on-request', sandbox: 'workspace-write' },
+  ask: { approval: 'untrusted', sandbox: 'workspace-write' },
+} as const satisfies Record<Permissions, Pick<CodexThread, 'approval' | 'sandbox'>>
+
+export function codex_thread(agent: AgentConfig, instructions: string): CodexThread {
+  const thread = { cwd: agent_folder(agent), instructions, ...codex_asking[agent.permissions] }
+  assert(
+    (thread.approval === 'never') === (agent.permissions === 'never-ask'),
+    'it skips asking only when told to',
+  )
+  return thread
+}
+
+// The desk on Codex: the small model, which may only look, quickly, and keeps no history.
+export function codex_desk_thread(agent: AgentConfig, instructions: string): CodexThread {
+  assert(agent.desk !== undefined, 'only an agent with a desk starts one')
+  const folder = agent_folder(agent)
+  return {
+    cwd: folder,
+    instructions,
+    approval: 'never',
+    sandbox: 'read-only',
+    model: agent.desk,
+    effort: 'low',
+    ephemeral: true,
+  }
+}
+
+// What install writes when there is no file yet: Claude, and ChatGPT when Codex is here, each
+// asking first unless told otherwise, and hearing recordings with the transcriber if there is one.
+export function agents_default(
+  permissions: Permissions,
+  folder: string,
+  here: { codex: boolean; transcriber: string | null },
+): string {
   assert(permissions_modes.includes(permissions), 'a known way of asking')
+  const others = permissions_modes.filter((mode) => mode !== permissions)
+  const shared = [
+    `permissions = "${permissions}"   # or ${others.map((mode) => `"${mode}"`).join(', or ')}`,
+    `folder = ${JSON.stringify(folder)}`,
+    ...(here.transcriber === null ? [] : [`transcriber = ${JSON.stringify(here.transcriber)}`]),
+  ]
+  const chatgpt = ['', '[ChatGPT]', 'start = "codex"', ...shared]
   const text = [
     '# The agents you can start from a board. See `tldraw-sync install --help`.',
     '',
     '[Claude]',
     'start = "claude"',
-    `permissions = "${permissions}"   # or ${permissions_modes
-      .filter((mode) => mode !== permissions)
-      .map((mode) => `"${mode}"`)
-      .join(', or ')}`,
-    `folder = ${JSON.stringify(folder)}`,
+    ...shared,
     'desk = "haiku"   # answers quick questions while Claude works; remove for none',
+    ...(here.codex ? chatgpt : []),
     '',
   ].join('\n')
   const agents = agents_parse(text)
-  assert(Array.isArray(agents) && agents.length === 1, 'what install writes reads back')
-  assert(agents[0]!.permissions === permissions, 'it asks as the person chose')
+  assert(Array.isArray(agents) && agents.length === (here.codex ? 2 : 1), 'it reads back')
+  assert(
+    agents.every((agent) => agent.permissions === permissions),
+    'they ask as chosen',
+  )
   return text
 }

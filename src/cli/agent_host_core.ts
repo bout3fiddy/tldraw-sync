@@ -482,7 +482,7 @@ export function answer_text(words: string, failed: boolean): string {
     .replace(/\r\n?/gu, '\n')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '')
     .trim()
-  const said = clean === '' ? (failed ? 'Claude stopped without an answer.' : 'Done.') : clean
+  const said = clean === '' ? (failed ? 'Stopped without an answer.' : 'Done.') : clean
   const points = [...said]
   let answer =
     points.length <= text_code_points_max

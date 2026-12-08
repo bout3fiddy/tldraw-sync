@@ -6,7 +6,14 @@ import { expect, test } from 'bun:test'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
-import { agents_parse, type AgentConfig } from './agents_config'
+import {
+  agent_speaks,
+  agents_default,
+  agents_parse,
+  codex_argv,
+  codex_thread,
+  type AgentConfig,
+} from './agents_config'
 import { BoardRegistry } from './board_registry'
 import { Devices, code_pairs_max, device_code_ms } from './devices'
 import { agents_serve, device_code_route, device_pair_route } from './http_agents'
@@ -201,4 +208,38 @@ test('the agents file names each agent, its command, how it asks and where it wo
   ]) {
     expect(agents_parse(bad)).toHaveProperty('error')
   }
+})
+
+test('an agent started with codex is ChatGPT, through its app server, asking as set up', () => {
+  const agents = agents_parse(
+    '[Claude]\nstart = "claude"\n[ChatGPT]\nstart = "/opt/bin/codex -c x=1"\nfolder = "/w"',
+  ) as AgentConfig[]
+  expect(agents.map(agent_speaks)).toEqual(['claude', 'codex'])
+  const chatgpt = agents[1]!
+  expect(codex_argv(chatgpt)).toEqual(['/opt/bin/codex', '-c', 'x=1', 'app-server'])
+  expect(codex_thread(chatgpt, 'board')).toEqual({
+    cwd: '/w',
+    instructions: 'board',
+    approval: 'untrusted',
+    sandbox: 'workspace-write',
+  })
+  const never = { ...chatgpt, permissions: 'never-ask' as const }
+  expect(codex_thread(never, 'board')).toMatchObject({
+    approval: 'never',
+    sandbox: 'danger-full-access',
+  })
+  expect(agent_speaks({ ...chatgpt, start: 'bun fake_codex.ts' })).toBe('claude')
+})
+
+test('install writes ChatGPT beside Claude when Codex is here, each hearing with the ear', () => {
+  const ear = '/r/tools/hear.py'
+  const both = agents_parse(agents_default('ask', '~/w', { codex: true, transcriber: ear }))
+  expect(both).toMatchObject([
+    { name: 'Claude', start: 'claude', permissions: 'ask', transcriber: ear, desk: 'haiku' },
+    { name: 'ChatGPT', start: 'codex', permissions: 'ask', folder: '~/w', transcriber: ear },
+  ])
+  const alone = agents_parse(agents_default('auto', '~', { codex: false, transcriber: null }))
+  expect(alone).toEqual([
+    { name: 'Claude', start: 'claude', permissions: 'auto', folder: '~', desk: 'haiku' },
+  ])
 })

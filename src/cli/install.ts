@@ -51,10 +51,8 @@ export async function install_main(args: string[]): Promise<number> {
     say(`Kept ${file}: it is yours to edit.`)
   } else {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    const hearer = transcriber()
-    const text =
-      agents_default(permissions, shown) +
-      (hearer === null ? '' : `transcriber = ${JSON.stringify(hearer)}\n`)
+    const here = { codex: Bun.which('codex') !== null, transcriber: transcriber() }
+    const text = agents_default(permissions, shown, here)
     fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
     say(`Wrote ${file}.`)
   }

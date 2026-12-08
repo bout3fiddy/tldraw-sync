@@ -626,9 +626,11 @@ the board interrupts the agent; End leaves the board and ends the agent. Logs go
 data folder, under agents/.`,
   install: `Usage: tldraw-sync install [--permissions ask|auto|never-ask] [--folder <path>]
 Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agents.toml once
-(an existing one is kept; edit it to change an agent): Claude, working in --folder (your home
-without it). Permissions: "ask" (the default) shows Allow and Deny on the board before the
-agent acts; "auto" lets Claude decide what is safe; "never-ask" acts without asking. On Apple
+(an existing one is kept; edit it to change an agent): Claude, and ChatGPT when codex is on
+PATH (Codex on your ChatGPT plan), working in --folder (your home without it). An agent whose
+start is codex is run through codex app-server; any other command is run as Claude Code.
+Permissions: "ask" (the default) shows Allow and Deny on the board before the agent acts;
+"auto" lets the agent decide what is safe; "never-ask" acts without asking. On Apple
 silicon with uv, recordings are heard on the Mac by one ear every agent shares (tools/hear.py):
 it loads its speech models once, so a new agent hears at once. Then it gives this Mac a name
 of its own under tldraw-sync.com (asked of names.tldraw-sync.com once, kept in the data folder

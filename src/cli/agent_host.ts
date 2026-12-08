@@ -1,9 +1,9 @@
 // `tldraw-sync agent-host`: runs one agent for one board, from joining to leaving. It starts
-// Claude Code as the person set it up (agents.toml), lets it choose its name, joins the board
-// under that name, and from then on passes the person's requests in and its work and answers
-// out, through the same join, listen and ack as any agent that joins from a terminal. While
-// Claude is busy, a desk (a small fast model) answers quick questions at once. Stop on the board
-// interrupts Claude; End, which revokes the member, ends Claude and the host.
+// Claude Code, or Codex for ChatGPT, as the person set it up (agents.toml), lets it choose its
+// name, joins the board under that name, and from then on passes the person's requests in and
+// its work and answers out, through the same join, listen and ack as any agent that joins from a
+// terminal. While the agent is busy, a desk (a small fast model) answers quick questions at once.
+// Stop on the board interrupts the agent; End, which revokes the member, ends it and the host.
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -18,12 +18,17 @@ import { generation_headers } from '../shared/generation'
 import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import {
   agent_folder,
+  agent_speaks,
   agents_config_path,
   agents_read,
   claude_argv,
+  codex_argv,
+  codex_desk_thread,
+  codex_thread,
   desk_argv,
   type AgentConfig,
 } from '../server/agents_config'
+import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   DeskCore,
   HostCore,
@@ -153,8 +158,8 @@ class AgentHost {
   private readonly core = new HostCore(() => crypto.randomUUID())
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, string>()
-  private claude: ChildProcess | null = null
-  private desk: { process: ChildProcess; core: DeskCore } | null = null
+  private claude: Engine | null = null
+  private desk: { engine: Engine; core: DeskCore } | null = null
   private listener: ChildProcess | null = null
   private relisten_waited_ms = 0
   private binding: Binding | null = null
@@ -202,23 +207,26 @@ class AgentHost {
 
   private claude_start() {
     const { agent, session } = this.place
-    const argv = claude_argv(agent, host_system(this.binding_file, this.folder))
+    const system = host_system(this.binding_file, this.folder)
+    const codex = agent_speaks(agent) === 'codex'
     this.log(`starting ${agent.name} in ${this.folder}`)
-    const claude = spawn(argv[0]!, argv.slice(1), {
+    const claude = engine_start({
+      argv: codex ? codex_argv(agent) : claude_argv(agent, system),
+      thread: codex ? codex_thread(agent, system) : null,
       cwd: this.folder,
-      detached: true,
-      stdio: ['pipe', 'pipe', this.log_fd],
+      log: (line) => this.log(line),
+      log_fd: this.log_fd,
       env: { ...process.env, TLDRAW_SYNC_BOARD: session },
+      read: (message) => this.act(this.core.claude(message)),
     })
     this.claude = claude
-    lines(claude.stdout!, (message) => this.act(this.core.claude(message)))
-    claude.on('exit', (code) => void this.claude_gone(code))
+    claude.process.on('exit', (code) => void this.claude_gone(code))
   }
 
   private async claude_gone(code: number | null) {
     if (this.ending) return
 
-    this.log(`claude exited ${code}`)
+    this.log(`${this.place.agent.name} exited ${code}`)
     const message = `${this.place.agent.name} stopped working.`
 
     for (const id of this.core.holding())
@@ -275,16 +283,19 @@ class AgentHost {
 
     if (agent.desk === undefined) return
 
-    const argv = desk_argv(agent, desk_system)
-    const desk = spawn(argv[0]!, argv.slice(1), {
-      cwd: this.folder,
-      detached: true,
-      stdio: ['pipe', 'pipe', this.log_fd],
-    })
+    const codex = agent_speaks(agent) === 'codex'
     const core = new DeskCore(() => crypto.randomUUID(), name)
-    this.desk = { process: desk, core }
-    lines(desk.stdout!, (message) => this.desk_act(core.result(message)))
-    desk.on('exit', (code) => {
+    const desk = engine_start({
+      argv: codex ? codex_argv(agent) : desk_argv(agent, desk_system),
+      thread: codex ? codex_desk_thread(agent, desk_system) : null,
+      cwd: this.folder,
+      log: (line) => this.log(`desk: ${line}`),
+      log_fd: this.log_fd,
+      env: process.env,
+      read: (message) => this.desk_act(core.result(message)),
+    })
+    this.desk = { engine: desk, core }
+    desk.process.on('exit', (code) => {
       this.log(`desk exited ${code}`)
       this.desk = null
       this.desk_act(core.gone())
@@ -344,7 +355,7 @@ class AgentHost {
 
   private desk_act(actions: DeskAction[]) {
     for (const action of actions) {
-      if (action.kind === 'write') this.desk?.process.stdin?.write(`${action.line}\n`)
+      if (action.kind === 'write') this.desk?.engine.write(action.line)
       else if (action.kind === 'pass') this.act(this.core.request(action.request))
       else this.ack_queue({ kind: 'ack', id: action.id, state: 'updated', message: action.text })
     }
@@ -360,8 +371,7 @@ class AgentHost {
   }
 
   private write(line: string) {
-    assert(!line.includes('\n'), 'one message is one line')
-    this.claude?.stdin?.write(`${line}\n`)
+    this.claude?.write(line)
   }
 
   // Each request's acknowledgements go in order, one at a time. A refused one is let be: the
@@ -453,7 +463,7 @@ class AgentHost {
     this.log(`ending: ${why}`)
     this.listener?.kill('SIGTERM')
 
-    for (const child of [this.claude, this.desk?.process]) {
+    for (const child of [this.claude?.process, this.desk?.engine.process]) {
       try {
         if (child?.pid !== undefined) process.kill(-child.pid, 'SIGTERM')
       } catch {
@@ -575,6 +585,80 @@ export function question_of(action: Ask, folder: string) {
     ...(command !== null && { shell: true }),
     folder: path.basename(folder),
     choices: ['Deny', 'Allow'],
+  }
+}
+
+// An agent's program, talked to in Claude Code's lines of JSON each way: Claude Code as it is, or
+// Codex through its bridge. A Codex that cannot start a thread is ended, as a Claude that exits.
+type Engine = { process: ChildProcess; write: (line: string) => void }
+
+type EngineStart = {
+  argv: string[]
+  thread: CodexThread | null
+  cwd: string
+  log: (line: string) => void
+  log_fd: number
+  env: NodeJS.ProcessEnv
+  read: (message: Record<string, unknown>) => void
+}
+
+function engine_start({ argv, thread, cwd, log, log_fd, env, read }: EngineStart): Engine {
+  const child = spawn(argv[0]!, argv.slice(1), {
+    cwd,
+    detached: true,
+    stdio: ['pipe', 'pipe', log_fd],
+    env,
+  })
+  const send = (line: string) => {
+    assert(!line.includes('\n'), 'one message is one line')
+    child.stdin?.write(`${line}\n`)
+  }
+
+  if (thread === null) {
+    lines(child.stdout!, read)
+    return { process: child, write: send }
+  }
+
+  const bridge = new CodexBridge(thread)
+  let turn_born_ms = Date.now()
+  bridge.open().forEach(send)
+  lines(child.stdout!, (message) => {
+    if (message.method === 'turn/started') turn_born_ms = Date.now()
+
+    const bridged = bridge.codex(message)
+    bridged.codex.forEach(send)
+    bridged.host.forEach(read)
+
+    if (bridged.failed !== undefined) {
+      log(bridged.failed)
+      child.kill('SIGTERM')
+    }
+  })
+  const write = (line: string) => {
+    const lines = bridge.host(line)
+    lines.forEach(send)
+
+    if (lines.some(interrupting)) commands_end(child.pid!, turn_born_ms, log)
+  }
+  return { process: child, write }
+}
+
+// Codex leaves the commands of a turn it stops running: Stop ends them, with their own.
+function commands_end(codex: number, since_ms: number, log: (line: string) => void) {
+  assert(Number.isInteger(codex) && codex > 0, 'Codex is a running process')
+  const listed = Bun.spawnSync(['ps', '-A', '-o', 'pid=,ppid=,etime=']).stdout.toString()
+
+  for (const pid of commands_begun(listed, codex, since_ms, Date.now())) {
+    log(`stopping Codex's command ${pid}`)
+
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, 'SIGTERM')
+        break
+      } catch {
+        // Not a group of its own, or gone already.
+      }
+    }
   }
 }
 
