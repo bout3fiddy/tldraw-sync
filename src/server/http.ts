@@ -396,7 +396,8 @@ const request_route = (
   native_html: string,
   fronted_html: string,
 ): Route => {
-  const request = options.relay_origin === undefined ? sent : relay_request(sent)
+  const relay = options.relay_origin
+  const request = relay === undefined ? sent : relay_request(sent, relay)
   return body_oversized(request)
     ? body_refused(request)
     : route(request, server, options, native_html, fronted_html)

@@ -146,17 +146,29 @@ export function pair_page(spent: boolean): Response {
   })
 }
 
-// A request on the door's listener as the board's routes expect it: a body that came in chunks
-// (relay_client.ts) gets back the length the visitor gave, and is held to it, so each route
-// bounds it as it bounds any other. A body with no length keeps none, and is refused by them.
-export function relay_request(request: Request): Request {
+// A request on the door's listener as the board's routes expect it. It is at the door's address,
+// which its page names as its own: each route that matches the two finds them the same. A body
+// that came in chunks (relay_client.ts) gets back the length the visitor gave, and is held to
+// it, so each route bounds it as it bounds any other. A body with no length keeps none, and is
+// refused by them. A live connection is upgraded as it came, and judged by the door's address.
+export function relay_request(request: Request, relay_origin: string): Request {
+  assert(relay_origin.startsWith('https://'), 'a door is https')
+  const url = new URL(request.url)
+  const at = `${relay_origin}${url.pathname}${url.search}`
+  assert(new URL(at).origin === relay_origin, 'a path keeps the door its address')
+
+  if (request.headers.get('upgrade') !== null) return request
+
   const said = request.headers.get(relay_length_header)
-
-  // A request sent to this listener whole, as the tests send one, keeps its own length.
-  if (said === null) return request
-
   const headers = new Headers(request.headers)
   headers.delete(relay_length_header)
+
+  // A request sent to this listener whole, as the tests send one, keeps its own length.
+  if (said === null) {
+    const whole = { method: request.method, headers, body: request.body, signal: request.signal }
+    return new Request(at, { ...whole, duplex: 'half' } as RequestInit)
+  }
+
   headers.delete('content-length')
   const length = /^\d{1,12}$/.test(said) ? Number(said) : null
   assert(length === null || Number.isSafeInteger(length), 'a length said is whole')
@@ -167,7 +179,7 @@ export function relay_request(request: Request): Request {
   const kept = headers.get('content-length')
   assert(body === null || kept === String(length), 'a body keeps its length')
   const init = { method: request.method, headers, body, duplex: 'half', signal: request.signal }
-  return new Request(request.url, init as RequestInit)
+  return new Request(at, init as RequestInit)
 }
 
 // The bytes of a body up to the length it said it has, and an error if it brings more or less.

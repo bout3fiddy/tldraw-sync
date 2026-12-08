@@ -266,6 +266,20 @@ test('over the door nothing is the Mac, and only the secure cookie counts', asyn
       })
       await refused(sent, 'foreign_origin')
     }
+
+    // Found on the person's iPad: through the door the chat said "Not authorized for this
+    // board", as each route matched the page's address against the listener's own. From the
+    // door's address, a write reaches the chat, and the boards' own routes, as at home.
+    const own = { ...secure, 'content-type': 'application/json', origin: door }
+    const said = await board.call(event, { method: 'POST', headers: own, body: '{}' })
+    expect(await said.json()).toMatchObject({ code: 'invalid_request' })
+    const deleting = { session: '0'.repeat(16) }
+    const gone = await board.call('/api/sessions/delete', {
+      method: 'POST',
+      headers: own,
+      body: JSON.stringify(deleting),
+    })
+    expect(gone.status).toBe(404)
   } finally {
     board.close()
   }
