@@ -104,9 +104,12 @@ export async function native_edit_route(
   assert(lookup.board.session === session, 'the edit targets the authenticated room')
   const { board } = lookup
   const kept = (hash: string) => board.picture_kept(hash)
+  const shown = (hash: string) => board.video_shown(hash) !== null
+  const problem = (record: object, partial: boolean) =>
+    picture_shape_problem(record, kept, partial, shown) ?? []
   const foreign = [
-    ...parsed.request.adds.flatMap((shape) => picture_shape_problem(shape, kept) ?? []),
-    ...parsed.request.updates.flatMap((u) => picture_shape_problem(u.record, kept, true) ?? []),
+    ...parsed.request.adds.flatMap((shape) => problem(shape, false)),
+    ...parsed.request.updates.flatMap((u) => problem(u.record, true)),
   ]
 
   if (foreign.length > 0) return edit_invalid(foreign.slice(0, 8))

@@ -1,0 +1,32 @@
+/* A video on the canvas: its first frame, rounded as the board's pictures are, with the play
+   mark of the board's drawings in its middle while it is still. */
+.board-video {
+  overflow: hidden;
+  border-radius: calc(12px * var(--turn, 1));
+  corner-shape: var(--corner, round);
+  background: #26231e;
+}
+
+.board-video__film {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.board-video__play {
+  display: grid;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  place-items: center;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  background: #2f5d46;
+  color: #fffefb;
+}
+
+.board-video__play svg {
+  display: block;
+  margin-left: 6%;
+}

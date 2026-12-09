@@ -142,6 +142,9 @@ export class BoardEvents {
   // journal write, as the handoff itself is written then: an inspection never removes one.
   private videos_released = new Set<string>()
 
+  // The videos the board's canvas shows, which stay when the requests that named them end.
+  private videos_shown: () => ReadonlySet<string> = () => new Set()
+
   // Readers holding a question until the conversation changes. Nothing durable: a restart
   // answers them all by closing their connections.
   private readonly watchers = new Set<() => void>()
@@ -984,14 +987,22 @@ export class BoardEvents {
     this.videos_remove([...released].filter((hash) => !kept.has(hash)))
   }
 
-  // The files of videos no open request names any more. One that cannot be removed now is
-  // left for the board's sweep: the request it went with has ended either way.
+  // The board says which videos its canvas shows, once it is open.
+  videos_shown_by(shown: () => ReadonlySet<string>): void {
+    assert(typeof shown === 'function', 'the canvas is asked as it changes')
+    this.videos_shown = shown
+  }
+
+  // The files of videos no open request names any more, unless the canvas shows them. One
+  // that cannot be removed now is left for the board's sweep: the request it went with has
+  // ended either way.
   private videos_remove(hashes: readonly string[]): void {
     assert(hashes.length <= events_count_max, 'a write ends at most every request')
     const open = this.videos_open()
     assert(hashes.every((hash) => !open.has(hash)), 'only a video let go goes')
+    const shown = hashes.length === 0 ? new Set<string>() : this.videos_shown()
 
-    for (const hash of hashes) {
+    for (const hash of hashes.filter((hash) => !shown.has(hash))) {
       try {
         this.disk.video_remove(hash)
       } catch (error) {

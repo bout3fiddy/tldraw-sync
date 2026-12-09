@@ -1,3 +1,4 @@
+import { video_bytes_max } from '../shared/chat_video'
 import {
   script_edit_changes_max,
   script_edits_per_second,
@@ -75,6 +76,7 @@ function wrapped(lead: string, words: readonly string[]): string {
 }
 
 const picture_megabytes = picture_bytes_max / (1024 * 1024)
+const video_megabytes = video_bytes_max / (1024 * 1024)
 const ids_max = render_ids_count_max
 const extent_max = render_extent_units_max
 const take_minutes = take_seconds_max / 60
@@ -305,7 +307,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
-  whiteboard-picture Give the board a PNG to show on the canvas
+  whiteboard-picture Give the board a PNG or a video to show on the canvas
   whiteboard-show   Put a range of a file on the canvas as a block of text
   whiteboard-render See some shapes or an area as a PNG, with the box each is drawn in
   script-try        Try a drawing's script on this Mac before it goes on the board
@@ -823,22 +825,26 @@ dashed curve few points, far apart, with "spline": "cubic" to round it.
 If request_id is omitted the file bytes identify the request. Retrying the same edit does not
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read
 the scene again before editing; do not blindly retry stale record hashes.`,
-  'whiteboard-picture': `Usage: tldraw-sync whiteboard-picture --binding <file> --file <png> --json
-Give the board a PNG to keep, so that it can be shown on the canvas: a design, a screenshot,
-a rendering. A whole PNG of up to ${picture_megabytes} MiB and ${picture_edge_max} pixels a side.
+  'whiteboard-picture': `Usage: tldraw-sync whiteboard-picture --binding <file> --file <png|mp4>
+    --json
+Give the board a PNG or a video to keep, so that it can be shown on the canvas: a design, a
+screenshot, a rendering, a recording. A whole PNG of up to ${picture_megabytes} MiB and
+${picture_edge_max} pixels a side, or an MP4 or MOV video of up to ${video_megabytes} MiB.
 
-JSON reports picture_kept with the picture's asset_id, width and height, and shape: an image
-shape of the picture at its own size, ready for the adds of one whiteboard-edit. Set its x and
-y, and its parentId to a page from whiteboard-scene; scale props.w and props.h together to
-show it smaller. The person can then draw and write over it, and ask about it in the chat.
+JSON reports picture_kept, or video_kept, with its asset_id, width and height, and shape: an
+image or video shape of it at its own size, ready for the adds of one whiteboard-edit. Set its x
+and y, and its parentId to a page from whiteboard-scene; scale props.w and props.h together to
+show it smaller. The person can then draw and write over a picture, and ask about either in the
+chat. A video shows its first frame, or the one at props.time in seconds when that is set; a
+touch on it plays it from its start, full screen with its sound, on any screen of the board.
 
   tldraw-sync whiteboard-picture --binding <file> --file design.png --json
   {"base_sequence": n, "adds": [<shape>], "updates": [], "deletes": []}
 
-The same file is kept once, under the same name. An image shape may only name a picture this
+The same file is kept once, under the same name. An image or video shape may only name one this
 board keeps: nothing on a canvas shows bytes or pages from anywhere else, so there are no
-embeds, bookmarks or videos. A picture no shape shows any more is let go when the board next
-opens, or sooner if the board is full: place it in the edit that follows.`,
+embeds or bookmarks. A picture no shape shows any more is let go when the board next opens, or
+sooner if the board is full, and a video a day after it came: place it in the edit that follows.`,
   'whiteboard-show': `Usage: tldraw-sync whiteboard-show --binding <file> --file <path>
     [--lines <from>-<to>] [--rows <n>] [--language <name>] [--x=<n> --y=<n>] [--page <page:id>]
     --json

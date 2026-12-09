@@ -72,6 +72,8 @@ import {
 } from './http_gate'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
+import { path_canvas_video } from '../shared/canvas_video'
+import { canvas_video_get_route } from './http_canvas_video'
 import { path_render } from '../shared/board_render'
 import { render_answer_route } from './http_render'
 import {
@@ -619,7 +621,7 @@ function board_route(
     return text(405, 'Use GET to fetch the drawing.')
   }
 
-  if (pathname === path_picture) return picture_page_route(request, url, id, options)
+  if (kept_paths.includes(pathname)) return picture_page_route(request, url, id, options)
 
   if (pathname === path_render) return render_answer_route(request, url, registry, id)
 
@@ -904,11 +906,21 @@ function status_read(
   }
 }
 
-// A page on a board hands it a picture to keep, or fetches one it keeps by name.
+// A page on a board hands it a picture to keep, or fetches a picture it keeps by name, or a
+// video the canvas shows, in parts.
+const kept_paths = [path_picture, path_canvas_video]
+
 function picture_page_route(request: Request, url: URL, id: string, options: ServerOptions) {
   const { registry } = options
-  assert(url.pathname === path_picture, 'only the picture address is routed here')
+  const video = url.pathname === path_canvas_video
+  assert(video || url.pathname === path_picture, 'only pictures and videos are routed here')
   assert(board_id_pattern.test(id), 'a routed board id is well formed')
+
+  if (video && request.method !== 'GET') {
+    return text(405, 'Use GET to fetch a video the canvas shows.')
+  }
+
+  if (video) return board_with(registry, id, (board) => canvas_video_get_route(board, request, url))
 
   if (request.method === 'GET') {
     return board_with(registry, id, (board) => picture_get_route(board, url))

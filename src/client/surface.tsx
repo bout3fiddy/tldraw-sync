@@ -16,6 +16,7 @@ import {
 } from 'tldraw'
 import { SurfaceText } from './board_block'
 import { CardGeoShapeUtil } from './card_geo'
+import { BoardVideoShapeUtil, video_taps_install } from './canvas_video'
 import { block_scroll_install } from './block_scroll'
 import { dot_gap_px, grid_tile } from './dot_grid'
 import { asset_urls, board_loading, components_quiet, overlays_quiet } from './board_store'
@@ -49,9 +50,11 @@ export function Surface({
   const mount = useCallback(
     (editor: Editor) => {
       const stop_scroll = block_scroll_install(editor)
+      const stop_videos = video_taps_install(editor)
       const stop = onMount(editor)
       return () => {
         stop?.()
+        stop_videos()
         stop_scroll()
       }
     },
@@ -142,7 +145,12 @@ function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: U
   return Shown as unknown as Util
 }
 
-const surface_own: TLAnyShapeUtilConstructor[] = [SurfaceDraw, SurfaceText, CardGeoShapeUtil]
+const surface_own: TLAnyShapeUtilConstructor[] = [
+  SurfaceDraw,
+  SurfaceText,
+  CardGeoShapeUtil,
+  BoardVideoShapeUtil,
+]
 const stock_shapes = defaultShapeUtils.filter(
   (util) => !surface_own.some((own) => own.type === util.type),
 )

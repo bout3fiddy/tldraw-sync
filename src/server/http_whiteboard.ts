@@ -20,6 +20,8 @@ import type { VoiceRef } from '../shared/chat_voice'
 import { video_ref_valid, video_route as video_action, type VideoRef } from '../shared/chat_video'
 import type { Selection } from '../shared/chat_selection'
 import { video_put_route } from './http_video'
+import { video_show_route } from './http_canvas_video'
+import { canvas_video_route } from '../shared/canvas_video'
 import { selection_too_large, selection_valid } from '../shared/chat_selection'
 import { assert } from '../shared/assert'
 import {
@@ -318,9 +320,10 @@ const carried_routes = new Map([
   [video_action, video_get_route],
 ])
 
-// A picture handed to the board, or one asked of its stage.
+// A picture handed to the board, a video it keeps to be shown, or a picture asked of its stage.
 const posted_routes = new Map([
   [picture_route, picture_put_route],
+  [canvas_video_route, video_show_route],
   [render_action, render_route],
 ])
 

@@ -178,12 +178,18 @@ test('a canvas names only pictures its board keeps, and holds nothing from elsew
   const linked_out = { ...image(asset_id), props }
   expect((await run('native/edit', edit([linked_out], 'picture_link'))).status).toBe(400)
 
-  for (const type of ['embed', 'bookmark', 'video']) {
+  for (const type of ['embed', 'bookmark']) {
     const foreign = { ...image(asset_id), type }
     const refused = await run('native/edit', edit([foreign], `foreign_${type}`))
     expect(refused.status).toBe(400)
     expect(refused.body.errors[0]).toContain(`a board holds no ${type}`)
   }
+
+  // A video shape plays only a video the board shows (`canvas_video.test.ts`), not a picture.
+  const video = { id: 'shape:new-video', type: 'video', props: { assetId: asset_id, w: 3, h: 2 } }
+  const played = await run('native/edit', edit([video], 'picture_played'))
+  expect(played.status).toBe(400)
+  expect(played.body.errors[0]).toContain('a video names one this board keeps')
 
   expect(board().shapes()).toEqual([])
   close()

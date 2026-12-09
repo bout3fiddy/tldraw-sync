@@ -45,11 +45,20 @@ import {
   picture_shape_problem,
   type Picture,
 } from '../shared/board_picture'
+import {
+  canvas_video_asset,
+  canvas_video_asset_id,
+  canvas_video_asset_proper,
+  canvas_video_playable,
+  mp4_picture_size,
+  type CanvasVideo,
+} from '../shared/canvas_video'
+import { video_hash_pattern, type VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
 import { BoardTakes } from './board_takes'
 import { VoiceEarly } from './voice_early'
 import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
-import { BoardVideos } from './board_videos'
+import { BoardVideos, video_asset_stays, videos_shown_named } from './board_videos'
 import { BoardRenders, type RenderResult } from './board_renders'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
 import { journal_read, journal_records, NativeScene } from './native_scene'
@@ -119,11 +128,12 @@ export class Board {
     // board keeps, and may put nothing that shows bytes or pages from anywhere else. What it
     // offers otherwise is left out, and the page takes the board's word for it.
     const kept = (hash: string) => this.picture_kept(hash)
+    const shown = (hash: string) => this.video_shown(hash) !== null
     const authorizeRecord: TLRecordAuthorizers<TLRecord, void> = {
       user: () => null,
       asset: ({ next, prev }) => (next === null ? prev : this.asset_own(next) ? next : null),
       shape: ({ next, prev }) =>
-        next === null ? prev : picture_shape_problem(next, kept) === null ? next : null,
+        next === null ? prev : picture_shape_problem(next, kept, false, shown) ? null : next,
     }
     this.room = new TLSocketRoom<TLRecord>({ schema, storage, authorizeRecord })
     opened = true
@@ -131,7 +141,9 @@ export class Board {
     this.session = environment.session ?? board_default_id
     this.takes = new BoardTakes(environment.disk, environment.time)
     this.early = new VoiceEarly(() => environment.time.now_ms())
-    this.videos = new BoardVideos(environment.disk, environment.time, () => events.videos_open())
+    const named = () => new Set([...events.videos_open(), ...this.videos_on_canvas()])
+    this.videos = new BoardVideos(environment.disk, environment.time, named)
+    events.videos_shown_by(() => this.videos_on_canvas())
     this.renders = new BoardRenders(environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
@@ -185,11 +197,14 @@ export class Board {
 
     // A picture stays while a shape shows it, or a retained revision could put one back.
     // The rest go as the board opens: first their records, saved, and only then their files.
+    // So does a video's record, while a shape shows the video; its file goes with the sweep.
     const pictures = BoardPictures.open(environment.disk)
     const states = saved.documents.map((document) => document.state)
     const named = pictures_named([...states, ...journal_records(journal)])
+    const shown = videos_shown_named([...states, ...journal_records(journal)])
+    const videos = new BoardVideos(environment.disk, environment.time, () => shown)
     const documents = saved.documents.filter(({ state }) => {
-      return asset_stays(state, session, pictures, named)
+      return record_stays(state, session, { pictures, named, videos, shown })
     })
     const snapshot = { ...saved, documents }
 
@@ -258,9 +273,70 @@ export class Board {
     return picture_asset_proper(record, this.session, picture)
   }
 
+  // Show a video the board keeps on the canvas: its record goes there, sized as its file
+  // says. A video shape may then name it. Its bytes are not read, only its movie's header.
+  async video_show(video: VideoKept): Promise<CanvasVideo | 'not_kept' | 'not_playable'> {
+    assert(!this.closed, 'videos are shown only by an open board')
+    assert(video.bytes > 0, 'a video has bytes')
+
+    if (!this.videos.kept(video)) return 'not_kept'
+
+    if (!canvas_video_playable(video.type)) return 'not_playable'
+
+    const blob = await this.videos.blob(video)
+
+    if (blob === null) return 'not_kept'
+
+    const read = async (from: number, length: number) =>
+      new Uint8Array(await blob.slice(from, from + length).arrayBuffer())
+    const size = await mp4_picture_size(read, video.bytes)
+
+    if (size === null || this.closed) return size === null ? 'not_playable' : 'not_kept'
+
+    const shown: CanvasVideo = { ...video, ...size }
+
+    if (this.video_shown(video.sha256) === null) {
+      const asset = canvas_video_asset(this.session, shown) as unknown as TLRecord
+      await this.room.updateStore((store) => store.put(asset))
+      this.save()
+    }
+
+    assert(this.video_shown(video.sha256) !== null, 'a shown video has its record on the canvas')
+    return shown
+  }
+
+  // The video a video shape may name: one the board keeps whole, with the board's own record
+  // of it on the canvas. Null for any other.
+  video_shown(hash: string): VideoKept | null {
+    assert(!this.closed, 'only an open board is asked what it shows')
+    const kept = video_hash_pattern.test(hash) ? this.videos.kept_named(hash) : null
+
+    if (kept === null) return null
+
+    assert(kept.sha256 === hash, 'a video answers to its own name')
+    const record = this.room.getRecord(canvas_video_asset_id(hash) as TLRecord['id'])
+    return canvas_video_asset_proper(record, this.session, kept) ? kept : null
+  }
+
+  // The videos video shapes show, or a retained revision could put back.
+  private videos_on_canvas(): Set<string> {
+    assert(!this.closed, 'only an open board is asked what it shows')
+    const retained = this.native.records_retained()
+    const shown = videos_shown_named([...this.document_records(), ...retained])
+    assert(shown.size <= retained.length + this.document_records().length, 'a shape shows one')
+    return shown
+  }
+
   private asset_own(record: TLRecord): boolean {
     assert(record.typeName === 'asset', 'only an asset is asked about')
     assert(typeof record.id === 'string', 'a record is named')
+
+    if (record.type === 'video') {
+      const hash = picture_hash_of(record.id)
+      const kept = hash === null ? null : this.videos.kept_named(hash)
+      return kept !== null && canvas_video_asset_proper(record, this.session, kept)
+    }
+
     const picture = this.pictures.info(picture_hash_of(record.id) ?? '')
     return picture !== null && picture_asset_proper(record, this.session, picture)
   }
@@ -269,9 +345,11 @@ export class Board {
     assert(!this.closed, 'only an open board lets pictures go')
     const retained = this.native.records_retained()
     const named = pictures_named([...this.document_records(), ...retained])
+    const shown = this.videos_on_canvas()
+    const kept = { pictures: this.pictures, named, videos: this.videos, shown }
     await this.room.updateStore((store) => {
       for (const record of store.getAll()) {
-        if (!asset_stays(record, this.session, this.pictures, named)) store.delete(record.id)
+        if (!record_stays(record, this.session, kept)) store.delete(record.id)
       }
     })
     this.save()
@@ -786,4 +864,24 @@ export function bounds_valid(value: unknown): value is SketchBounds {
     )
   })
   return finite && (bounds.w as number) >= 0 && (bounds.h as number) >= 0
+}
+
+type Stays = Parameters<typeof asset_stays>[0]
+type Kept = {
+  pictures: BoardPictures
+  named: ReadonlySet<string>
+  videos: BoardVideos
+  shown: ReadonlySet<string>
+}
+
+// Whether a record stays on the canvas: an asset only as the board's own record of a picture
+// or video it keeps and a shape shows.
+function record_stays(record: Stays, session: string, kept: Kept): boolean {
+  assert(session.length > 0, 'a canvas belongs to a board')
+
+  if (record.typeName === 'asset' && record.type === 'video') {
+    return video_asset_stays(record, session, kept.videos, kept.shown)
+  }
+
+  return asset_stays(record, session, kept.pictures, kept.named)
 }

@@ -1,12 +1,15 @@
 // The videos one board keeps: files named by the sha256 of their bytes, sent ahead of the
-// messages that name them. A video stays while an open request names it, and goes when the
-// last such request ends (`BoardEvents`). One that no open request names goes a day after it
-// came: it was sent ahead of a message that never went. So does anything left half arrived by
-// a crash. A board keeps a bounded amount in all, counting what is still arriving.
+// messages that name them, or to be shown on the canvas. A video stays while an open request
+// names it or a video shape shows it, and goes when the last such request ends (`BoardEvents`)
+// unless the canvas shows it. One that nothing names goes a day after it came: it was sent
+// ahead of a message that never went, or for a shape since deleted. So does anything left half
+// arrived by a crash. A board keeps a bounded amount in all, counting what is still arriving.
 
 import { assert } from '../shared/assert'
+import { canvas_video_asset_proper } from '../shared/canvas_video'
 import {
   video_container,
+  video_hash_pattern,
   video_unsent_ms_max,
   video_uploads_max,
   videos_bytes_max,
@@ -20,7 +23,7 @@ export class BoardVideos {
     private readonly disk: Disk,
     private readonly time: Time,
 
-    // The videos the board's open requests name, by hash.
+    // The videos the board's open requests name, or its canvas shows, by hash.
     private readonly named: () => ReadonlySet<string>,
   ) {}
 
@@ -60,6 +63,18 @@ export class BoardVideos {
     return same && video_container(file.head) === video.type
   }
 
+  // A video the board holds whole, as its name alone says: the canvas asks for one so.
+  kept_named(hash: string): VideoKept | null {
+    assert(video_hash_pattern.test(hash), 'a video is asked for by its sha256')
+    const file = this.disk.video_info(hash)
+    const type = file === null ? null : video_container(file.head)
+
+    if (file === null || type === null) return null
+
+    assert(file.name === hash, 'a video answers to its own name')
+    return { type, bytes: file.bytes, sha256: hash }
+  }
+
   // The bytes of a video the board holds whole, to be read as they are sent.
   async blob(video: VideoKept): Promise<Blob | null> {
     assert(video.bytes > 0, 'a video has bytes')
@@ -87,6 +102,44 @@ export class BoardVideos {
     this.sweep()
     assert(this.disk.video_info(sha256) !== null, 'a kept video stays at least until swept')
   }
+}
+
+type Named = { readonly typeName?: unknown; readonly type?: unknown; readonly props?: unknown }
+
+// The videos that video shapes among these records show, by hash.
+export function videos_shown_named(records: Iterable<Named | null>): Set<string> {
+  const named = new Set<string>()
+
+  for (const record of records) {
+    if (record === null || record.typeName !== 'shape' || record.type !== 'video') continue
+
+    const id = (record.props as { assetId?: unknown } | undefined)?.assetId
+    const hash = typeof id === 'string' && id.startsWith('asset:') ? id.slice(6) : ''
+
+    if (video_hash_pattern.test(hash)) named.add(hash)
+  }
+
+  assert([...named].every((hash) => video_hash_pattern.test(hash)), 'names are hashes')
+  return named
+}
+
+// Whether a video's record stays on the canvas: as the board's own record of a video it keeps
+// whole, in a container the canvas plays, that a shape still shows.
+export function video_asset_stays(
+  record: Named & { readonly id?: unknown },
+  session: string,
+  videos: BoardVideos,
+  shown: ReadonlySet<string>,
+): boolean {
+  assert(record.typeName === 'asset' && record.type === 'video', 'a video record is judged')
+  assert(session.length > 0, 'a canvas belongs to a board')
+  const id = typeof record.id === 'string' ? record.id : ''
+  const hash = id.startsWith('asset:') ? id.slice('asset:'.length) : ''
+
+  if (!video_hash_pattern.test(hash) || !shown.has(hash)) return false
+
+  const kept = videos.kept_named(hash)
+  return kept !== null && canvas_video_asset_proper(record, session, kept)
 }
 
 // The videos arriving now, across every board, with the room each board has promised them.

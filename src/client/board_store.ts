@@ -27,6 +27,7 @@ import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 import { path_picture, picture_src_drawn } from '../shared/board_picture'
+import { video_src_own } from './canvas_video'
 
 // The sync library's own connection. It is exported, though left out of the published types.
 type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>
@@ -68,7 +69,8 @@ export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQu
 
 // A picture is kept by the board before the canvas names it (see canvas_pictures.ts), so the
 // canvas library is never asked to store one. An asset is shown only from the board's own
-// address for pictures: a record that names any other place shows nothing.
+// address for pictures, or for videos (`canvas_video.tsx`): a record that names any other
+// place shows nothing.
 //
 // A picture is fetched no wider than it is drawn, in the screen's own pixels: the canvas says
 // how large it is drawn, and asks again when the zoom settles. Whole, a board of screenshots
@@ -81,6 +83,9 @@ const asset_store: TLAssetStore = {
   resolve: (asset, context) => {
     const src = asset.props.src
     const width = 'w' in asset.props ? asset.props.w : 0
+
+    // A video is fetched whole, in the parts its player asks for.
+    if (asset.type === 'video') return video_src_own(src)
 
     if (typeof src !== 'string' || !src.startsWith(`${path_picture}?`)) return null
 

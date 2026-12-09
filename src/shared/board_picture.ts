@@ -4,6 +4,7 @@
 
 import { assert } from './assert'
 import { board_id_pattern, board_query } from './board_session'
+import { canvas_video_shape_problem } from './canvas_video'
 
 export const path_picture = '/api/picture'
 export const picture_route = 'picture'
@@ -121,14 +122,16 @@ export function picture_asset_proper(record: unknown, session: string, picture: 
 }
 
 // What a canvas may not hold: anything that shows bytes or pages from outside the board.
-export const shape_types_foreign = ['video', 'bookmark', 'embed'] as const
+export const shape_types_foreign = ['bookmark', 'embed'] as const
 
-// Why a shape may not be on this board, or null. `kept` says whether a picture is on hand.
-// `partial` is an update, which keeps the picture it had when it names none.
+// Why a shape may not be on this board, or null. `kept` says whether a picture is on hand, and
+// `shown` whether a video is (`canvas_video.ts`). `partial` is an update, which keeps the
+// picture or video it had when it names none.
 export function picture_shape_problem(
   shape: { type?: unknown; props?: unknown; id?: unknown },
   kept: (hash: string) => boolean,
   partial = false,
+  shown: (hash: string) => boolean = () => false,
 ): string | null {
   assert(typeof kept === 'function', 'the board says which pictures it keeps')
   assert(typeof shape === 'object' && shape !== null, 'a shape is a record')
@@ -136,6 +139,8 @@ export function picture_shape_problem(
   if ((shape_types_foreign as readonly unknown[]).includes(shape.type)) {
     return `${String(shape.id)}: a board holds no ${String(shape.type)}`
   }
+
+  if (shape.type === 'video') return canvas_video_shape_problem(shape, shown, partial)
 
   if (shape.type !== 'image') return null
 
