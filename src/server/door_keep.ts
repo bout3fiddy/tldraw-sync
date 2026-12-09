@@ -5,6 +5,7 @@
 // listener (relay_client.ts). Without a name from `tldraw-sync install` nothing is asked.
 
 import path from 'node:path'
+import type { App } from '../shared/app_pack'
 import type { Server } from '../runtime/serve'
 import { assert } from '../shared/assert'
 import type { Devices } from './devices'
@@ -15,6 +16,8 @@ export type DoorDeps = {
   readonly directory: string
   readonly names: Names
   readonly devices: Devices
+  // The build of the app this board serves, by its id, which the door is told.
+  readonly app: Promise<App>
   // Opens the listener the door's connection reaches, for requests from this origin.
   readonly listen: (relay_origin: string) => Promise<Server<unknown>>
   readonly now_ms: () => number
@@ -59,6 +62,7 @@ export function door_keep(deps: DoorDeps): DoorKeep {
       secret: identity.secret,
       local: `http://127.0.0.1:${server.port}`,
       devices: deps.devices,
+      app: await deps.app,
       now_ms: deps.now_ms,
       log: deps.log,
     })

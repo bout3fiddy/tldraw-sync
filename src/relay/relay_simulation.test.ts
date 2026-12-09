@@ -2,7 +2,9 @@
 // without keys, bodies of every size cut every way, live connections, a Mac that drops off and
 // comes back, keys taken back, and every step in a random order chosen by one seed. After each
 // step: nothing reached the Mac that the door should have turned away, every answer reached the
-// visitor that asked for it whole, and neither side broke the rules of its frames.
+// visitor that asked for it whole, and neither side broke the rules of its frames. The app's
+// pages and files are the door's own: a page goes by the Mac only for its word on the device,
+// a file never does, and of the Mac's answers only data reaches anyone.
 // Replay a failure with `SEED=<seed> bun test relay_simulation`.
 
 import { expect, test } from 'bun:test'
@@ -10,6 +12,8 @@ import { Prng } from '../simulation/prng'
 import { DoorCore, type DoorAction, type Visit } from './door_core'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
 import { piece_bytes_max } from '../shared/relay_frames'
+
+const app = 'e'.repeat(64)
 
 const own = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.tldraw-sync.com'
 const seed_fixed = process.env.SEED === undefined ? null : Number(process.env.SEED)
@@ -19,11 +23,17 @@ const seeds =
 const steps = Number(process.env.STEPS ?? 1500)
 
 type Kind = 'key' | 'revoked' | 'stranger' | 'none' | 'code' | 'code_write' | 'elsewhere'
+type Asked = 'data' | 'page' | 'file'
 
 type Visitor = {
   n: number
   kind: Kind
+  asked: Asked
   live: boolean
+  navigates: boolean
+  // A Mac that answers this request for data with a page of its own.
+  paged: boolean
+  may: boolean
   method: string
   path: string
   body: Uint8Array
@@ -31,7 +41,7 @@ type Visitor = {
   id: number | null
   head: number | null
   got: Uint8Array[]
-  done: 'no' | 'ended' | 'failed' | 'refused'
+  done: 'no' | 'ended' | 'failed' | 'refused' | 'page' | 'file'
   echoes: string[]
   said: string[]
   open: boolean
@@ -69,7 +79,7 @@ class World {
   readonly all: Visitor[] = []
   readonly served = new Map<number, Served>() // what the Mac's board saw, by stream id
   readonly tasks: (() => void)[] = []
-  readonly stats = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0 }
+  readonly stats = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, pages: 0, files: 0 }
 
   constructor(seed: number) {
     this.prng = new Prng(seed)
@@ -99,7 +109,21 @@ class World {
         return
       case 'head':
         expect(v!.head).toBeNull()
+        expect(v!.asked).toBe('data')
+        expect(v!.paged).toBe(false)
         v!.head = a.status
+        return
+      case 'page':
+        // The Mac's word on a page, and nothing it would have shown.
+        expect(v!.asked).toBe('page')
+        expect(v!.head).toBeNull()
+        expect(v!.got.length).toBe(0)
+        v!.head = a.status
+        v!.done = 'page'
+        this.stats.pages += 1
+        return
+      case 'app_keep':
+        expect(a.app.id).toBe(app)
         return
       case 'piece':
         v!.got.push(a.bytes)
@@ -111,6 +135,7 @@ class World {
         this.stats.ended += 1
         return
       case 'fail':
+        expect(v!.got.length === 0 || !v!.paged).toBe(true)
         v!.done = 'failed'
         return
       case 'pull':
@@ -173,7 +198,9 @@ class World {
   board_sees(id: number, path: string, live: boolean): void {
     const visitor = this.visitors.get(id)
     expect(visitor).toBeDefined()
-    expect(may_enter(visitor!)).toBe(true)
+    expect(visitor!.may).toBe(true)
+    // No file of the app is asked of the Mac: the door has its own.
+    expect(visitor!.asked === 'file' && !visitor!.live).toBe(false)
     expect(path).toBe(visitor!.path)
     const served = { body: [], done: false, answer: null, at: 0, open: false, echo: [] }
     this.served.set(id, { visitor: visitor!, live, ...served })
@@ -192,7 +219,9 @@ class World {
     const body = joined(s.body)
     expect(hash(body)).toBe(hash(s.visitor.body))
     s.answer = answer_for(s.visitor.path, body)
-    this.client_do(this.client.local_head(id, 200, [['content-type', 'application/octet-stream']]))
+    const page = s.visitor.asked === 'page' || s.visitor.paged
+    const type = page ? 'text/html; charset=utf-8' : 'application/octet-stream'
+    this.client_do(this.client.local_head(id, 200, [['content-type', type]]))
     this.tasks.push(() => this.mac_send(id))
   }
 
@@ -227,14 +256,19 @@ class World {
     const prng = this.prng
     const kind = kinds[prng.below(kinds.length)]!
     const live = prng.chance(0.25)
-    const asked = live ? 'GET' : (['GET', 'POST', 'PUT'] as const)[prng.below(3)]!
-    const method = kind === 'code_write' ? 'POST' : asked
-    const pairing = kind === 'code_write' ? '/api/devices/pair' : `/board/${n}`
+    const said = live ? 'GET' : (['GET', 'POST', 'PUT'] as const)[prng.below(3)]!
+    const method = kind === 'code_write' ? 'POST' : said
+    const asked = (['data', 'data', 'page', 'file'] as const)[prng.below(4)]!
+    const places = { data: `/api/board/${n}`, page: '/s/0123456789abcdef/draw', file: `/f/${n}.js` }
+    const pairing = kind === 'code_write' ? '/api/devices/pair' : places[asked]
     const where = prng.chance(0.2) ? '/.relay/mac' : pairing
     const path = `${where}?device=${kind === 'code' ? 'c' : 'x'}`
-    const body = asked === 'GET' ? new Uint8Array(0) : bytes_random(prng, prng.between(0, 200_000))
+    const body = said === 'GET' ? new Uint8Array(0) : bytes_random(prng, prng.between(0, 200_000))
+    const navigates = prng.chance(asked === 'data' ? 0.1 : 0.6)
+    const paged = asked === 'data' && prng.chance(0.05)
     const fresh = { sent: 0, id: null, head: null, got: [], echoes: [], said: [], open: false }
-    return { n, kind, live, method, path, body, done: 'no', ...fresh }
+    const shown = { asked: kind === 'code_write' ? ('data' as const) : asked, navigates, paged }
+    return { n, kind, live, method, path, body, done: 'no', may: false, ...shown, ...fresh }
   }
 
   // What the visitor shows the door.
@@ -257,6 +291,7 @@ class World {
       body: v.method !== 'GET',
       ip: `10.0.0.${this.prng.below(4)}`,
       origin: kind === 'elsewhere' ? 'https://other.tldraw-sync.com' : writes ? own : null,
+      navigates: v.navigates,
       key_digest,
       code_digest: kind === 'code' || kind === 'code_write' ? this.code : null,
     }
@@ -280,15 +315,26 @@ class World {
     this.all.push(v)
     const shown = this.visit_shown(v)
     this.visitor_judged(v)
+    v.may = may_enter(v, this.door.app_running !== null)
     const result = this.door.visit(shown, 1_000 + n)
     if ('refused' in result) {
       v.done = 'refused'
       this.stats.refused += 1
       // A visitor the door should let in is turned away only when the Mac is not there.
-      if (may_enter(v)) expect(!this.door.mac_here || this.door.streams_open >= 64).toBe(true)
+      if (v.may) expect(!this.door.mac_here || this.door.streams_open >= 64).toBe(true)
       return
     }
-    expect(may_enter(v)).toBe(true)
+    expect(v.may).toBe(true)
+    if ('file' in result) {
+      // The app's own file, from the door's copy of the build the Mac runs.
+      expect(v.asked === 'file' && !v.live).toBe(true)
+      expect(result.app.id).toBe(app)
+      expect(result.file).toBe(v.path.split('?')[0]!)
+      v.done = 'file'
+      this.stats.files += 1
+      return
+    }
+    expect(v.asked !== 'file' || v.live).toBe(true)
     this.stats.admitted += 1
     v.id = result.id
     this.visitors.set(result.id, v)
@@ -309,6 +355,7 @@ class World {
   link(): void {
     this.linked = true
     this.door_do(this.door.mac_open())
+    this.client_do(this.client.app(app, null))
     this.client_do(this.client.keys(this.live_keys, [[this.code, code_until_ms]]))
   }
 
@@ -366,9 +413,12 @@ class World {
   }
 }
 
-// Whether the door should let this visitor in, by what it shows.
-function may_enter(v: Visitor): boolean {
+// Whether the door should let this visitor in, by what it shows and what it asks for: a page or
+// a file of the app only once the Mac has said its build, and nothing else of them but a look.
+function may_enter(v: Visitor, app_said: boolean): boolean {
   const writes = v.live || v.method !== 'GET'
+  if (!v.live && v.asked !== 'data' && (v.method !== 'GET' || !app_said)) return false
+  if (!v.live && v.asked === 'data' && v.navigates) return false
   if (v.kind === 'key') return true
   if (v.kind === 'code' || v.kind === 'code_write') {
     return (!writes && !v.live) || v.path.startsWith('/api/devices/pair')
@@ -391,7 +441,7 @@ function run(seed: number) {
 }
 
 test('the door lets in exactly whom it should; every answer reaches its asker whole', () => {
-  const total = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0 }
+  const total = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, pages: 0, files: 0 }
   for (const seed of seeds) {
     let stats
     try {
@@ -408,6 +458,8 @@ test('the door lets in exactly whom it should; every answer reaches its asker wh
     expect(total.ended).toBeGreaterThan(500)
     expect(total.live).toBeGreaterThan(100)
     expect(total.cuts).toBeGreaterThan(100)
+    expect(total.pages).toBeGreaterThan(100)
+    expect(total.files).toBeGreaterThan(100)
   }
 }, 600_000)
 

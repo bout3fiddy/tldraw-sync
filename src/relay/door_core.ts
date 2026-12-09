@@ -3,10 +3,16 @@
 // sockets into calls here, and does what comes back. A visitor gets in with a device key the
 // Mac gave out, or with a pairing code it is showing now, and nothing else; a stranger learns
 // nothing, not even whether a Mac is here. A Mac that breaks the rules of its frames is cut off.
+// Every door is an address under tldraw-sync.com, where a page or a script runs as the site's
+// own: so the door serves the app's pages and files itself, from the copy of the build the Mac
+// names (app_pack.ts), and of a Mac's answers lets through only data, which nothing runs.
 
+import type { App } from '../shared/app_pack'
 import { assert } from '../shared/assert'
+import { board_page_parse } from '../shared/board_session'
+import { path_sync } from '../shared/constants'
 import {
-  answer_headers,
+  device_cookie,
   frame,
   frame_decode,
   frame_encode,
@@ -29,17 +35,20 @@ export type Visit = {
   readonly body: boolean
   readonly ip: string
   readonly origin: string | null
+  // Whether the browser is opening it as a page, or in a frame, rather than fetching it.
+  readonly navigates: boolean
   // sha256 of the device cookie, and of the ?device= code, worked out by the caller.
   readonly key_digest: string | null
   readonly code_digest: string | null
 }
+
 
 export type Keys = {
   readonly devices: readonly string[]
   readonly codes: readonly [string, number][]
 }
 
-export type Refusal = { readonly status: 400 | 404 | 503; readonly words: string }
+export type Refusal = { readonly status: 400 | 404 | 405 | 503; readonly words: string }
 
 export type DoorAction =
   | { kind: 'mac'; bytes: Uint8Array }
@@ -53,9 +62,18 @@ export type DoorAction =
   | { kind: 'shut'; id: number; code: number; reason: string }
   | { kind: 'drop_mac'; reason: string }
   | { kind: 'keys_keep'; keys: Keys }
+  | { kind: 'app_keep'; app: App }
+  // The Mac answered a page: the door shows the app's own, with the device's cookie if it set one.
+  | { kind: 'page'; id: number; status: number; cookie: string | null }
+
+// What a visitor asks for: the app's page, one of its files, the board's data, or a live
+// connection. Only the last two are the Mac's to answer; a page goes by the Mac only for its
+// word on the device, which pairs there.
+export type Route = 'page' | 'file' | 'data' | 'live'
 
 type Http = {
   kind: 'http'
+  page: boolean
   answering: boolean
   uploading: boolean
   send_credit: number // pieces the door may still send the Mac
@@ -77,6 +95,13 @@ export const mac_away: Refusal = {
 }
 const busy: Refusal = { status: 503, words: 'Busy. Try again in a moment.' }
 const unfit: Refusal = { status: 400, words: 'That request is too long or malformed.' }
+const not_allowed: Refusal = { status: 405, words: 'Not allowed.' }
+export const mac_outdated: Refusal = {
+  status: 503,
+  words:
+    'Update tldraw-sync on your computer: its door now serves the app itself, ' +
+    'and this computer runs a version from before.',
+}
 const code_life_ms_max = 11 * 60_000
 
 // What a door holds of live messages its Mac has begun and not finished, over all of them: two
@@ -85,6 +110,7 @@ const live_held_bytes_max = 2 * live_message_bytes_max
 
 export class DoorCore {
   private mac = false
+  private app: App | null = null
   private devices = new Set<string>()
   private codes = new Map<string, number>()
   private readonly streams = new Map<number, Http | Live>()
@@ -94,9 +120,11 @@ export class DoorCore {
     assert(/^https:\/\/[a-z0-9]+\.[a-z0-9.-]+$/.test(own_origin), 'the door has its own origin')
   }
 
-  // After the door slept: the keys it kept, and the live connections still open.
-  restore(keys: Keys | null, live: readonly number[], mac: boolean): void {
+  // After the door slept: the keys it kept, the live connections still open, and the build the
+  // Mac connected now said it runs.
+  restore(keys: Keys | null, live: readonly number[], mac: boolean, app: App | null): void {
     assert(this.streams.size === 0, 'a door is restored before it serves')
+    assert(mac || app === null, 'only a Mac connected runs a build')
     if (keys !== null) this.keys_set(keys)
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0, 'a live connection has its id')
@@ -104,6 +132,7 @@ export class DoorCore {
       this.next_id = Math.max(this.next_id, id + 1)
     }
     this.mac = mac
+    this.app = app
   }
 
   get mac_here(): boolean {
@@ -114,10 +143,16 @@ export class DoorCore {
     return this.streams.size
   }
 
-  // A Mac came: any streams of one before it end, unanswered.
+  // The build the Mac connected now runs, once it has said.
+  get app_running(): App | null {
+    return this.app
+  }
+
+  // A Mac came: any streams of one before it end, unanswered, and it says its build anew.
   mac_open(): DoorAction[] {
     const actions = this.all_failed()
     this.mac = true
+    this.app = null
     assert(this.streams.size === 0, 'a new Mac starts with no streams')
     return actions
   }
@@ -125,11 +160,15 @@ export class DoorCore {
   mac_closed(): DoorAction[] {
     const actions = this.all_failed()
     this.mac = false
+    this.app = null
     return actions
   }
 
-  // A visitor at the door. Either refused, or let in as a stream to the Mac.
-  visit(v: Visit, now_ms: number): { refused: Refusal } | { id: number; actions: DoorAction[] } {
+  // A visitor at the door: refused, given one of the app's files, or let in as a stream to the Mac.
+  visit(
+    v: Visit,
+    now_ms: number,
+  ): { refused: Refusal } | { file: string; app: App } | { id: number; actions: DoorAction[] } {
     assert(Number.isFinite(now_ms), 'a visit happens at a time')
     const key = v.key_digest !== null && this.devices.has(v.key_digest)
     const until = v.code_digest === null ? 0 : (this.codes.get(v.code_digest) ?? 0)
@@ -148,7 +187,19 @@ export class DoorCore {
 
     if (!request_head_fits(v.method, v.path, v.headers)) return { refused: unfit }
 
+    const route = route_of(v.method, v.path, v.websocket)
+
+    if (route === null) return { refused: not_allowed }
+
+    // The board's data is fetched by its page, never opened as one: a page shows only the app.
+    if (route === 'data' && v.navigates) return { refused: nothing_here }
+
     if (!this.mac) return { refused: mac_away }
+
+    const app = this.app
+    if ((route === 'page' || route === 'file') && app === null) return { refused: mac_outdated }
+
+    if (route === 'file') return { file: v.path.split('?')[0]!, app: app! }
 
     if (this.streams.size >= streams_max) return { refused: busy }
 
@@ -164,6 +215,7 @@ export class DoorCore {
 
     const stream: Http = {
       kind: 'http',
+      page: route === 'page',
       answering: false,
       uploading: v.body,
       send_credit: window_pieces,
@@ -243,6 +295,11 @@ export class DoorCore {
       return [{ kind: 'keys_keep', keys: { devices: f.devices, codes: [...this.codes] } }]
     }
 
+    if (f.type === frame.app) {
+      this.app = { id: f.app, generation: f.generation }
+      return [{ kind: 'app_keep', app: this.app }]
+    }
+
     const stream = this.streams.get(f.id)
     // A stream the visitor has left: what the Mac sent before it heard is let fall.
     if (stream === undefined) return []
@@ -254,10 +311,16 @@ export class DoorCore {
   private http_frame(f: Frame, stream: Http): DoorAction[] {
     const id = f.id
     switch (f.type) {
-      case frame.response:
+      case frame.response: {
         if (stream.answering) return this.violation('a second answer')
         stream.answering = true
-        return [{ kind: 'head', id, status: f.status, headers: answer_headers(f.headers) }]
+        if (stream.page) return this.page_answered(id, f.status, f.headers)
+        const headers = data_answer(f.status, f.headers)
+        if (headers !== null) return [{ kind: 'head', id, status: f.status, headers }]
+        // Not data: an honest Mac's mistake, or a page of a Mac's own. It goes no further.
+        this.streams.delete(id)
+        return [{ kind: 'fail', id }, mac({ type: frame.abort, id })]
+      }
       case frame.body:
         if (!stream.answering || stream.recv_room < 1) return this.violation('a piece without room')
         stream.recv_room -= 1
@@ -319,6 +382,16 @@ export class DoorCore {
     return this.violation('a frame not for a live connection')
   }
 
+  // The Mac's word on a page is its status, and the device cookie if it paired one: what it
+  // would show is not shown, and not carried. The door shows the app's page in its place.
+  private page_answered(id: number, status: number, headers: readonly Header[]): DoorAction[] {
+    assert(this.streams.get(id)?.kind === 'http', 'a page is answered on its stream')
+    this.streams.delete(id)
+    const cookies = headers.filter(([name, value]) => name === 'set-cookie' && cookie_own(value))
+    const cookie = cookies.length === 1 ? cookies[0]![1] : null
+    return [{ kind: 'page', id, status, cookie }, mac({ type: frame.abort, id })]
+  }
+
   private keys_set(keys: Keys): void {
     assert(keys.devices.length <= 32 && keys.codes.length <= 4, 'the keys are few')
     this.devices = new Set(keys.devices)
@@ -353,6 +426,92 @@ export class DoorCore {
 }
 
 const mac = (f: Frame): DoorAction => ({ kind: 'mac', bytes: frame_encode(f) })
+
+// Which of the four a request is. Null for one that writes to anything but the board's data.
+export function route_of(method: string, path: string, websocket: boolean): Route | null {
+  assert(path.startsWith('/'), 'a path is absolute')
+  const pathname = path.split('?')[0]!
+  if (websocket) return 'live'
+  if (pathname.startsWith('/api/') || pathname === path_sync) return 'data'
+  if (method !== 'GET' && method !== 'HEAD') return null
+  if (pathname === '/index.html' || board_page_parse(pathname) !== null) return 'page'
+  return 'file'
+}
+
+// What a browser may be given as data from a Mac, by type: nothing it would run, nor lay out
+// as a page of its own. An SVG is a document with scripts, and is not among them.
+const data_types = new Set([
+  'application/json',
+  'application/octet-stream',
+  'text/plain',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/mpeg',
+])
+
+// The headers of a Mac's answer that reach a visitor: what describes the data, and no more.
+const data_headers = new Set([
+  'accept-ranges',
+  'cache-control',
+  'content-encoding',
+  'content-length',
+  'content-range',
+  'etag',
+  'expires',
+  'last-modified',
+  'retry-after',
+  'vary',
+  'x-document-hash',
+  'x-take',
+  'x-take-phrase',
+  'x-take-pieces',
+  'x-take-whole',
+])
+
+// A Mac's answer to a request for data, as a visitor is given it: or null, for one that is not
+// data. No redirect leads elsewhere from a door; a type is one of the data types, said once and
+// never guessed at; and a page opened from it anyway runs nothing, in an origin of its own.
+// Every door shares tldraw-sync.com, so a cookie set for it would reach every other person's
+// door: a Mac may set only the device cookie, which its __Host- name keeps to this one address.
+export function data_answer(status: number, headers: readonly Header[]): Header[] | null {
+  assert(Number.isInteger(status) && status >= 200 && status <= 599, 'a status is an answer')
+  if (status >= 300 && status < 400 && status !== 304) return null
+
+  const types = headers.filter(([name]) => name === 'content-type')
+  if (types.length > 1) return null
+  const type = types[0]?.[1].split(';')[0]!.trim().toLowerCase() ?? 'application/octet-stream'
+  if (!data_types.has(type)) return null
+
+  const text = type === 'text/plain' || type === 'application/json'
+  const kept: Header[] = [['content-type', text ? `${type}; charset=utf-8` : type]]
+  for (const [name, value] of headers) {
+    if (data_headers.has(name) || (name === 'set-cookie' && cookie_own(value))) {
+      kept.push([name, value])
+    }
+  }
+  kept.push(['x-content-type-options', 'nosniff'])
+  kept.push(['content-security-policy', "default-src 'none'; sandbox"])
+  assert(kept.filter(([name]) => name === 'content-type').length === 1, 'one type')
+  assert(kept.every(([n, v]) => n !== 'set-cookie' || v.startsWith(device_cookie)), 'one cookie')
+  return kept
+}
+
+// A device cookie as the Mac sets one: a token, for this address alone. A Domain would send it
+// to every address under tldraw-sync.com, were it not for the browser's rule for __Host- names.
+function cookie_own(value: string): boolean {
+  const [first, ...attributes] = value.split(';').map((part) => part.trim())
+  assert(first !== undefined, 'a cookie has a name')
+  const token = new RegExp(`^${device_cookie}=[0-9a-f]{64}$`).test(first)
+  return token && attributes.every((a) => !/^domain\s*=/i.test(a))
+}
 
 const pairing_post = (method: string, path: string) =>
   method === 'POST' && (path === '/api/devices/pair' || path.startsWith('/api/devices/pair?'))

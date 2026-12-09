@@ -26,6 +26,7 @@ import { acme_production } from './acme'
 import { https_port, own_https_read, own_origin, type OwnHttps } from './own_https'
 import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
 import { home_address, names_client } from './own_name'
+import { app_files, app_id } from '../shared/app_pack'
 import { door_keep, type DoorKeep } from './door_keep'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
@@ -214,10 +215,13 @@ function door_open(
 ): DoorKeep {
   assert(Boolean(shared.canvas_license), 'a door opens only for a board with its key')
   assert(path.isAbsolute(options.data_directory), 'the door is kept beside the boards')
+  const files = app_files(shared.static_files)
+  const generation = shared.registry.generation
   return door_keep({
     directory: options.data_directory,
     names: names_client(),
     devices,
+    app: app_id(files).then((id) => ({ id, generation })),
     listen: (relay_origin) =>
       server_start({ ...shared, hostname: '127.0.0.1', port: 0, relay_origin }),
     now_ms: () => Date.now(),

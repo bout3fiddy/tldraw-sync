@@ -5,6 +5,7 @@
 // whole, and the side that sent it is cut off.
 
 import { assert } from './assert'
+import { generation_valid } from './generation'
 
 export const frame = {
   request: 1, // door → Mac: method, path and headers of a visitor's request
@@ -18,6 +19,7 @@ export const frame = {
   response: 9, // Mac → door: status and headers of the answer
   ws_accept: 10, // Mac → door: the live connection is open
   keys: 11, // Mac → door: which devices and pairing codes may come in
+  app: 12, // Mac → door: which build of the app this Mac runs, which the door serves for it
 } as const
 
 export type FrameType = (typeof frame)[keyof typeof frame]
@@ -49,14 +51,18 @@ export type Frame =
   | { type: typeof frame.response; id: number; status: number; headers: Header[] }
   | { type: typeof frame.ws_accept; id: number; protocol: string | null }
   | { type: typeof frame.keys; id: 0; devices: string[]; codes: [string, number][] }
+  | { type: typeof frame.app; id: 0; app: string; generation: string | null }
 
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 const digest_pattern = /^[0-9a-f]{64}$/
+
+// The frames that belong to no stream: what the Mac says of itself.
+const unstreamed = (type: number) => type === frame.keys || type === frame.app
 const header_name_pattern = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/
 
 export function frame_encode(f: Frame): Uint8Array {
   assert(Number.isInteger(f.id) && f.id >= 0 && f.id <= stream_id_max, 'a stream id fits')
-  assert((f.type === frame.keys) === (f.id === 0), 'only the keys belong to no stream')
+  assert(unstreamed(f.type) === (f.id === 0), 'only what the Mac says of itself has no stream')
   const payload = payload_encode(f)
   assert(payload.length <= frame_bytes_max - 5, 'a frame is within its bound')
   const bytes = new Uint8Array(5 + payload.length)
@@ -80,6 +86,10 @@ function payload_encode(f: Frame): Uint8Array {
       return json_bytes({ c: f.code, r: f.reason })
     case frame.keys:
       return json_bytes({ d: f.devices, c: f.codes })
+    case frame.app:
+      assert(digest_pattern.test(f.app), 'an app is named by its digest')
+      assert(f.generation === null || generation_valid(f.generation), 'a plain generation')
+      return json_bytes({ a: f.app, g: f.generation })
     case frame.credit: {
       assert(Number.isInteger(f.pieces) && f.pieces > 0, 'credit is for some pieces')
       const bytes = new Uint8Array(4)
@@ -135,7 +145,7 @@ export function frame_decode(data: unknown): Frame | { refused: string } {
   assert(payload.length === bytes.length - 5, 'the payload is all after the head')
   assert(id >= 0 && id <= stream_id_max, 'a stream id fits four bytes')
 
-  if ((type === frame.keys) !== (id === 0)) return { refused: 'a stream id' }
+  if (unstreamed(type) !== (id === 0)) return { refused: 'a stream id' }
 
   switch (type) {
     case frame.body:
@@ -213,6 +223,13 @@ function head_decode(type: number, id: number, payload: Uint8Array): Frame | { r
     }
     case frame.keys:
       return keys_read(value) ?? { refused: 'the keys' }
+    case frame.app: {
+      const app = value.a
+      const generation = value.g
+      if (typeof app !== 'string' || !digest_pattern.test(app)) return { refused: 'an app' }
+      if (generation !== null && !generation_valid(generation)) return { refused: 'a generation' }
+      return { type, id: 0, app, generation }
+    }
   }
 
   return { refused: 'a frame type' }
@@ -353,28 +370,6 @@ export function headers_crossing(headers: Iterable<readonly [string, string]>): 
   assert(kept.length <= headers_count_max, 'headers crossing are few')
   assert(kept.every(([name]) => !hop.has(name) && !name.startsWith('x-relay-')), 'none stay')
   return kept
-}
-
-// What of a Mac's answer the door hands a visitor. Every door shares tldraw-sync.com, so a cookie
-// set for it would reach every other person's door: a Mac may set only the device cookie, which
-// its __Host- name keeps to this one address.
-// Clear-Site-Data from one address clears the cookies of every address under tldraw-sync.com.
-export function answer_headers(headers: readonly Header[]): Header[] {
-  const kept = headers.filter(
-    ([name, value]) => name !== 'clear-site-data' && (name !== 'set-cookie' || cookie_own(value)),
-  )
-  assert(kept.length <= headers.length, 'the door only takes away')
-  assert(kept.every(([n, v]) => n !== 'set-cookie' || v.startsWith(device_cookie)), 'one cookie')
-  return kept
-}
-
-// A device cookie as the Mac sets one: a token, for this address alone. A Domain would send it
-// to every address under tldraw-sync.com, were it not for the browser's rule for __Host- names.
-function cookie_own(value: string): boolean {
-  const [first, ...attributes] = value.split(';').map((part) => part.trim())
-  assert(first !== undefined, 'a cookie has a name')
-  const token = new RegExp(`^${device_cookie}=[0-9a-f]{64}$`).test(first)
-  return token && attributes.every((a) => !/^domain\s*=/i.test(a))
 }
 
 // One cookie's value from a Cookie header, if it is there once and is a device token.

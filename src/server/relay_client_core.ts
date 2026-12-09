@@ -266,6 +266,14 @@ export class RelayClientCore {
     return [door({ type: frame.keys, id: 0, devices: [...devices], codes: [...codes] })]
   }
 
+  // The build of the app this Mac runs: the door serves the app's pages and files from its own
+  // copy of that build, and never takes them from the Mac.
+  app(id: string, generation: string | null): ClientAction[] {
+    assert(/^[0-9a-f]{64}$/.test(id), 'a build is named by its digest')
+    assert(generation === null || generation.startsWith('n1-'), 'a generation of the board')
+    return [door({ type: frame.app, id: 0, app: id, generation })]
+  }
+
   private leave(reason: string): ClientAction[] {
     assert(reason.length > 0, 'leaving says why')
     const actions = this.door_closed()

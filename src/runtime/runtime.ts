@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { parse as toml_read } from 'smol-toml'
+import { app_types } from '../shared/app_pack'
 import { assert } from '../shared/assert'
 import { wyhash as wyhash_portable } from './wyhash'
 
@@ -108,32 +109,12 @@ export function parent_reader(): { read: () => number; close: () => void } | nul
   return null
 }
 
-// The type of a file the page is built of, by its ending, as Bun names them.
+// The type of a file the page is built of, by its ending, as Bun names them: the app's own, as the
+// door names them too, and the compressed copies beside them.
 const types: Readonly<Record<string, string>> = {
+  ...app_types,
   '.br': 'application/octet-stream',
-  '.css': 'text/css;charset=utf-8',
   '.gz': 'application/gzip',
-  '.html': 'text/html;charset=utf-8',
-  '.ico': 'image/vnd.microsoft.icon',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.js': 'text/javascript;charset=utf-8',
-  '.json': 'application/json;charset=utf-8',
-  '.map': 'application/json;charset=utf-8',
-  '.mjs': 'text/javascript;charset=utf-8',
-  '.mp3': 'audio/mpeg',
-  '.mp4': 'video/mp4',
-  '.otf': 'font/otf',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.ttf': 'font/ttf',
-  '.txt': 'text/plain;charset=utf-8',
-  '.wasm': 'application/wasm',
-  '.webmanifest': 'application/manifest+json',
-  '.webp': 'image/webp',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.xml': 'application/xml',
 }
 
 export function file_type(file: string): string {

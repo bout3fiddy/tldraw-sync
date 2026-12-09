@@ -4,13 +4,17 @@
 // Cloudflare's part: the Worker in front, and one Durable Object per door, which sleeps between
 // messages so an idle Mac costs nothing. Deploy: wrangler deploy -c src/relay/wrangler.jsonc
 
+import type { App } from '../shared/app_pack'
 import { cookie_read, device_cookie, headers_crossing } from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
+import { app_file, app_page, app_pack, app_said, build_unknown, door_headers } from './door_app'
+import { pair_first } from './door_app'
+import type { AppEnv } from './door_app'
 import { DoorCore, nothing_here, type DoorAction, type Keys, type Refusal } from './door_core'
 
 export const door_label_pattern = /^[a-km-np-z2-9]{26}$/
 
-type Env = {
+type Env = AppEnv & {
   readonly DOORS: DurableObjectNamespace
   readonly NAMES: { get(key: string): Promise<string | null> }
   readonly ZONE_NAME: string
@@ -72,7 +76,11 @@ async function door_owned(env: Env, label: string, secret: string): Promise<bool
   return typeof entry.secret_sha256 === 'string' && entry.secret_sha256 === (await sha256(secret))
 }
 
-type Answer = { status: number; headers: [string, string][] } | null
+// The Mac's answer as it reaches a visitor: its head, or, for a page, its word on the device.
+type Answer =
+  | { status: number; headers: [string, string][] }
+  | { page: { status: number; cookie: string | null } }
+  | null
 
 type Pending = {
   answered: (answer: Answer) => void
@@ -92,7 +100,7 @@ export class Door {
 
   constructor(
     private readonly ctx: DurableObjectState,
-    _env: Env,
+    private readonly env: Env,
   ) {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
     // What the door kept is read before anything else runs, so a door woken from sleep knows
@@ -107,12 +115,14 @@ export class Door {
   private core_make(origin: string): DoorCore {
     if (this.core !== null) return this.core
     const core = new DoorCore(origin)
+    const macs = this.ctx.getWebSockets('mac')
+    const said = app_said(macs.map((ws) => ws.deserializeAttachment()))
     const live = this.ctx
       .getWebSockets()
       .filter((ws) => !this.ctx.getTags(ws).includes('mac'))
       .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
       .filter((id): id is number => typeof id === 'number')
-    core.restore(this.keys, live, this.ctx.getWebSockets('mac').length > 0)
+    core.restore(this.keys, live, macs.length > 0, macs.length > 0 ? said : null)
     this.core = core
     return core
   }
@@ -142,6 +152,7 @@ export class Door {
       body: request.method !== 'GET' && request.method !== 'HEAD',
       ip: request.headers.get('x-relay-ip') ?? 'unknown',
       origin: request.headers.get('origin'),
+      navigates: navigation(request.headers),
       key_digest: key === null ? null : await sha256(key),
       code_digest: device !== null && /^[0-9a-f]{32}$/.test(device) ? await sha256(device) : null,
     }
@@ -149,7 +160,32 @@ export class Door {
 
     if ('refused' in result) return refusal(result.refused)
 
+    if ('file' in result) {
+      const pack = await this.pack(result.app)
+      const head = request.method === 'HEAD'
+      return pack instanceof Response ? pack : app_file(pack, result.file, head)
+    }
+
     return websocket ? this.live_came(result.id, result.actions) : this.http_came(request, result)
+  }
+
+  // The build the Mac runs, as the door keeps it, or the answer to give without it.
+  private async pack(app: App) {
+    const pack = await app_pack(this.env, app.id, Date.now()).catch(() => undefined)
+    if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
+    return pack ?? refusal({ status: 503, words: build_unknown })
+  }
+
+  // What a visitor sees of a page: the app's own, if the Mac said the device may see it.
+  private async page_shown(answer: { status: number; cookie: string | null }, head: boolean) {
+    if (answer.status === 403) return pair_first()
+    if (answer.status !== 200) {
+      return refusal(answer.status === 404 ? nothing_here : { status: 503, words: page_failed })
+    }
+    const app = this.core?.app_running ?? null
+    if (app === null) return refusal({ status: 503, words: page_failed })
+    const pack = await this.pack(app)
+    return pack instanceof Response ? pack : app_page(pack, app, answer.cookie, head)
   }
 
   private mac_came(core: DoorCore): Response {
@@ -175,12 +211,10 @@ export class Door {
     this.act(admitted.actions)
     return answer.then((head) => {
       if (head === null) return refusal({ status: 503, words: 'The computer could not answer.' })
+      if ('page' in head) return this.page_shown(head.page, request.method === 'HEAD')
       const headers = new Headers(head.headers)
-      headers.set('strict-transport-security', 'max-age=31536000')
       // Whatever the Mac says: no other address under tldraw-sync.com frames a door's pages.
-      headers.set('x-frame-options', 'DENY')
-      headers.set('cross-origin-resource-policy', 'same-origin')
-      if (!headers.has('referrer-policy')) headers.set('referrer-policy', 'same-origin')
+      for (const [name, value] of Object.entries(door_headers)) headers.set(name, value)
       const encoded = headers.has('content-encoding')
       const empty = head.status === 204 || head.status === 304 || request.method === 'HEAD'
       const manual = encoded ? ({ encodeBody: 'manual' } as const) : {}
@@ -261,6 +295,10 @@ export class Door {
       case 'drop_mac':
         for (const ws of this.ctx.getWebSockets('mac')) ws.close(1008, a.reason.slice(0, 60))
         return
+      case 'app_keep':
+        return this.app_keep(a.app)
+      case 'page':
+        return this.page_one(a.id, { status: a.status, cookie: a.cookie })
       case 'keys_keep':
         // Only a change is written: a Mac saying the same keys again costs no storage.
         if (JSON.stringify(this.keys) === JSON.stringify(a.keys)) return
@@ -314,6 +352,27 @@ export class Door {
     }
   }
 
+  // Kept with the Mac's connection, so a door woken from sleep knows the build it runs.
+  private app_keep(app: App): void {
+    for (const ws of this.ctx.getWebSockets('mac')) {
+      try {
+        ws.serializeAttachment(app)
+      } catch {
+        // A connection already closing keeps nothing.
+      }
+    }
+  }
+
+  // The Mac's word on a page: the visitor's answer is the door's own (page_shown).
+  private page_one(id: number, page: { status: number; cookie: string | null }): void {
+    const p = this.pending.get(id)
+    this.pending.delete(id)
+    if (p === undefined) return
+    p.headed = true
+    p.answered({ page })
+    void p.writer.close().catch(() => undefined)
+  }
+
   // The next piece of a visitor's body, no larger than a frame carries.
   private async pull(id: number): Promise<void> {
     const p = this.pending.get(id)
@@ -357,6 +416,18 @@ function refusal(r: Refusal): Response {
     status: r.status,
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
   })
+}
+
+const page_failed = 'The computer could not open this page.'
+const fetch_failed = 'The door could not fetch the app. Try again in a moment.'
+
+// Whether the browser opens this as a page of its own, or in a frame, rather than fetching it for
+// a page. A browser too old to say is taken at its word as fetching.
+function navigation(headers: Headers): boolean {
+  const mode = headers.get('sec-fetch-mode')
+  const dest = headers.get('sec-fetch-dest')
+  const framed = ['document', 'iframe', 'frame', 'embed', 'object', 'fencedframe']
+  return mode === 'navigate' || mode === 'nested-navigate' || framed.includes(dest ?? '')
 }
 
 async function sha256(text: string): Promise<string> {

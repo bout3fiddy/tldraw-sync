@@ -1,7 +1,8 @@
 // The door (worker.ts): every <label>.tldraw-sync.com that is not a name of its own. It reads
 // the phone book's KV for a Mac's secret, and keeps one Durable Object per door. A proxied
 // wildcard DNS record, *.tldraw-sync.com, sends those names here; a name with a record of its
-// own (names., an older Mac's) is not touched.
+// own (names., an older Mac's) is not touched. The app it serves is a build of ours, fetched
+// from the releases by id and kept in APPS (door_app.ts).
 // Deploy: wrangler deploy -c src/relay/wrangler.jsonc
 {
   "name": "tldraw-sync-door",
@@ -9,8 +10,14 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "routes": [{ "pattern": "*.tldraw-sync.com/*", "zone_name": "tldraw-sync.com" }],
-  "kv_namespaces": [{ "binding": "NAMES", "id": "5e75088284c04a09befa7d263323dbbf" }],
+  "kv_namespaces": [
+    { "binding": "NAMES", "id": "5e75088284c04a09befa7d263323dbbf" },
+    { "binding": "APPS", "id": "d369b22c9dbd46009ef9e40917a3eb6c" },
+  ],
   "durable_objects": { "bindings": [{ "name": "DOORS", "class_name": "Door" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Door"] }],
-  "vars": { "ZONE_NAME": "tldraw-sync.com" },
+  "vars": {
+    "ZONE_NAME": "tldraw-sync.com",
+    "APP_RELEASES": "https://github.com/bout3fiddy/tldraw-sync/releases/download/app/",
+  },
 }

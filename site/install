@@ -27,7 +27,7 @@ label=com.tldraw-sync.board
 unit=tldraw-sync.service
 container=tldraw-sync
 image=tldraw-sync:latest
-# The newest build of main (.github/workflows/release.yml); TLDRAW_SYNC_ARCHIVE gives another,
+# The latest numbered release (.github/workflows/release.yml); TLDRAW_SYNC_ARCHIVE gives another,
 # as a test gives a file:// of its own.
 archive=${TLDRAW_SYNC_ARCHIVE:-https://github.com/bout3fiddy/tldraw-sync/releases/latest/download/tldraw-sync.tar.gz}
 port_default=7357
@@ -347,7 +347,7 @@ uv_get() {
   row_put "$row" detail ''
 }
 
-# The code of main, downloaded aside first: nothing changes unless all of it arrived.
+# The release, downloaded aside first: nothing changes unless all of it arrived.
 download() {
   curl -fsSL "$archive" -o "$tmp/code.tar.gz" ||
     fail "tldraw-sync did not download. Check the internet connection, then run this again."

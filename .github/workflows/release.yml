@@ -1,12 +1,22 @@
-# Builds what an install runs, on every push to main: the page (dist/), one file holding the
-# command line and the board for Node or Bun (lib/), and the ear (tools/), packed as
-# tldraw-sync.tar.gz in the release "build", which https://tldraw-sync.com/install downloads.
-# A computer then needs only a runtime: nothing is installed or built on it.
+# Builds what an install runs: the page (dist/), one file holding the command line and the board
+# for Node or Bun (lib/), and the ear (tools/). A computer then needs only a runtime: nothing is
+# installed or built on it.
+#
+# Every push to main publishes its app as a pack (src/relay/app_publish.ts) in the release "app",
+# which no install takes: a door (src/relay/door_app.ts) serves a Mac's pages from the pack of the
+# build that Mac runs, and only from one of ours. Packs of main a month old are let go, unless a
+# numbered release holds them.
+#
+# A numbered release is made by a tag of its version, v<package.json version>: it holds
+# tldraw-sync.tar.gz and its app's pack, and is the latest, which
+# https://tldraw-sync.com/install downloads. To release: bump "version" in package.json on main,
+# then `git tag v<version> && git push origin v<version>`.
 name: Release
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +29,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -32,21 +44,40 @@ jobs:
       - run: bun run build:cli
       # The oldest Node an install takes serves a board live, and Bun opens what it saved.
       - run: bun test src/runtime/node.test.ts
-      - name: Pack
+      - name: Pack the app
+        id: app
+        run: bun src/relay/app_publish.ts dist out >>"$GITHUB_OUTPUT"
+      - name: Publish the app for doors
         run: |
+          if ! gh release view app >/dev/null 2>&1; then
+            gh release create app --prerelease --latest=false --title 'App builds' \
+              --notes 'The app as each build serves it, for the doors. Nothing to install here.'
+          fi
+          gh release upload app "out/app-${{ steps.app.outputs.id }}.pack" --clobber
+      - name: Let go of old builds of main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          kept=$(gh release list --limit 1000 --json tagName --jq '.[].tagName' |
+            grep '^v' | while read -r tag; do
+              gh release view "$tag" --json assets --jq '.assets[].name'
+            done | grep '^app-' | sort -u || true)
+          cutoff=$(date -u -d '30 days ago' +%s)
+          gh release view app --json assets --jq '.assets[] | [.name, .updatedAt] | @tsv' |
+            while IFS=$'\t' read -r name updated; do
+              [ "$(date -u -d "$updated" +%s)" -lt "$cutoff" ] || continue
+              printf '%s\n' "$kept" | grep -qx "$name" && continue
+              gh release delete-asset app "$name" -y
+            done
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [ "$GITHUB_REF_NAME" = "v$version" ] ||
+            { echo "The tag $GITHUB_REF_NAME is not v$version, the version in package.json."; exit 1; }
           mkdir -p out/tldraw-sync
           cp -R lib dist tools package.json Dockerfile .dockerignore README.md out/tldraw-sync/
           printf '%s\n' "$GITHUB_SHA" >out/tldraw-sync/BUILD
           tar -czf tldraw-sync.tar.gz -C out tldraw-sync
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git tag -f build "$GITHUB_SHA"
-          git push -f origin build
-          if gh release view build >/dev/null 2>&1; then
-            gh release upload build tldraw-sync.tar.gz --clobber
-          else
-            gh release create build tldraw-sync.tar.gz --title tldraw-sync --latest \
-              --notes 'What https://tldraw-sync.com/install installs, built from main on every push.'
-          fi
+          gh release create "$GITHUB_REF_NAME" tldraw-sync.tar.gz \
+            "out/app-${{ steps.app.outputs.id }}.pack" --title "tldraw-sync $version" --latest \
+            --notes "What https://tldraw-sync.com/install installs."

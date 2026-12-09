@@ -13,6 +13,7 @@ import {
   streams_max,
   type Header,
 } from '../shared/relay_frames'
+import type { App } from '../shared/app_pack'
 import type { Devices } from './devices'
 import { RelayClientCore, type ClientAction } from './relay_client_core'
 
@@ -23,6 +24,8 @@ export type RelayOptions = {
   // The relay listener, http://127.0.0.1:<port>.
   readonly local: string
   readonly devices: Devices
+  // The build of the app this board serves, which the door serves in its place.
+  readonly app: App
   readonly now_ms: () => number
   readonly log: (line: string) => void
   // How the door is called; tests reach a door on loopback by it.
@@ -62,6 +65,7 @@ export class RelayClient {
     assert(options.door_url.startsWith('wss://') || options.door_url.startsWith('ws://'), 'a door')
     assert(/^[0-9a-f]{64}$/.test(options.secret), 'the door is called with its secret')
     assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(options.local), 'the relay listener is on loopback')
+    assert(/^[0-9a-f]{64}$/.test(options.app.id), 'the door is told a build by its digest')
     options.devices.on_change(() => this.keys_send())
     this.pinger = setInterval(() => this.ping(), ping_ms)
     this.pinger.unref?.()
@@ -98,6 +102,7 @@ export class RelayClient {
       this.backoff_ms = backoff_ms_min
       if (!this.told_up) this.options.log('door: open, reachable from any network')
       this.told_up = true
+      this.act(this.core.app(this.options.app.id, this.options.app.generation))
       this.keys_send()
     }
     socket.onmessage = (event) => {

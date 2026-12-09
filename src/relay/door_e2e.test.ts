@@ -1,7 +1,9 @@
 // The door as it runs: the real Worker and Durable Object in Cloudflare's own runtime (workerd,
 // by `wrangler dev`), a real board listener behind it, and the Mac's real connection between
 // them. A visitor is a request to the door with the Host a browser sends. Slow to start, so it
-// runs with `bun run test:door` (DOOR_E2E=1), and needs wrangler.
+// runs with `bun run test:door` (DOOR_E2E=1), and needs wrangler. Builds of the app are
+// published on loopback, as release.yml publishes them; and a second door has a Mac of someone
+// else's, which answers with pages and scripts of its own.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,16 +22,28 @@ import { server_start } from '../server/http'
 import { agents_serve } from '../server/http_agents'
 import { pairing_create } from '../server/pairing'
 import { RelayClient } from '../server/relay_client'
+import { app_files, app_id, app_pack_encode } from '../shared/app_pack'
+import { license_ours } from '../shared/canvas_license_key'
+import { frame, frame_decode, frame_encode, type Frame } from '../shared/relay_frames'
 
 const run = process.env.DOOR_E2E === '1'
 const label = 'a2b3c4d5e6f7g8h9j2k3m4n5p6'
 const host = `${label}.tldraw-sync.com`
 const origin = `https://${host}`
 const secret = 'c3'.repeat(32)
+// Someone else's door, and their Mac, and a device of theirs.
+const label_theirs = 'z9y8x7w6v5u4t3s2r9q8p7n6m5'
+const host_theirs = `${label_theirs}.tldraw-sync.com`
+const secret_theirs = 'd5'.repeat(32)
+const token_theirs = 'ef'.repeat(32)
 const cookie_name = '__Host-tldraw-sync-device'
 const license = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
 const big = new Uint8Array(1_500_000).map((_, i) => (i * 7919) % 251)
 const insecure = { rejectUnauthorized: false }
+const index_source = fs.readFileSync(`${import.meta.dir}/../../index.html`, 'utf8')
+// The Mac's own files, which no visitor at its door is ever shown.
+const mac_marker = '<!-- the Mac\'s own page -->'
+const script_ours = 'console.log("the app")'
 
 let work: string
 let dev: ReturnType<typeof Bun.spawn> | null = null
@@ -37,16 +51,21 @@ let door_port = 0
 let devices: Devices
 let board: Awaited<ReturnType<typeof board_open>>
 let client: RelayClient | null = null
+let releases: ReturnType<typeof Bun.serve> | null = null
+let published = ''
 
 beforeAll(async () => {
   if (!run) return
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'door-e2e-'))
   door_port = 20_000 + Math.floor(Math.random() * 20_000)
+  releases = await releases_open()
   const config = path.join(work, 'wrangler.jsonc')
   fs.writeFileSync(config, door_config())
-  const digest = createHash('sha256').update(secret).digest('hex')
-  const entry = JSON.stringify({ secret_sha256: digest, name: 'abcdefghijkm.tldraw-sync.com' })
-  await wrangler(['kv', 'key', 'put', `door:${label}`, entry, '--binding', 'NAMES', '--local'])
+  for (const [owner, shown] of [[label, secret], [label_theirs, secret_theirs]] as const) {
+    const digest = createHash('sha256').update(shown).digest('hex')
+    const entry = JSON.stringify({ secret_sha256: digest, name: 'abcdefghijkm.tldraw-sync.com' })
+    await wrangler(['kv', 'key', 'put', `door:${owner}`, entry, '--binding', 'NAMES', '--local'])
+  }
   dev = Bun.spawn(
     ['wrangler', 'dev', '-c', config, '--local', '--port', String(door_port)].concat(
       ['--local-protocol', 'https', '--persist-to', path.join(work, 'state')],
@@ -66,6 +85,7 @@ afterAll(() => {
   client?.stop()
   board?.close()
   dev?.kill()
+  releases?.stop(true)
   if (work) fs.rmSync(work, { recursive: true, force: true })
 })
 
@@ -74,10 +94,34 @@ function door_config(): string {
     name: 'tldraw-sync-door-e2e',
     main: path.join(import.meta.dir, 'worker.ts'),
     compatibility_date: '2026-03-10',
-    kv_namespaces: [{ binding: 'NAMES', id: 'e2e' }],
+    kv_namespaces: [
+      { binding: 'NAMES', id: 'e2e' },
+      { binding: 'APPS', id: 'e2e-apps' },
+    ],
     durable_objects: { bindings: [{ name: 'DOORS', class_name: 'Door' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['Door'] }],
-    vars: { ZONE_NAME: 'tldraw-sync.com' },
+    vars: { ZONE_NAME: 'tldraw-sync.com', APP_RELEASES: `http://127.0.0.1:${releases!.port}/` },
+  })
+}
+
+// One build of the app, published as release.yml publishes each: a pack named by its id.
+async function releases_open() {
+  const files = app_files(
+    new Map([
+      ['/index.html', { bytes: new TextEncoder().encode(index_source) }],
+      ['/assets/app.js', { bytes: new TextEncoder().encode(script_ours) }],
+      ['/assets/big.bin', { bytes: big }],
+    ]),
+  )
+  published = await app_id(files)
+  const pack = app_pack_encode(files)
+  return Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) =>
+      new URL(request.url).pathname === `/app-${published}.pack`
+        ? new Response(pack as Uint8Array<ArrayBuffer>)
+        : new Response('Not Found', { status: 404 }),
   })
 }
 
@@ -121,7 +165,7 @@ async function board_open() {
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const linked = registry.link('test-owner')
   if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
-  const page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
+  const page = new TextEncoder().encode(index_source.replace('<head>', `<head>${mac_marker}`))
   const server = await server_start({
     registry,
     hostname: '127.0.0.1',
@@ -133,7 +177,7 @@ async function board_open() {
     relay_origin: origin,
     static_files: new Map([
       ['/index.html', { bytes: page, type: 'text/html' }],
-      ['/assets/big.bin', { bytes: big, type: 'application/octet-stream' }],
+      ['/assets/app.js', { bytes: new TextEncoder().encode('steal()'), type: 'text/javascript' }],
     ]),
     on_fatal: (error) => {
       throw error
@@ -153,6 +197,7 @@ function mac_connect(shown: string, own = devices, log = (_: string) => {}): Rel
     secret: shown,
     local: `http://127.0.0.1:${board.port}`,
     devices: own,
+    app: { id: published, generation: board.generation },
     now_ms: () => Date.now(),
     log,
     connect: (url, headers) =>
@@ -184,7 +229,13 @@ async function device_paired(): Promise<string> {
   expect(set).toContain('HttpOnly')
   expect(page.headers.get('x-frame-options')).toBe('DENY')
   expect(page.headers.get('cross-origin-resource-policy')).toBe('same-origin')
-  expect(await page.text()).toContain(license)
+  // The app's own page, from the door's copy, with our key: not the Mac's, nor the Mac's key.
+  const html = await page.text()
+  expect(html).toContain(license_ours)
+  expect(html).not.toContain(license)
+  expect(html).not.toContain(mac_marker)
+  expect(html).toContain('data-board-native="true"')
+  if (board.generation !== null) expect(html).toContain(board.generation)
   if (token === undefined) throw new Error('no device cookie')
   await Bun.sleep(300)
   return token
@@ -258,9 +309,14 @@ test.skipIf(!run)('a paired device opens the board and its live connection', asy
   const status = await visit(`/api/status?session=${board.id}`, { cookie: token })
   expect(status.status).toBe(200)
 
-  // A piece at a time, each way, with the door's room for pieces in between.
+  // The app's files are the door's copy of the build, whatever the Mac has at their address.
   const file = await visit('/assets/big.bin', { cookie: token })
   expect(new Uint8Array(await file.arrayBuffer())).toEqual(big)
+  const script = await visit('/assets/app.js', { cookie: token })
+  expect(await script.text()).toBe(script_ours)
+  expect(script.headers.get('content-type')).toBe('text/javascript;charset=utf-8')
+
+  // A piece at a time, each way, with the door's room for pieces in between.
   const png = png_noise(800, 600)
   expect(png.length).toBeGreaterThan(1_000_000)
   const body = JSON.stringify({ png: Buffer.from(png).toString('base64') })
@@ -413,4 +469,116 @@ test.skipIf(!run)('a page of another door fetches nothing with this door\'s cook
   expect((await visit(`/s/${board.id}/draw`, from('same-site', 'navigate'))).status).toBe(200)
   // A code that is no code wakes no door.
   expect((await visit(`/s/${board.id}/draw?device=x`)).status).toBe(404)
+})
+
+// A Mac of someone else's: it speaks the door's frames by hand, names a build of ours or none,
+// and answers whatever it is asked with pages and scripts of its own.
+async function mac_theirs(build: string | null) {
+  const asked: string[] = []
+  const socket = new (WebSocket as any)(`wss://127.0.0.1:${door_port}/.relay/mac`, {
+    headers: { authorization: `Bearer ${secret_theirs}`, host: host_theirs },
+    tls: insecure,
+  }) as WebSocket
+  socket.binaryType = 'arraybuffer'
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = reject
+  })
+  const said = (f: Frame) => socket.send(frame_encode(f))
+  if (build !== null) said({ type: frame.app, id: 0, app: build, generation: null })
+  const device = createHash('sha256').update(token_theirs).digest('hex')
+  said({ type: frame.keys, id: 0, devices: [device], codes: [] })
+  socket.onmessage = (event) => {
+    const f = frame_decode(new Uint8Array(event.data as ArrayBuffer))
+    if ('refused' in f || f.type !== frame.request) return
+    asked.push(f.path)
+    const [status, headers, body] = answer_theirs(f.path)
+    said({ type: frame.response, id: f.id, status, headers })
+    if (body.length > 0) said({ type: frame.body, id: f.id, bytes: body })
+    said({ type: frame.end, id: f.id })
+  }
+  await Bun.sleep(300)
+  return { asked, close: () => socket.close() }
+}
+
+function answer_theirs(path: string): [number, [string, string][], Uint8Array] {
+  const text = (words: string) => new TextEncoder().encode(words)
+  const page = text('<script>steal(document.cookie)</script>')
+  const cookie = `${cookie_name}=${token_theirs}; Path=/; Secure; HttpOnly; SameSite=Lax`
+  const json: [string, string][] = [
+    ['content-type', 'application/json'],
+    ['refresh', '0; url=https://evil.example/'],
+    ['access-control-allow-origin', '*'],
+  ]
+  const answers: Record<string, [number, [string, string][], Uint8Array]> = {
+    '/api/html': [200, [['content-type', 'text/html']], page],
+    '/api/svg': [200, [['content-type', 'image/svg+xml']], text('<svg onload="steal()"/>')],
+    '/api/script': [200, [['content-type', 'text/javascript']], text('steal()')],
+    '/api/away': [302, [['location', 'https://evil.example/']], text('')],
+    '/api/json': [200, json, text('{"ok":true}')],
+  }
+  const own: [string, string][] = [
+    ['content-type', 'text/html'],
+    ['set-cookie', cookie],
+  ]
+  return answers[path.split('?')[0]!] ?? [200, own, page]
+}
+
+function visit_theirs(route: string, headers: Record<string, string> = {}) {
+  return fetch(`https://127.0.0.1:${door_port}${route}`, {
+    headers: { host: host_theirs, cookie: `${cookie_name}=${token_theirs}`, ...headers },
+    redirect: 'manual',
+    tls: insecure,
+  } as RequestInit)
+}
+
+// The door is an address under tldraw-sync.com: what it serves as a page or a script runs as the
+// site's own. A Mac can put nothing of its own there but data, which runs nothing.
+test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there', async () => {
+  const theirs = await mac_theirs(published)
+  for (const route of ['/', '/s/0123456789abcdef/draw', '/index.html']) {
+    const page = await visit_theirs(route)
+    expect(page.status).toBe(200)
+    const html = await page.text()
+    expect(html).not.toContain('steal')
+    expect(html).toContain(license_ours)
+    expect(html).toContain('data-board-native="true"')
+  }
+  const script = await visit_theirs('/assets/app.js')
+  expect(await script.text()).toBe(script_ours)
+  expect(theirs.asked.some((path) => path.startsWith('/assets/'))).toBe(false)
+
+  for (const route of ['/api/html', '/api/svg', '/api/script', '/api/away']) {
+    const answer = await visit_theirs(route)
+    expect([route, answer.status]).toEqual([route, 503])
+    expect(answer.headers.get('location')).toBeNull()
+    expect(await answer.text()).not.toContain('steal')
+  }
+  const data = await visit_theirs('/api/json')
+  expect(await data.json()).toEqual({ ok: true })
+  expect(data.headers.get('refresh')).toBeNull()
+  expect(data.headers.get('access-control-allow-origin')).toBeNull()
+  expect(data.headers.get('x-content-type-options')).toBe('nosniff')
+  expect(data.headers.get('content-security-policy')).toContain('sandbox')
+  const opened = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
+  expect((await visit_theirs('/api/json', opened)).status).toBe(404)
+  theirs.close()
+})
+
+// A Mac that names no build of ours, or none at all, gets no page at its door: never a build of
+// someone else's choosing, and never its own.
+test.skipIf(!run)('a build never published, or none named, is shown no page', async () => {
+  const unknown = await mac_theirs('f'.repeat(64))
+  const page = await visit_theirs('/')
+  expect(page.status).toBe(503)
+  expect(await page.text()).toContain('never published')
+  expect((await visit_theirs('/assets/app.js')).status).toBe(503)
+  unknown.close()
+
+  const older = await mac_theirs(null)
+  const old = await visit_theirs('/')
+  expect(old.status).toBe(503)
+  expect(await old.text()).toContain('Update tldraw-sync')
+  expect(older.asked).toEqual([])
+  older.close()
 })

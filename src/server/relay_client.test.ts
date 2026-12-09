@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
-import { device_cookie } from '../shared/relay_frames'
+import { device_cookie, frame, frame_decode } from '../shared/relay_frames'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { Devices } from './devices'
 import { cookie_plain } from './http_gate'
-import { headers_local } from './relay_client'
+import { headers_local, RelayClient } from './relay_client'
 
 const token = 'ab'.repeat(32)
 const other = 'cd'.repeat(32)
@@ -18,4 +20,36 @@ test('the length goes by its own name, whatever the door sent', () => {
   const sent: [string, string][] = [['content-length', '9'], ['x-relay-length', '1']]
 
   expect(headers_local(sent, 13)).toEqual([['x-relay-length', '13']])
+})
+
+// The door serves the app's pages and files from its own copy of the build the Mac runs: the
+// Mac says which as soon as it is connected, before any visitor can come.
+test('a Mac names the build it runs as soon as it reaches its door', () => {
+  const sent: Uint8Array[] = []
+  const socket = {
+    readyState: 0,
+    binaryType: 'blob',
+    send: (bytes: Uint8Array) => sent.push(bytes),
+    close: () => undefined,
+    onopen: null as null | (() => void),
+  }
+  const app = { id: 'e'.repeat(64), generation: `n1-${'f'.repeat(32)}` }
+  const client = new RelayClient({
+    door_url: 'wss://door.example/.relay/mac',
+    secret: 'a'.repeat(64),
+    local: 'http://127.0.0.1:1',
+    devices: Devices.open(new SimulatedDisk()),
+    app,
+    now_ms: () => 0,
+    log: () => undefined,
+    connect: () => socket as unknown as WebSocket,
+  })
+  socket.readyState = WebSocket.OPEN
+  socket.onopen!()
+  const first = frame_decode(sent[0])
+  expect(first).toEqual({ type: frame.app, id: 0, app: app.id, generation: app.generation })
+  expect(sent.slice(1).map((bytes) => (frame_decode(bytes) as { type: number }).type)).toEqual([
+    frame.keys,
+  ])
+  client.stop()
 })

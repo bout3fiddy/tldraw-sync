@@ -10,6 +10,7 @@ import { record_plain } from '../shared/ink_points'
 import { license_bind, license_end_ms, license_ours, license_valid } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
+import { page_native } from '../shared/app_pack'
 import { file_type } from '../runtime/runtime'
 import { serve, type Server, type ServerSocket } from '../runtime/serve'
 import type { WebSocketMinimal } from '@tldraw/sync-core'
@@ -370,14 +371,11 @@ function native_page(options: ServerOptions): string {
 
   const file = options.static_files.get('/index.html')!
   assert(file.bytes.length <= 65536, 'the built entry page is small')
-  const html = new TextDecoder().decode(file.bytes)
-  assert(/<html[ >]/.test(html), 'the built page has a document element')
   assert(
     generation === null || generation_valid(generation),
     'only a native generation enters HTML',
   )
-  const fence = generation === null ? '' : ` data-board-generation="${generation}"`
-  return html.replace(/<html(?=[ >])/, `<html data-board-native="true"${fence}`)
+  return page_native(new TextDecoder().decode(file.bytes), generation)
 }
 
 // Read-only public routes need no fence.

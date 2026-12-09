@@ -5,19 +5,22 @@
 import { expect, test } from 'bun:test'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
 import { frame, frame_encode } from '../shared/relay_frames'
-import { answer_headers, device_cookie, headers_crossing } from '../shared/relay_frames'
+import { device_cookie, frame_decode, headers_crossing } from '../shared/relay_frames'
 import type { Header } from '../shared/relay_frames'
-import { DoorCore, type DoorAction, type Visit } from './door_core'
+import { data_answer, DoorCore, mac_outdated, type DoorAction, type Visit } from './door_core'
 
 const own = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.tldraw-sync.com'
 const key = 'a'.repeat(64)
 const code = 'c'.repeat(64)
 const minute_ms = 60_000
+const app = 'e'.repeat(64)
+const generation = `n1-${'7'.repeat(32)}`
 
-function door_with_mac(code_until_ms = 0): DoorCore {
+function door_with_mac(code_until_ms = 0, said = true): DoorCore {
   const door = new DoorCore(own)
-  door.restore({ devices: [key], codes: [[code, code_until_ms]] }, [], false)
+  door.restore({ devices: [key], codes: [[code, code_until_ms]] }, [], false, null)
   door.mac_open()
+  if (said) door.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }))
   return door
 }
 
@@ -30,6 +33,7 @@ function visit(path: string, headers: Header[] = [], shown: Partial<Visit> = {})
     body: false,
     ip: '192.0.2.1',
     origin: null,
+    navigates: false,
     key_digest: key,
     code_digest: null,
     ...shown,
@@ -60,7 +64,7 @@ test('a request the Mac could not take is refused at the door, which keeps its M
 
   // Whatever the door lets in, the Mac takes without leaving.
   const fine = door.visit(visit('/s/0123456789abcdef/draw?x=1'), 1000)
-  if ('refused' in fine) throw new Error('a plain request was refused')
+  if (!('id' in fine)) throw new Error('a plain request was refused')
   for (const bytes of frames_to_mac(fine.actions)) {
     expect(mac.from_door(bytes).some((a) => a.kind === 'leave')).toBe(false)
   }
@@ -82,12 +86,16 @@ test('a code lives at the door no longer than a code lives on a Mac', () => {
 // Clear-Site-Data from any one address under tldraw-sync.com clears the cookies of all of them:
 // every person's devices would have to pair again.
 test('a Mac may not clear what browsers keep for tldraw-sync.com', () => {
-  const kept = answer_headers([
-    ['content-type', 'text/html'],
+  const kept = data_answer(200, [
+    ['content-type', 'application/json'],
     ['clear-site-data', '"cookies"'],
     ['set-cookie', 'other=1; Domain=tldraw-sync.com'],
   ])
-  expect(kept).toEqual([['content-type', 'text/html']])
+  expect(kept?.map(([name]) => name)).toEqual([
+    'content-type',
+    'x-content-type-options',
+    'content-security-policy',
+  ])
 })
 
 // Found in review: a board whose opening is larger than the door carries made the Mac's side
@@ -126,7 +134,7 @@ test('a door holds a bounded amount of unfinished live messages, whatever its Ma
   let dropped = false
   for (let n = 0; n < 4 && !dropped; n++) {
     const opened = door.visit(visit('/sync', [], { websocket: true, origin: own }), 1000)
-    if ('refused' in opened) throw new Error('a live connection was refused')
+    if (!('id' in opened)) throw new Error('a live connection was refused')
     door.from_mac(frame_encode({ type: frame.ws_accept, id: opened.id, protocol: null }))
     for (let sent = 0; sent < 15 * 1024 * 1024 && !dropped; sent += piece.length) {
       const data = { type: frame.ws_data, id: opened.id, binary: true, more: true, bytes: piece }
@@ -158,12 +166,154 @@ test('a request with too many headers still crosses whole, its cookie included o
 // the browser's own rule for __Host- names.
 test('a Mac sets only its own device cookie, for its own address alone', () => {
   const token = 'a'.repeat(64)
-  const kept = answer_headers([
+  const kept = data_answer(200, [
     ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax`],
     ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; Domain=tldraw-sync.com`],
     ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; domain=.tldraw-sync.com`],
     ['set-cookie', `${device_cookie}=x; Path=/; Secure`],
   ])
   const set = `${device_cookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax`
-  expect(kept).toEqual([['set-cookie', set]])
+  expect(kept?.filter(([name]) => name === 'set-cookie')).toEqual([['set-cookie', set]])
+})
+
+// A Mac answers a page with whatever it likes: the visitor is given the Mac's word on the device
+// and nothing of its page, and the Mac is told to stop sending it.
+test('a Mac\'s own page is never what a visitor at its door is shown', () => {
+  const door = door_with_mac()
+  const opened = door.visit(visit('/s/0123456789abcdef/draw?device=x'), 1000)
+  if (!('id' in opened)) throw new Error('a page was not asked of the Mac')
+  const token = 'b'.repeat(64)
+  const cookie = `${device_cookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax`
+  const headers: Header[] = [
+    ['content-type', 'text/html'],
+    ['set-cookie', cookie],
+  ]
+  const answer = frame_encode({ type: frame.response, id: opened.id, status: 200, headers })
+  const answered = door.from_mac(answer)
+  expect(answered.filter((a) => a.kind !== 'mac')).toEqual([
+    { kind: 'page', id: opened.id, status: 200, cookie },
+  ])
+  const told = frames_to_mac(answered).map((bytes) => frame_decode(bytes))
+  expect(told).toEqual([{ type: frame.abort, id: opened.id }])
+  const page = new TextEncoder().encode('<script>steal()</script>')
+  const more = door.from_mac(frame_encode({ type: frame.body, id: opened.id, bytes: page }))
+  expect(more).toEqual([])
+  expect(door.streams_open).toBe(0)
+  expect(door.mac_here).toBe(true)
+})
+
+// The app's files are the door's own copy of the build the Mac says it runs. Nothing the Mac
+// could serve at a file's address is asked of it.
+test('the app\'s files never come from the Mac', () => {
+  const door = door_with_mac()
+  for (const path of ['/assets/index-x.js', '/icon.svg', '/demo.html', '/anything']) {
+    const given = door.visit(visit(`${path}?v=1`), 1000)
+    expect(given).toEqual({ file: path, app: { id: app, generation } })
+  }
+  expect(door.streams_open).toBe(0)
+})
+
+// Of a Mac's answers to the board's routes only data goes on: never a page, a script, a style,
+// an SVG, a redirect elsewhere, or a type said twice; and what goes on runs nothing if opened.
+test('a Mac answers its door with data only', () => {
+  const refused: [number, Header[]][] = [
+    [200, [['content-type', 'text/html; charset=utf-8']]],
+    [200, [['content-type', 'TEXT/HTML']]],
+    [200, [['content-type', 'application/xhtml+xml']]],
+    [200, [['content-type', 'text/javascript']]],
+    [200, [['content-type', 'application/javascript']]],
+    [200, [['content-type', 'text/css']]],
+    [200, [['content-type', 'image/svg+xml']]],
+    [200, [['content-type', 'application/xml']]],
+    [200, [['content-type', 'application/wasm']]],
+    [200, [['content-type', 'image/png'], ['content-type', 'text/html']]],
+    [302, [['location', 'https://evil.example/']]],
+    [307, [['location', '/elsewhere']]],
+    [403, [['content-type', 'text/html']]],
+  ]
+  for (const [status, headers] of refused) expect(data_answer(status, headers)).toBeNull()
+
+  const kept = data_answer(200, [
+    ['content-type', 'image/png'],
+    ['content-length', '10'],
+    ['refresh', '0; url=https://evil.example/'],
+    ['link', '<https://evil.example/x.js>; rel=preload'],
+    ['access-control-allow-origin', '*'],
+    ['content-security-policy', 'script-src *'],
+    ['service-worker-allowed', '/'],
+    ['x-relay-app', 'f'.repeat(64)],
+  ])
+  expect(kept).toEqual([
+    ['content-type', 'image/png'],
+    ['content-length', '10'],
+    ['x-content-type-options', 'nosniff'],
+    ['content-security-policy', "default-src 'none'; sandbox"],
+  ])
+  const untyped = data_answer(200, [])
+  expect(untyped?.[0]).toEqual(['content-type', 'application/octet-stream'])
+  expect(data_answer(304, [['etag', '"x"']])?.some(([n]) => n === 'etag')).toBe(true)
+})
+
+// The door's own answer, end to end: a Mac that answers with a page loses that one request, and
+// keeps its door, as an honest Mac's mistake should not cut off every device.
+test('a Mac\'s page in place of data ends that request alone', () => {
+  const door = door_with_mac()
+  const opened = door.visit(visit('/api/status?session=0123456789abcdef'), 1000)
+  if (!('id' in opened)) throw new Error('data was not asked of the Mac')
+  const headers: Header[] = [['content-type', 'text/html']]
+  const answer = frame_encode({ type: frame.response, id: opened.id, status: 200, headers })
+  const acted = door.from_mac(answer)
+  expect(acted.filter((a) => a.kind !== 'mac')).toEqual([{ kind: 'fail', id: opened.id }])
+  expect(frames_to_mac(acted).map((bytes) => frame_decode(bytes))).toEqual([
+    { type: frame.abort, id: opened.id },
+  ])
+  expect(door.mac_here).toBe(true)
+  expect(door.streams_open).toBe(0)
+})
+
+// A link to the board's data, followed or framed, would show a page under tldraw-sync.com that
+// is no page of the app's: the door shows none.
+test('the board\'s data is never opened as a page at its door', () => {
+  const door = door_with_mac()
+  const data = visit('/api/status?session=0123456789abcdef', [], { navigates: true })
+  expect(door.visit(data, 1)).toEqual({ refused: { status: 404, words: 'Nothing here.' } })
+  for (const method of ['POST', 'PUT', 'DELETE']) {
+    const wrote = door.visit(visit('/s/0123456789abcdef/draw', [], { method, origin: own }), 1)
+    expect('refused' in wrote && wrote.refused.status).toBe(405)
+  }
+})
+
+// A Mac from before the door served the app names no build: its door shows no page or file of
+// its, and asks for an update; and each new connection says its build anew.
+test('a Mac that has not said its build is shown no page, file, nor a build of before', () => {
+  const quiet = door_with_mac(0, false)
+  expect(quiet.visit(visit('/draw'), 1)).toEqual({ refused: mac_outdated })
+  expect(quiet.visit(visit('/assets/x.js'), 1)).toEqual({ refused: mac_outdated })
+  expect('id' in quiet.visit(visit('/api/status?session=0123456789abcdef'), 1)).toBe(true)
+
+  const door = door_with_mac()
+  expect(door.app_running).toEqual({ id: app, generation })
+  door.mac_closed()
+  door.mac_open()
+  expect(door.app_running).toBeNull()
+  expect(door.visit(visit('/draw'), 1)).toEqual({ refused: mac_outdated })
+})
+
+// A build is named by its digest, and a generation as the board writes one: a Mac that says
+// anything else breaks the rules of its frames and is cut off.
+test('a Mac that names its build wrongly is cut off', () => {
+  const said = (value: object) => {
+    const door = door_with_mac(0, false)
+    const payload = new TextEncoder().encode(JSON.stringify(value))
+    const bytes = new Uint8Array(5 + payload.length)
+    bytes[0] = frame.app
+    bytes.set(payload, 5)
+    return door.from_mac(bytes).some((a) => a.kind === 'drop_mac')
+  }
+  expect(said({ a: app, g: generation })).toBe(false)
+  expect(said({ a: app, g: null })).toBe(false)
+  expect(said({ a: '../x', g: null })).toBe(true)
+  expect(said({ a: app.toUpperCase(), g: null })).toBe(true)
+  expect(said({ a: app, g: '"><script>' })).toBe(true)
+  expect(said({ a: app })).toBe(true)
 })
