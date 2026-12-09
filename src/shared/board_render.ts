@@ -38,6 +38,19 @@ export const render_wait_ms_max = 5000
 export const render_settle_ms_max = 1500
 export const render_requests_count_max = 8
 
+// A stage that a command opened to take a picture says so in its address, and closes itself
+// once no picture has been asked of it for this long (`client/stage_lent.ts`). Long enough that
+// an agent drawing and looking by turns keeps one stage, and Chrome is not brought forward again
+// for each picture.
+export const stage_lent_mark = { name: 'for', value: 'agent' } as const
+export const stage_lent_idle_ms = 2 * 60 * 1000
+
+export function stage_lent_url(stage_url: string): string {
+  assert(stage_url.startsWith('http://'), 'a stage is opened on this Mac')
+  assert(!stage_url.includes('?') && !stage_url.includes('#'), 'a stage address is a plain path')
+  return `${stage_url}?${stage_lent_mark.name}=${stage_lent_mark.value}`
+}
+
 // Room left around named shapes, in page units, so their edges show.
 export const render_margin_units = 32
 

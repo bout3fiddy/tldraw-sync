@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_default_id, board_id_pattern, board_query } from '../shared/board_session'
+import { stage_lent_url } from '../shared/board_render'
 import {
   fetch_attempts_count_max,
   path_status,
@@ -335,6 +336,8 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
 }
 
 // Opens the Mac page and waits for it to connect. Returns a failure, or null once connected.
+// The page is opened for a picture, not for the person, and its address says so: it closes
+// itself when no more pictures are asked of it.
 export async function stage_open(
   board: BoardStatus,
   no_open: boolean,
@@ -346,7 +349,7 @@ export async function stage_open(
       'The drawing changed, and the Mac page that renders it is closed.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }
-  if (!opened_before && !browser_open(board.stage_url)) {
+  if (!opened_before && !browser_open(stage_lent_url(board.stage_url))) {
     return failure('stage_closed', 'The Mac page that renders the drawing could not be opened.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }

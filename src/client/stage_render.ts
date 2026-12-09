@@ -27,6 +27,7 @@ import { block_card_box } from './block_reach'
 import type { NativeViewChoice } from './native_view_choice'
 import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
+import { stage_lent_used } from './stage_lent'
 
 type Answering = (request: RenderRequest) => void
 
@@ -42,6 +43,7 @@ export function render_heard(session: string, data: unknown): void {
 
   if (typeof hash !== 'string' || !document_hash_pattern.test(hash) || asked === null) return
 
+  stage_lent_used()
   stages.get(session)?.({ ...asked, type, id, document_hash: hash })
 }
 

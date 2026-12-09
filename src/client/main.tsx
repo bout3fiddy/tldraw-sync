@@ -12,6 +12,7 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
+import { stage_lent_install } from './stage_lent'
 import { device_pair, pair_heard } from './chat_delivery'
 import { licence_ping_install } from './licence_ping'
 import './styles.css'
@@ -77,6 +78,9 @@ focus_press_install(document)
 // Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
 
 if (native && page.role === 'stage') hidden_frames_install()
+
+// After the frames: a stage on loan counts its idle time while hidden too.
+if (native && page.role === 'stage') stage_lent_install()
 
 // Earlier QR codes put a pairing credential in the address, and earlier pages kept one in this
 // browser. Neither grants anything now: the link alone opens the board and its chat. Both are

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
+import { stage_lent_url } from '../shared/board_render'
 import { png_blank } from '../shared/png'
 import { port_any, port_free } from './board_process'
 import { port_pick } from './commands'
@@ -298,7 +299,8 @@ test('whiteboard-render opens the board stage when none is open, as fetch does',
 
   for (let n = 0; n < 100 && !fs.existsSync(opened); n++) await Bun.sleep(50)
 
-  expect(fs.readFileSync(opened, 'utf8')).toBe(linked.stage_url)
+  // At an address that says an agent opened it: such a stage closes itself when it is done with.
+  expect(fs.readFileSync(opened, 'utf8')).toBe(stage_lent_url(linked.stage_url))
   const close = await stage_open()
 
   try {

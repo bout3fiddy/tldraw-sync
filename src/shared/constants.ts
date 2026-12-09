@@ -87,9 +87,8 @@ export const render_delay_ms = 300
 export const upload_attempts_count_max = 5
 export const upload_retry_delay_ms = 1000
 
-// While the stage is hidden, its animation frames come from a timer this often. A browser
-// stretches timers in a hidden page to about a second, which is still quick enough to render
-// the image before a fetch gives up.
+// While the stage is hidden, its animation frames come from a worker's timer this often: a
+// hidden page's own timers are held for seconds (`client/hidden_frames.ts`).
 export const hidden_frame_interval_ms = 50
 
 // Frames waiting at once. tldraw keeps a handful; thousands would mean a leak.
