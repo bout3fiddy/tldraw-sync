@@ -122,13 +122,13 @@ function Plate({ attachment, last, field, ...props }: PlateProps) {
   const grown = use_grown(mirror, props.composer.text)
   // How many controls stand after the field while it is one line: the unseen copy of the
   // words is as wide as the field is beside them.
-  const beside = last_shown({ ...props, ...last, grown: false })
+  const beside = last_shown({ ...props, ...last })
   const trail = Number(beside.voice) + Number(beside.send)
   return (
     <div className="chat__plate" data-grown={grown} style={{ '--trail': trail } as CSSProperties}>
       <ChatAttachment {...props} attachment={attachment} />
       <Field {...props} {...field} mirror={mirror} />
-      <Last {...props} {...last} grown={grown} />
+      <Last {...props} {...last} />
     </div>
   )
 }
@@ -174,17 +174,16 @@ function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProp
 // whenever one could be started: beside takes, a picture, shapes or typed words, never beside
 // a recording already held or a message on its way. Send is there once there is something to
 // go, and takes an open recording with everything else.
-type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean; grown: boolean }
+type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean }
 
-// The microphone stays beside words already typed on one line: a message to one agent begins
-// with its name, and is spoken like any other. Grown past a line, the words have the width and
-// the microphone gives way to Send. A recording begun first still takes any words typed while
-// it is open, and stays there to be paused.
-function last_shown({ composer, voice, talk, grown }: LastProps) {
+// The microphone stays beside words already typed, on one line or grown past it: a message to
+// one agent begins with its name, and is spoken like any other. A recording begun first still
+// takes any words typed while it is open, and stays there to be paused.
+function last_shown({ composer, voice, talk }: LastProps) {
   const words = composer.text.trim() !== ''
   const taken = talk.held !== null || talk.live
   const going = !!voice.held || !!composer.pending || composer.busy
-  const speakable = voice.ability !== 'none' && (voice.open || (!going && !(grown && words)))
+  const speakable = voice.ability !== 'none' && (voice.open || !going)
   const filmed = !!composer.video || composer.film.arriving !== null
   const content =
     words || going || taken || !!composer.selection || !!composer.crop || filmed || voice.open

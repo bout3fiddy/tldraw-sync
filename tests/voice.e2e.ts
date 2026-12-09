@@ -232,6 +232,23 @@ test('where the page may not use the microphone, the button says what would let 
   })
 })
 
+// Typing first never takes the microphone away: not on one line, and not once the words
+// have grown past it.
+test('the microphone stays beside words typed first, long ones too', async ({ browser }) => {
+  await board_linked(browser, async ({ stage: ipad }) => {
+    await chat_open(ipad)
+    await microphone_fake(ipad)
+    const field = ipad.getByRole('textbox')
+    const record = ipad.getByRole('button', { name: 'Record a voice message' })
+    await field.click()
+    await ipad.keyboard.type('hello')
+    await expect(record).toBeVisible()
+    await ipad.keyboard.type(' this is a long message that goes on and on'.repeat(8))
+    await expect(ipad.locator('.chat__plate[data-grown="true"]')).toHaveCount(1)
+    await expect(record).toBeVisible()
+  })
+})
+
 // On the Mac's page, which holds no microphone open between recordings (on a touch screen the
 // open chat holds one: below).
 test('the recording row opens with the press, before a slow microphone has', async ({ browser }) => {
