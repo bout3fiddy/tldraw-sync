@@ -3,6 +3,9 @@
 // Method: drive `whiteboard_route` on a simulated registry, with the host's launch recorded.
 
 import { afterAll, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { CodexBridge } from '../cli/codex_bridge'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -10,14 +13,18 @@ import { VirtualTime } from '../simulation/virtual_time'
 import {
   agent_speaks,
   agents_default,
+  agents_model_save,
+  agents_model_set,
   agents_parse,
+  claude_argv,
   codex_argv,
   codex_thread,
   type AgentConfig,
 } from './agents_config'
+import { claude_listed } from './agent_models'
 import { BoardRegistry } from './board_registry'
 import { Devices, code_pairs_max, device_code_ms } from './devices'
-import { agents_serve, device_code_route, device_pair_route } from './http_agents'
+import { agents_serve, device_code_route, device_pair_route, type Models } from './http_agents'
 import { whiteboard_route } from './http_whiteboard'
 
 const key = '2'.repeat(64)
@@ -36,7 +43,7 @@ function post(action: string, session: string, body: object, headers: Record<str
   })
 }
 
-async function board() {
+async function board(models?: Models) {
   const time = new VirtualTime()
   const env = registry_environment_simulated(time)
   const registry = BoardRegistry.open(env)
@@ -48,14 +55,15 @@ async function board() {
   const launched: string[] = []
   let ended = () => {}
   const devices = Devices.open(new SimulatedDisk())
-  const launch = (board: string, agent: string, chat?: string) => {
-    launched.push(`${board}:${agent}${chat === undefined ? '' : `:${chat}`}`)
+  const launch = (board: string, agent: string, chat?: string, model?: string) => {
+    const thinking = model === undefined ? '' : `@${model}`
+    launched.push(`${board}:${agent}${chat === undefined ? '' : `:${chat}`}${thinking}`)
     return { ended: new Promise<void>((resolve) => (ended = resolve)) }
   }
   let later_ms = 0
   const now_ms = () => time.now_ms() + later_ms
   const advance = (ms: number) => (later_ms += ms)
-  agents_serve(devices, launch, () => [claude], now_ms)
+  agents_serve(devices, launch, () => [claude], now_ms, models)
   const route = (request: Request, local: boolean) =>
     whiteboard_route(request, registry, session, key, local)
   const chat = async () =>
@@ -159,6 +167,52 @@ test('a chat carried on by the name of its first agent is told by that agent\'s 
   registry.close()
 })
 
+test("the page is offered each agent's models, and Start takes one and keeps it", async () => {
+  const models = [
+    { value: 'default', resolvedModel: 'o' },
+    { value: 'opus', resolvedModel: 'o', displayName: 'Opus', description: 'For most' },
+    { value: 'fable', resolvedModel: 'f', displayName: 'Fable', description: 'For hard' },
+  ]
+  const kept: string[] = []
+  const save = (agent: string, model: string) => (kept.push(`${agent}:${model}`), true)
+  const { registry, session, launched, route } = await board({
+    ask: async () => claude_listed(models, undefined),
+    save,
+  })
+  const get = (local: boolean) =>
+    route(new Request(`http://mac.local/api/whiteboard/agent/models?session=${session}`), local)
+
+  // Only the Mac and its paired devices are told; they are told what Claude Code lists.
+  expect((await get(false)).status).toBe(403)
+  expect(await (await get(true)).json()).toMatchObject({
+    code: 'models',
+    thinkers: {
+      Claude: {
+        models: [
+          { id: 'opus', name: 'Opus', about: 'For most' },
+          { id: 'fable', name: 'Fable', about: 'For hard' },
+        ],
+        chosen: 'opus',
+      },
+    },
+  })
+
+  // A model it does not offer, or no model's name at all, starts nothing.
+  const start = (body: object) => route(post('agent/start', session, body), true)
+  for (const model of ['gpt-9', '--dangerously-skip-permissions', 7]) {
+    const refused = await start({ agent: 'Claude', model })
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).code).toBe('unknown_model')
+  }
+  expect(launched).toEqual([])
+
+  // One it offers starts the agent with it, and is kept for its next start.
+  expect((await start({ agent: 'Claude', model: 'fable' })).status).toBe(200)
+  expect(launched).toEqual([`${session}:Claude@fable`])
+  expect(kept).toEqual(['Claude:fable'])
+  registry.close()
+})
+
 test('a start whose host ends, or that takes too long, is no longer shown', async () => {
   const { advance, registry, session, route, chat, end } = await board()
   await route(post('agent/start', session, { agent: 'Claude' }), true)
@@ -257,6 +311,77 @@ test('the agents file names each agent, its command, how it asks and where it wo
   ]) {
     expect(agents_parse(bad)).toHaveProperty('error')
   }
+})
+
+test('an agent works with its model: Claude Code told with --model, Codex in its thread', () => {
+  const agents = agents_parse(
+    '[Claude]\nstart = "claude"\nmodel = "fable"\n' +
+      '[ChatGPT]\nstart = "codex"\nmodel = "gpt-6.2-astra"',
+  ) as AgentConfig[]
+  expect(agents.map((agent) => agent.model)).toEqual(['fable', 'gpt-6.2-astra'])
+  const argv = claude_argv(agents[0]!, 'board')
+  expect(argv.slice(argv.indexOf('--model'), argv.indexOf('--model') + 2)).toEqual([
+    '--model',
+    'fable',
+  ])
+  expect(claude_argv({ ...agents[0]!, model: undefined }, 'board')).not.toContain('--model')
+  expect(codex_thread(agents[1]!, 'board')).toMatchObject({ model: 'gpt-6.2-astra' })
+  expect(new CodexBridge(codex_thread(agents[1]!, 'board')).open()[2]).toContain(
+    '"model":"gpt-6.2-astra"',
+  )
+  for (const bad of ['-x', 'Fable', 'a b', '']) {
+    expect(agents_parse(`[Claude]\nstart = "claude"\nmodel = "${bad}"`)).toHaveProperty('error')
+  }
+})
+
+test("a model chosen on a board is kept in the agent's own table, the rest as written", () => {
+  const file = [
+    '# The agents you can start from a board.',
+    '',
+    '[Claude]',
+    'start = "claude"',
+    'desk = "haiku"   # answers quick questions',
+    '',
+    '["My Codex"]',
+    'start = "codex"',
+    'model = "gpt-6.2-sol"',
+    '',
+  ].join('\n')
+  const claude_set = agents_model_set(file, 'Claude', 'fable')!
+  expect(claude_set.split('\n')).toEqual([
+    '# The agents you can start from a board.',
+    '',
+    '[Claude]',
+    'start = "claude"',
+    'desk = "haiku"   # answers quick questions',
+    'model = "fable"   # does the work; chosen on a board',
+    '',
+    '["My Codex"]',
+    'start = "codex"',
+    'model = "gpt-6.2-sol"',
+    '',
+  ])
+  const codex_set = agents_model_set(claude_set, 'My Codex', 'gpt-6.2-astra')!
+  expect(agents_parse(codex_set)).toMatchObject([
+    { name: 'Claude', model: 'fable', desk: 'haiku' },
+    { name: 'My Codex', model: 'gpt-6.2-astra' },
+  ])
+  expect(codex_set).not.toContain('gpt-6.2-sol')
+
+  // A file whose agent has no table of its own, or no such agent, is left as it is.
+  expect(agents_model_set('Claude.start = "claude"', 'Claude', 'fable')).toBeNull()
+  expect(agents_model_set(file, 'Gemini', 'fable')).toBeNull()
+
+  // Saved, the file is whole and keeps who may read it; a file not there is not made.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-model-'))
+  const agents = path.join(folder, 'agents.toml')
+  fs.writeFileSync(agents, file, { mode: 0o600 })
+  expect(agents_model_save('Claude', 'fable', agents)).toBe(true)
+  expect(fs.readFileSync(agents, 'utf8')).toBe(claude_set)
+  expect(fs.statSync(agents).mode & 0o777).toBe(0o600)
+  expect(fs.readdirSync(folder)).toEqual(['agents.toml'])
+  expect(agents_model_save('Claude', 'fable', path.join(folder, 'none.toml'))).toBe(false)
+  fs.rmSync(folder, { recursive: true, force: true })
 })
 
 test('an agent started with codex is ChatGPT, through its app server, asking as set up', () => {

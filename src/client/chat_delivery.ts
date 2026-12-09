@@ -7,6 +7,7 @@ import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/c
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
 import { agents_shown_max } from '../shared/addressed'
 import { member_label_valid, member_valid } from '../shared/board_member'
+import { thinkers_checked, type Thinkers } from '../shared/agent_models'
 import {
   crop_base64_max,
   crop_draft_valid,
@@ -580,9 +581,32 @@ async function agents_post(session: string, action: string, body: object) {
 }
 
 // An agent starts in a new chat, or carries on the chat named, by the id of the agent that began
-// it.
-export const agent_start = (session: string, agent: string, chat?: string) =>
-  agents_post(session, 'agent/start', chat === undefined ? { agent } : { agent, chat })
+// it; with the model chosen for it, or its own.
+export const agent_start = (session: string, agent: string, chat?: string, model?: string) =>
+  agents_post(session, 'agent/start', {
+    agent,
+    ...(chat !== undefined && { chat }),
+    ...(model !== undefined && { model }),
+  })
+
+// The models each agent set up on the Mac may work with, as its own program lists them, or
+// null when the board does not say. The board may take some seconds to ask the programs.
+export async function agent_models(session: string): Promise<Record<string, Thinkers> | null> {
+  const token = device_token()
+  const response = await fetch(`${whiteboard_path}agent/models?${board_query(session)}`, {
+    ...fetch_options(),
+    signal: AbortSignal.timeout(models_timeout_ms),
+    headers: token ? { [device_header]: token } : {},
+  }).catch(() => null)
+
+  if (response === null || !response.ok) return null
+
+  const answer = await response.json().catch(() => null)
+  return thinkers_checked(answer?.thinkers, agent_names_max)
+}
+
+// Longer than the board waits for the programs.
+const models_timeout_ms = 15_000
 
 export const agent_end = (session: string, agent: string) =>
   agents_post(session, 'agent/end', { agent })

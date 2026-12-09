@@ -18,6 +18,8 @@ import { sleep } from '../runtime/runtime'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
 import { agents_serve } from './http_agents'
+import { models_ask } from './agent_models'
+import { agents_model_save } from './agents_config'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
 import { acme_production } from './acme'
@@ -79,7 +81,9 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     })
     const key = machine_key(disk)
     const devices = Devices.open(disk)
-    agents_serve(devices)
+    // Each agent's program is asked which models it offers; the one chosen is kept in agents.toml.
+    const models = { ask: models_ask, save: agents_model_save }
+    agents_serve(devices, undefined, undefined, undefined, models)
     assert(registry.generation === null || registry.generation.length > 0, 'a generation or none')
     assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
     const wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })

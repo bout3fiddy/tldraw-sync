@@ -122,6 +122,19 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(ipad.getByRole('button', { name: 'Start Claude' })).toBeVisible()
     await shot(ipad, '2-no-agent')
 
+    // The model it thinks with is the person's to choose, from those its program lists; the one
+    // set up on the Mac is chosen until then.
+    const model = ipad.getByRole('button', { name: /^Model: / })
+    await expect(model).toHaveAccessibleName('Model: Opus', { timeout: joined_ms })
+    await model.click()
+    const thinkers = ipad.getByRole('radiogroup', { name: "Claude's model" }).getByRole('radio')
+    await expect(thinkers).toHaveText(['OpusFor most', 'FableFor hard', 'SonnetQuick'])
+    await expect(thinkers.first()).toHaveAttribute('aria-checked', 'true')
+    await shot(ipad, '2b-models')
+    await thinkers.nth(1).click()
+    await expect(model).toHaveAccessibleName('Model: Fable')
+    await expect(model).toHaveAttribute('aria-expanded', 'false')
+
     // Paired, Start starts it: it joins under the name it chose, named by the pill at the head.
     await ipad.getByRole('button', { name: 'Start Claude' }).click()
     const agent = chat_pill(ipad)
@@ -136,6 +149,13 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(answers(ipad, /You said: hello there/)).toBeVisible({ timeout: joined_ms })
     await expect(ipad.getByRole('button', { name: /^Show 1 step/ })).toBeVisible()
     await shot(ipad, '4-answered')
+
+    // It works with the model chosen, which the Mac keeps for its next start.
+    await field(ipad).fill('Which model?')
+    await send_button(ipad).click()
+    await expect(answers(ipad, /I work with fable\./)).toBeVisible({ timeout: joined_ms })
+    const kept = fs.readFileSync(path.join(config, 'agents.toml'), 'utf8')
+    expect(kept).toContain('model = "fable"')
 
     // Its listener stopping for anything but End leaves it on the board: a fresh listener takes
     // over and the next message is answered. Fern was lost to one that could not read a voice
@@ -188,7 +208,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const plus = ipad.getByRole('button', { name: 'Start an agent' })
     const offer = ipad.getByRole('group', { name: 'Start an agent' })
     await plus.click()
-    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeRuns on your computerStart'])
+    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeFable'])
     await expect(plus).toHaveCSS('background-color', 'rgb(168, 50, 74)')
     const turned = 'matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)'
     await expect(plus.locator('svg')).toHaveCSS('transform', turned)

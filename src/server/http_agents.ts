@@ -10,6 +10,8 @@ import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
 import { agents_config_path, agents_max, agents_read, type AgentConfig } from './agents_config'
+import { ModelBook, type Listed } from './agent_models'
+import { model_pattern, type Thinkers } from '../shared/agent_models'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -19,9 +21,26 @@ import { device_cookie_header, device_token } from './http_gate'
 
 export const starting_ms_max = 120_000
 
-// Runs the host for one agent on one board, in a new chat or carrying on the one named; says
-// when it has ended.
-export type Launch = (session: string, agent: string, chat?: string) => { ended: Promise<void> }
+// Runs the host for one agent on one board, in a new chat or carrying on the one named, with
+// the model given or its own; says when it has ended.
+export type Launch = (
+  session: string,
+  agent: string,
+  chat?: string,
+  model?: string,
+) => { ended: Promise<void> }
+
+// How the models an agent may work with are found, and how the one chosen is kept for its next
+// start. A board under test asks no program and keeps nothing.
+export type Models = {
+  ask: (agent: AgentConfig) => Promise<Listed | null>
+  save: (agent: string, model: string) => boolean
+}
+
+const models_none: Models = { ask: async () => null, save: () => false }
+
+// How long the page waits for an agent's program to say what it offers, the first time.
+export const models_wait_ms = 8_000
 
 type Starting = { agent: string; at_ms: number; members: number }
 
@@ -31,6 +50,8 @@ type AgentsState = {
   agents: () => readonly AgentConfig[]
   now_ms: () => number
   starting: Map<string, Starting>
+  models: ModelBook
+  save: Models['save']
 }
 
 let state: AgentsState | null = null
@@ -40,9 +61,11 @@ export function agents_serve(
   launch: Launch = host_launch,
   agents: () => readonly AgentConfig[] = agents_configured,
   now_ms: () => number = Date.now,
+  models: Models = models_none,
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
-  state = { devices, launch, agents, now_ms, starting: new Map() }
+  const book = new ModelBook(models.ask, now_ms)
+  state = { devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
 
@@ -51,8 +74,14 @@ export function agents_serve(
 export function agents_offer(registry: BoardRegistry, session: string) {
   if (state === null || session === board_default_id) return {}
 
-  const startable = state.agents().map((agent) => agent.name)
+  const agents = state.agents()
+  const startable = agents.map((agent) => agent.name)
   assert(new Set(startable).size === startable.length, 'each agent set up has its own name')
+
+  // What each offers is asked ahead, and kept fresh while pages look; a page asks for it when
+  // it offers a start.
+  for (const agent of agents) state.models.asked(agent)
+
   const starting = state.starting.get(session)
   assert(starting === undefined || starting.at_ms <= state.now_ms(), 'a start is in the past')
   const joined = starting !== undefined && registry.members(session).length > starting.members
@@ -108,13 +137,21 @@ export async function agent_start_route(
 
   if (!agents_power(request, local)) return unpaired()
 
-  const asked = body.value as { agent?: unknown; chat?: unknown } | null
+  const asked = body.value as { agent?: unknown; chat?: unknown; model?: unknown } | null
   const name = asked?.agent
   const chat = asked?.chat
+  const model = asked?.model
   const agent = state.agents().find((known) => known.name === name)
   assert(agent === undefined || typeof name === 'string', 'an agent is started by its name')
 
   if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent on this Mac.')
+
+  // A model is the agent's own, or one its program offers.
+  const named = typeof model === 'string' && model_pattern.test(model)
+
+  if (model !== undefined && !(named && state.models.allows(agent, model))) {
+    return json_error(400, 'unknown_model', 'That model is not one this agent offers.')
+  }
 
   // A chat carried on is named by the id of the agent that began it.
   if (chat !== undefined && !member_label_valid(chat)) {
@@ -133,11 +170,55 @@ export async function agent_start_route(
   }
   state.starting.set(session, starting)
   assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
-  const { ended } = state.launch(session, agent.name, chat)
+
+  // The model chosen is kept for the agent's next start, wherever it is started from.
+  if (model !== undefined && model !== agent.model && !state.save(agent.name, model)) {
+    console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
+  }
+
+  const { ended } = state.launch(session, agent.name, chat, model)
   void ended.then(() => {
     if (state?.starting.get(session) === starting) state.starting.delete(session)
   })
   return json_no_store({ status: 'success', code: 'starting', agent: agent.name })
+}
+
+// The models each agent may work with, as its program lists them, and the one it starts with.
+// An agent whose program has not said within a few seconds is left out; the page asks again.
+export async function agent_models_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  local: boolean,
+) {
+  if (state === null || session === board_default_id || registry.find(session) === null) {
+    return json_error(404, 'unavailable', 'Agents cannot be started on this board.')
+  }
+
+  if (!agents_power(request, local)) return unpaired()
+
+  const { models } = state
+  const agents = state.agents()
+  assert(agents.length <= agents_max, 'a few agents are set up')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
+  const asked = agents.map((agent) => Promise.race([models.offered(agent), late]))
+  const offered = await Promise.all(asked)
+  clearTimeout(timer)
+  const thinkers: Record<string, Thinkers> = {}
+
+  for (const [index, agent] of agents.entries()) {
+    const one = offered[index]
+
+    if (one !== null && one !== undefined) thinkers[agent.name] = one
+  }
+
+  assert(Object.keys(thinkers).length <= agents.length, 'models are offered for agents set up')
+  assert(
+    Object.values(thinkers).every((one) => one.models.some((model) => model.id === one.chosen)),
+    "each agent's model is among those offered",
+  )
+  return json_no_store({ status: 'success', code: 'models', thinkers })
 }
 
 export async function agent_end_route(
@@ -271,14 +352,16 @@ export const unpaired = () => {
 }
 
 // The host runs on its own, apart from the board: a board restarted leaves its agents running.
-function host_launch(session: string, agent: string, chat?: string) {
+function host_launch(session: string, agent: string, chat?: string, model?: string) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
   assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
+  assert(model === undefined || model_pattern.test(model), 'a model is named, never an option')
   const carried = chat === undefined ? [] : ['--chat', chat]
+  const thinking = model === undefined ? [] : ['--model', model]
   const child = spawn(
     process.execPath,
-    [cli_entry, 'agent-host', '--session', session, '--agent', agent, ...carried],
+    [cli_entry, 'agent-host', '--session', session, '--agent', agent, ...carried, ...thinking],
     {
       cwd: repo_root,
       detached: true,

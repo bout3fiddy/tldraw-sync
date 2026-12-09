@@ -69,10 +69,10 @@ async function offer_fits(offer: Locator) {
     const place = await box(row)
     expect(place.x).toBeGreaterThanOrEqual(sheet.x)
     expect(place.x + place.width).toBeLessThanOrEqual(sheet.x + sheet.width)
-    const press = await box(row.getByRole('button'))
+    const press = await box(row.getByRole('button', { name: /^(Start|Add) / }))
     expect(press.x + press.width).toBeLessThanOrEqual(place.x + place.width)
 
-    for (const words of await row.locator('.chat__start-name, .chat__start-line').all()) {
+    for (const words of await row.locator('.chat__start-name, .chat__start-model > span').all()) {
       const [height, line, cut] = await words.evaluate((one) => [
         one.getBoundingClientRect().height,
         parseFloat(getComputedStyle(one).lineHeight),
@@ -127,10 +127,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const offer = page.getByRole('group', { name: 'Start an agent' })
     const closed = await plus.evaluate((one) => getComputedStyle(one).backgroundColor)
     await plus.click()
-    await expect(offer.getByRole('listitem')).toHaveText([
-      'ClaudeRuns on your computerStart',
-      'CodexRuns on your computerStart',
-    ])
+    await expect(offer.getByRole('listitem')).toHaveText(['ClaudeOpus', 'CodexOpus'])
     await rested(page)
     await offer_fits(offer)
     await expect(plus).toHaveAttribute('aria-expanded', 'true')

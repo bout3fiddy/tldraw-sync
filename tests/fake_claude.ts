@@ -1,11 +1,15 @@
 // A stand-in for Claude Code over stream-json, for the host's journeys: it speaks the same
 // lines the real one does (replay, tool use, a question before acting, interrupt, result) and
-// decides what to do from the words it is sent. Flags are ignored.
+// decides what to do from the words it is sent. Flags are ignored but --model.
 //
 //   "Choose a name"  -> names itself Pip; Ash, when it carries on Pip's chat and has read it
 //   "slow:"          -> takes a step that lasts until it is interrupted
 //   "ask:"           -> asks before running a command, then runs it or not
+//   "Which model?"   -> answers with the model it was started with, or "default"
 //   anything else    -> reads a file, then answers with the words
+//
+// Asked to initialize, it lists models as Claude Code does: its default alias, three it offers,
+// a small one for the desk, and an older one kept apart.
 
 import { createInterface } from 'node:readline'
 
@@ -17,10 +21,26 @@ const tool = (name: string, input: object) =>
 
 let slow = false
 let asking: string | null = null
+const model_at = process.argv.indexOf('--model')
+const model = model_at < 0 ? 'default' : process.argv[model_at + 1]
+const models = [
+  { value: 'default', resolvedModel: 'fake-opus', displayName: 'Default', description: 'Opus' },
+  { value: 'opus', resolvedModel: 'fake-opus', displayName: 'Opus', description: 'For most' },
+  { value: 'fable', resolvedModel: 'fake-fable', displayName: 'Fable', description: 'For hard' },
+  { value: 'sonnet', resolvedModel: 'fake-sonnet', displayName: 'Sonnet', description: 'Quick' },
+  { value: 'haiku', resolvedModel: 'fake-haiku', displayName: 'Haiku', description: 'Quickest' },
+  { value: 'fake-opus-1', resolvedModel: 'fake-opus-1', displayName: 'Opus 1', overflow: true },
+]
 say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none' })
 
 for await (const line of createInterface({ input: process.stdin })) {
   const message = JSON.parse(line)
+
+  if (message.type === 'control_request' && message.request.subtype === 'initialize') {
+    const response = { subtype: 'success', request_id: message.request_id, response: { models } }
+    say({ type: 'control_response', response })
+    continue
+  }
 
   if (message.type === 'control_request' && message.request.subtype === 'interrupt') {
     say({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id } })
@@ -52,6 +72,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text.includes('Choose a name')) {
     const read = text.includes('a chat there that Pip began') && text.includes('Person: hello')
     result(read ? 'Ash' : 'Pip')
+  } else if (text.includes('Which model?')) {
+    result(`I work with ${model}.`)
   } else if (text.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })

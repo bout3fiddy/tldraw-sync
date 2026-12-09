@@ -626,12 +626,15 @@ Transient failures retry indefinitely with capped, jittered backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
   'agent-host': `Usage: tldraw-sync agent-host --session <board-id> [--agent <name>]
+    [--model <name>]
 Run one agent for one board until it is ended there. The board starts this when the person
 presses Start; run it yourself to start one from the Mac. It starts the agent named in
 ~/.config/tldraw-sync/agents.toml (the first, without --agent) in its folder, lets it choose its
-name, joins the board under that name and passes requests in and steps and answers out. Stop on
-the board interrupts the agent; End leaves the board and ends the agent. Logs go to the board's
-data folder, under agents/.`,
+name, joins the board under that name and passes requests in and steps and answers out. It
+works with --model, else the agent's model in agents.toml, else its program's own; the board
+offers the models Claude Code or Codex lists, and keeps the one chosen there as model in
+agents.toml. Stop on the board interrupts the agent; End leaves the board and ends the agent.
+Logs go to the board's data folder, under agents/.`,
   install: `Usage: tldraw-sync install [--permissions ask|auto|never-ask] [--folder <path>]
     [--voice here|openai|groq]
 Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agents.toml once

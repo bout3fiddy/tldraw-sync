@@ -68,6 +68,7 @@ import { render_route } from './http_render'
 import { early_host_route, early_page_route } from './voice_early'
 import {
   agent_end_route,
+  agent_models_route,
   agent_start_route,
   agents_offer,
   agents_power,
@@ -466,7 +467,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   const early = posting && action === 'voice/early'
   const taking = early || take_page_actions.some((known) => known === action)
-  const agenting = posting && (action === 'agent/start' || action === 'agent/end')
+  const modelling = action === 'agent/models' && request.method === 'GET'
+  const agenting = modelling || (posting && (action === 'agent/start' || action === 'agent/end'))
 
   // A video is sent ahead of the message that names it, as anyone who may send one does.
   const filming = posting && action === video_action
@@ -476,7 +478,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   if (url.searchParams.get('session') !== session) return denied(request)
 
-  // Starting an agent and ending one are the person's, from the Mac or a device paired with it.
+  // Starting an agent and ending one are the person's, from the Mac or a device paired with it,
+  // as is asking which models each may work with.
   if (agenting) return agent_route(visit)
 
   // A take is the page's own: it is kept whether or not an agent is linked to hear it.
@@ -660,6 +663,8 @@ async function stop_route(
 }
 
 function agent_route({ request, registry, session, key, action, local }: ScopedRequest) {
+  if (action === 'agent/models') return agent_models_route(request, registry, session, !!local)
+
   assert(action === 'agent/start' || action === 'agent/end', 'only agent routes come here')
   assert(request.method === 'POST', 'an agent is started or ended by a POST')
   return action === 'agent/start'

@@ -3,15 +3,17 @@
 // first, since the agent stops and leaves. A device that is not paired with the Mac is told so
 // where it pressed.
 
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { assert } from '../shared/assert'
+import type { Thinkers } from '../shared/agent_models'
 import type { Question } from '../shared/whiteboard'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
 import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
-import { icon_agent, icon_plus } from './icons'
+import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
 import { Fold } from './motion'
 import { use_press_hold } from './press_hold'
 import { use_media } from './use_media'
@@ -43,15 +45,16 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
   const press: Press = {
     busy: pressed !== null && outcome === null,
     told: outcome_text(outcome),
-    start: async (name) => {
+    start: async (name, model) => {
       pressed_set(name)
       outcome_set(null)
-      outcome_set(await actions.start(name, carry?.chat))
+      outcome_set(await actions.start(name, carry?.chat, model))
     },
   }
 
   if (carry) {
-    return <CarryBar left={carry.left} startable={startable} joining={joining} {...press} />
+    const bar = { left: carry.left, startable, joining, models: actions.models }
+    return <CarryBar {...bar} {...press} />
   }
 
   if (joining !== null) {
@@ -63,22 +66,12 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
     )
   }
 
+  // The same rows as the plus offers, each with its model, where the chat would be.
   return (
     <div className="chat__start">
       <p className="chat__empty-title">No agent here yet.</p>
-      <div className="chat__start-list">
-        {startable.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className="chat__start-button"
-            disabled={press.busy}
-            onClick={() => press.start(name)}
-          >
-            <AgentDisc name={name} agents={[name]} />
-            Start {name}
-          </button>
-        ))}
+      <div className="chat__start-offer">
+        <AgentRows names={startable} verb="Start" models={actions.models} press={press.start} />
       </div>
       {press.told && <p className="chat__start-note">{press.told}</p>}
     </div>
@@ -86,8 +79,10 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
 }
 
 // A press that starts or adds an agent: whether one is on its way, how the last went, in words,
-// and how to press.
-type Press = { busy: boolean; told: string | null; start: (name: string) => void }
+// and how to press, with the model chosen or the agent's own.
+type Press = { busy: boolean; told: string | null; start: (name: string, model?: string) => void }
+
+type Models = AgentActions['models']
 
 const JoiningChip = ({ name }: { name: string }) => (
   <span className="chat__agent chat__agent--joining" data-working="true">
@@ -99,18 +94,23 @@ const JoiningChip = ({ name }: { name: string }) => (
 // What an added agent does first, said by the button that adds it.
 const reads_first = 'It reads what is here first.'
 
-type CarryProps = Press & { left: string; startable: readonly string[]; joining: string | null }
+type CarryProps = Press & {
+  left: string
+  startable: readonly string[]
+  joining: string | null
+  models: Models
+}
 
 // An earlier chat carried on, in the field's own place and at its height: one line, who has
 // left, and the agent to add, so the thread above keeps its last words in sight. Where several
 // could be added, one press offers them all in a sheet from the foot of the chat, as the plus
 // offers agents to start.
-function CarryBar({ left, startable, joining, busy, told, start }: CarryProps) {
+function CarryBar({ left, startable, joining, models, busy, told, start }: CarryProps) {
   const [choosing, choosing_set] = useState(false)
   const only = startable.length === 1 ? startable[0]! : null
-  const add = (name: string) => {
+  const add = (name: string, model?: string) => {
     choosing_set(false)
-    start(name)
+    start(name, model)
   }
 
   return (
@@ -145,7 +145,13 @@ function CarryBar({ left, startable, joining, busy, told, start }: CarryProps) {
         line="It reads this chat first, then carries it on."
         close={() => choosing_set(false)}
       >
-        <AgentRows names={startable} verb="Add" description={reads_first} press={add} />
+        <AgentRows
+          names={startable}
+          verb="Add"
+          description={reads_first}
+          models={models}
+          press={add}
+        />
       </BottomSheet>
     </div>
   )
@@ -226,13 +232,16 @@ export function AgentsCrew(props: CrewProps) {
           />
         )}
       </Fold>
-      <StartOffer
-        open={actions !== undefined && open === 'start'}
-        startable={startable}
-        told={open === 'start' ? told : null}
-        cancel={() => show(null)}
-        start={(name) => actions && done(actions.start(name))}
-      />
+      {actions && (
+        <StartOffer
+          open={open === 'start'}
+          startable={startable}
+          told={open === 'start' ? told : null}
+          models={actions.models}
+          cancel={() => show(null)}
+          start={(name, model) => done(actions.start(name, undefined, model))}
+        />
+      )}
       {open === 'chats' && props.chats?.(() => show(null))}
       {told && open !== 'start' && <p className="chat__start-note">{told}</p>}
     </>
@@ -299,18 +308,19 @@ type OfferProps = {
 
   // How the last Start pressed here went, in words, or nothing to say.
   told: string | null
+  models: Models
   cancel: () => void
-  start: (name: string) => void
+  start: (name: string, model?: string) => void
 }
 
 // Each agent set up on the Mac, to start in a chat of its own. On a phone held upright the offer
 // rises from the foot of the chat as wide as the screen, and the plus stays a plus; elsewhere it
 // is a card under the plus, which turns to a cross that puts it away. Escape puts either away.
-function StartOffer({ open, startable, told, cancel, start }: OfferProps) {
+function StartOffer({ open, startable, told, models, cancel, start }: OfferProps) {
   const phone = use_media(sheet_query)
   const offer = (
     <>
-      <AgentRows names={startable} verb="Start" press={start} />
+      <AgentRows names={startable} verb="Start" models={models} press={start} />
       {told && <p className="chat__start-note">{told}</p>}
     </>
   )
@@ -351,33 +361,164 @@ type RowsProps = {
 
   // What a press does beyond its name, for a reader to hear.
   description?: string
-  press: (name: string) => void
+  models: Models
+  press: (name: string, model?: string) => void
 }
 
-// Each agent set up on the computer in a place of its own: its mark, its name and what it is, a
-// line each, and one press at the end of the row, in reach of the thumb.
-function AgentRows({ names, verb, description, press }: RowsProps) {
+// The models each agent may work with, as the board last said: the same for every board, as
+// the agents are the computer's. Kept while the page is open, so a sheet opens with them.
+let thinkers_seen: Record<string, Thinkers> | null = null
+
+function use_thinkers(models: Models): Record<string, Thinkers> | null {
+  const [thinkers, thinkers_set] = useState(thinkers_seen)
+  useEffect(() => {
+    let gone = false
+    void models().then((said) => {
+      if (said === null) return
+
+      thinkers_seen = said
+
+      if (!gone) thinkers_set(said)
+    })
+    return () => {
+      gone = true
+    }
+  }, [models])
+  return thinkers
+}
+
+// Each agent set up on the computer in a row of its own: its mark, its name, the model it works
+// with, and one press at the end of the row, in reach of the thumb. The model is a button: its
+// program's few models open under the row, each with what its program says it is for, and the
+// one tapped is ticked and taken by the press. Before the board has said, the row says where
+// the agent runs. One row's models are open at a time.
+function AgentRows({ names, verb, description, models, press }: RowsProps) {
+  const thinkers = use_thinkers(models)
+  const [open, open_set] = useState<string | null>(null)
   return (
     <ul className="chat__start-places">
       {names.map((name) => (
-        <li key={name} className="chat__start-place">
-          <span className="chat__start-mark">{icon_agent}</span>
-          <span className="chat__start-what">
-            <span className="chat__start-name">{name}</span>
-            <span className="chat__start-line">Runs on your computer</span>
-          </span>
-          <button
-            type="button"
-            className="chat__sheet-start"
-            aria-label={`${verb} ${name}`}
-            aria-description={description}
-            onClick={() => press(name)}
-          >
-            {verb}
-          </button>
-        </li>
+        <AgentRow
+          key={name}
+          name={name}
+          verb={verb}
+          description={description}
+          offered={thinkers?.[name]}
+          open={open === name}
+          toggle={(opening) => open_set(opening ? name : null)}
+          press={press}
+        />
       ))}
     </ul>
+  )
+}
+
+type RowProps = Omit<RowsProps, 'names' | 'models'> & {
+  name: string
+  offered: Thinkers | undefined
+  open: boolean
+  toggle: (opening: boolean) => void
+}
+
+function AgentRow({ name, verb, description, offered, open, toggle, press }: RowProps) {
+  const [ticked, ticked_set] = useState<string | null>(null)
+  const place = useRef<HTMLLIElement>(null)
+  const chosen = offered?.models.find((one) => one.id === (ticked ?? offered.chosen))
+  const showing = open && chosen !== undefined
+  const model = chosen === undefined || chosen.id === offered?.chosen ? undefined : chosen.id
+
+  // A list opened at the foot of a sheet is brought into sight once it has unfolded.
+  useEffect(() => {
+    const row = place.current
+
+    if (!showing || row === null) return
+
+    const motions = row.querySelector('.fold')?.getAnimations() ?? []
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const behavior = still ? 'auto' : 'smooth'
+    void Promise.all(motions.map((motion) => motion.finished.catch(() => null))).then(() => {
+      if (row.isConnected) row.scrollIntoView({ block: 'nearest', behavior })
+    })
+  }, [showing])
+
+  return (
+    <li className="chat__start-place" ref={place}>
+      <div className="chat__start-row">
+        <span className="chat__start-mark">{icon_agent}</span>
+        <span className="chat__start-what">
+          <span className="chat__start-name">{name}</span>
+          {chosen === undefined ? (
+            <span className="chat__start-line">Runs on your computer</span>
+          ) : (
+            <button
+              type="button"
+              className="chat__start-model"
+              aria-label={`Model: ${chosen.name}`}
+              aria-expanded={showing}
+              onClick={() => toggle(!showing)}
+            >
+              <span>{chosen.name}</span>
+              {icon_fold}
+            </button>
+          )}
+        </span>
+        <button
+          type="button"
+          className="chat__sheet-start"
+          aria-label={`${verb} ${name}`}
+          aria-description={description}
+          onClick={() => press(name, model)}
+        >
+          {icon_go}
+        </button>
+      </div>
+      <Fold open={showing}>
+        {offered !== undefined && chosen !== undefined && (
+          <ModelChoices
+            name={name}
+            offered={offered}
+            chosen={chosen.id}
+            choose={(id) => {
+              ticked_set(id)
+              toggle(false)
+            }}
+          />
+        )}
+      </Fold>
+    </li>
+  )
+}
+
+type ChoicesProps = {
+  name: string
+  offered: Thinkers
+  chosen: string
+  choose: (id: string) => void
+}
+
+// The models an agent may work with, the chosen one ticked.
+function ModelChoices({ name, offered, chosen, choose }: ChoicesProps) {
+  return (
+    <div className="chat__models" role="radiogroup" aria-label={`${name}'s model`}>
+      {offered.models.map((one) => (
+        <button
+          key={one.id}
+          type="button"
+          role="radio"
+          aria-checked={one.id === chosen}
+          className="chat__model"
+          onClick={() => choose(one.id)}
+        >
+          <span className="chat__model-tick">
+            <span className="chat__model-disc">{icon_tick}</span>
+          </span>
+          <span className="chat__model-what">
+            <span className="chat__model-name">{one.name}</span>
+            {one.about !== '' && <span className="chat__model-about">{one.about}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
   )
 }
 

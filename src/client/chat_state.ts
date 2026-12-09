@@ -15,6 +15,7 @@ import {
   draft_load,
   draft_save,
   agent_end,
+  agent_models,
   agent_start,
   event_stop,
   question_choose,
@@ -49,6 +50,7 @@ import { use_thumbs } from './picture_thumbs'
 import { media_forget, media_keep } from './media_kept'
 import { use_film, type Film } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
+import type { Thinkers } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
 import { Chimes } from './chime'
@@ -472,10 +474,14 @@ export function use_board_chat(props: BoardChatProps) {
 // What the person does to the board's agents: start one, end one, answer one's question. Each
 // says how it went, for the place it was pressed: done, refused, or this device not paired.
 export type AgentActions = {
-  // In a new chat, or carrying on the chat named by the id of the agent that began it.
-  start: (agent: string, chat?: string) => Promise<AgentOutcome>
+  // In a new chat, or carrying on the chat named by the id of the agent that began it; with the
+  // model chosen, or the agent's own.
+  start: (agent: string, chat?: string, model?: string) => Promise<AgentOutcome>
   end: (agent: string) => Promise<AgentOutcome>
   choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>
+
+  // The models each agent may work with, or null when the board does not say.
+  models: () => Promise<Record<string, Thinkers> | null>
 }
 
 export type AgentOutcome = 'done' | 'refused' | 'unpaired'
@@ -488,12 +494,13 @@ function use_agent_actions(session: string, refresh: () => void, follow: () => v
       return outcome === 'unpaired' ? 'unpaired' : outcome ? 'done' : 'refused'
     }
     return {
-      start: (agent, chat) => {
+      start: (agent, chat, model) => {
         follow()
-        return told(agent_start(session, agent, chat))
+        return told(agent_start(session, agent, chat, model))
       },
       end: (agent) => told(agent_end(session, agent)),
       choose: (id, key, choice) => told(question_choose(session, id, key, choice)),
+      models: () => agent_models(session),
     }
   }, [session, refresh, follow])
 }

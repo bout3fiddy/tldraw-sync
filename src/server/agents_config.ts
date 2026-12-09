@@ -18,6 +18,7 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
+import { model_pattern } from '../shared/agent_models'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
 export type Permissions = (typeof permissions_modes)[number]
@@ -34,6 +35,10 @@ export type AgentConfig = {
 
   // The model of the desk that answers quick questions while the agent works, or none.
   readonly desk?: string
+
+  // The model that does the work, as chosen on a board or written here; without one, the
+  // program's own default.
+  readonly model?: string
 }
 
 export const agents_max = 8
@@ -85,7 +90,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] is not a table.` }
     }
 
-    const { start, permissions = 'ask', folder = '~', transcriber, desk } = entry
+    const { start, permissions = 'ask', folder = '~', transcriber, desk, model } = entry
 
     if (typeof start !== 'string' || start.trim() === '') {
       return { error: `[${name}] needs start, the command that starts it.` }
@@ -103,8 +108,12 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] transcriber is the path of a program.` }
     }
 
-    if (desk !== undefined && (typeof desk !== 'string' || !/^[a-z0-9.-]{1,64}$/u.test(desk))) {
+    if (desk !== undefined && (typeof desk !== 'string' || !model_pattern.test(desk))) {
       return { error: `[${name}] desk is the name of a model, such as "haiku".` }
+    }
+
+    if (model !== undefined && (typeof model !== 'string' || !model_pattern.test(model))) {
+      return { error: `[${name}] model is the name of a model, such as "fable".` }
     }
 
     agents.push({
@@ -114,6 +123,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       folder,
       ...(transcriber !== undefined && { transcriber: home(transcriber) }),
       ...(desk !== undefined && { desk }),
+      ...(model !== undefined && { model }),
     })
   }
 
@@ -155,7 +165,8 @@ export function claude_argv(agent: AgentConfig, system: string): string[] {
           '--permission-prompt-tool',
           'stdio',
         ]
-  const argv = [...stream_argv(words), '--replay-user-messages', ...asking]
+  const model = agent.model === undefined ? [] : ['--model', agent.model]
+  const argv = [...stream_argv(words), '--replay-user-messages', ...model, ...asking]
   const skips = argv.includes('--dangerously-skip-permissions')
   assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
   return [...argv, '--append-system-prompt', system]
@@ -167,6 +178,16 @@ function stream_argv(words: readonly string[]): string[] {
   const argv = [...words, '-p', '--input-format', 'stream-json']
   assert(argv[0] === words[0], "the program is the person's own")
   return [...argv, '--output-format', 'stream-json', '--verbose']
+}
+
+// Claude Code started only to say which models it offers: none of the person's own tools
+// (MCP servers) started, and nothing kept of it.
+export function claude_models_argv(agent: AgentConfig): string[] {
+  assert(agent_speaks(agent) === 'claude', 'only Claude Code is asked this way')
+  const words = agent.start.split(/\s+/u)
+  const argv = [...stream_argv(words), '--no-session-persistence', '--strict-mcp-config']
+  assert(argv[0] === words[0], "the program is the person's own")
+  return argv
 }
 
 // The desk: the same command on a small model, which may only look, with no tools of the
@@ -206,7 +227,9 @@ const codex_asking = {
 } as const satisfies Record<Permissions, Pick<CodexThread, 'approval' | 'sandbox' | 'reviewer'>>
 
 export function codex_thread(agent: AgentConfig, instructions: string): CodexThread {
-  const thread = { cwd: agent_folder(agent), instructions, ...codex_asking[agent.permissions] }
+  const asking = codex_asking[agent.permissions]
+  const model = agent.model === undefined ? {} : { model: agent.model }
+  const thread = { cwd: agent_folder(agent), instructions, ...asking, ...model }
   assert(
     (thread.approval === 'never') === (agent.permissions === 'never-ask'),
     'it skips asking only when told to',
@@ -261,4 +284,87 @@ export function agents_default(
     'they ask as chosen',
   )
   return text
+}
+
+// A table's header, [Name] or ["Name"], read for the name it opens.
+const header_pattern = /^\s*\[\s*(?:"([^"\\]*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*\]\s*(?:#.*)?$/u
+
+const header_name = (line: string) => {
+  const found = header_pattern.exec(line)
+  return found === null ? null : (found[1] ?? found[2] ?? found[3])!
+}
+
+// The agents file with one agent's model set, as the person would have written it: the model
+// line of that agent's table changed, or added after its last line, and every other line as it
+// was. Null when the file does not read back the same but for that one model, so that a file
+// laid out in a way not foreseen here is never rewritten.
+export function agents_model_set(text: string, name: string, model: string): string | null {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+  assert(model_pattern.test(model), 'a model is named')
+  const before = agents_parse(text)
+
+  if (!Array.isArray(before) || !before.some((agent) => agent.name === name)) return null
+
+  const lines = text.split('\n')
+  const first = lines.findIndex((line) => header_name(line) === name)
+
+  if (first < 0) return null
+
+  const next = lines.findIndex((line, at) => at > first && /^\s*\[/u.test(line))
+  const end = next < 0 ? lines.length : next
+  const said = `model = "${model}"   # does the work; chosen on a board`
+  const at = lines.findIndex((line, at) => at > first && at < end && /^\s*model\s*=/u.test(line))
+
+  if (at >= 0) {
+    lines[at] = said
+  } else {
+    let last = end - 1
+
+    while (last > first && lines[last]!.trim() === '') last--
+
+    lines.splice(last + 1, 0, said)
+  }
+
+  const changed = lines.join('\n')
+  const after = agents_parse(changed)
+  const plain = ({ model: _, ...rest }: AgentConfig) => JSON.stringify(rest)
+  const same =
+    Array.isArray(after) &&
+    after.length === before.length &&
+    after.every((agent, index) => {
+      const was = before[index]!
+      const model_now = agent.name === name ? model : was.model
+      return plain(agent) === plain(was) && agent.model === model_now
+    })
+
+  if (!same) return null
+
+  assert(changed.includes(said), 'the model is written')
+  return changed
+}
+
+// The agent's model kept in the agents file for its next start. False when the file cannot be
+// read, written, or safely changed: the agent still starts with the model, only not kept.
+export function agents_model_save(name: string, model: string, file = agents_config_path()) {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+  assert(model_pattern.test(model), 'a model is named')
+  assert(path.isAbsolute(file), 'the agents file is written in a definite place')
+
+  try {
+    const text = fs.readFileSync(file, 'utf8')
+    const changed = agents_model_set(text, name, model)
+
+    if (changed === null) return false
+
+    if (changed === text) return true
+
+    // Written whole beside it, then moved over it, so a reader never sees half a file.
+    const mode = fs.statSync(file).mode & 0o777
+    const temporary = `${file}.${process.pid}.model`
+    fs.writeFileSync(temporary, changed, { mode })
+    fs.renameSync(temporary, file)
+    return true
+  } catch {
+    return false
+  }
 }

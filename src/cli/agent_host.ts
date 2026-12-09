@@ -28,6 +28,7 @@ import {
   desk_argv,
   type AgentConfig,
 } from '../server/agents_config'
+import { model_pattern } from '../shared/agent_models'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   DeskCore,
@@ -89,13 +90,14 @@ const membership_options = (fields: Record<string, string>): Options => ({
 })
 
 export async function agent_host_main(args: string[]): Promise<number> {
-  let values: { session?: string; agent?: string; chat?: string }
+  let values: { session?: string; agent?: string; chat?: string; model?: string }
 
   try {
     const options = {
       session: { type: 'string' },
       agent: { type: 'string' },
       chat: { type: 'string' },
+      model: { type: 'string' },
     } as const
     values = parseArgs({ args, options }).values
   } catch {
@@ -105,7 +107,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
   const { session } = values
 
   if (session === undefined || !/^[0-9a-f]{16}$/.test(session)) {
-    const usage = '--session <board-id> [--agent <name>] [--chat <id>]'
+    const usage = '--session <board-id> [--agent <name>] [--chat <id>] [--model <name>]'
     return refused(`usage_error: use agent-host ${usage}`)
   }
 
@@ -114,13 +116,20 @@ export async function agent_host_main(args: string[]): Promise<number> {
     return refused('usage_error: name the chat to carry on by the id of the agent that began it')
   }
 
+  // A model chosen on a board, for this start; else the agent's own, or its program's.
+  if (values.model !== undefined && !model_pattern.test(values.model)) {
+    return refused('usage_error: name the model as its program does, such as fable')
+  }
+
   const agents = agents_read()
 
   if (!Array.isArray(agents)) return refused(`agents_config: ${agents.error}`)
 
-  const agent = agents.find((a) => values.agent === undefined || a.name === values.agent)
+  const named = agents.find((a) => values.agent === undefined || a.name === values.agent)
 
-  if (agent === undefined) return refused(`no_agent: name one in ${agents_config_path()}`)
+  if (named === undefined) return refused(`no_agent: name one in ${agents_config_path()}`)
+
+  const agent = values.model === undefined ? named : { ...named, model: values.model }
 
   const found = await board_find(data_directory())
 
