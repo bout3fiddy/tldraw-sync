@@ -257,17 +257,16 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
   })
 }
 
-const draw_wait_s_default = 300
-
-// Hand the drawer of this binding's agent a drawing, and wait for what it drew.
+// Hand the drawer of this binding's agent a drawing: it draws alone and says on the board what
+// it drew, or with --wait the command returns with what it drew.
 async function draw(asked: Options): Promise<Outcome> {
   const options = message_filed(asked)
 
   if (options === null) return message_file_usage('whiteboard-draw')
 
-  const wait = options.wait === undefined ? draw_wait_s_default : Number(options.wait)
+  const wait = options.wait === undefined ? null : Number(options.wait)
 
-  if (!Number.isInteger(wait) || wait < 1 || wait > door_wait_s_max) {
+  if (wait !== null && (!Number.isInteger(wait) || wait < 1 || wait > door_wait_s_max)) {
     return usage('whiteboard-draw', `Give --wait whole seconds, at most ${door_wait_s_max}.`)
   }
 
@@ -289,7 +288,7 @@ async function draw(asked: Options): Promise<Outcome> {
     return failure('draw_unconfirmed', 'The drawer did not answer in time.', next)
   }
 
-  const known = ['drawn', 'handed_up', 'draw_failed'].includes(answer.code)
+  const known = ['drawn', 'handed', 'handed_up', 'draw_failed'].includes(answer.code)
 
   if (!known) {
     const next: NextAction = { action: 'ask_human', message: answer.answer }

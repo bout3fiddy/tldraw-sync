@@ -767,12 +767,15 @@ Hand your drawer a drawing. An agent a host runs may have a drawer (drawer = "ha
 agents.toml): a small fast model that only draws, under the agent's name, already holding the
 board's commands, its styles and the parts. Say what to draw, not where each shape goes: the
 page, what the drawing is of, its words in full, what goes beside what, and what on the board it
-sits near or replaces. The command waits for the drawing, 300 seconds unless --wait says
-otherwise (at most 600), so run it in the background to go on working meanwhile.
-JSON reports drawn with answer, what the drawer drew and the ids of its main shapes;
-handed_up with answer, why the job is more than drawing, so do it yourself; draw_failed when
-the drawer stopped without drawing; or no_drawer (exit 4) when this agent has none, which an
-agent joined from a terminal never has.`,
+sits near or replaces. The command returns at once with handed: the drawer draws alone, says
+on the board in the agent's name what it drew, and the agent is told if it gives the job
+back, so there is nothing to wait for or check. Hand over a big drawing; a few shapes are
+quicker drawn than described.
+With --wait <seconds> (at most 600) the command waits for the drawing instead, and nothing is
+said on the board: JSON reports drawn with answer, what the drawer drew and the ids of its main
+shapes; handed_up with answer, why the job is more than drawing, so do it yourself; or
+draw_failed when the drawer stopped without drawing. no_drawer (exit 4) when this agent has
+none, which an agent joined from a terminal never has.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text> | --message-file <path>]
     [--at <shape ids>] --json

@@ -18,13 +18,16 @@ import {
 const doors: http.Server[] = []
 afterEach(() => doors.splice(0).forEach((door) => door.close()))
 
-// A door that answers every drawing with what it was asked, as drawn.
+// A door that answers a drawing waited on with what it was asked, as drawn, and one not
+// waited on as handed over.
 async function door_open(token: string): Promise<{ port: number; token: string }> {
   const door = http.createServer((request, response) => {
     void door_answer_read(request, token).then((asked) => {
-      if (typeof asked !== 'string') return door_write(response, asked.status, asked.body)
+      if ('status' in asked) return door_write(response, asked.status, asked.body)
 
-      const answer: DoorAnswer = { code: 'drawn', answer: `Drew: ${asked}` }
+      const answer: DoorAnswer = asked.wait
+        ? { code: 'drawn', answer: `Drew: ${asked.text}` }
+        : { code: 'handed', answer: 'The drawer has it.' }
       door_write(response, 200, answer)
     })
   })
@@ -38,6 +41,10 @@ test('an agent hands its drawer a drawing through the door and reads what it dre
   expect(await door_ask(door, 'three cards in a row', 5)).toEqual({
     code: 'drawn',
     answer: 'Drew: three cards in a row',
+  })
+  expect(await door_ask(door, 'three cards in a row', null)).toEqual({
+    code: 'handed',
+    answer: 'The drawer has it.',
   })
 })
 

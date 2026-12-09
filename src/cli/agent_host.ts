@@ -74,6 +74,7 @@ import {
   type ListenerGone,
   relisten_after,
   request_words,
+  user_line,
 } from './agent_host_core'
 import { DrawerCore, type DrawerAction } from './drawer_core'
 import {
@@ -84,6 +85,7 @@ import {
   drawer_system,
   style_file,
   type DoorAnswer,
+  type DoorAsk,
 } from './drawer_door'
 import { page_shapes_text } from './drawer_page'
 import { api_request, board_find } from './board_client'
@@ -92,7 +94,7 @@ import type { Options } from './commands'
 import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
-import { run_sync, sleep } from '../runtime/runtime'
+import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 
 const naming_wait_ms = 45_000
 const said_tail_chars = 400
@@ -133,13 +135,16 @@ const host_system = (
 function drawer_said(binding_file: string): string {
   return [
     'You have a drawer: a small fast model that only draws, already holding the commands above,',
-    "the board's styles and the parts. Hand it your drawings instead of drawing them yourself,",
-    'unless one is a few shapes: write what to draw, not where each shape goes (the page, what',
-    'the drawing is of, its words in full, what goes beside what, and what on the board it sits',
-    'near or replaces), and go on with your own work while it draws. The command returns with',
-    'what it drew and the ids, or with handed_up and why when the job is more than drawing:',
+    "the board's styles and the parts. Draw a small drawing yourself, up to a dozen shapes or",
+    'so: describing it costs more than drawing it. Hand the drawer a big one, or one a part',
+    'draws (music, a chart): write what to draw, not where each shape goes (the page, what the',
+    'drawing is of, its words in full, what goes beside what, and what on the board it sits near',
+    'or replaces), in as few lines as say it. The command returns at once and the drawer goes',
+    'on alone: do not wait for it, look at its drawing or check it. Go on with your own work,',
+    'and say in your answer that the drawing is on its way. The drawer says on the board, in',
+    'your name, what it drew when it is done, and you are told if it gives the job back:',
     `  tldraw-sync whiteboard-draw --binding ${binding_file} --message-file <what-to-draw>`,
-    '--wait <seconds> --json',
+    '--json',
   ].join(' ')
 }
 
@@ -266,6 +271,7 @@ class AgentHost {
   private drawer: { engine: Engine; core: DrawerCore } | null = null
   private readonly drawn_for = new Map<string, HostRequest>()
   private readonly drawn_waiting = new Map<string, (answer: DoorAnswer) => void>()
+  private readonly drawn_loose = new Set<string>()
   private door: http.Server | null = null
   private readonly desk_asked = new Map<string, number>()
   private readonly drawn_since = new Map<string, number>()
@@ -593,6 +599,8 @@ class AgentHost {
     this.drawn_since.delete(action.id)
     this.log(`drawer: ${action.kind} ${action.id} in ${Date.now() - since_ms} ms`)
 
+    if (this.drawn_loose.delete(action.id)) return this.loose_ended(action)
+
     if (action.kind === 'handed_up') {
       this.log(`drawer handed up ${action.id}: ${action.why}`)
       waiting?.({ code: 'handed_up', answer: action.why })
@@ -611,12 +619,33 @@ class AgentHost {
     void Promise.all(this.acks.values()).then(() => this.brief_write())
   }
 
+  // A drawing the agent did not wait on: done, it is said on the board in the agent's name;
+  // handed up or failed, the agent is told, in a message of the host's own, to draw it itself.
+  private loose_ended(action: Extract<DrawerAction, { kind: 'done' | 'handed_up' }>) {
+    if (action.kind === 'done' && !action.failed) {
+      void this.say(action.text).then((status) => {
+        if (status !== 200) this.log(`drawer: its answer was not said: ${String(status)}`)
+
+        return this.brief_write()
+      })
+      return
+    }
+
+    const why = action.kind === 'handed_up' ? action.why : action.text
+    this.log(`drawer gave back ${action.id}: ${why}`)
+    const text = [
+      `Your drawer gave back the drawing you handed it (job ${action.id}) without drawing it:`,
+      `${why} Draw it yourself now, and say so on the board with whiteboard-say when it is done.`,
+    ].join(' ')
+    this.write(user_line(crypto.randomUUID(), text))
+  }
+
   // The door the agent's own drawings come in by: whiteboard-draw finds it beside the binding.
   private door_open() {
     const token = crypto.randomUUID()
     const door = http.createServer((request, response) => {
       void door_answer_read(request, token).then((asked) => {
-        if (typeof asked !== 'string') return door_write(response, asked.status, asked.body)
+        if ('status' in asked) return door_write(response, asked.status, asked.body)
 
         this.door_draw(asked, (answer) => door_write(response, 200, answer))
       })
@@ -632,7 +661,9 @@ class AgentHost {
     this.door = door
   }
 
-  private door_draw(text: string, answer: (answer: DoorAnswer) => void) {
+  // A drawing the agent waits on is answered to it. One it does not wait on is answered at
+  // once, as handed over: the agent goes on, and the drawing is said on the board when done.
+  private door_draw({ text, wait }: DoorAsk, answer: (answer: DoorAnswer) => void) {
     const drawer = this.drawer
 
     if (drawer === null || !door_text_valid(text)) {
@@ -641,7 +672,12 @@ class AgentHost {
 
     const id = crypto.randomUUID()
     const words = `${this.name} hands you this to draw (job ${id}):\n\n${text}`
-    this.drawn_waiting.set(id, answer)
+    if (wait) this.drawn_waiting.set(id, answer)
+    else {
+      this.drawn_loose.add(id)
+      answer({ code: 'handed', answer: `The drawer has it (job ${id}): go on.` })
+    }
+
     this.drawn_since.set(id, Date.now())
     this.drawer_act(drawer.core.draw({ id, from: 'agent', text: words }))
   }
@@ -791,6 +827,19 @@ class AgentHost {
   private question_answered(key: string, allow: boolean) {
     this.act(this.core.answer(key, allow))
     this.drawer_act(this.drawer?.core.answer(key, allow) ?? [])
+  }
+
+  // Words said on the board in the agent's name, under no request: the board takes them at
+  // the say route as whiteboard-say sends them.
+  private async say(message: string): Promise<number | null> {
+    const binding = this.binding
+
+    if (binding === null) return null
+
+    const route = `${whiteboard_path}say?${board_query(this.place.session)}`
+    const body = JSON.stringify({ key: uuid_v7(), message })
+    const answer = await api_request(this.place.port, route, body, binding_headers(binding))
+    return answer.kind === 'answer' ? answer.status : null
   }
 
   // The status of one of the host's own requests to the board, or null when it is unreachable.

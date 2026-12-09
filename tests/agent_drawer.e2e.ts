@@ -1,7 +1,8 @@
 // An agent with a drawer, from the board: a message that asks only for a simple drawing goes by
 // the desk to the drawer and is answered under the person's request, in the agent's name;
 // anything else goes to the agent as before; what the drawer hands up the agent takes; and the
-// agent hands its drawer a drawing of its own with whiteboard-draw, through its host's door.
+// agent hands its drawer a drawing of its own with whiteboard-draw, through its host's door,
+// and goes on: the drawer says on the board what it drew.
 // Claude here is a stand-in (fake_claude.ts): as a desk it replies DRAW to "draw:", as a drawer
 // it answers "Drew: " and the words, and hands up "handup:".
 //
@@ -20,6 +21,7 @@ import {
   command,
   field,
   ipad_portrait,
+  messages,
   navigation_ms,
   send_button,
   start_disposable,
@@ -85,9 +87,17 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     expect(binding).toBeDefined()
     expect(held).toContain(`${binding}.drawer`)
     const file = path.join(root, 'agents', binding!)
-    const drawn = command(root, 'whiteboard-draw', '--binding', file, '--message', 'three cards')
+    // Not waited on, the drawing is handed over at once and said on the board when done.
+    const handed = command(root, 'whiteboard-draw', '--binding', file, '--message', 'a big map')
+    expect(handed).toMatchObject({ status: 'success', code: 'handed' })
+    await expect(messages(page).getByText('Drew: a big map')).toBeVisible({ timeout: joined_ms })
+
+    // Waited on, the command answers with what the drawer drew, or why it gave the job back.
+    const wait = ['--wait', '30']
+    const draw = ['whiteboard-draw', '--binding', file, ...wait, '--message']
+    const drawn = command(root, ...draw, 'three cards')
     expect(drawn).toMatchObject({ status: 'success', code: 'drawn', answer: 'Drew: three cards' })
-    const up = ['--binding', file, '--message', 'handup: the plan']
+    const up = ['--binding', file, ...wait, '--message', 'handup: the plan']
     expect(command(root, 'whiteboard-draw', ...up)).toMatchObject({
       code: 'handed_up',
       answer: 'it needs thought.',
