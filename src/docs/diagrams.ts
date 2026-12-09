@@ -330,7 +330,7 @@ const pairing: Diagram = {
       [[364, 270], [305, 270], [305, 305], [246, 305]], [305, 288]),
   ],
   foot: 'Lose a device → run unpair: every digest and code is wiped and open connections ' +
-    'close. Devices cannot be revoked one at a time.',
+    'close. One device can be forgotten in Settings.',
 }
 
 const door: Diagram = {

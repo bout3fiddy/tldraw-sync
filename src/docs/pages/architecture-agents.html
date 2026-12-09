@@ -24,10 +24,33 @@ Signals that stop the listener do not end it.</p>
 agents on it and the last chat. The first request carries it, and the first request from each page
 carries that page’s note. The system prompt carries a primer made from the CLI’s own help each time
 an agent starts, so it cannot go stale.</p>
+<h2 id="map">The map of the board</h2>
+<p>Shapes whose boxes lie within 80 units of each other, and chains of them, form one <em>region</em>.
+The board computes regions from the records alone, with no screenshot and no read of the whole scene,
+and groups a page again with a wider gap when it has more than 12. The brief gives each region as its
+area and its words.</p>
+<p><a href="cli-whiteboard-map.html"><code>whiteboard-map</code></a> gives the map as it is now, and with
+<code>--find</code> the shapes that hold some words, each with its page, box and region.
+<a href="cli-whiteboard-scene.html"><code>whiteboard-scene --area</code></a> then writes the records
+and hashes of one part of a page, enough to change it. To draw without covering anything, draw outside
+every region’s area.</p>
 <h2 id="desk">The desk</h2>
 <p>A Claude agent may have a desk: a small model that can read but not act (Read, Grep and Glob, no
 other tools). It answers quick questions while the agent works, and in idle time writes the note of a
 page whose words have changed, at most twenty an hour, never shown on the board.</p>
+<h2 id="drawer">The drawer</h2>
+<p>An agent with <code>drawer</code> set in <a href="agents-toml.html">agents.toml</a> has a third
+program beside it and its desk. The drawer is Claude Code on a small model with the tools drawing
+takes, started in the board’s folder, and it asks before it acts as its agent does.</p>
+<p>With a drawer, the desk reads every message you send, busy or not, and replies <code>ANSWER</code>,
+<code>PASS</code> or <code>DRAW</code>. A message that asks only for a simple drawing goes to the
+drawer. Its steps show under the request, and its last words are the answer, in the agent’s name. What
+it can’t do, it hands back, and the agent takes the request as it came.</p>
+<p>The agent hands its drawer big plain drawings with
+<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a>, which returns at once. Small
+drawings, and anything that takes working out (music, charts, designed diagrams), stay with the
+agent. While the kept drawer is busy, a quick drawing from you gets a spare drawer for that one
+drawing: at most two at once, each for at most three minutes.</p>
 <h2 id="programs">Three programs, one host</h2>
 <p>Claude Code is driven through its stream-json. Codex is run through <code>codex app-server</code>.
 Antigravity is driven through a small bridge that renames its events to Claude Code’s. The host
