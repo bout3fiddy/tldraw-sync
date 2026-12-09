@@ -34,7 +34,7 @@ export const cli_groups: Record<string, Command[]> = {
     'whiteboard-key',
     'whiteboard-ask',
   ],
-  'What a request carries': [
+  'Request attachments': [
     'whiteboard-crop',
     'whiteboard-voice',
     'whiteboard-video',
@@ -86,7 +86,7 @@ export const groups: Group[] = [
     pages: [
       page('sketch-and-talk', 'Talk while you sketch'),
       page('chat', 'Chat, pictures and video'),
-      page('interactive', 'Drawings that work'),
+      page('interactive', 'Interactive drawings'),
       page('several-agents', 'Several agents'),
       page('boards', 'Boards, projects and pages'),
     ],

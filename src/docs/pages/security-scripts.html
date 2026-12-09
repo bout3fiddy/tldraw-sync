@@ -1,11 +1,11 @@
 <section class="part"><div>
 <h1>Board scripts</h1>
 <p class="lede">A script is JavaScript kept on a shape. It runs on your screen only after you touch the
-shape, in a box.</p>
+shape, in a sandbox.</p>
 </div></section>
 <diagram name="scripts"></diagram>
 <section class="part"><div>
-<h2 id="box">The box</h2>
+<h2 id="box">The sandbox</h2>
 <p>The script runs in a Worker made inside a hidden <code>iframe</code> with
 <code>sandbox="allow-scripts"</code> and no <code>allow-same-origin</code>, so its origin is opaque. A
 policy inside the frame allows <code>default-src 'none'</code>, scripts from inline and blob only, and
@@ -24,9 +24,9 @@ shapes or shapes that carry scripts, and can add only geo, text and note shapes.
 <div><dt>Edits</dt><dd>64 changes each, about 10 a second with a burst of 20.</dd></div>
 <div><dt>Per call</dt><dd>256 ids, 256 poses, 2000 characters of text, 16 KiB of props.</dd></div>
 <div><dt>Tones</dt><dd>256 waiting or sounding, 20 to 20 000 Hz, up to 30 s each.</dd></div>
-<div><dt>Scene told to it</dt><dd>2000 shapes, 2048 bytes of meta each.</dd></div>
+<div><dt>Scene passed to it</dt><dd>2000 shapes, 2048 bytes of meta each.</dd></div>
 </dl>
 <h2 id="try">script-try</h2>
-<p><a href="cli-script-try.html"><code>script-try</code></a> runs on the computer without that box, and
+<p><a href="cli-script-try.html"><code>script-try</code></a> runs on the computer without the sandbox, and
 only from source in a file you give it, never a script found in a scene.</p>
 </div></section>

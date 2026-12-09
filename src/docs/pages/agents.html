@@ -6,12 +6,12 @@
 <li>Press <strong>+</strong> and choose Claude, ChatGPT or Antigravity. The pill beside the name picks the model.</li>
 <li>Start. The agent picks a one-word name and joins.</li>
 </ol>
-<p>Type, speak or sketch to it. Words sent while it works steer the turn in hand. Stop interrupts
+<p>Type, speak or sketch to it. Words sent while it works steer the current turn. Stop interrupts
 it; End takes it off the board.</p>
 <p>ChatGPT is offered when <code>codex</code> is installed, and works on your ChatGPT plan.
 Antigravity is offered when <code>agy</code> is installed and signed in with Google. It has no desk,
-and under <code>ask</code> it refuses what it would ask about, as it cannot ask. Stop interrupts
-its turn and it carries on in the same conversation.</p>
+and headless Antigravity cannot prompt, so under <code>ask</code> it rejects any action that would need approval. Stop interrupts
+its turn, and it carries on in the same conversation.</p>
 </div><div class="beside">
 <code-block title="The same, from the computer">
 tldraw-sync session-list
@@ -27,14 +27,14 @@ tldraw-sync agent-host \
 questions at once and passes the rest on.</p>
 <h2 id="folder">The board’s folder</h2>
 <p>Each board has a folder in <code>~/tldraw-sync/boards</code>, named after it. An agent starts
-there, so what it keeps is that board’s own, and it is told the board before it draws.</p>
+there, so what it keeps is that board’s own, and it receives the board’s context before it draws.</p>
 <dl class="rows">
 <div><dt><code>AGENTS.md</code></dt><dd>What the board is for and what was decided. <code>CLAUDE.md</code> only imports it.</dd></div>
 <div><dt><code>brief.md</code></dt><dd>The board as it is now: each page’s words, the agents on it, the last chat. Written by the board.</dd></div>
 <div><dt><code>pages/</code></dt><dd>A note for each page.</dd></div>
 </dl>
-<p><code>~/tldraw-sync/parts</code> is a shelf of drawings any board’s agents can draw again.</p>
+<p><code>~/tldraw-sync/parts</code> is a shared library of reusable drawings for every board’s agents.</p>
 <h2 id="permissions">When it asks first</h2>
-<p>With <code>ask</code> or <code>auto</code> permissions, a step that needs your say appears on the
+<p>With <code>ask</code> or <code>auto</code> permissions, a step that needs your approval appears on the
 board with Allow and Deny.</p>
 </div></section>
