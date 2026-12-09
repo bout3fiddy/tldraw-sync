@@ -73,3 +73,57 @@ test('the models agy lists are offered, the first as its own', async () => {
   expect(names).toEqual(['Gemini 4 Neon (High)', 'Claude Opus 5.5 (Low)'])
   expect(agy_listed('Fetching available models...\n')).toBeNull()
 })
+
+test('Stop ends agy, which is started again in its conversation; the agent stays', async () => {
+  const { spawn } = await import('node:child_process')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { agy_engine } = await import('./agent_host')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-agy-'))
+  const program = path.join(dir, 'fake_agy.ts')
+  const result = (extra: object) =>
+    `console.log(JSON.stringify({ event: 'result', result: ${JSON.stringify(extra)} }))`
+  fs.writeFileSync(
+    program,
+    [
+      `const again = process.argv.includes('--conversation')`,
+      `console.log(JSON.stringify({ event: 'init', conversation_id: 'conv-1' }))`,
+      `process.on('SIGINT', () => {`,
+      result({ status: 'ERROR', error: 'interrupted' }),
+      `process.exit(1) })`,
+      `process.stdin.on('data', () => ${result({ status: 'SUCCESS', response: 'hello' })})`,
+      `setInterval(() => {}, 1000)`,
+    ].join('\n'),
+  )
+  const argv = ['bun', program]
+  const options = { cwd: dir, stdio: ['pipe', 'pipe', 'ignore'] as ['pipe', 'pipe', 'ignore'] }
+  const read: Record<string, unknown>[] = []
+  const gone: (number | null)[] = []
+  const first = spawn(argv[0]!, argv.slice(1), { ...options, detached: true })
+  const engine = agy_engine(first, new AgyBridge('x'), {
+    argv,
+    cwd: dir,
+    log_fd: 'ignore' as never,
+    env: process.env,
+    read: (m) => read.push(m),
+    log: () => {},
+  })
+  engine.exits((code) => gone.push(code))
+  const waited = async (until: () => boolean) => {
+    for (let i = 0; i < 100 && !until(); i++) await new Promise((r) => setTimeout(r, 50))
+  }
+  await waited(() => true)
+  await new Promise((r) => setTimeout(r, 400))
+  engine.write(JSON.stringify({ type: 'control_request', request_id: 'r' }))
+  await waited(() => engine.process !== first && read.some((m) => m.subtype === 'error'))
+  expect(engine.process).not.toBe(first)
+  expect(gone).toEqual([])
+  await new Promise((r) => setTimeout(r, 400))
+  engine.write(user('u9', 'again'))
+  await waited(() => read.some((m) => m.result === 'hello'))
+  expect(read.some((m) => m.result === 'hello')).toBe(true)
+  process.kill(-engine.process.pid!, 'SIGTERM')
+  await waited(() => gone.length > 0)
+  expect(gone.length).toBe(1)
+})

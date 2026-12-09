@@ -29,6 +29,7 @@ export class AgyBridge {
   // The turn's answer so far.
   private words = ''
   private readonly begun = new Set<number>()
+  private conversation_id: string | null = null
 
   constructor(instructions: string) {
     assert(instructions !== '', 'agy is told what the board is')
@@ -50,8 +51,18 @@ export class AgyBridge {
     return { host: [replay(String(message.uuid))], agy: [JSON.stringify(sent)] }
   }
 
+  // The conversation agy works in, to start it again in when it has been stopped.
+  conversation(): string | null {
+    assert(this.conversation_id === null || this.conversation_id !== '', 'a conversation is named')
+    return this.conversation_id
+  }
+
   // An event agy printed: what the host reads of it.
   agy(event: Message): Message[] {
+    if (event.event === 'init' && typeof event.conversation_id === 'string') {
+      this.conversation_id = event.conversation_id
+    }
+
     if (event.event === 'step_update') return this.stepped((event.step_update ?? {}) as Message)
 
     if (event.event !== 'result') return []

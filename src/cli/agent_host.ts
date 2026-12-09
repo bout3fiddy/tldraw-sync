@@ -340,7 +340,7 @@ class AgentHost {
       read: (message) => this.claude_read(message),
     })
     this.claude = claude
-    claude.process.on('exit', (code) => void this.claude_gone(code))
+    claude.exits((code) => void this.claude_gone(code))
   }
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
@@ -429,7 +429,7 @@ class AgentHost {
       read: (message) => this.desk_act(core.result(message)),
     })
     this.desk = { engine: desk, core }
-    desk.process.on('exit', (code) => {
+    desk.exits((code) => {
       this.log(`desk exited ${code}`)
       this.desk = null
       this.desk_act(core.gone())
@@ -888,7 +888,13 @@ export function question_of(action: Ask, folder: string) {
 
 // An agent's program, talked to in Claude Code's lines of JSON each way: Claude Code as it is, or
 // Codex through its bridge. A Codex that cannot start a thread is ended, as a Claude that exits.
-type Engine = { process: ChildProcess; write: (line: string) => void }
+type Engine = {
+  readonly process: ChildProcess
+  write: (line: string) => void
+
+  // Called when the program has ended for good.
+  exits: (done: (code: number | null) => void) => void
+}
 
 type EngineStart = {
   argv: string[]
@@ -913,22 +919,11 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
     child.stdin?.write(`${line}\n`)
   }
 
-  if (agy !== null) {
-    lines(child.stdout!, (event) => agy.agy(event).forEach(read))
-    const write = (line: string) => {
-      const bridged = agy.host(line)
-      bridged.agy.forEach(send)
-      bridged.host.forEach(read)
-
-      // agy has no message to stop a turn; it stops on the interrupt a terminal sends.
-      if (bridged.interrupt === true) child.kill('SIGINT')
-    }
-    return { process: child, write }
-  }
+  if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log })
 
   if (thread === null) {
     lines(child.stdout!, read)
-    return { process: child, write: send }
+    return { process: child, write: send, exits: (done) => child.on('exit', done) }
   }
 
   const bridge = new CodexBridge(thread)
@@ -952,7 +947,7 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
 
     if (lines.some(interrupting)) commands_end(child.pid!, turn_born_ms, log)
   }
-  return { process: child, write }
+  return { process: child, write, exits: (done) => child.on('exit', done) }
 }
 
 // Codex leaves the commands of a turn it stops running: Stop ends them, with their own.
@@ -992,4 +987,55 @@ function lines(stream: NodeJS.ReadableStream, each: (message: Record<string, unk
       }
     }
   })
+}
+
+// agy has no message to stop a turn: it stops on the interrupt a terminal sends, and then it
+// ends. Stop is then agy ended on purpose and started again in the same conversation, with the
+// turn's end already told to the host, so Stop stops the work and the agent stays on the board.
+// Any other end of agy is the agent's end.
+export function agy_engine(
+  first: ChildProcess,
+  agy: AgyBridge,
+  start: Pick<EngineStart, 'argv' | 'cwd' | 'log_fd' | 'env' | 'read' | 'log'>,
+): Engine {
+  const { argv, cwd, log_fd, env, read, log } = start
+  const ended: ((code: number | null) => void)[] = []
+  let child = first
+  let stopping = false
+  const watch = (one: ChildProcess) => {
+    lines(one.stdout!, (event) => agy.agy(event).forEach(read))
+    one.on('exit', (code) => {
+      const conversation = agy.conversation()
+
+      if (!stopping || conversation === null || one !== child) return ended.forEach((f) => f(code))
+
+      stopping = false
+      log(`agy stopped; starting it again in conversation ${conversation}`)
+      child = spawn(argv[0]!, [...argv.slice(1), '--conversation', conversation], {
+        cwd,
+        detached: true,
+        stdio: ['pipe', 'pipe', log_fd],
+        env,
+      })
+      watch(child)
+    })
+  }
+  watch(child)
+  const write = (line: string) => {
+    const bridged = agy.host(line)
+    bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
+    bridged.host.forEach(read)
+
+    if (bridged.interrupt === true && !stopping) {
+      stopping = true
+      child.kill('SIGINT')
+    }
+  }
+  return {
+    get process() {
+      return child
+    },
+    write,
+    exits: (done) => void ended.push(done),
+  }
 }
