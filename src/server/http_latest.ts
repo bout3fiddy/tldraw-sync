@@ -3,18 +3,20 @@
 
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
+import { board_about } from '../shared/board_about'
 import { agents_now_merge, board_agents_now, type AgentNow } from '../shared/board_agents_now'
 import {
   board_latest,
   board_touched,
   latest_merge,
   path_latest,
-  type LatestBoard,
+  type LatestBoardTold as LatestBoard,
   type LatestEntry,
 } from '../shared/board_latest'
 import { board_sessions_count_max } from '../shared/constants'
 import type { BoardRegistry } from './board_registry'
 import { json_error } from './http_body'
+import { boards_about } from './http_settings'
 import { json_no_store } from './http_sessions'
 
 export function latest_route(request: Request, registry: BoardRegistry): Response {
@@ -41,6 +43,7 @@ const unopened = new Set<string>()
 export function latest_response(registry: BoardRegistry): Response {
   const entries: LatestEntry[] = []
   const boards: LatestBoard[] = []
+  const about = boards_about(registry.list().map((one) => one.id))
   const agents: AgentNow[] = []
   let opens = 0
   assert(registry.list().length <= board_sessions_count_max, 'sessions are bounded')
@@ -64,7 +67,8 @@ export function latest_response(registry: BoardRegistry): Response {
     entries.push(...said)
     const present = (member: string) => registry.listening(id, member)
     agents.push(...board_agents_now(id, members, present, events))
-    boards.push({ id, at_ms: board_touched(created_at_ms, persons, said) })
+    const told = board_about(about.get(id) ?? '', board?.page_names() ?? [])
+    boards.push({ id, at_ms: board_touched(created_at_ms, persons, said), told })
   }
 
   const latest = latest_merge(entries, boards)

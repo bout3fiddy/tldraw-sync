@@ -37,6 +37,9 @@ export type LatestEntry = {
   readonly at_ms: number
 }
 export type LatestBoard = { readonly id: string; readonly at_ms: number }
+
+// A board with what it is about (board_about.ts), as a newer Mac sends it.
+export type LatestBoardTold = LatestBoard & { readonly told?: unknown }
 export type Latest = {
   readonly entries: readonly LatestEntry[]
   readonly boards: readonly LatestBoard[]

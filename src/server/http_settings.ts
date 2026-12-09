@@ -25,7 +25,9 @@ import {
 } from '../cli/install_voice'
 import { toml_parse } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
+import { about_of } from '../shared/board_about'
 import { board_id_pattern } from '../shared/board_session'
+import { board_sessions_count_max } from '../shared/constants'
 import {
   agents_config_path,
   agents_max,
@@ -67,6 +69,25 @@ export function settings_serve(home: string | null, check: KeyCheck = key_check)
   assert(home === null || path.isAbsolute(home), 'the folders are in a definite place')
   served = home === null ? null : { home, check }
   assert((served === null) === (home === null), 'settings are served where there is a home')
+}
+
+// What each of these boards says it is about, in the line of its AGENTS.md kept for that: read
+// as the board's words always are, as a plain file only. None where no folders are served.
+export function boards_about(ids: readonly string[]): ReadonlyMap<string, string> {
+  const about = new Map<string, string>()
+  assert(ids.length <= board_sessions_count_max, 'the boards asked of are the listed ones')
+
+  if (served === null) return about
+
+  for (const id of ids) {
+    const folder = folder_find(served.home, id)
+    const words = folder === null ? null : words_whole(path.join(folder, 'AGENTS.md'))
+
+    if (words !== null && words !== '') about.set(id, about_of(words))
+  }
+
+  assert(about.size <= ids.length, 'only boards asked of are told of')
+  return about
 }
 
 // What the routes need of the server: its boards, and the https address this Mac is reached at

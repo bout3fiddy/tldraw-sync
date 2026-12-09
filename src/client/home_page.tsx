@@ -1,20 +1,18 @@
-// Home: where the pen opens, on no board. The boards touched last, each as it was left, to
-// carry on with; then the latest answers of every board, newest first, the ones this device
+// Home: where the pen opens, on no board. The boards touched last, each with what it is about,
+// to carry on with; then the latest answers of every board, newest first, the ones this device
 // has not read marked. Beside the list of boards on a wide screen; on a narrow one the list
 // follows under it, so Home and the boards are one page.
 
-import { useContext, useEffect, useState } from 'react'
+import { useContext } from 'react'
+import { about_words, pages_words, type BoardAbout } from '../shared/board_about'
+import type { AgentNow } from '../shared/board_agents_now'
 import type { LatestEntry } from '../shared/board_latest'
-import {
-  board_label,
-  board_query,
-  type BoardSession,
-} from '../shared/board_session'
-import { path_stage_preview } from '../shared/constants'
+import { board_label, type BoardSession } from '../shared/board_session'
 import type { SessionsState } from './board_sessions'
 import {
   ago_words,
   agents_shown,
+  board_told,
   carry_on,
   entry_unread,
   latest_shown,
@@ -24,7 +22,6 @@ import { HomeAgents, HomeTabs, use_home_tab } from './home_agents'
 import { RailSlotContext } from './home_place'
 import { opens, who_color } from './home_rows'
 import { icon_settings } from './icons'
-import { page_write } from './page_generation'
 import './home_page.css'
 
 type Props = {
@@ -65,6 +62,8 @@ export function HomePage({ sessions, onChoose, onSettings }: Props) {
               <BoardCard
                 key={board.id}
                 board={board}
+                told={board_told(latest!, board.id)}
+                at_work={agents.busy.filter((agent) => agent.board === board.id)}
                 working={sessions.working.includes(board.id)}
                 ago={ago_words(touched.get(board.id) ?? board.created_at_ms, now_ms)}
                 onChoose={onChoose}
@@ -99,64 +98,41 @@ export function HomePage({ sessions, onChoose, onSettings }: Props) {
 
 type CardProps = {
   board: BoardSession
+  told: BoardAbout
+  at_work: readonly AgentNow[]
   working: boolean
   ago: string
   onChoose: (id: string) => void
 }
 
-// One board to carry on with: its drawing as it was left, its name, and whether an agent is
-// at work on it now, or else when it was last touched.
-function BoardCard({ board, working, ago, onChoose }: CardProps) {
-  const shot = use_board_shot(board.id)
+// Who is at work on a board, by name when it is one agent.
+function work_words(at_work: readonly AgentNow[]): string {
+  if (at_work.length === 0) return 'Working now'
+  if (at_work.length > 1) return `${at_work.length} working`
+
+  const [one] = at_work
+  return one!.state === 'asks' ? `${one!.name} asks you` : `${one!.name} is working`
+}
+
+// One board to carry on with: its name and what it is about, in the words its agents keep,
+// and no picture of its drawing, which small said nothing and looked busy. Beneath, who is at
+// work on it now, or else when it was last touched, and how many pages it has.
+function BoardCard({ board, told, at_work, working, ago, onChoose }: CardProps) {
+  const busy = working || at_work.length > 0
   return (
     <li className="home__card">
       <a className="home__card-link" {...opens(board.id, onChoose)}>
-        <span className="home__shot" data-blank={shot === null || undefined}>
-          {shot !== null && <img src={shot} alt="" draggable={false} />}
-        </span>
         <span className="home__card-name">{board_label(board)}</span>
-        {working ? (
-          <span className="home__card-meta" data-working="true">
-            Working now
+        <span className="home__card-about">{about_words(told)}</span>
+        <span className="home__card-foot">
+          <span className="home__card-meta" data-working={busy || undefined}>
+            {busy ? work_words(at_work) : ago}
           </span>
-        ) : (
-          <span className="home__card-meta">{ago}</span>
-        )}
+          <span className="home__card-pages">{pages_words(told.pages)}</span>
+        </span>
       </a>
     </li>
   )
-}
-
-// The board's picture at rest, the same one its page shows while it opens; none for a board
-// with nothing drawn, or while the Mac does not give one.
-function use_board_shot(session: string): string | null {
-  const [url, url_set] = useState<string | null>(null)
-  useEffect(() => {
-    const abort = new AbortController()
-    let made = ''
-    const read = async () => {
-      const address = `${path_stage_preview}?${board_query(session)}`
-      const response = await page_write(address, { cache: 'no-store', signal: abort.signal })
-
-      if (!response.ok || response.status === 204) return
-
-      const image = await response.blob()
-
-      if (abort.signal.aborted || image.type !== 'image/png') return
-
-      made = URL.createObjectURL(image)
-      url_set(made)
-    }
-    void read().catch(() => {
-      // No picture is no fault: the card shows the board's name on blank paper.
-    })
-    return () => {
-      abort.abort()
-
-      if (made !== '') URL.revokeObjectURL(made)
-    }
-  }, [session])
-  return url
 }
 
 type RowProps = {

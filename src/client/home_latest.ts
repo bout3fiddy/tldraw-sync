@@ -14,6 +14,7 @@ import {
 } from '../shared/board_latest'
 import type { BoardSession } from '../shared/board_session'
 import { board_sessions_poll_interval_ms } from '../shared/constants'
+import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
 import { reads_stored } from './chat_state'
 
@@ -87,6 +88,12 @@ export function carry_on(latest: Latest, list: readonly BoardSession[]): BoardSe
   const boards = latest.boards.flatMap(({ id }) => list.filter((one) => one.id === id))
   assert(boards.length <= list.length, 'only listed boards are carried on with')
   return boards.slice(0, carry_on_max)
+}
+
+// What a board is about, as the Mac told it with the board; nothing from an older Mac.
+export function board_told(latest: Latest, id: string): BoardAbout {
+  const { told } = (latest.boards.find((one) => one.id === id) ?? {}) as { told?: unknown }
+  return about_valid(told) ? told : about_none
 }
 
 // The answers Home lists: the newest, of boards still listed.

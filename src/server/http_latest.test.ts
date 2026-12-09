@@ -6,6 +6,7 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { about_valid } from '../shared/board_about'
 import { agents_now_valid } from '../shared/board_agents_now'
 import { latest_valid, path_latest, type Latest } from '../shared/board_latest'
 import { initial_member } from '../shared/board_member'
@@ -17,6 +18,7 @@ import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { latest_opens_max, latest_response } from './http_latest'
 import { sessions_list_response } from './http_sessions'
+import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 
 const hash = '1'.repeat(16)
@@ -62,7 +64,8 @@ const latest_read = async (registry: BoardRegistry) => {
 
   if (!latest_valid(latest)) throw new Error('The route sent what a page refuses.')
 
-  return latest
+  // Where and when each board is placed; what it is about has a test of its own.
+  return { ...latest, boards: latest.boards.map(({ id, at_ms }) => ({ id, at_ms })) }
 }
 const news_read = async (registry: BoardRegistry) =>
   (await sessions_list_response(registry).json()).news as Record<string, BoardNews>
@@ -229,6 +232,42 @@ test('the agents that are there are told of, at work or idle, and none that are 
   left[0]?.()
   expect(await agents_read()).toEqual([[idle!.session, name, 'idle', '', 0]])
   registry.destroy()
+})
+
+test('each board comes with what it is about, from its folder, and its pages', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-latest-home-')))
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const [told, untold] = ['Told', 'Untold'].map((name) => board_make(registry, name))
+  const folder = path.join(home, 'boards', `Told (${told!.session})`)
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'AGENTS.md'), '# Told\n\nAbout: The tide tables.\n\nMore.')
+  const boards_read = async () => {
+    const { boards } = (await latest_response(registry).json()) as {
+      boards: { id: string; told: unknown }[]
+    }
+    return new Map(boards.map((board) => [board.id, about_valid(board.told) ? board.told : null]))
+  }
+
+  try {
+    // No folders served, as under test: the pages alone are told.
+    const bare = await boards_read()
+    expect(bare.get(told!.session)).toEqual({ about: '', pages: 1, page_names: ['Page 1'] })
+
+    settings_serve(home)
+    const served = await boards_read()
+    expect(served.get(told!.session)?.about).toBe('The tide tables.')
+    expect(served.get(untold!.session)).toEqual({ about: '', pages: 1, page_names: ['Page 1'] })
+
+    // The words are read as a plain file only: a link in their place says nothing.
+    fs.rmSync(path.join(folder, 'AGENTS.md'))
+    fs.writeFileSync(path.join(home, 'elsewhere.md'), 'About: Somewhere else.')
+    fs.symlinkSync(path.join(home, 'elsewhere.md'), path.join(folder, 'AGENTS.md'))
+    expect((await boards_read()).get(told!.session)?.about).toBe('')
+  } finally {
+    settings_serve(null)
+    registry.destroy()
+    fs.rmSync(home, { recursive: true })
+  }
 })
 
 test('many boards answer in a few kilobytes: twenty answers, ten of one board', async () => {

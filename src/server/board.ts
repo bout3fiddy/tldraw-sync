@@ -436,6 +436,17 @@ export class Board {
     return page_name_clean(page.name)
   }
 
+  // The names of the board's pages in the order its screens list them.
+  page_names(): string[] {
+    type Page = { typeName: string; name?: unknown; index?: unknown }
+    const pages = (this.document_records() as Page[]).filter((one) => one.typeName === 'page')
+    const placed = pages.sort((a, b) => (String(a.index) < String(b.index) ? -1 : 1))
+    const names = placed.map((page) => page_name_clean(String(page.name ?? '')) ?? '–')
+    assert(names.length === pages.length, 'every page has a name to show')
+    assert(names.every((name) => !name.includes('\n')), 'a name is one line')
+    return names
+  }
+
   // The document record's meta, where a native revision leaves its marker for pages.
   native_document_meta(): unknown {
     const document = this.room.getRecord(TLDOCUMENT_ID)

@@ -163,7 +163,9 @@ function folder_said(board: BoardPlace): string[] {
   return [
     `The board keeps a folder for its agents, ${board.folder}: AGENTS.md says what the board is`,
     'for and what was decided there, and you add to it, briefly, what should outlast this',
-    'conversation; brief.md is the board as it is now, written again after each of your turns;',
+    'conversation, and near its top you keep one line, "About: " and a plain sentence saying',
+    'what the board is about, which the person reads on Home: write it when it is missing or no',
+    'longer true; brief.md is the board as it is now, written again after each of your turns;',
     'pages/ holds a note for each page. Drawings worth drawing again are kept, for every board,',
     `in ${board.parts}: look there before drawing something hard, and save one there when you`,
     'have made one worth drawing again.',

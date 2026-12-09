@@ -81,7 +81,12 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
       await expect(latest.getByText('Not read')).toHaveCount(1)
       const carry = home.getByRole('region', { name: 'Carry on' })
       await expect(carry.getByRole('link').first()).toBeVisible()
-      await expect(carry.getByRole('link', { name: /Tides/ })).toBeVisible()
+      // A board is a card of words, with no picture of its drawing; one whose agents have
+      // not yet said what it is about is told by its pages.
+      const card = carry.getByRole('link', { name: /Tides/ })
+      await expect(card).toContainText('1 page')
+      await expect(card.locator('.home__card-about')).not.toBeEmpty()
+      await expect(carry.locator('img')).toHaveCount(0)
       await expect(ipad).toHaveTitle('Home · Board')
       await shot(ipad, '1-home')
 
@@ -180,12 +185,18 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
       await ipad.getByRole('menuitem', { name: 'Prompt' }).click()
       const words = ipad.getByRole('textbox', { name: 'Board prompt' })
       await expect(ipad.locator('.rail__menu')).toHaveCount(0)
-      await words.fill('Tides go on page one.')
+      await words.fill('About: Tide tables for the coast.\n\nTides go on page one.')
       await words.blur()
       await expect(ipad.getByRole('dialog').getByRole('status')).toHaveText('Saved')
       await shot(ipad, '7-board-prompt')
       await ipad.getByRole('button', { name: 'Done' }).click()
       await expect(ipad.getByRole('dialog')).toHaveCount(0)
+
+      // The line of those words that says what the board is about is what Home says of it.
+      await rail.getByRole('link', { name: 'Home' }).click()
+      const about = card.locator('.home__card-about')
+      await expect(about).toHaveText('Tide tables for the coast.', { timeout: navigation_ms })
+      await shot(ipad, '8-carry-on')
     })
   } finally {
     config.restore()

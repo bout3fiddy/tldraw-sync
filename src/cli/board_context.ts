@@ -188,7 +188,11 @@ const agents_template = (board: string) =>
   [
     `# ${board}`,
     '',
+    'About: ',
+    '',
     'What this board is for, what has been decided on it, and how its people like things done.',
+    'The line "About:" above says in one plain sentence what the board is about: its agents',
+    'write it once they know, and keep it true. The person reads it on Home.',
     'Agents of this board add here what should outlast a conversation, and keep it short:',
     'brief.md says what is on the board now, and pages/ holds a note for each page.',
     '',

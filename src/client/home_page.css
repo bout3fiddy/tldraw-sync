@@ -85,56 +85,82 @@
   list-style: none;
 }
 
+/* A board to carry on with, as a card of words: lifted a little off the page, every card
+   the same height whatever it says. */
 .home__card-link {
   -webkit-touch-callout: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  color: inherit;
-  text-decoration: none;
-}
-
-/* A board as it was left: its drawing on its own paper, lifted a little off the page. */
-.home__shot {
-  display: block;
-  aspect-ratio: 4 / 3;
-  margin-bottom: 10px;
-  overflow: hidden;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 168px;
+  padding: 18px 20px 16px;
   border-radius: var(--card);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
-}
-
-.home__shot img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  color: inherit;
+  text-decoration: none;
 }
 
 .home__card-name {
   overflow: hidden;
-  font-size: 1rem;
-  font-weight: 500;
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What the board is about: three lines at most, the rest is on the board. */
+.home__card-about {
+  display: -webkit-box;
+  flex: 1;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink) 82%, var(--sheet));
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.home__card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--lead);
+  font-size: 0.875rem;
 }
 
 .home__card-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--lead);
-  font-size: 0.875rem;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home__card-meta[data-working] {
+  color: var(--green);
+  font-weight: 500;
 }
 
 .home__card-meta[data-working]::before {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: var(--round);
   background: var(--green);
   content: '';
+}
+
+.home__card-pages {
+  flex: none;
 }
 
 .home__latest {
