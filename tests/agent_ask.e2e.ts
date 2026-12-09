@@ -122,9 +122,9 @@ test('what one agent asked another shows in the asker’s conversation and opens
     await expect(line.locator('.fold')).toHaveCount(0)
     await expect(line).toHaveCSS('border-top-left-radius', '999px')
 
-    // Second's conversation shows none of it, and none of it is an answer to the person.
+    // Second's conversation shows the same line, and none of it is an answer to the person.
     await chat_choose(ipad, 'Second')
-    await expect(line).toHaveCount(0)
+    await expect(line).toHaveCount(1)
     await expect(messages(ipad).locator('.chat__answer')).toHaveCount(0)
   })
 })
