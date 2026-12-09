@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
+import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
 
 export const brief_chars_max = 8000
 const page_words_max = 40
@@ -250,6 +251,7 @@ export type SceneRecord = {
   parentId?: string
   x?: number
   y?: number
+  rotation?: number
   props?: Record<string, unknown>
 }
 
@@ -262,10 +264,16 @@ export type BriefInput = {
   chat: readonly ChatLine[]
 }
 
-export type PageSeen = { id: string; name: string; words: string[]; counts: string }
+export type PageSeen = {
+  id: string
+  name: string
+  words: string[]
+  counts: string
+  regions: Region[]
+}
 
-// Each page, with its words in reading order, top to bottom and left to right, and how many
-// shapes of each kind it holds.
+// Each page, with its words in reading order, top to bottom and left to right, how many
+// shapes of each kind it holds, and the regions its shapes fall into.
 export function pages_seen(records: readonly SceneRecord[]): PageSeen[] {
   const by_id = new Map(records.map((record) => [record.id, record]))
   const pages = records.filter((record) => record.typeName === 'page')
@@ -282,6 +290,7 @@ export function pages_seen(records: readonly SceneRecord[]): PageSeen[] {
       name: page.name ?? page.id,
       words: placed.map((item) => item.words),
       counts: counts_of(mine),
+      regions: regions_of(page_items(records, page.id, by_id)),
     }
   })
 }
@@ -315,6 +324,162 @@ export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): P
   }
 
   return { x, y }
+}
+
+// ---- Where a shape is drawn: its box on the page, from its record alone. ----
+
+const font_units: Record<string, number> = { s: 18, m: 24, l: 36, xl: 44 }
+const note_units = 200
+
+// The box a shape takes on its page, upright around it when it is turned. Sizes come from the
+// record, with no canvas to measure words: a text's box is reckoned from its letters, near
+// enough to say where it is. A group has none: its children are placed themselves.
+export function box_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Box | null {
+  const size = size_of(shape)
+
+  if (size === null) return null
+
+  const at = place_of(shape, by_id)
+  const turn = shape.rotation ?? 0
+  const corners = [
+    [size.x, size.y], [size.x + size.w, size.y],
+    [size.x, size.y + size.h], [size.x + size.w, size.y + size.h],
+  ].map(([x, y]) => ({
+    x: at.x + x! * Math.cos(turn) - y! * Math.sin(turn),
+    y: at.y + x! * Math.sin(turn) + y! * Math.cos(turn),
+  }))
+  const left = Math.min(...corners.map((corner) => corner.x))
+  const top = Math.min(...corners.map((corner) => corner.y))
+  const box = {
+    x: left,
+    y: top,
+    w: Math.max(...corners.map((corner) => corner.x)) - left,
+    h: Math.max(...corners.map((corner) => corner.y)) - top,
+  }
+  return Object.values(box).every(Number.isFinite) ? box : null
+}
+
+// A shape's own box, from its own corner and before any turn.
+function size_of(shape: SceneRecord): Box | null {
+  const props = shape.props ?? {}
+  const number = (value: unknown, otherwise = 0) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : otherwise
+  const scale = number(props.scale, 1)
+
+  if (shape.type === 'group') return null
+
+  if (shape.type === 'text') return text_size(props, scale)
+
+  if (shape.type === 'note') {
+    const side = note_units * scale
+    return { x: 0, y: 0, w: side, h: side + number(props.growY) * scale }
+  }
+
+  if (shape.type === 'arrow') {
+    return points_box([props.start, props.end], 1, 1)
+  }
+
+  if (shape.type === 'line') {
+    const points = typeof props.points === 'object' && props.points !== null ? props.points : {}
+    return points_box(Object.values(points), scale, scale)
+  }
+
+  if (shape.type === 'draw' || shape.type === 'highlight') {
+    const segments = Array.isArray(props.segments) ? props.segments : []
+    const points = segments.flatMap((segment: { points?: unknown }) =>
+      Array.isArray(segment?.points) ? segment.points : [],
+    )
+    // A stroke's scale is the weight of its line: its points are stretched by scaleX and scaleY.
+    return points_box(points, number(props.scaleX, 1), number(props.scaleY, 1))
+  }
+
+  const w = number(props.w) * (shape.type === 'geo' ? scale : 1)
+  const h = (number(props.h) + number(props.growY)) * (shape.type === 'geo' ? scale : 1)
+  return { x: 0, y: 0, w, h }
+}
+
+function text_size(props: Record<string, unknown>, scale: number): Box {
+  const font = (font_units[String(props.size)] ?? font_units.m!) * scale
+  const letter = font * 0.55
+  const lines = (rich_plain(props.richText) || String(props.text ?? '')).split(' / ')
+  const longest = Math.max(1, ...lines.map((line) => line.length))
+  const fixed = props.autoSize === false && typeof props.w === 'number' && props.w > 0
+  const w = fixed ? (props.w as number) * scale : longest * letter
+  const wrapped = (line: string) => Math.max(1, Math.ceil((line.length * letter) / w))
+  const rows = lines.reduce((sum, line) => sum + wrapped(line), 0)
+  return { x: 0, y: 0, w, h: rows * font * 1.35 }
+}
+
+function points_box(points: readonly unknown[], scale_x: number, scale_y: number): Box | null {
+  const seen = points.filter(
+    (point): point is { x: number; y: number } =>
+      typeof point === 'object' && point !== null &&
+      Number.isFinite((point as { x?: unknown }).x) &&
+      Number.isFinite((point as { y?: unknown }).y),
+  )
+
+  if (seen.length === 0) return null
+
+  const xs = seen.map((point) => point.x * scale_x)
+  const ys = seen.map((point) => point.y * scale_y)
+  const left = Math.min(...xs)
+  const top = Math.min(...ys)
+  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top }
+}
+
+type ArrowEnds = { start?: string; end?: string }
+
+// An arrow bound to shapes runs between them, wherever its own record last put its ends.
+function arrow_box(
+  arrow: SceneRecord,
+  ends: ArrowEnds,
+  by_id: Map<string, SceneRecord>,
+): Box | null {
+  const at = place_of(arrow, by_id)
+  const point = (bound: string | undefined, own: unknown) => {
+    const target = by_id.get(bound ?? '')
+    const box = target === undefined ? null : box_of(target, by_id)
+
+    if (box !== null) return { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+
+    const { x, y } = (own ?? {}) as { x?: unknown; y?: unknown }
+    return typeof x === 'number' && typeof y === 'number' ? { x: at.x + x, y: at.y + y } : null
+  }
+  const from = point(ends.start, arrow.props?.start)
+  return points_box([from, point(ends.end, arrow.props?.end)], 1, 1)
+}
+
+// The map of one page: its shapes as the map takes them, and the regions they fall into.
+export function page_items(
+  records: readonly SceneRecord[],
+  page: string,
+  by_id = new Map(records.map((record) => [record.id, record])),
+): MapItem[] {
+  const items: MapItem[] = []
+  const ends = new Map<string, ArrowEnds>()
+
+  for (const record of records) {
+    const binding = record as SceneRecord & { fromId?: string; toId?: string }
+
+    if (binding.typeName !== 'binding' || binding.fromId === undefined) continue
+
+    const end = binding.props?.terminal === 'start' ? 'start' : 'end'
+    ends.set(binding.fromId, { ...ends.get(binding.fromId), [end]: binding.toId })
+  }
+
+  for (const shape of records) {
+    if (shape.typeName !== 'shape' || page_of(shape, by_id) !== page) continue
+
+    const connector = shape.type === 'arrow' || shape.type === 'line'
+    const bound = ends.get(shape.id)
+    const box = (bound && arrow_box(shape, bound, by_id)) || box_of(shape, by_id)
+
+    if (box === null) continue
+
+    items.push({ id: shape.id, box, words: shape_words(shape), connector })
+  }
+
+  return items
 }
 
 // A shape's words as one line: its text, its label, or a frame's name.
@@ -377,8 +542,8 @@ function counts_of(shapes: readonly SceneRecord[]): string {
 }
 
 // The brief: short enough to read at the start of every request that needs it, and cut where
-// it would not be, so a board of any size costs an agent the same. Every page is named; the
-// words share what room is left.
+// it would not be, so a board of any size costs an agent the same. Every page is named; its
+// regions say where things are, and their words share what room is left.
 export function brief_text(input: BriefInput, now: Date): string {
   const pages = pages_seen(input.records)
   const agents = input.agents.length > 0 ? input.agents.join(', ') : 'none'
@@ -393,33 +558,42 @@ export function brief_text(input: BriefInput, now: Date): string {
   const headings = pages.map((page) => `## Page "${page.name}" (${page.id}): ${page.counts}`)
   const room = brief_chars_max - head.length - chat.length - headings.join('\n\n').length - 64
   const share = Math.floor(Math.max(0, room) / Math.max(1, pages.length))
-  const body = pages.map((page, index) => `${headings[index]}\n${words_section(page, share)}`)
+  const body = pages.map((page, index) => `${headings[index]}\n${regions_section(page, share)}`)
   return cut([head, ...body, chat].join('\n').trim(), brief_chars_max)
 }
 
-// A page's words, as many as fit its share, whole lines only.
-function words_section(page: PageSeen, share: number): string {
-  if (page.words.length === 0) return ''
+// A page's regions, each with the area it takes and as many of its words as fit its share.
+// The area is what whiteboard-render and whiteboard-scene take, to look closer at that region.
+export const regions_heading =
+  'Its regions, each "x,y,w,h (shapes)" and then its words. Look closer with --area=x,y,w,h:'
 
-  const lines = ['Its words, top to bottom:']
-  let used = lines[0]!.length
+function regions_section(page: PageSeen, share: number): string {
+  if (page.regions.length === 0) return ''
 
-  for (const words of page.words.slice(0, page_words_max)) {
-    const line = `- ${words}`
+  const room = Math.max(0, share - regions_heading.length - 24)
+  const each = Math.floor(room / page.regions.length)
+  const lines = page.regions.map((region) => {
+    const head = `- ${area_text(region.box)} (${region.ids.length})`
+    return `${head}${region_words(region.words.slice(0, page_words_max), each - head.length - 16)}`
+  })
+  return `${regions_heading}\n${lines.join('\n')}\n`
+}
 
-    if (used + line.length + 1 > share - 24) break
+// Whole words only, and how many were left out.
+function region_words(words: readonly string[], room: number): string {
+  const kept: string[] = []
+  let used = 0
 
-    lines.push(line)
-    used += line.length + 1
+  for (const word of words) {
+    if (used + word.length + 3 > room) break
+
+    kept.push(word)
+    used += word.length + 3
   }
 
-  const more = page.words.length - (lines.length - 1)
-
-  if (lines.length === 1) return `(${page.words.length} lines of words: read the scene for them)\n`
-
-  if (more > 0) lines.push(`- … and ${more} more`)
-
-  return `${lines.join('\n')}\n`
+  const more = words.length - kept.length
+  const tail = more > 0 ? `${kept.length > 0 ? ' · ' : ''}… ${more} more` : ''
+  return kept.length + more === 0 ? '' : `: ${kept.join(' · ')}${tail}`
 }
 
 function chat_section(chat: readonly ChatLine[]): string {

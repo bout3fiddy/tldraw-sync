@@ -16,7 +16,8 @@ export const working_rules = [
   'picture 1, and crops the rest up to pictures_count (--picture 2 and on); a voice or video',
   'with argv.voice or argv.video. Transcribe a voice yourself unless it came with transcript.',
   'Look at a video with your own tools, such as frames cut with ffmpeg. Answer in text.',
-  'Reading the whole scene or fetching a whole-board PNG needs the person’s say.',
+  'Reading the whole scene or fetching a whole-board PNG needs the person’s say; one area of',
+  'a page, from the brief or the map, does not.',
   'For standalone words use say. For words of several lines or with quotes, give',
   '--message-file <path> in place of --message.',
 ]
@@ -164,6 +165,7 @@ export function directives(file = '<private-file>') {
   const binding = ['--binding', file]
   const ack = ['--event', '<event-id>', ...binding, '--state']
   const reply = ['--message', '<reply>', '--json']
+  const area = ['--area=<x,y,w,h>', '--page', '<page:id>']
   const workflow = {
     version: 2,
     default_listener: 'stream',
@@ -219,6 +221,8 @@ export function directives(file = '<private-file>') {
       voice: argv('whiteboard-voice', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       video: argv('whiteboard-video', ...binding, '--event', '<event-id>', '--out', '<new-file>'),
       scene: argv('whiteboard-scene', ...binding, '--json'),
+      scene_area: argv('whiteboard-scene', ...binding, ...area, '--json'),
+      map: argv('whiteboard-map', ...binding, '--find', '<words>', '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
       show: show_argv(binding),
       render: argv('whiteboard-render', ...binding, '--shapes', '<shape-ids>', '--json'),

@@ -18,6 +18,7 @@ import { message_length_max, text_code_points_max, whiteboard_protocol } from '.
 import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
 import { pictures_count_max } from '../shared/chat_crop'
 import { page_name_length_max, pages_max } from '../shared/page_name'
+import { map_found_max } from './board_map'
 import { spool_taken_max } from './listen_spool'
 import {
   phrase_seconds_max,
@@ -116,6 +117,7 @@ export const commands = [
   'whiteboard-draw',
   'whiteboard-ack',
   'whiteboard-scene',
+  'whiteboard-map',
   'whiteboard-edit',
   'whiteboard-picture',
   'whiteboard-show',
@@ -307,7 +309,8 @@ Linked whiteboards (one board per host binding):
   whiteboard-ask    Ask another agent of this board, and read back its answer
   whiteboard-draw   Hand your drawer a drawing, and read back what it drew
   whiteboard-ack    Mark a request received, working, updated or failed
-  whiteboard-scene  Read the shared scene and each record's hash
+  whiteboard-scene  Read the shared scene, or one area of a page, and each record's hash
+  whiteboard-map    Where things are: each page's regions, or the shapes holding some words
   whiteboard-edit   Apply one reversible edit
   whiteboard-picture Give the board a PNG or a video to show on the canvas
   whiteboard-show   Put a range of a file on the canvas as a block of text
@@ -800,12 +803,34 @@ you are listening, the person's list of boards shows that an agent is at work on
 words in the meantime use a working --message, or whiteboard-say.
 ${pinned_help}
 ${request_workflow}`,
-  'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file> [--out <file>] --json
+  'whiteboard-scene': `Usage: tldraw-sync whiteboard-scene --binding <file>
+    [--area=<x,y,w,h> [--page <page:id>]] [--out <file>] --json
 Read native pages, shapes and bindings. The private JSON file at scene_path includes session,
 records, hashes keyed by record id, base_sequence and view_controls: {base_hash, controls}.
 The controls are shared; each screen chooses its own values. No document record is exported.
 Paths may be relative to the folder you run in. An edit answers with the hashes of what it
-wrote and the next base_sequence, so read the scene again only to see what others changed.`,
+wrote and the next base_sequence, so read the scene again only to see what others changed.
+
+With --area the file holds one part of a page: the shapes whose boxes touch the area, the
+groups and frames they sit in, the bindings between them, and the page. Take the area from
+the board's brief or whiteboard-map. It is enough to change that part, and it is not the whole
+scene, which needs the person's say. A board of several pages needs --page.`,
+  'whiteboard-map': `Usage: tldraw-sync whiteboard-map --binding <file> [--page <page:id>]
+    [--find <words>] --json
+Where things are on the board, without reading the scene. A page's shapes are grouped into
+regions: shapes near each other, and chains of them, are one region. JSON reports pages, each
+{page, name, shapes, regions}, a region {area, shapes, words}: area is "x,y,w,h" in page
+units, and words are the region's in reading order. The board's brief holds the same map as
+it was when the brief was written; this is the map now.
+
+--find reports found, at most ${map_found_max} shapes whose words hold every word given, in any
+case and order: each {page, id, area, region, words}, area the shape's own box and region the
+area of the region around it.
+
+To look closer, give an area to whiteboard-render --area for a picture, or to
+whiteboard-scene --area for the records and hashes of that part. To draw without covering
+anything, draw outside every region's area. A text's box is reckoned from its letters, so
+allow it a few units.`,
   'whiteboard-edit': `Usage: tldraw-sync whiteboard-edit --binding <file> --file <edit.json>
     [--dry-run] --json
 ${edit_essentials}

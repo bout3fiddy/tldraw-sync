@@ -38,6 +38,7 @@ import { api_request, type ApiAnswer } from './board_client'
 import { browser_open } from './board_process'
 import { native_edit, native_scene } from './native_commands'
 import { native_picture_or_video } from './native_video'
+import { map_command } from './whiteboard_map'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { error_reason, reason_sentence } from '../shared/error_reason'
@@ -86,6 +87,7 @@ export type BoardFlags = Partial<
     | 'wait'
     | 'shapes'
     | 'area'
+    | 'find'
     | 'page',
     string
   >
@@ -112,6 +114,7 @@ const bound_commands = new Map<string, (binding: Binding, options: Options) => P
   ['whiteboard-video', download_video],
   ['whiteboard-take', download_take],
   ['whiteboard-render', render_command],
+  ['whiteboard-map', map_command],
   ['whiteboard-say', (binding, options) => say(binding, options)],
   ['whiteboard-ask', (binding, options) => ask(binding, options)],
   ['whiteboard-draw', (_binding, options) => draw(options)],

@@ -10,6 +10,7 @@ const page = (name: string, words: string[]): PageSeen => ({
   name,
   words,
   counts: `${words.length} shapes: ${words.length} boxes`,
+  regions: [],
 })
 
 test('the next note is for the page the person was on, then any whose words changed', () => {

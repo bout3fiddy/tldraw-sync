@@ -12,7 +12,9 @@ export const primer_chars_max = 9000
 // The commands of the work itself, by what they do: joining, listening and acknowledging are
 // the host's.
 const commands = [
-  ['read the scene, into a file it names', 'scene'],
+  ['find where words are (without --find: every page’s regions, as now)', 'map'],
+  ['read one area’s records and hashes, into a file it names', 'scene_area'],
+  ['read the whole scene, into a file it names', 'scene'],
   ['apply one edit', 'edit'],
   ['see what you drew (or --area=<x,y,w,h> --page <page:id>)', 'render'],
   ['mark the shapes you are working on', 'working_at'],
