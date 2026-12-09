@@ -11,11 +11,11 @@
 
 import { assert } from '../shared/assert'
 import { address_set, addressed_to } from '../shared/addressed'
-import { lane_named, lane_of, type BoardNews, type Joined } from '../shared/board_news'
+import { lane_chat, lane_named, lane_of, type BoardNews, type Joined } from '../shared/board_news'
 import { member_chat } from '../shared/board_member'
 import type { Entry } from './chat_thread'
 
-export { lane_named, lane_of, type Joined }
+export { lane_chat, lane_named, lane_of, type Joined }
 
 // One chat as the list of chats shows it. It is chosen by its lane: the name of its agent here,
 // else the id of the agent that began it.
@@ -129,7 +129,10 @@ export const room_open = (rooms: readonly Room[], lane: string | null): Room | n
     : (rooms.find((room) => room.lane === lane) ?? null)
 
 // The answers this device has seen: a count of the board's answers for the whole board, and
-// a later one for each lane that has been on screen since.
+// a later one for each chat that has been on screen since. A device keeps each chat's mark by
+// the chat's id, which never changes, and reads it by the chat's lane, whose name passes from
+// its agent to that id when the agent leaves: kept by the name, what had been read was news
+// again once the agent was gone.
 export type Reads = {
   readonly all: number | null
   readonly lanes: Readonly<Record<string, number>>
@@ -138,12 +141,12 @@ export type Reads = {
 export const reads_none: Reads = { all: null, lanes: {} }
 
 // What a board's first reading, or the chat being on screen, leaves seen. The first time,
-// what is there is history. After that only the lane on screen is seen as answers arrive.
+// what is there is history. After that only the chat on screen is seen as answers arrive.
 export function reads_advanced(
   reads: Reads,
   answers_count: number,
   viewing: boolean,
-  lane: string | null,
+  chat: string | null,
 ): Reads {
   assert(Number.isSafeInteger(answers_count) && answers_count >= 0, 'answers are counted')
 
@@ -151,11 +154,39 @@ export function reads_advanced(
 
   if (!viewing) return reads
 
-  if (lane === null) return reads.all < answers_count ? { ...reads, all: answers_count } : reads
+  if (chat === null) return reads.all < answers_count ? { ...reads, all: answers_count } : reads
 
-  if ((reads.lanes[lane] ?? 0) >= answers_count) return reads
+  if ((reads.lanes[chat] ?? 0) >= answers_count) return reads
 
-  return { ...reads, lanes: { ...reads.lanes, [lane]: answers_count } }
+  return { ...reads, lanes: { ...reads.lanes, [chat]: answers_count } }
+}
+
+// The marks of a device as it keeps them, by chat. Until 2026-12-09 they were kept by lane,
+// which for a chat with its agent here is the agent's name: each mark under the name of an agent
+// here moves to that agent's chat, so it outlasts the agent. Unchanged when none does.
+export function reads_by_chat(reads: Reads, joined: Joined): Reads {
+  const lanes: Record<string, number> = {}
+
+  for (const [key, mark] of Object.entries(reads.lanes)) {
+    const chat = lane_chat(joined, key)
+    lanes[chat] = Math.max(lanes[chat] ?? 0, mark)
+  }
+
+  const moved = Object.keys(reads.lanes).some((key) => !(key in lanes))
+  assert(Object.keys(lanes).length <= Object.keys(reads.lanes).length, 'marks only merge')
+  return moved ? { ...reads, lanes } : reads
+}
+
+// The marks kept by chat as the chat reads them, by lane: a chat's under its agent here.
+export function reads_by_lane(reads: Reads, joined: Joined): Reads {
+  const lanes: Record<string, number> = {}
+
+  for (const [chat, mark] of Object.entries(reads.lanes)) {
+    const lane = lane_named(joined, chat)
+    lanes[lane] = Math.max(lanes[lane] ?? 0, mark)
+  }
+
+  return { ...reads, lanes }
 }
 
 // Up to which answer a lane has been seen. What belongs to no lane is shown in each, so it
@@ -207,7 +238,8 @@ export const unread_total = (entries: readonly Entry[], reads: Reads): number =>
   entries.filter((entry) => answer_news(entry, reads)).length
 
 // How many of a board's latest answers this device has not seen, for its row in the list of
-// boards. A board this device has never read holds history, not news.
+// boards, from the marks as the device keeps them, by chat, as the news names chats. A board
+// this device has never read holds history, not news.
 export function news_unread(news: BoardNews, reads: Reads): number {
   if (reads.all === null) return 0
 

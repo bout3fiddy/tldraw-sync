@@ -1584,8 +1584,9 @@ button {
 }
 
 /* The regions motion.tsx moves. They take no room of their own in a column of flex, and keep
-   the margins of what they hold inside, so their height is all of it. What a fold holds rises
-   into view as it opens and fades as it closes. What is leaving takes no touch. */
+   the margins of what they hold inside, so their height is all of it. What a fold holds slides
+   out whole from under the edge above it, unfaded, and back under it. What is leaving takes no
+   touch. */
 .fold,
 .grow {
   flex: none;
@@ -1612,21 +1613,6 @@ button {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-}
-
-.fold__in {
-  transition: opacity var(--open) var(--ease);
-}
-
-@starting-style {
-  .fold[data-open='true'] > .fold__in {
-    opacity: 0;
-  }
-}
-
-.fold[data-open='false'] > .fold__in {
-  opacity: 0;
-  transition: opacity var(--standard) var(--ease-away);
 }
 
 [data-leaving] {
@@ -2808,19 +2794,6 @@ button.chat__asked-head {
 
 .chat__tray-caret[data-open='true'] svg {
   transform: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .chat__task {
-    animation: chat-dock-arrives var(--open) var(--ease);
-  }
-}
-
-@keyframes chat-dock-arrives {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
 }
 
 /* The Mac cannot be reached: the one notice set in solid ink. */

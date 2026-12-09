@@ -47,6 +47,66 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 
+type FoldFrame = {
+  height: number
+  foot: number
+  clip: string
+  overflow: string
+  opacity: string
+  moving: boolean
+}
+
+// Every frame of the fold that holds `card` after `button` is pressed, until it rests or goes:
+// its height, where the card's foot stands against the fold's, what the fold cuts off and how
+// faded the card is. Pressed from the page, so no frame is missed waiting on the test.
+function fold_frames(page: Page, button: string, card: string): Promise<FoldFrame[]> {
+  return page.evaluate(
+    async ({ button, card }) => {
+      const frames: FoldFrame[] = []
+      document.querySelector<HTMLElement>(button)!.click()
+
+      for (let n = 0; n < 120; n++) {
+        await new Promise((frame) => requestAnimationFrame(frame))
+        const held = document.querySelector(card)
+        const fold = held?.closest<HTMLElement>('.fold')
+
+        if (held === null || held === undefined || fold === null || fold === undefined) break
+
+        const [box, inner] = [fold.getBoundingClientRect(), held.getBoundingClientRect()]
+        const moving = fold
+          .getAnimations({ subtree: true })
+          .some((motion) => motion.playState === 'running')
+        const { clipPath: clip, overflow } = getComputedStyle(fold)
+        const opacity = getComputedStyle(fold.firstElementChild!).opacity
+        const foot = inner.bottom - box.bottom
+        frames.push({ height: box.height, foot, clip, overflow, opacity, moving })
+
+        if (!moving && n > 2) break
+      }
+
+      return frames
+    },
+    { button, card },
+  )
+}
+
+// A fold moves as a drawer: the card in it slides out from under the edge above it, whole and
+// unfaded, its foot riding the fold's, cut off only along that edge. On 2026-12-09 the fold cut
+// the card's foot, corners and shadow while it moved, faded it, and its edge and shadow came back
+// with a jump a moment after it had stopped.
+function drawer_moves(frames: readonly FoldFrame[]) {
+  const tallest = Math.max(...frames.map((frame) => frame.height))
+  const moving = frames.filter((frame) => frame.moving && frame.height < tallest - 1)
+  expect(moving.length).toBeGreaterThanOrEqual(2)
+
+  for (const frame of moving) {
+    expect(Math.abs(frame.foot)).toBeLessThanOrEqual(1)
+    expect(frame.overflow).toBe('visible')
+    expect(frame.clip).toMatch(/^inset\(0px -/)
+    expect(frame.opacity).toBe('1')
+  }
+}
+
 test('an agent is started, worked, stopped, asked, allowed and ended from the iPad', async ({
   browser,
 }) => {
@@ -207,7 +267,9 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     // Start. Open, the plus is a cross on a red disc that puts the offer away, as Escape does.
     const plus = ipad.getByRole('button', { name: 'Start an agent' })
     const offer = ipad.getByRole('group', { name: 'Start an agent' })
-    await plus.click()
+    const plus_at = 'button[aria-label="Start an agent"]'
+    const offer_at = '[role="group"][aria-label="Start an agent"]'
+    drawer_moves(await fold_frames(ipad, plus_at, offer_at))
     await expect(offer.getByRole('listitem')).toHaveText(['ClaudeFable'])
     await expect(plus).toHaveCSS('background-color', 'rgb(168, 50, 74)')
     const turned = 'matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)'
@@ -216,7 +278,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const offered = offer.getByRole('button', { name: 'Start Claude' })
     expect(await wide(offered)).toBeLessThan((await wide(offer)) / 3)
     await shot(ipad, '8b-start-offers')
-    await plus.click()
+    drawer_moves(await fold_frames(ipad, plus_at, offer_at))
     await expect(offer).toHaveCount(0)
     await expect(plus).toHaveAttribute('aria-expanded', 'false')
     await expect(plus.locator('svg')).toHaveCSS('transform', 'none')

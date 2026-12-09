@@ -5,10 +5,15 @@
 //
 // - use_presence keeps a thing put away on screen while it leaves, so it can go as it came;
 //   Presence does that for what it wraps.
-// - Fold opens a region by growing it to its height and closes it by shrinking it to nothing.
+// - Fold opens a region as a drawer: what it holds slides out whole from under the edge above it,
+//   and slides back under it as it closes.
 // - Grow glides a region from its old height to its new one when what it holds changes.
 // - glide_from moves something that has just arrived from where it stood a moment before.
 // - reflow glides the rows of a list from where they stood to where a change puts them.
+//
+// A region moving in height cuts off what it holds only along the line it passes under, never
+// at its sides or its other edge: a card's corners and shadow stay whole while it moves, and
+// nothing of it comes back with a jump when it stops. What it holds is never faded.
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
@@ -86,46 +91,81 @@ export function use_presence<T extends HTMLElement>(
   return { ref, mounted, leaving, props }
 }
 
-const gliding = (node: HTMLElement) => node.getAnimations().some((motion) => motion.id === 'height')
+const glides = (node: Element, id: string) =>
+  node.getAnimations().filter((motion) => motion.id === id)
+const gliding = (node: HTMLElement) => glides(node, 'height').length > 0
+const riding = (node: HTMLElement) => glides(held_of(node), 'ride').length > 0
 
-// Glides `node` from the height `from` to the height `to`, clipped while it moves; from where a
-// glide still running has it, when one is. It rests at `to` after only when that is shut.
+// How a region's height glides. `up` when its top edge moves and its foot stays, as what stands
+// on the composer; else its foot moves. Riding, what it holds is carried whole by the edge that
+// moves, out from under the one that stays, as a drawer; else it lies still and the moving edge
+// shows or hides it.
+type Way = { readonly up: boolean; readonly ride: boolean }
+
+// Far enough beyond a region for any shadow: the sides and edge it does not pass under.
+const clear = '-100vmax'
+
+// Glides `node` from the height `from` to the height `to`, from where a glide still running has
+// it, when one is, and the way that glide went. It rests at `to` after only when that is shut.
+// While it moves, what it holds is cut off only along the edge it passes under.
 function height_glide(
   node: HTMLElement,
   from: number,
   to: number,
   token: MotionToken,
   away: boolean,
+  way: Way,
 ) {
+  const held = held_of(node)
+
   if (gliding(node)) from = node.getBoundingClientRect().height
 
-  for (const motion of node.getAnimations()) if (motion.id === 'height') motion.cancel()
+  if (riding(node)) way = { ...way, ride: true }
+
+  for (const motion of [...glides(node, 'height'), ...glides(held, 'ride')]) motion.cancel()
 
   const ms = motion_ms(token)
 
   if (ms === 0 || Math.abs(from - to) < 1) return
 
-  node.style.overflow = 'hidden'
-  const motion = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+  // What rides passes under the edge that stays; what lies still, under the edge that moves.
+  const under_top = way.up !== way.ride
+  node.style.clipPath = under_top ? `inset(0 ${clear} ${clear})` : `inset(${clear} ${clear} 0)`
+  const timing: KeyframeAnimationOptions = {
     duration: ms,
     easing: motion_ease(away),
     fill: to === 0 ? 'forwards' : 'none',
-  })
+  }
+  const motion = node.animate([{ height: `${from}px` }, { height: `${to}px` }], timing)
   motion.id = 'height'
+
+  if (way.ride) {
+    // Held by the moving edge: its foot at the region's foot, or its top at the region's top.
+    const tall = held.getBoundingClientRect().height
+    const at = (height: number) => `0 ${way.up ? tall - height : height - tall}px`
+    const ride = held.animate([{ translate: at(from) }, { translate: at(to) }], timing)
+    ride.id = 'ride'
+  }
+
   // Unclipped once no glide holds it, not when one that another replaced is let go.
   const restore = () => {
-    if (!gliding(node)) node.style.overflow = ''
+    if (!gliding(node)) node.style.clipPath = ''
   }
   motion.addEventListener('finish', restore)
   motion.addEventListener('cancel', restore)
 }
 
-// The height of what a region holds, whatever height the region itself is shown at.
-const held_height = (node: HTMLElement) => {
+// What a moving region holds: one block.
+function held_of(node: HTMLElement): HTMLElement {
   const held = node.firstElementChild
   assert(held instanceof HTMLElement, 'a moving region holds one block')
-  return held.getBoundingClientRect().height
+  return held
 }
+
+// The height of what a region holds, whatever height the region itself is shown at.
+const held_height = (node: HTMLElement) => held_of(node).getBoundingClientRect().height
+
+const drawer: Way = { up: false, ride: true }
 
 type PresenceProps = { show: boolean; children: ReactNode }
 
@@ -153,12 +193,13 @@ export function Presence({ show, children }: PresenceProps) {
 
 type FoldProps = { open: boolean; className?: string; children: ReactNode }
 
-// A region that opens by growing to its height and closes by shrinking to nothing, what was in
-// it staying until it has. Shut, it holds nothing. Opened again as it closes, it turns back
-// from where it is.
+// A region that opens as a drawer, what it holds sliding down whole from under the edge above
+// it as the region grows to its height and moves what is below aside, and closes the same way
+// back, what was in it staying until it has. Shut, it holds nothing. Opened again as it closes,
+// it turns back from where it is.
 export function Fold({ open, className, children }: FoldProps) {
   const presence = use_presence<HTMLDivElement>(open, (node) => {
-    height_glide(node, node.getBoundingClientRect().height, 0, 'standard', true)
+    height_glide(node, node.getBoundingClientRect().height, 0, 'standard', true, drawer)
   })
   const kept = useRef<ReactNode>(children)
   const was = useRef(open)
@@ -173,7 +214,7 @@ export function Fold({ open, className, children }: FoldProps) {
     if (!opened || node === null) return
 
     // Fresh, it starts from nothing; turning back, from where its closing has it.
-    height_glide(node, 0, held_height(node), 'open', false)
+    height_glide(node, 0, held_height(node), 'open', false, drawer)
   }, [open, presence.ref])
 
   if (!presence.mounted) return null
@@ -190,12 +231,20 @@ export function Fold({ open, className, children }: FoldProps) {
   )
 }
 
-type GrowProps = { className?: string; children: ReactNode }
+type GrowProps = {
+  className?: string
+
+  // It stands on what is below it, as the tray on the composer: its top moves, and what is
+  // added to it rises whole from its foot, so what was there stays where it was.
+  stands?: boolean
+  children: ReactNode
+}
 
 // A region whose height glides to what it holds whenever that changes with what is shown,
 // rather than jumping: the tray as work comes and goes, a line that opens into a list. What
-// changes its height between showings, such as text wrapping anew, it simply follows.
-export function Grow({ className, children }: GrowProps) {
+// changes its height between showings, such as text wrapping anew, it simply follows. Its
+// moving edge shows or hides what it holds, but for a standing region as it grows.
+export function Grow({ className, stands = false, children }: GrowProps) {
   const ref = useRef<HTMLDivElement>(null)
   const target = useRef<number | null>(null)
 
@@ -217,10 +266,11 @@ export function Grow({ className, children }: GrowProps) {
 
     if (from === null || Math.abs(from - to) < 1) return
 
-    height_glide(node, from, to, 'standard', to < from)
+    height_glide(node, from, to, 'standard', to < from, { up: stands, ride: stands && to > from })
   })
+  const classes = ['grow', stands && 'grow--from-foot', className].filter(Boolean).join(' ')
   return (
-    <div ref={ref} className={className === undefined ? 'grow' : `grow ${className}`}>
+    <div ref={ref} className={classes}>
       <div className="grow__in">{children}</div>
     </div>
   )

@@ -36,8 +36,11 @@ import { agents_shown_max } from '../shared/addressed'
 import {
   chat_rooms,
   lane_addressed,
+  lane_chat,
   lane_open,
   reads_advanced,
+  reads_by_chat,
+  reads_by_lane,
   reads_none,
   unread_total,
   type Joined,
@@ -256,10 +259,12 @@ const lane_key = (session: string) => `tldraw-sync.chat.lane.${session}`
 // The answers this device has seen on this board, as counts of the board's answers. The
 // first time a device reads a board, what is already there is history, not news. While the
 // chat is on screen every answer in the lane on screen is seen as it arrives; an answer in
-// another lane waits to be seen there. Other tabs on the device agree.
+// another lane waits to be seen there. Other tabs on the device agree. The marks are kept by
+// chat and given back by lane, as the chat reads them.
 export function use_chat_read(session: string, chat: Chat, viewing: boolean, lane: string | null) {
   const [reads, reads_set] = useState<Reads>(() => reads_stored(session))
   const loaded = chat.items !== null
+  const joined = chat.members
 
   useEffect(() => {
     const heard = (event: StorageEvent) => {
@@ -273,16 +278,18 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
   useEffect(() => {
     if (!loaded) return
 
-    const next = reads_advanced(reads, chat.answers_count, viewing, lane)
+    const chat_on = lane === null ? null : lane_chat(joined, lane)
+    const next = reads_advanced(reads_by_chat(reads, joined), chat.answers_count, viewing, chat_on)
 
     if (next === reads) return
 
     reads_set(next)
     reads_store(session, next)
-  }, [session, loaded, viewing, lane, reads, chat.answers_count])
+  }, [session, loaded, viewing, lane, joined, reads, chat.answers_count])
 
-  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, chat.members)
-  return { read_seq: reads.all, reads, unread: unread_total(entries, reads) }
+  const by_lane = useMemo(() => reads_by_lane(reads, joined), [reads, joined])
+  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, joined)
+  return { read_seq: reads.all, reads: by_lane, unread: unread_total(entries, by_lane) }
 }
 
 const count_stored = (value: unknown): value is number =>
@@ -293,23 +300,31 @@ export function reads_stored(session: string): Reads {
     const all = Number(window.localStorage.getItem(read_key(session)) ?? 'NaN')
     const kept: unknown = JSON.parse(window.localStorage.getItem(read_lanes_key(session)) ?? '{}')
     const pairs = kept !== null && typeof kept === 'object' ? Object.entries(kept) : []
-    const lanes = pairs.filter((pair): pair is [string, number] => count_stored(pair[1]))
-    return {
-      all: count_stored(all) ? all : null,
-      lanes: Object.fromEntries(lanes.slice(0, agents_shown_max)),
-    }
+    const lanes = pairs.filter(
+      (pair): pair is [string, number] => pair[0] !== '' && count_stored(pair[1]),
+    )
+    return { all: count_stored(all) ? all : null, lanes: marks_latest(lanes) }
   } catch {
     return { all: null, lanes: {} }
   }
 }
 
+// The marks of the chats read latest, as many as a board shows agents: a chat's mark is the
+// count of answers when it was last on screen, so the oldest go first.
+function marks_latest(marks: readonly (readonly [string, number])[]): Record<string, number> {
+  const latest = [...marks].sort((a, b) => b[1] - a[1]).slice(0, agents_shown_max)
+  assert(latest.length <= agents_shown_max, 'a board keeps a bounded number of marks')
+  return Object.fromEntries(latest)
+}
+
 function reads_store(session: string, reads: Reads): void {
   assert(count_stored(reads.all), 'a read mark is a count')
   assert(Object.values(reads.lanes).every(count_stored), 'a read mark is a count')
+  const lanes = marks_latest(Object.entries(reads.lanes))
 
   try {
     window.localStorage.setItem(read_key(session), String(reads.all))
-    window.localStorage.setItem(read_lanes_key(session), JSON.stringify(reads.lanes))
+    window.localStorage.setItem(read_lanes_key(session), JSON.stringify(lanes))
   } catch {
     // Without storage the marks last as long as the page.
   }
@@ -334,6 +349,15 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
     },
     [session],
   )
+
+  // The chat chosen is kept by its id once its agent is known here, as the marks of what has
+  // been read are: kept by the agent's name, ending the agent of the chat on screen turned the
+  // chat to another as soon as the board held a second earlier chat.
+  useEffect(() => {
+    const kept = chosen === null ? null : lane_chat(joined, chosen)
+
+    if (kept !== null && kept !== chosen) lane_set(kept)
+  }, [chosen, joined, lane_set])
   const awaiting = useRef<{ crew: readonly string[]; at_ms: number } | null>(null)
   const crew = useRef(chat.crew)
   crew.current = chat.crew

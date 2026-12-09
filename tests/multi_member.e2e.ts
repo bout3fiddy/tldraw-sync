@@ -286,6 +286,26 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await chat_open(ipad)
       await open('Second')
       await ipad.screenshot({ path: test.info().outputPath('colours.png') })
+
+      // Second is ended from its chat. Its chat stays on screen, and among the earlier ones,
+      // and what was read there is still read, through a reload. On 2026-12-09 it was new again
+      // and the chat turned to another: both were kept by the agent's name, and a chat goes by
+      // its agent's id once the agent has gone.
+      await pill.focus()
+      await ipad.keyboard.press('Shift+F10')
+      const end = ipad.getByRole('group', { name: 'End Second?' })
+      await end.getByRole('button', { name: 'End Second' }).click()
+      await expect(pill).toHaveAccessibleName(/^Second, not connected/)
+      await expect(answers(ipad, 'Done')).toHaveCount(1)
+      await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
+      await chats_open(ipad)
+      await expect(room(ipad, 'Second')).toHaveAttribute('aria-current', 'true')
+      await expect(room(ipad, 'Second').locator('.chat__room-news')).toHaveCount(0)
+      await pill.click()
+      await ipad.reload()
+      await chat_open(ipad)
+      await open('Second')
+      await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
     } finally {
       for (const reader of readers) reader.child.kill('SIGTERM')
 

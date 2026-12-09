@@ -130,7 +130,7 @@ export function ChatPane(props: ChatProps) {
         </div>
       </div>
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
-      <Grow className="grow--from-foot">{tray}</Grow>
+      <Grow stands>{tray}</Grow>
       {carry !== null ? (
         <AgentsStart
           key={carry.chat}
