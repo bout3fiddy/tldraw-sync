@@ -9,11 +9,11 @@ would use them.</p>
 <div><dt>Boards</dt><dd>64 boards, 32 projects, nested 4 deep; 16 connections for each board; 1024 in all.</dd></div>
 <div><dt>Requests</dt><dd>2048 at once, then 503. Bodies over 32 MiB are refused up front, except video.</dd></div>
 <div><dt>Pictures</dt><dd>8 MiB each, 8192 px an edge; 64 a board, 64 MiB a board.</dd></div>
-<div><dt>Voice</dt><dd>768 KB and 120 s, a container the bytes confirm.</dd></div>
-<div><dt>Video</dt><dd>512 MiB each, 2 GiB a board, four uploads at once, a type the bytes confirm.</dd></div>
+<div><dt>Voice</dt><dd>768 KB and 120 s, container format validated by magic bytes.</dd></div>
+<div><dt>Video</dt><dd>512 MiB each, 2 GiB a board, four uploads at once, type validated by magic bytes.</dd></div>
 <div><dt>Agent edits</dt><dd>1 MiB, 800 shapes, text of 2000 characters.</dd></div>
 <div><dt>Sync</dt><dd>Messages of 16 MiB; records of 256 KiB; 8192 on a canvas.</dd></div>
-<div><dt>Door</dt><dd>64 streams, 16 KiB heads, 64 headers, 16 MiB messages.</dd></div>
+<div><dt>Door</dt><dd>64 streams, a 16 KiB header block, 64 headers, 16 MiB messages.</dd></div>
 </dl>
 <h2 id="tests">How it is tested</h2>
 <dl class="rows">
@@ -23,7 +23,7 @@ would use them.</p>
 <div><dt>Browsers</dt><dd>Pairing from different networks, in a real browser.</dd></div>
 </dl>
 <h2 id="review">Review</h2>
-<p>Changes to the door and the server have been reviewed by reviewers who each took the part of a
-different attacker, and every finding has a test that failed before its fix.</p>
+<p>Changes to the door and the server have been reviewed from several different attacker
+perspectives, and every finding has a test that failed before its fix.</p>
 <p class="next"><a href="codebase.html">Codebase and tests →</a></p>
 </div></section>

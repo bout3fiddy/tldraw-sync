@@ -51,7 +51,7 @@ const overview: Diagram = {
         'One per started agent. Requests in, steps and answers out.'),
       card('agent', 'agent', [540, 215, 180, 110], 'Your agent',
         'Your own sign-in, working in the folder you chose.'),
-      card('ear', 'agent', [540, 355, 180, 110], 'Ear',
+      card('ear', 'agent', [540, 355, 180, 110], 'Transcription',
         'Turns speech into words: Whisper here, or a service you chose.'),
     ]),
     zone('Elsewhere', [760, 0, 200, 480], [
@@ -70,7 +70,7 @@ const overview: Diagram = {
     arrow('agent', 'server', 'CLI edits', 'agent',
       [[540, 270], [440, 270], [440, 180]], [490, 257]),
     arrow('server', 'data', 'save', 'store', [[340, 180], [340, 355]], [340, 268]),
-    arrow('host', 'ear', 'hear', 'agent',
+    arrow('host', 'ear', 'transcribe', 'agent',
       [[720, 155], [735, 155], [735, 410], [720, 410]], [737, 370]),
     arrow('agent', 'provider', 'API', 'agent', [[720, 270], [772, 270]], [750, 257], true),
     arrow('server', 'door', 'outbound wss', 'cloud',
@@ -264,7 +264,7 @@ const scripts: Diagram = {
 
 const trust: Diagram = {
   title: 'Trust / who may reach what',
-  sub: 'three places a request can be stopped, each checking again',
+  sub: 'each layer checks again',
   height: 430,
   zones: [
     zone('Visitors', [0, 0, 232, 430], [
@@ -297,8 +297,7 @@ const trust: Diagram = {
       [[730, 140], [660, 140], [660, 345], [576, 345]], [660, 345]),
     arrow('agent', 'server', 'binding', 'agent', [[838, 195], [838, 160]], [875, 178]),
   ],
-  foot: 'A request through the door is checked again by the board: the door is a gate, not the ' +
-    'only lock.',
+  foot: 'The board checks every request again, including those that arrive through the door.',
 }
 
 const pairing: Diagram = {
@@ -392,7 +391,7 @@ const agents: Diagram = {
     ]),
     zone('Agent host', [345, 0, 270, 430], [
       card('listener', 'board', [359, 40, 242, 100], 'Listener',
-        'Holds the board’s line, hears speech, hands on one request at a time.'),
+        'Keeps a connection open to the board, transcribes speech, passes on one request.'),
       card('desk', 'agent', [359, 160, 242, 110], 'Desk',
         'A small read-only model. Answers while the agent works.'),
       card('ask', 'board', [359, 278, 242, 80], 'Allow or Deny',

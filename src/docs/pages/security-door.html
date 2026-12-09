@@ -6,8 +6,8 @@ what each can do.</p>
 <section class="part"><div>
 <h2 id="see">What Cloudflare sees</h2>
 <dl class="rows">
-<div><dt>The door</dt><dd>Everything that goes through it, decrypted: pages, drawings, chat, pictures. It is a relay, not a vault.</dd></div>
-<div><dt>Names</dt><dd>Your name, a secret only its digest is kept of, your private address, and the one-time text for a certificate. Never the certificate or its key.</dd></div>
+<div><dt>The door</dt><dd>Everything that goes through it, decrypted: pages, drawings, chat, pictures.</dd></div>
+<div><dt>Names</dt><dd>Your name, a secret (stored only as a digest), your private address, and the one-time text for a certificate. Never the certificate or its key.</dd></div>
 </dl>
 <p>The pairing code the board shows uses the door’s address when there is one, so a device paired that
 way goes through the door even at home. To keep traffic on your network, pair with your computer’s own
@@ -23,10 +23,10 @@ unless it is a page navigation.</p>
 computer names, never from your computer. This is what keeps someone who runs tldraw-sync from
 putting a page of their own under <code>tldraw-sync.com</code>.</p>
 <h2 id="passes">What it passes on</h2>
-<p>From your computer, only data, of a type on a short list, said once, with <code>nosniff</code>
+<p>From your computer, only data: a type on a short allow list, with a single <code>Content-Type</code> header, and with <code>nosniff</code>
 and <code>default-src 'none'; sandbox</code>. No redirects, no SVG, no HTML. The door writes the
 device cookie itself, keeping only the name, a 64-digit value and its own flags, so your computer
-cannot add a domain or <code>SameSite=None</code>. Every answer carries HSTS, framing is denied, and
+cannot add a domain or <code>SameSite=None</code>. Every response sets HSTS and blocks framing, and
 <code>Cross-Origin-Resource-Policy</code> is same-origin.</p>
 <h2 id="names">Your name</h2>
 <p>The names Worker answers a claim with a name and a secret, shown once; claims are limited to ten

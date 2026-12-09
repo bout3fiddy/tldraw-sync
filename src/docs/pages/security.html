@@ -6,12 +6,12 @@ what leaves the computer is listed on <a href="security-data.html">Your data</a>
 </div></section>
 <diagram name="trust"></diagram>
 <section class="part"><div>
-<h2 id="layers">Three places a request can be stopped</h2>
+<h2 id="layers">Layers</h2>
 <dl class="rows">
 <div><dt>The door</dt><dd>Admits only a paired cookie or a live pairing code. Anyone else gets 404, the same each time. <a href="security-door.html">The door</a></dd></div>
 <div><dt>The board server</dt><dd>Checks the device token and, for every write and WebSocket, the origin, whether the request came through the door or not. <a href="security-devices.html">Devices</a></dd></div>
 <div><dt>Each agent’s key</dt><dd>Made for one board and one member, and revoked at once. <a href="security-agents.html">Agents</a></dd></div>
-<div><dt>Boxes</dt><dd>A board’s script runs in a frame with no network, storage or page. <a href="security-scripts.html">Scripts</a></dd></div>
+<div><dt>Sandbox</dt><dd>A board’s script runs in a sandboxed frame with no network, storage or page access. <a href="security-scripts.html">Scripts</a></dd></div>
 </dl>
 <h2 id="know">Know before you rely on it</h2>
 <ul>
@@ -21,15 +21,14 @@ agents. Devices are unpaired all at once, not one at a time.</li>
 through it is decrypted there.</li>
 <li><strong>Plain HTTP also works at home.</strong> On your own network the board answers over plain
 HTTP as well as HTTPS; use the HTTPS name when that matters.</li>
-<li><strong><code>never-ask</code> means never ask.</strong> The agent acts without your say, and can
+<li><strong><code>never-ask</code> means never ask.</strong> The agent acts without your approval, and can
 do anything you can on this computer.</li>
 <li><strong>An agent’s program sees what you give it.</strong> What it reads from a board goes to
 its model provider, and it is started with the host’s environment.</li>
-<li><strong>Trying a script on the computer is not boxed.</strong> <code>script-try</code> runs only
+<li><strong>Trying a script on the computer is not sandboxed.</strong> <code>script-try</code> runs only
 what you give it from a file.</li>
 </ul>
-<h2 id="not">What this is not</h2>
-<p>tldraw-sync is a tool for a person and their own devices and agents. It is not a service
-that isolates one person from another, and it makes no claim about a computer that is already
-someone else’s.</p>
+<h2 id="not">Scope</h2>
+<p>tldraw-sync is built for one person’s own devices and agents. It does not isolate users from
+each other, and it does not protect against a compromised host.</p>
 </div></section>

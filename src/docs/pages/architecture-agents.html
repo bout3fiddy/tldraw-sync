@@ -1,7 +1,7 @@
 <section class="part"><div>
 <h1>Agents and the host</h1>
-<p class="lede">An agent is a program you already use. The host starts it, gives it the board’s line, and
-holds it to the board it joined.</p>
+<p class="lede">An agent is a program you already use. The host starts it, keeps an open connection to the board, and
+limits it to the board it joined.</p>
 </div></section>
 <diagram name="agents"></diagram>
 <section class="part"><div>
@@ -13,13 +13,13 @@ asking, and the key opens that board and no other.</p>
 <code>whiteboard-replace</code> change it, each against the roster’s revision so a stale change is
 refused, and the old key stops working at once.</p>
 <h2 id="listener">The listener</h2>
-<p>For each agent the host runs a listener. It holds the board’s line, receives each request as one
-JSON frame, has speech heard before it is handed on, and acknowledges as the agent works. When it
+<p>For each agent the host runs a listener. It keeps an open connection to the board, receives each request as one
+JSON frame, has speech transcribed before the request is passed on, and acknowledges as the agent works. When it
 stops for any reason but the agent’s end, the host starts it again, and the board sends it the
 requests it had not finished.</p>
-<p>Only <strong>End</strong> on the board, a board that is gone, or its data being deleted end an
-agent. A signal that stops the listener does not.</p>
-<h2 id="context">What a new agent is told</h2>
+<p>An agent stops only when you press <strong>End</strong>, delete the board, or delete its data.
+Signals that stop the listener do not end it.</p>
+<h2 id="context">What a new agent receives</h2>
 <p>The board writes <code>brief.md</code>: every page by name with its words in reading order, the
 agents on it and the last chat. The first request carries it, and the first request from each page
 carries that page’s note. The system prompt carries a primer made from the CLI’s own help each time

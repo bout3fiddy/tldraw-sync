@@ -10,17 +10,17 @@
 <div><dt>Cloudflare</dt><dd>Everything that goes through the door; and your name, address and certificate challenge at the names Worker.</dd></div>
 <div><dt>Let’s Encrypt</dt><dd>The certificate order for your name.</dd></div>
 <div><dt>GitHub</dt><dd>The door fetches the app’s packs from it. Your computer sends nothing there.</dd></div>
-<div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s licence check reports the page’s address, with its query and fragment removed so a pairing code is not sent.</dd></div>
+<div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s license check reports the page’s address, with its query and fragment removed so a pairing code is not sent.</dd></div>
 </dl>
 <p>There is no telemetry.</p>
 <h2 id="disk">On disk</h2>
 <dl class="rows">
 <div><dt>Secrets</dt><dd>The machine key, binding files, the device registry, the HTTPS key, name and account, and <code>voice.toml</code> are written readable by you alone. Private files are read only if they are your own, a single link and not a symlink.</dd></div>
-<div><dt>Boards</dt><dd>Snapshots, journals and chat are written aside, flushed and renamed, with a checksum checked on every read.</dd></div>
+<div><dt>Boards</dt><dd>Snapshots, journals and chat are written to a temporary file, flushed and renamed into place, with a checksum verified on every read.</dd></div>
 <div><dt>Pictures and video</dt><dd>Named by the SHA-256 of their bytes, in folders only you can open.</dd></div>
 </dl>
 <h2 id="integrity">Integrity</h2>
-<p>A damaged snapshot, journal or device registry stops the start, so the board never starts empty over
+<p>A damaged snapshot, journal or device registry prevents startup, so the board never starts empty over
 your work. The checksum guards against damage, not a person who can write your files: anyone with your
 account can read and change everything here.</p>
 <p class="next"><a href="architecture-storage.html">Storage →</a>
