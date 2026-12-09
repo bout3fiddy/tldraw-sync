@@ -298,6 +298,7 @@ export class Door {
         for (const ws of this.ctx.getWebSockets('mac')) ws.send(a.bytes)
         return
       case 'drop_mac':
+        console.warn(`door: the Mac broke a rule: ${a.reason}`)
         for (const ws of this.ctx.getWebSockets('mac')) ws.close(1008, a.reason.slice(0, 60))
         return
       case 'app_keep':

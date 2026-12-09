@@ -9,6 +9,7 @@ import {
   cookie_read,
   device_cookie,
   piece_bytes_max,
+  reason_cut,
   relay_length_header,
   streams_max,
   type Header,
@@ -120,7 +121,7 @@ export class RelayClient {
     }
     socket.onclose = (event) => {
       if (this.socket !== socket) return
-      if (this.told_up) this.options.log(`door: closed (${event.code}), calling again`)
+      if (this.told_up) this.options.log(`door: closed (${closed_why(event)}), calling again`)
       this.told_up = false
       this.dropped(socket)
       this.later()
@@ -368,6 +369,13 @@ export class RelayClient {
       this.act(this.core.ws_closed(id, event.code, event.reason))
     }
   }
+}
+
+// Why the door closed the call, as one plain line: the rule a door says the Mac broke is what
+// finds the bug.
+export function closed_why(event: { code: number; reason: string }): string {
+  const reason = reason_cut(event.reason).replace(/[^\x20-\x7e]/g, ' ').trim()
+  return reason === '' ? String(event.code) : `${event.code}: ${reason}`
 }
 
 // The length a visitor's body said it has: the board reads no body without one.

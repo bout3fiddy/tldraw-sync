@@ -3,7 +3,7 @@ import { device_cookie, frame, frame_decode } from '../shared/relay_frames'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { Devices } from './devices'
 import { cookie_plain } from './http_gate'
-import { headers_local, RelayClient } from './relay_client'
+import { closed_why, headers_local, RelayClient } from './relay_client'
 
 const token = 'ab'.repeat(32)
 const other = 'cd'.repeat(32)
@@ -52,4 +52,35 @@ test('a Mac names the build it runs as soon as it reaches its door', () => {
     frame.keys,
   ])
   client.stop()
+})
+
+// The door closes a Mac that breaks one of its rules and says which: the Mac's log keeps it, on
+// one line, whatever the door sent.
+test('a Mac logs why its door closed the call', () => {
+  const logged: string[] = []
+  const socket = {
+    readyState: 0,
+    binaryType: 'blob',
+    send: () => undefined,
+    close: () => undefined,
+    onopen: null as null | (() => void),
+    onclose: null as null | ((event: { code: number; reason: string }) => void),
+  }
+  const client = new RelayClient({
+    door_url: 'wss://door.example/.relay/mac',
+    secret: 'a'.repeat(64),
+    local: 'http://127.0.0.1:1',
+    devices: Devices.open(new SimulatedDisk()),
+    app: { id: 'e'.repeat(64), generation: null },
+    now_ms: () => 0,
+    log: (line) => logged.push(line),
+    connect: () => socket as unknown as WebSocket,
+  })
+  socket.readyState = WebSocket.OPEN
+  socket.onopen!()
+  socket.onclose!({ code: 1008, reason: 'a second build\nforged line' })
+  client.stop()
+
+  expect(logged.at(-1)).toBe('door: closed (1008: a second build forged line), calling again')
+  expect(closed_why({ code: 1006, reason: '' })).toBe('1006')
 })
