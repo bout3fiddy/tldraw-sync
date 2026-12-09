@@ -211,7 +211,7 @@ const access: Diagram = {
       card('names', 'cloud', [354, 40, 222, 110], 'Names',
         'Points your name at a private address. Never receives your key.'),
       card('door', 'cloud', [354, 280, 222, 120], 'Door',
-        'Admits a paired device’s cookie or a live pairing code. Anyone else gets 404.'),
+        'Serves the app from its own builds. Admits a paired cookie or a live code; else 404.'),
     ]),
     zone('Your computer', [716, 0, 244, 440], [
       card('board', 'board', [730, 165, 218, 110], 'Board server',

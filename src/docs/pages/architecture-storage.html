@@ -7,6 +7,10 @@
 <h2 id="envelope">The envelope</h2>
 <p>A saved file is one header line, then its payload. The header carries the kind, size and
 checksum.</p>
+<h2 id="folders">Board folders</h2>
+<p>Apart from the data folder, each board has a working folder in
+<code>~/tldraw-sync/boards</code> where its agents start: notes and a brief the board writes, so a
+new agent need not rediscover the board.</p>
 <h2 id="registry">The registry</h2>
 <p><code>sessions.registry</code> lists boards, projects and members. It is written before a change
 to it is served.</p>

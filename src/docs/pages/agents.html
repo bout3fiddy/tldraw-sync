@@ -22,6 +22,15 @@ tldraw-sync agent-host \
 <h2 id="desk">While it is busy</h2>
 <p>If the agent has a <a href="agents-toml.html">desk</a>, a small read-only model, it answers quick
 questions at once and passes the rest on.</p>
+<h2 id="folder">The board’s folder</h2>
+<p>Each board has a folder in <code>~/tldraw-sync/boards</code>, named after it. An agent starts
+there, so what it keeps is that board’s own, and it is told the board before it draws.</p>
+<dl class="rows">
+<div><dt><code>AGENTS.md</code></dt><dd>What the board is for and what was decided. <code>CLAUDE.md</code> only imports it.</dd></div>
+<div><dt><code>brief.md</code></dt><dd>The board as it is now: each page’s words, the agents on it, the last chat. Written by the board.</dd></div>
+<div><dt><code>pages/</code></dt><dd>A note for each page.</dd></div>
+</dl>
+<p><code>~/tldraw-sync/parts</code> is a shelf of drawings any board’s agents can draw again.</p>
 <h2 id="permissions">When it asks first</h2>
 <p>With <code>ask</code> or <code>auto</code> permissions, a step that needs your say appears on the
 board with Allow and Deny.</p>
