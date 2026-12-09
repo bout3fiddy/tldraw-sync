@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { board_id_pattern } from '../shared/board_session'
 
 export const brief_chars_max = 8000
 const page_words_max = 40
@@ -133,6 +134,19 @@ export function folder_ensure(
   parts_ensure(home)
   readme_ensure(home)
   return { folder, code: code_of(folder), created }
+}
+
+// A deleted board's folder goes with it: its notes, its brief and its code link, never the code
+// the link leads to. The parts it saved stay on the shelf, for every board. False when it had none.
+export function folder_remove(home: string, session: string): boolean {
+  assert(board_id_pattern.test(session), 'a board is named by its id')
+  const folder = folder_find(home, session)
+
+  if (folder === null) return false
+
+  assert(path.dirname(folder) === path.join(home, 'boards'), 'only a board folder is removed')
+  fs.rmSync(folder, { recursive: true, force: true })
+  return true
 }
 
 // The code a board's agents work in: where its code link leads, if it leads somewhere.

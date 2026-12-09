@@ -104,9 +104,14 @@ export function note_run(
 
       if (stopped || code !== 0 || note === '') return resolve(false)
 
-      note_write(folder, page.name, note)
-      seen_write(folder, { ...seen_read(folder), [page.name]: words_hash(page) })
-      resolve(true)
+      // The board may have been deleted, and its folder with it, while the note was written.
+      try {
+        note_write(folder, page.name, note)
+        seen_write(folder, { ...seen_read(folder), [page.name]: words_hash(page) })
+        resolve(true)
+      } catch {
+        resolve(false)
+      }
     })
   })
   return { stop, done }

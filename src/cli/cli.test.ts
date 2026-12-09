@@ -8,6 +8,7 @@ import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
 import { png_blank } from '../shared/png'
 import { port_any, port_free } from './board_process'
 import { port_pick } from './commands'
+import { folder_ensure } from './board_context'
 import { https_port_offset } from '../server/own_https'
 
 const entry = path.join(import.meta.dir, 'main.ts')
@@ -193,7 +194,14 @@ test('capture follows home, but explicit retired targets never do', async () => 
   const out = path.join(dir, 'absent.png')
   expect((await run('fetch', '--session', 'default', '--out', out)).code).toBe('unknown_session')
   expect(fs.existsSync(out)).toBe(false)
+  // The board's folder goes with it, and nothing its code link leads to.
+  const home = path.join(dir, 'home')
+  const code = fs.mkdtempSync(path.join(dir, 'code-'))
+  const { folder } = folder_ensure(home, id, 'Mine', code)
   await remove(id)
+  expect(fs.existsSync(folder)).toBe(false)
+  expect(fs.existsSync(code)).toBe(true)
+  expect(fs.existsSync(path.join(home, 'parts'))).toBe(true)
   expect((await run('session-list')).sessions).toEqual([])
   expect((await run('status')).code).toBe('no_boards')
   expect((await run('status', '--session', id)).code).toBe('unknown_session')

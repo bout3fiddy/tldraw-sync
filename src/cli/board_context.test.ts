@@ -9,6 +9,7 @@ import {
   code_for_new,
   context_home,
   folder_ensure,
+  folder_remove,
   note_read,
   note_write,
   pages_seen,
@@ -87,6 +88,23 @@ describe('the board folder', () => {
     expect(code_for_new(home, [], '/Users/p/app', '/Users/p')).toBe('/Users/p/app')
     expect(code_for_new(home, [], '/Users/p', '/Users/p')).toBeNull()
   })
+})
+
+test("a deleted board's folder goes, but not its code or the parts it saved", () => {
+  const home = temporary()
+  const code = temporary()
+  fs.writeFileSync(path.join(code, 'main.ts'), 'kept')
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics', code)
+  folder_ensure(home, 'aacb8acda6000014', 'Test Board', null)
+  fs.mkdirSync(path.join(home, 'parts', 'staff'))
+  note_write(folder, 'Plan', 'A note.')
+  expect(folder_remove(home, 'acc4ecca1f00000c')).toBe(true)
+  expect(fs.existsSync(folder)).toBe(false)
+  expect(fs.readFileSync(path.join(code, 'main.ts'), 'utf8')).toBe('kept')
+  expect(fs.existsSync(path.join(home, 'parts', 'staff'))).toBe(true)
+  expect(fs.readdirSync(path.join(home, 'boards'))).toEqual(['Test Board (aacb8acda6000014)'])
+  expect(folder_remove(home, 'acc4ecca1f00000c')).toBe(false)
+  expect(() => folder_remove(home, '../boards')).toThrow()
 })
 
 describe('the brief', () => {

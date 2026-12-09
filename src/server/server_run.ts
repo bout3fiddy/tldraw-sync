@@ -6,6 +6,8 @@ import { license_read } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
 import { binding_directory, binding_install } from '../cli/whiteboard_file'
+import { context_home, folder_remove } from '../cli/board_context'
+import { repo_root } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
@@ -74,10 +76,16 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
 
   try {
     const disk = disk_open(options.data_directory)
+    const storage = session_storage(options.data_directory)
+    const home = context_home(options.data_directory, path.join(repo_root, 'data'))
     const registry = BoardRegistry.open({
       time: time_real,
       disk,
-      ...session_storage(options.data_directory),
+      ...storage,
+      disk_remove: (id) => {
+        storage.disk_remove(id)
+        folder_gone(home, id)
+      },
       id_create: board_id_random,
     })
     const key = machine_key(disk)
@@ -94,6 +102,16 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
   } catch (error) {
     if (!(error instanceof StorageError)) throw error
     return { damaged: error.message }
+  }
+}
+
+// A deleted board's folder goes with its data. A folder that cannot be removed is left: the
+// board is deleted all the same, and its agents have left it.
+function folder_gone(home: string, id: string): void {
+  try {
+    folder_remove(home, id)
+  } catch (error) {
+    console.error(`The folder of deleted board ${id} was left: ${String(error)}`)
   }
 }
 
