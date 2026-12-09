@@ -6,5 +6,26 @@ pauses, and each phrase is tied to the shapes you drew or touched while saying i
 alt="A sketch of a sign-up flow; the words said with each shape hang above it." loading="lazy"></figure>
 <p>So “but what if <em>this</em> link has expired?” arrives with the envelope you tapped. Only the
 shapes you drew or pointed at are shared with the agent, not the whole board.</p>
-<p>Read more: <a href="cli-whiteboard-take.html"><code>whiteboard-take</code></a>.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="walkthrough">Try it</h2>
+<ol>
+<li>Open a board that has an <a href="agents.html">agent</a> on it.</li>
+<li>Hold the pen button. Draw a box and say what it is, then draw a second box and an arrow
+between them while you explain the step.</li>
+<li>Release the button, then send. Pauses between phrases don’t matter: each phrase is kept
+separate.</li>
+<li>The agent receives the phrases in order, each with the shapes drawn while you said it, and
+answers in the chat. If it changes the drawing, <strong>Undo</strong> takes the change back in one
+step.</li>
+</ol>
+<clip name="boards/proto" size="1416x984">Circle what is wrong on a screen and send it: the agent changes the screens.</clip>
+<h2 id="mic">The microphone in the chat</h2>
+<p>The microphone in the chat is a plain voice message of up to two minutes, with no shapes tied
+to it. Holding the pen button is the way to talk about what you draw.</p>
+<h2 id="agents">For agents</h2>
+<p>A take arrives with its phrases and the ids of the shapes drawn for each. The agent saves
+those shapes with
+<a href="cli-whiteboard-take.html"><code>whiteboard-take</code></a>; only they were shared.</p>
+<p class="next"><a href="chat.html">Chat, pictures and video →</a></p>
 </div></section>

@@ -29,6 +29,24 @@ tail -f ~/.tldraw-sync/data/server.log
 <h3>Voice is not heard</h3>
 <p>The speech models may still be downloading. On a computer where local transcription is slow, choose a service
 in <a href="voice.html">voice.toml</a>.</p>
+<h3>HTTPS works, but the canvas disappears</h3>
+<p>tldraw hides the canvas on an HTTPS page that has no license. The computer’s own
+<code>tldraw-sync.com</code> name carries one. A Tailscale name does not: its HTTPS needs a tldraw
+license key of your own, so use the computer’s own name, or plain HTTP on your tailnet.</p>
+<h3>A picture of the board times out</h3>
+<p>Pictures come from the Mac’s stage, a Chrome tab. Chrome slows tabs that are hidden. The board
+keeps a hidden stage working, and closes a tab an agent opened once it is done. If
+<code>whiteboard-render</code> still says the page did not render in time, bring the stage tab to
+the front and ask again.</p>
+<h3>Every device asks to pair again</h3>
+<p><code>unpair</code> forgets all devices at once, including Home Screen icons. Run
+<code>pair</code> and scan the new code on each device you keep.</p>
+<h3>Docker or native on Linux</h3>
+<p>On Linux the installer runs the board, its agents and speech transcription in Docker when your user
+can use Docker, with your home folder mounted at the same path so sign-ins and projects are the
+same ones. Without Docker it runs as a systemd service. Choose with
+<code>TLDRAW_SYNC_DOCKER=0</code> or <code>1</code> when you install; your boards in
+<code>~/.tldraw-sync/data</code> are kept either way.</p>
 <h3>The port is in use</h3>
 <p>Install with another <code>TLDRAW_SYNC_PORT</code>.</p>
 </div><div class="beside">

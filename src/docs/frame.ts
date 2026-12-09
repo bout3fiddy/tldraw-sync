@@ -1,7 +1,7 @@
 // The frame every page of the documentation is set in: the header with its tabs, the list of
 // the tab's pages, which is a drawer on a narrow screen, and the search.
 import { assert } from '../shared/assert'
-import { groups, type Group, type Tab } from './nav'
+import { groups, type Group, type Page, type Tab } from './nav'
 
 const tabs: Tab[] = ['Get started', 'Guides', 'CLI reference', 'Architecture', 'Security']
 const repository = 'https://github.com/bout3fiddy/tldraw-sync'
@@ -48,6 +48,22 @@ function sidebar(tab: Tab, slug: string): string {
   return `<nav class="side" aria-label="Pages">${parts.join('\n')}</nav>`
 }
 
+// Previous and next page within a tab's own reading order. The CLI reference has none: it is
+// looked things up in, not read through.
+function pager(tab: Tab, slug: string): string {
+  if (tab === 'CLI reference') return ''
+
+  const list: Page[] = groups.filter((group) => group.tab === tab).flatMap((group) => group.pages)
+  const at = list.findIndex((page) => page.slug === slug)
+  const before = list[at - 1]
+  const after = list[at + 1]
+  const link = (page: Page | undefined, way: 'prev' | 'next', word: string) =>
+    page ? `<a class="p-${way}" href="${page.slug}.html" rel="${way}"><small>${word}</small>` +
+      `${page.title}</a>` : '<span></span>'
+  return `<nav class="pager" aria-label="Reading order">${link(before, 'prev', 'Previous')}` +
+    `${link(after, 'next', 'Next')}</nav>`
+}
+
 function group_of(slug: string): Group {
   const group = groups.find((each) => each.pages.some((page) => page.slug === slug))
   assert(group !== undefined, `${slug} is in a list`)
@@ -80,6 +96,7 @@ ${header(group.tab)}
 ${sidebar(group.tab, slug)}
 <main id="words">
 ${words}
+${pager(group.tab, slug)}
 </main>
 </div>
 <div class="scrim"></div>

@@ -1,0 +1,41 @@
+<section class="part"><div>
+<h1>Code references</h1>
+<p class="lede">An agent can put a file, or some of its lines, on the canvas as text you can select, move
+and ask about, then point you to a line of it.</p>
+<clip name="boards/code" size="1416x984">“Where do we check if the link has expired?” The agent shows the file and pins notes to it.</clip>
+</div></section>
+<section class="part"><div>
+<h2 id="walkthrough">Try it</h2>
+<ol>
+<li>Ask about your code: “where do we check if the link has expired?”</li>
+<li>The agent puts the relevant lines on the canvas as a block of code, with the path and line
+numbers beside it.</li>
+<li>It answers with notes pinned to shapes. Tap a note in the chat, and the view comes to the
+shape. For a block of code, it scrolls to that line.</li>
+</ol>
+<p>The block is text, not a picture: select it, write over it, or ask about part of it. Past 24
+lines a block shows a window of that many, and you scroll it with a finger or the wheel.</p>
+<h2 id="agents">For agents</h2>
+<p>Put lines on the canvas with
+<a href="cli-whiteboard-show.html"><code>whiteboard-show</code></a>. The command answers with the id
+of the new shape. Then pin comments with
+<a href="cli-whiteboard-ack.html"><code>whiteboard-ack</code></a> or
+<a href="cli-whiteboard-say.html"><code>whiteboard-say</code></a>, giving a line of the file after
+the shape:</p>
+</div><div class="beside">
+<code-block title="Show lines 12 to 40">
+tldraw-sync whiteboard-show \
+  --binding &lt;file&gt; \
+  --file src/shared/addressed.ts \
+  --lines 12-40 --json
+</code-block>
+<code-block title="Pin a comment to line 144">
+Comments on shapes:
+1. [shape:d @144] Where a request finds its agent
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="limits">Limits</h2>
+<p>A file must be UTF-8 text of at most 2000 lines. Files that look like secrets, such as
+<code>.env*</code>, keys and anything under <code>.ssh</code>, are never shown.</p>
+</div></section>

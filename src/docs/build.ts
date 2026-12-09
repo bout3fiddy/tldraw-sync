@@ -13,7 +13,8 @@ import { cli_commands_listed, cli_slug, pages_all } from './nav'
 const pages_dir = path.join(import.meta.dirname, 'pages')
 
 // `<code-block title="…">` is a dark panel with a Copy button. A line that begins with # is a
-// comment. `<diagram name="…">` is one of diagrams.ts.
+// comment. `<clip name="boards/code" size="1416x984">words</clip>` is a silent looping video with
+// its still shown first. `<diagram name="…">` is one of diagrams.ts.
 export function page_expand(words: string): string {
   const blocks = words.replace(
     /<code-block title="([^"]*)">\n?([\s\S]*?)<\/code-block>/g,
@@ -24,7 +25,14 @@ export function page_expand(words: string): string {
         `<pre>${lines}</pre></figure>`
     },
   )
-  return blocks.replace(/<diagram name="([a-z-]+)"><\/diagram>/g, (_, name: string) => {
+  const clips = blocks.replace(
+    /<clip name="([a-z/-]+)" size="(\d+)x(\d+)"( tall)?>([^<]*)<\/clip>/g,
+    (_, name: string, w: string, h: string, tall: string | undefined, said: string) =>
+      `<figure class="shot${tall ? ' tall' : ''}"><video src="../media/${name}.mp4" ` +
+      `poster="../media/${name}.webp" width="${w}" height="${h}" muted loop playsinline controls ` +
+      `preload="none" aria-label="${said}"></video><figcaption>${said}</figcaption></figure>`,
+  )
+  return clips.replace(/<diagram name="([a-z-]+)"><\/diagram>/g, (_, name: string) => {
     const diagram = diagrams[name]
     assert(diagram !== undefined, `no diagram is called ${name}`)
     return diagram_html(name, diagram)
@@ -49,7 +57,6 @@ const plain = (html: string) =>
     .replaceAll('&amp;', '&')
     .replace(/\s+/g, ' ')
     .trim()
-    .toLowerCase()
 
 export function docs_build(site: string): number {
   assert(path.isAbsolute(site), 'the site is an absolute folder')

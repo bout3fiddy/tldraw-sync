@@ -172,3 +172,27 @@ li { margin: 4px 0 }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+
+/* previous and next */
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 640px;
+  margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--edge) }
+.pager a { display: block; min-height: 44px; padding: 12px 16px; border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--edge); color: var(--ink); font-weight: 600; text-decoration: none }
+.pager a:hover { box-shadow: 0 0 0 1px var(--leaf) }
+.pager small { display: block; color: var(--muted); font-size: 12px; font-weight: 400 }
+.pager .p-next { grid-column: 2; text-align: right }
+.pager .p-prev { grid-column: 1 }
+
+/* video and its caption */
+.shot video { display: block; width: 100%; height: auto; border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--edge); background: var(--card) }
+.shot.tall video { max-width: 320px }
+.shot figcaption { margin-top: 6px; color: var(--muted); font-size: 13px }
+
+/* flags and the usage panel */
+.flag { color: var(--green); font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere }
+.code pre .flag { color: #A9C7B2 }
+.guide { margin: 0 0 16px; font-size: 14px }
+.mark { background: #E3CD9A80; color: inherit; border-radius: 2px }
+.search a .snip { display: block; margin-top: 2px; color: var(--body); font-size: 13px; line-height: 19px }
+.code.wrap pre { white-space: pre-wrap; overflow-wrap: anywhere }

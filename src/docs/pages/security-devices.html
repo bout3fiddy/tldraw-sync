@@ -10,8 +10,7 @@ icon keeps its own storage, so one tablet may need more than one), and at most f
 It is in the QR code’s address, and pairing requests are logged without it.</p>
 <h2 id="token">The token</h2>
 <p>A device receives a token of 256 random bits. The computer stores only its SHA-256 digest, compares
-digests in constant time, and keeps up to 32 devices, dropping the oldest. A registry it cannot read
-back whole is not served: it stops and says to restore it.</p>
+digests in constant time, and keeps up to 32 devices, dropping the oldest. If the registry is corrupted, the server refuses to start and tells you to restore it.</p>
 <h2 id="cookie">The cookie</h2>
 <p><code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Path=/</code>, 400 days. Over HTTPS it is
 <code>Secure</code> and carries the <code>__Host-</code> prefix, which no sibling name under
@@ -20,14 +19,14 @@ trades it for the cookie.</p>
 <h2 id="origin">Writes and origins</h2>
 <p>Every write, and every WebSocket upgrade, must carry an <code>Origin</code> whose host is the
 board’s own, or exactly the door’s. A missing or foreign origin is refused. That, with
-<code>SameSite=Lax</code>, is the answer to a page on another site writing to your board. Pages are
+<code>SameSite=Lax</code>, prevents cross-site requests from writing to your board. Pages are
 sent with <code>X-Frame-Options: DENY</code>.</p>
 <h2 id="local">The computer itself</h2>
-<p>A request is the computer’s own only if all of these hold: no door is in use; the address is
+<p>A request is treated as local only if all of these hold: no door is in use; the address is
 <code>127.0.0.1</code>, <code>localhost</code> or <code>[::1]</code>; none of the proxy headers
 (<code>Forwarded</code>, <code>X-Forwarded-*</code>, <code>Tailscale-*</code> and the like) is
 present; and the socket’s own peer is the loopback. A request forwarded by a proxy, or by a name that
-points to loopback from the web, is not the computer’s own.</p>
+points to loopback from the web, is not treated as local.</p>
 <p>Minting a code, unpairing, and the machine key are local only.</p>
 <h2 id="unpair">Losing a device</h2>
 <p><code>tldraw-sync unpair</code> wipes every digest and code, and closes every device’s open

@@ -7,7 +7,7 @@ that room: they read the scene and propose edits.</p>
 <section class="part"><div>
 <h2 id="conflicts">Conflicts</h2>
 <p>Each record is checked by its hash, so people can keep drawing elsewhere while an agent works.
-Only a record that changed since it was read refuses the edit.</p>
+An edit is only rejected if a record it modifies has changed since it was read.</p>
 <h2 id="replay">Replay</h2>
 <p>The same edit file sent twice is applied once.</p>
 <h2 id="undo">Undo</h2>
