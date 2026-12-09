@@ -262,6 +262,159 @@ const scripts: Diagram = {
     'it showed.',
 }
 
+const trust: Diagram = {
+  title: 'Trust / who may reach what',
+  sub: 'three places a request can be stopped, each checking again',
+  height: 430,
+  zones: [
+    zone('Visitors', [0, 0, 232, 430], [
+      card('stranger', 'device', [12, 40, 208, 100], 'A stranger',
+        'Has no cookie and no code. Learns nothing of yours.'),
+      card('paired', 'device', [12, 290, 208, 100], 'A paired device',
+        'Holds a token of its own as an HttpOnly cookie.'),
+    ]),
+    zone('Cloudflare', [340, 0, 250, 430], [
+      card('door', 'cloud', [354, 40, 222, 120], 'Door',
+        'Admits a paired cookie or a live code. Serves the app from builds it checked.'),
+      card('names', 'cloud', [354, 290, 222, 110], 'Names',
+        'Holds your name’s private address. Never your key or certificate.'),
+    ]),
+    zone('Your computer', [716, 0, 244, 430], [
+      card('server', 'board', [730, 40, 216, 120], 'Board server',
+        'Checks the device and the origin of every write, door or not.'),
+      card('agent', 'agent', [730, 195, 216, 100], 'An agent',
+        'Reaches one board with the key made for it.'),
+      card('keys', 'store', [730, 325, 216, 90], 'Secrets',
+        'Keys and tokens’ digests, readable by you alone.'),
+    ]),
+  ],
+  arrows: [
+    arrow('door', 'stranger', '404', 'cloud', [[354, 100], [220, 100]], [287, 87]),
+    arrow('paired', 'door', 'cookie', 'device',
+      [[220, 340], [290, 340], [290, 130], [354, 130]], [290, 235]),
+    arrow('server', 'door', 'one outbound wss', 'cloud', [[730, 100], [576, 100]], [655, 87]),
+    arrow('server', 'names', 'address, DNS-01', 'cloud',
+      [[730, 140], [660, 140], [660, 345], [576, 345]], [660, 345]),
+    arrow('agent', 'server', 'binding', 'agent', [[838, 195], [838, 160]], [875, 178]),
+  ],
+  foot: 'A request through the door is checked again by the board: the door is a gate, not the ' +
+    'only lock.',
+}
+
+const pairing: Diagram = {
+  title: 'Pairing / one code, one token per device',
+  sub: 'the computer keeps only a digest of what it hands out',
+  height: 380,
+  zones: [
+    zone('Your computer', [0, 0, 260, 380], [
+      card('code', 'board', [14, 40, 232, 110], 'A code',
+        'pair mints 128 random bits. Ten minutes, three devices, four codes at once.'),
+      card('registry', 'store', [14, 250, 232, 110], 'devices.registry',
+        'Only the SHA-256 of each token, for at most 32 devices.'),
+    ]),
+    zone('Board server', [350, 0, 260, 380], [
+      card('gate', 'board', [364, 160, 232, 110], 'The gate',
+        'Takes a valid code and hands back a token of its own.'),
+    ]),
+    zone('Your device', [700, 0, 260, 380], [
+      card('qr', 'device', [714, 40, 232, 110], 'The code, scanned',
+        'A QR code or a link, with the code in its address.'),
+      card('cookie', 'device', [714, 250, 232, 110], 'The cookie',
+        '256 random bits. HttpOnly, SameSite=Lax, Secure over HTTPS.'),
+    ]),
+  ],
+  arrows: [
+    arrow('code', 'qr', 'shown', 'board', [[246, 95], [714, 95]], [480, 82]),
+    arrow('qr', 'gate', 'code', 'device', [[830, 150], [830, 190], [596, 190]], [713, 190]),
+    arrow('gate', 'cookie', 'token', 'board', [[596, 245], [830, 245], [830, 250]], [713, 245]),
+    arrow('gate', 'registry', 'digest', 'board',
+      [[364, 270], [305, 270], [305, 305], [246, 305]], [305, 288]),
+  ],
+  foot: 'Lose a device → run unpair: every digest and code is wiped and open connections ' +
+    'close. Devices cannot be revoked one at a time.',
+}
+
+const door: Diagram = {
+  title: 'Door / what it admits, serves and passes on',
+  sub: 'the visitor never receives anything the computer served as a page',
+  height: 430,
+  zones: [
+    zone('Visitor', [0, 0, 176, 430], [
+      card('browser', 'device', [12, 60, 152, 110], 'A browser',
+        'A paired cookie, or a live code.'),
+      card('stranger', 'device', [12, 270, 152, 100], 'A stranger',
+        'Nothing here.'),
+    ]),
+    zone('Door', [216, 0, 330, 430], [
+      card('worker', 'cloud', [230, 40, 302, 100], 'Worker',
+        'Turns away what has neither cookie nor code, before a door wakes.'),
+      card('doorobj', 'cloud', [230, 190, 302, 110], 'The door',
+        'One per computer. Checks cookie, code and origin; rewrites cookies; passes only data.'),
+    ]),
+    zone('Builds', [586, 0, 170, 430], [
+      card('release', 'cloud', [598, 60, 146, 110], 'Release “app”',
+        'A pack for each build, from every push to main.'),
+      card('keep', 'store', [598, 230, 146, 110], 'Checked copy',
+        'Kept only if its files match the app id. 90 days.'),
+    ]),
+    zone('Your computer', [796, 0, 164, 430], [
+      card('mac', 'board', [808, 190, 140, 110], 'Board server',
+        'Names its build. Answers with data only.'),
+    ]),
+  ],
+  arrows: [
+    arrow('browser', 'worker', 'HTTPS', 'device', [[164, 90], [230, 90]], [197, 77]),
+    arrow('worker', 'stranger', '404', 'cloud',
+      [[230, 125], [196, 125], [196, 320], [164, 320]], [196, 230]),
+    arrow('worker', 'doorobj', 'admitted', 'cloud', [[381, 140], [381, 190]], [420, 165]),
+    arrow('doorobj', 'release', 'fetch', 'cloud',
+      [[532, 205], [565, 205], [565, 115], [598, 115]], [565, 160]),
+    arrow('doorobj', 'keep', 'keep', 'cloud', [[532, 275], [598, 275]], [565, 262]),
+    arrow('mac', 'doorobj', 'one outbound wss', 'board',
+      [[878, 300], [878, 395], [381, 395], [381, 300]], [630, 395], true),
+  ],
+  foot: 'Computer offline → paired devices get 503, strangers still 404. A page, script or ' +
+    'redirect the computer sends never reaches a visitor.',
+}
+
+const agents: Diagram = {
+  title: 'Agents / a binding, a listener and a program',
+  sub: 'each agent holds a key for one board and nothing else',
+  height: 430,
+  zones: [
+    zone('Board server', [0, 0, 270, 430], [
+      card('request', 'store', [14, 40, 242, 100], 'The request',
+        'Kept before its receipt is sent. Carries the brief and the page’s note.'),
+      card('folder', 'store', [14, 170, 242, 100], 'The board’s folder',
+        'AGENTS.md, brief.md and a note for each page.'),
+      card('members', 'board', [14, 300, 242, 110], 'Members',
+        'A key for each agent, made for one board and one member.'),
+    ]),
+    zone('Agent host', [345, 0, 270, 430], [
+      card('listener', 'board', [359, 40, 242, 100], 'Listener',
+        'Holds the board’s line, hears speech, hands on one request at a time.'),
+      card('desk', 'agent', [359, 160, 242, 110], 'Desk',
+        'A small read-only model. Answers while the agent works.'),
+      card('ask', 'board', [359, 278, 242, 80], 'Allow or Deny',
+        'Shown on the board when a step needs it.'),
+    ]),
+    zone('Agent program', [690, 0, 270, 430], [
+      card('program', 'agent', [704, 40, 242, 110], 'Claude, Codex or Antigravity',
+        'Your own sign-in, working in the board’s folder.'),
+      card('cli', 'agent', [704, 300, 242, 110], 'The CLI',
+        'The same commands any agent uses. Each call carries its key.'),
+    ]),
+  ],
+  arrows: [
+    arrow('request', 'listener', 'request', 'board', [[256, 90], [359, 90]], [307, 77]),
+    arrow('listener', 'program', 'turn', 'board', [[601, 90], [704, 90]], [652, 77]),
+    arrow('program', 'cli', 'runs', 'agent', [[825, 150], [825, 300]], [855, 225]),
+    arrow('cli', 'members', 'key', 'agent', [[704, 385], [256, 385]], [480, 372]),
+  ],
+  foot: 'Revoke or replace a member → its key stops working at once. A stopped listener is ' +
+    'started again; only End, a deleted board or deleted data ends an agent.',
+}
+
 export const diagrams: Record<string, Diagram> = {
   overview,
   requests,
@@ -269,4 +422,8 @@ export const diagrams: Record<string, Diagram> = {
   storage,
   access,
   scripts,
+  trust,
+  pairing,
+  door,
+  agents,
 }

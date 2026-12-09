@@ -1,0 +1,29 @@
+<section class="part"><div>
+<h1>Limits and testing</h1>
+<p class="lede">Everything that grows is bounded, and the parts that guard you are tested the way an attacker
+would use them.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="limits">Limits</h2>
+<dl class="rows">
+<div><dt>Boards</dt><dd>64 boards, 32 projects, nested 4 deep; 16 connections for each board; 1024 in all.</dd></div>
+<div><dt>Requests</dt><dd>2048 at once, then 503. Bodies over 32 MiB are refused up front, except video.</dd></div>
+<div><dt>Pictures</dt><dd>8 MiB each, 8192 px an edge; 64 a board, 64 MiB a board.</dd></div>
+<div><dt>Voice</dt><dd>768 KB and 120 s, a container the bytes confirm.</dd></div>
+<div><dt>Video</dt><dd>512 MiB each, 2 GiB a board, four uploads at once, a type the bytes confirm.</dd></div>
+<div><dt>Agent edits</dt><dd>1 MiB, 800 shapes, text of 2000 characters.</dd></div>
+<div><dt>Sync</dt><dd>Messages of 16 MiB; records of 256 KiB; 8192 on a canvas.</dd></div>
+<div><dt>Door</dt><dd>64 streams, 16 KiB heads, 64 headers, 16 MiB messages.</dd></div>
+</dl>
+<h2 id="tests">How it is tested</h2>
+<dl class="rows">
+<div><dt>Simulation</dt><dd>The real board and sync clients against a simulated network, disk and clock, with disconnects, failed writes and crashes drawn from a seed. A failing run replays exactly.</dd></div>
+<div><dt>The door’s simulation</dt><dd>The door and a computer’s client in one seeded world, with visitors who hold keys, revoked keys, codes, or nothing. It checks nothing reached the computer that should have been refused.</dd></div>
+<div><dt>The door in workerd</dt><dd>The real Worker, in Cloudflare’s own runtime, against a real board, and against a computer that answers with pages, scripts, SVGs and redirects, none of which may reach the visitor.</dd></div>
+<div><dt>Browsers</dt><dd>Pairing from different networks, in a real browser.</dd></div>
+</dl>
+<h2 id="review">Review</h2>
+<p>Changes to the door and the server have been reviewed by reviewers who each took the part of a
+different attacker, and every finding has a test that failed before its fix.</p>
+<p class="next"><a href="codebase.html">Codebase and tests →</a></p>
+</div></section>

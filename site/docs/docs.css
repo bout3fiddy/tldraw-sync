@@ -158,7 +158,9 @@ li { margin: 4px 0 }
   .find { width: 44px; height: 44px; padding: 13px; box-shadow: none; background: none }
   .find span, .find kbd { display: none }
   .find svg { width: 18px; height: 18px; flex: none }
-  .tabs { gap: 20px }
+  .tabs { gap: 14px }
+  .tabs .more { display: none }
+  .tabs a { font-size: 13px; letter-spacing: -.01em }
   .frame { padding: 0 18px }
   main { padding-top: 24px }
   h1 { font-size: 28px; line-height: 34px }

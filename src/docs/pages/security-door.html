@@ -1,0 +1,38 @@
+<section class="part"><div>
+<h1>The door and your name</h1>
+<p class="lede">Two Cloudflare Workers sit outside your computer. Here is what each can see, and
+what each can do.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="see">What Cloudflare sees</h2>
+<dl class="rows">
+<div><dt>The door</dt><dd>Everything that goes through it, decrypted: pages, drawings, chat, pictures. It is a relay, not a vault.</dd></div>
+<div><dt>Names</dt><dd>Your name, a secret only its digest is kept of, your private address, and the one-time text for a certificate. Never the certificate or its key.</dd></div>
+</dl>
+<p>The pairing code the board shows uses the door’s address when there is one, so a device paired that
+way goes through the door even at home. To keep traffic on your network, pair with your computer’s own
+HTTPS name.</p>
+<h2 id="admits">What the door admits</h2>
+<p>A device cookie whose digest your computer listed, or a live pairing code, which opens only a page
+load or the pairing request. Everything else is 404, with the same words each time, and the door does
+not count refusals.</p>
+<p>Writes and WebSockets need the door’s own origin, and a request another site made is refused
+unless it is a page navigation.</p>
+<h2 id="serves">What the door serves</h2>
+<p>The page and its files come from the door’s own copy of the app, checked against the app id your
+computer names, never from your computer. This is what keeps someone who runs tldraw-sync from
+putting a page of their own under <code>tldraw-sync.com</code>.</p>
+<h2 id="passes">What it passes on</h2>
+<p>From your computer, only data, of a type on a short list, said once, with <code>nosniff</code>
+and <code>default-src 'none'; sandbox</code>. No redirects, no SVG, no HTML. The door writes the
+device cookie itself, keeping only the name, a 64-digit value and its own flags, so your computer
+cannot add a domain or <code>SameSite=None</code>. Every answer carries HSTS, framing is denied, and
+<code>Cross-Origin-Resource-Policy</code> is same-origin.</p>
+<h2 id="names">Your name</h2>
+<p>The names Worker answers a claim with a name and a secret, shown once; claims are limited to ten
+an hour for each address, and bodies to 1 KiB. It will point a name only at a private address
+(10/8, 172.16/12, 192.168/16, 100.64/10). Your computer fetches its certificate itself, by DNS-01,
+from Let’s Encrypt, with a new P-256 key made on your computer, renewed 21 days before it ends.</p>
+<p class="next"><a href="architecture-door.html">The door’s design →</a>
+<a href="remote-access.html">HTTPS and remote access →</a></p>
+</div></section>

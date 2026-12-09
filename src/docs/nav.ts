@@ -2,7 +2,7 @@
 // pages/<slug>.html; the CLI's pages are made from its own help, so they cannot fall behind it.
 import { commands, type Command } from '../cli/help'
 
-export type Tab = 'Get started' | 'Guides' | 'CLI reference' | 'Architecture'
+export type Tab = 'Get started' | 'Guides' | 'CLI reference' | 'Architecture' | 'Security'
 export type Page = { readonly slug: string; readonly title: string }
 export type Group = { readonly tab: Tab; readonly name: string; readonly pages: Page[] }
 
@@ -112,6 +112,27 @@ export const groups: Group[] = [
       page('architecture-storage', 'Storage'),
       page('architecture-access', 'Pairing and access'),
       page('architecture-scripts', 'Board scripts'),
+    ],
+  },
+  {
+    tab: 'Architecture',
+    name: 'Parts',
+    pages: [
+      page('architecture-agents', 'Agents and the host'),
+      page('architecture-door', 'The door'),
+    ],
+  },
+  {
+    tab: 'Security',
+    name: 'Security',
+    pages: [
+      page('security', 'Overview'),
+      page('security-devices', 'Devices and pairing'),
+      page('security-door', 'The door and your name'),
+      page('security-agents', 'Agents and permissions'),
+      page('security-scripts', 'Board scripts'),
+      page('security-data', 'Your data'),
+      page('security-limits', 'Limits and testing'),
     ],
   },
   { tab: 'Architecture', name: 'Contributing', pages: [page('codebase', 'Codebase and tests')] },
