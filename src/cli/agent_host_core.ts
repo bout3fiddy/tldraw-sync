@@ -171,14 +171,28 @@ export class HostCore {
   private interrupting = false
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
 
-  constructor(private readonly uuid: () => string) {}
+  // What the agent is told of the board with a request, after its words: the board's brief with
+  // the first, and the note of each page it has not been told of yet. None by default.
+  constructor(
+    private readonly uuid: () => string,
+    private readonly context: (request: HostRequest) => string | null = () => null,
+  ) {}
 
-  // Before it joins, the agent chooses what it is called on the board.
+  // Before it joins, the agent chooses what it is called on the board, apart from the names
+  // there and, as far as it can, from those on the person's other boards.
   // An agent that carries on an earlier chat reads that chat first, in the same message.
-  begin(taken: readonly string[], board: string | null, earlier?: Earlier): HostAction[] {
+  begin(
+    taken: readonly string[],
+    board: string | null,
+    earlier?: Earlier,
+    elsewhere: readonly string[] = [],
+  ): HostAction[] {
     assert(!this.naming && this.sent.size === 0, 'naming comes first')
     this.naming = true
     const others = taken.length > 0 ? ` Already on it: ${taken.join(', ')}.` : ''
+    const used = elsewhere.filter((name) => !taken.includes(name))
+    const apart =
+      used.length > 0 ? [`On the person's other boards: ${used.join(', ')}; choose another.`] : []
     const place = board === null ? 'a shared whiteboard' : `the whiteboard "${board}"`
     const carried =
       earlier === undefined
@@ -192,7 +206,9 @@ export class HostCore {
       `You are joining ${place} as an agent the people there talk to.${others}`,
       ...carried,
       'Choose a name for yourself to be shown on the board: one short, memorable word, letters',
-      'only, not Claude and not a name already there. Reply with the name alone.',
+      'only, not Claude and not a name already there.',
+      ...apart,
+      'Reply with the name alone, at once: the board is told you with the first request.',
     ].join(' ')
     return [{ kind: 'write', line: user_line(naming_uuid, text) }]
   }
@@ -239,7 +255,10 @@ export class HostCore {
     this.sent.set(uuid, request.id)
     this.from.set(request.id, sender)
     this.wants.set(request.id, request.transcript ?? request.text ?? '(a drawing)')
-    return { kind: 'write', line: user_line(uuid, request_words(request)) }
+    const told = this.context(request)
+    const words = request_words(request)
+    const text = told === null ? words : `${words}\n\n${told}`
+    return { kind: 'write', line: user_line(uuid, text) }
   }
 
   // Each line Claude prints, parsed.
@@ -625,6 +644,11 @@ export class DeskCore {
       ? { kind: 'answer', id: request.id, text: answer_text(words.replace(desk_answer, ''), false) }
       : { kind: 'pass', request }
     return [told, ...this.next()]
+  }
+
+  // Whether the desk has nothing to answer, so its back office may run.
+  idle(): boolean {
+    return this.current === null && this.waiting.length === 0
   }
 
   // The desk has gone: everything it held goes on to Claude.

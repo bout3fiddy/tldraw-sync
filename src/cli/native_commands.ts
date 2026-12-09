@@ -54,6 +54,9 @@ export async function native_scene(port: number, binding: Binding, options: Opti
   const file = options.out ?? scene_path(binding.session, base_sequence)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   json_write_atomic(file, { session, base_sequence, records, hashes, view_controls })
+
+  if (options.out === null) outputs_prune(file, Date.now())
+
   const data = { session, base_sequence, records_count: records.length, scene_path: file }
   const human = `Scene at base ${base_sequence}: ${records.length} records.\n${file}`
   return success('scene_read', human, file, data)
@@ -210,6 +213,65 @@ function scene_path(session: string, base_sequence: number): string {
   const file = path.join(directory, `scene-${base_sequence}-${Date.now()}.json`)
   assert(path.isAbsolute(file), 'a scene path is absolute')
   return file
+}
+
+// Each read of a scene writes a file of it, and a busy board wrote hundreds a day. A scene is
+// kept while an agent may still be building an edit from it, and the newest always; the files
+// of boards that wrote nothing for days go too, an hour apart at most.
+export const scene_kept_ms = 30 * 60_000
+export const outputs_kept_ms = 2 * 24 * 3_600_000
+
+export function outputs_prune(written: string, now_ms: number): void {
+  const directory = path.dirname(written)
+  assert(path.basename(written).startsWith('scene-'), 'only scene files are pruned beside')
+
+  for (const name of fs.readdirSync(directory).slice(0, 10_000)) {
+    const file = path.join(directory, name)
+
+    if (file === written || !/^scene-\d+-\d+\.json$/u.test(name)) continue
+
+    if (now_ms - mtime_ms(file) > scene_kept_ms) fs.rmSync(file, { force: true })
+  }
+
+  const sessions = path.dirname(path.dirname(directory))
+  const marker = path.join(sessions, '.pruned')
+
+  if (path.basename(sessions) !== 'sessions' || now_ms - mtime_ms(marker) < 3_600_000) return
+
+  fs.writeFileSync(marker, '')
+
+  for (const name of fs.readdirSync(sessions).slice(0, 20_000)) {
+    const board = path.join(sessions, name)
+
+    if (board === path.dirname(directory) || !/^[0-9a-f]{16}$/u.test(name)) continue
+
+    if (now_ms - newest_ms(board) <= outputs_kept_ms) continue
+
+    fs.rmSync(board, { recursive: true, force: true })
+  }
+}
+
+function mtime_ms(file: string): number {
+  try {
+    return fs.statSync(file).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+// When anything in a board's folder last changed: the folder or one of its own.
+function newest_ms(directory: string): number {
+  let newest = mtime_ms(directory)
+
+  try {
+    for (const entry of fs.readdirSync(directory).slice(0, 1000)) {
+      newest = Math.max(newest, mtime_ms(path.join(directory, entry)))
+    }
+  } catch {
+    // Gone already.
+  }
+
+  return newest
 }
 
 function json_write_atomic(file: string, value: object): void {

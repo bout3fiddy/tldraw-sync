@@ -6,6 +6,7 @@
 //   "slow:"          -> takes a step that lasts until it is interrupted
 //   "ask:"           -> asks before running a command, then runs it or not
 //   "Which model?"   -> answers with the model it was started with, or "default"
+//   "What were you told?" -> whether it was told the board and given the primer
 //   anything else    -> reads a file, then answers with the words
 //
 // Asked to initialize, it lists models as Claude Code does: its default alias, three it offers,
@@ -21,6 +22,8 @@ const tool = (name: string, input: object) =>
 
 let slow = false
 let asking: string | null = null
+let told_board = false
+const system = process.argv[process.argv.indexOf('--append-system-prompt') + 1] ?? ''
 const model_at = process.argv.indexOf('--model')
 const model = model_at < 0 ? 'default' : process.argv[model_at + 1]
 const models = [
@@ -68,16 +71,23 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   say({ type: 'user', isReplay: true, uuid: message.uuid, message: message.message })
   const text: string = message.message.content[0].text
+  told_board ||= text.includes('The board now, from')
+
+  // A request's words are its second paragraph; what the host tells of the board comes after.
+  const words = text.split('\n\n')[1] ?? ''
 
   if (text.includes('Choose a name')) {
     const read = text.includes('a chat there that Pip began') && text.includes('Person: hello')
     result(read ? 'Ash' : 'Pip')
-  } else if (text.includes('Which model?')) {
+  } else if (words.includes('What were you told?')) {
+    const primed = system.includes('whiteboard-edit --binding')
+    result(`Told the board: ${told_board ? 'yes' : 'no'}. Primed: ${primed ? 'yes' : 'no'}.`)
+  } else if (words.includes('Which model?')) {
     result(`I work with ${model}.`)
-  } else if (text.includes('slow:')) {
+  } else if (words.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })
-  } else if (text.includes('ask:')) {
+  } else if (words.includes('ask:')) {
     asking = crypto.randomUUID()
     const input = { command: 'bun run test:browser --grep "lanes"', description: 'Run the lanes' }
     const request = { subtype: 'can_use_tool', tool_name: 'Bash', input }
@@ -85,7 +95,6 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else {
     tool('Read', { file_path: '/repo/notes.md' })
     await Bun.sleep(300)
-    const words = text.split('\n\n')[1] ?? ''
     result(`You said: ${words}`)
   }
 }

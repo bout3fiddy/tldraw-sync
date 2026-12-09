@@ -210,6 +210,20 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(ipad.getByRole('button', { name: /^Show 1 step/ })).toBeVisible()
     await shot(ipad, '4-answered')
 
+    // It was told the board with its first message, from the board's folder, which the host
+    // keeps written, and knows the commands without reading any help.
+    await field(ipad).fill('What were you told?')
+    await send_button(ipad).click()
+    await expect(answers(ipad, /Told the board: yes\. Primed: yes\./)).toBeVisible({
+      timeout: joined_ms,
+    })
+    const folder = path.join(root, 'home', 'boards', `Agents (${session})`)
+    expect(fs.readFileSync(path.join(folder, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n')
+    expect(fs.existsSync(path.join(folder, 'AGENTS.md'))).toBe(true)
+    const brief = () => fs.readFileSync(path.join(folder, 'brief.md'), 'utf8')
+    await expect.poll(brief, { timeout: joined_ms }).toContain('Pip: You said: hello there')
+    expect(brief()).toContain('# Agents: the board now')
+
     // It works with the model chosen, which the Mac keeps for its next start.
     await field(ipad).fill('Which model?')
     await send_button(ipad).click()

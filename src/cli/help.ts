@@ -331,6 +331,46 @@ JSON failures include code, message, next_action and exit_code. Exit codes: 0 su
 
 Environment: BOARD_DATA_DIR (default: data/ in the repository).`
 
+// The heart of an edit: what an agent a host runs reads in its system prompt, before it draws.
+export const edit_essentials = `\
+Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes it back in one step.
+With --dry-run the board decides the edit against the scene as it stands and writes nothing:
+edit_checked means it would be written now, and a refusal reads as it would for the edit. Run
+the same file again without the flag to apply it. To see what an edit drew, give the ids it
+minted to whiteboard-render --shapes.
+
+Which to use. Take the first line that does the job:
+  change the drawing now, once               adds, updates, deletes. No script
+  let the person switch what is shown        view_controls and meta.view. No script
+  answer a tap, a drag or the passing time   a script, and in it:
+    seen on that screen, gone when it stops  label, hide, show, pose, tone
+    kept, and seen on every screen           board.edit, once, when the person has finished
+
+  {"base_sequence": n,          from whiteboard-scene, or the last edit's answer
+   "adds": [record, …],         shapes, bindings or pages, each with a placeholder id:
+                                shape:new-<key>, binding:new-<key> or page:new-<key>
+   "updates": [{"record": record, "base_hash": hash}, …],   id, type and what changes
+   "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
+   "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
+   "request_id": "…"}           optional: 8 to 64 letters, digits, - or _
+
+A record gives only what it needs. An add needs its id and type, and a binding its fromId and
+toId: every other field takes tldraw's own default, props too. A shape without parentId goes on
+the page when the scene has one; with several pages, name it: the request's page. A shape
+without index goes above everything on its parent, and adds in one edit stack in the order
+given. A line's props.points may be a list of {"x", "y"}. For example:
+  {"id":"shape:new-a","type":"geo","x":0,"y":0,"props":{"w":100,"h":60,"text":"hi"}}
+For a card in the board's style, a rectangle with round corners and words inside, use a geo
+shape with "geo": "card". Words an edit writes do not make a geo shape or a card taller, as a
+person's typing does: give it the h its words need, and check with whiteboard-render.
+The styles tldraw takes, in props:
+${style_values}
+An update needs id and type, and what changes: the rest is kept from the record at its
+base_hash. Its props merge with the record's props; meta, when given, replaces meta whole.
+
+A shape's words may be written plainly as props.text in adds and updates: the board keeps them
+as props.richText, which is what the scene shows. A shape that gives richText is kept as given.`
+
 export const help_commands: Record<Command, string> = {
   start: `Usage: tldraw-sync start [--port <n>] [--no-open] [--json | --quiet]
 Start a background board, or report the one already running. Open its Mac stage unless --no-open.
@@ -744,43 +784,7 @@ Paths may be relative to the folder you run in. An edit answers with the hashes 
 wrote and the next base_sequence, so read the scene again only to see what others changed.`,
   'whiteboard-edit': `Usage: tldraw-sync whiteboard-edit --binding <file> --file <edit.json>
     [--dry-run] --json
-Apply one edit to the shared scene, whole or not at all. The iPad's Undo takes it back in one step.
-With --dry-run the board decides the edit against the scene as it stands and writes nothing:
-edit_checked means it would be written now, and a refusal reads as it would for the edit. Run
-the same file again without the flag to apply it. To see what an edit drew, give the ids it
-minted to whiteboard-render --shapes.
-
-Which to use. Take the first line that does the job:
-  change the drawing now, once               adds, updates, deletes. No script
-  let the person switch what is shown        view_controls and meta.view. No script
-  answer a tap, a drag or the passing time   a script, and in it:
-    seen on that screen, gone when it stops  label, hide, show, pose, tone
-    kept, and seen on every screen           board.edit, once, when the person has finished
-
-  {"base_sequence": n,          from whiteboard-scene, or the last edit's answer
-   "adds": [record, …],         shapes, bindings or pages, each with a placeholder id:
-                                shape:new-<key>, binding:new-<key> or page:new-<key>
-   "updates": [{"record": record, "base_hash": hash}, …],   id, type and what changes
-   "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
-   "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
-   "request_id": "…"}           optional: 8 to 64 letters, digits, - or _
-
-A record gives only what it needs. An add needs its id and type, and a binding its fromId and
-toId: every other field takes tldraw's own default, props too. A shape without parentId goes on
-the page when the scene has one; with several pages, name it: the request's page. A shape
-without index goes above everything on its parent, and adds in one edit stack in the order
-given. A line's props.points may be a list of {"x", "y"}. For example:
-  {"id":"shape:new-a","type":"geo","x":0,"y":0,"props":{"w":100,"h":60,"text":"hi"}}
-For a card in the board's style, a rectangle with round corners and words inside, use a geo
-shape with "geo": "card". Words an edit writes do not make a geo shape or a card taller, as a
-person's typing does: give it the h its words need, and check with whiteboard-render.
-The styles tldraw takes, in props:
-${style_values}
-An update needs id and type, and what changes: the rest is kept from the record at its
-base_hash. Its props merge with the record's props; meta, when given, replaces meta whole.
-
-A shape's words may be written plainly as props.text in adds and updates: the board keeps them
-as props.richText, which is what the scene shows. A shape that gives richText is kept as given.
+${edit_essentials}
 
 A board is a pad of pages, and whiteboard-scene lists them with their names. Each device shows
 its own page; a request from a board of several names its page and page_name: work there unless

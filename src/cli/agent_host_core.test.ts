@@ -263,3 +263,26 @@ test('a request from a board of several pages says which page, and one page says
   const one = plain.request({ id: id(2), state: 'queued', text: 'Draw a box' })
   expect(plain_written(one)[0].message.content[0].text).not.toContain('page')
 })
+
+test("the board is told after a request's words, and names on other boards before naming", () => {
+  const told: string[] = []
+  const core = new HostCore(
+    () => id(9),
+    (request) => (request.id === id(1) ? 'The board now: two pages.' : null),
+  )
+  const [naming] = core.begin(['Pip'], 'Mechanics', undefined, ['Pip', 'Fern', 'Moss'])
+  const asked = JSON.parse((naming as { line: string }).line).message.content[0].text
+  expect(asked).toContain("On the person's other boards: Fern, Moss; choose another.")
+  core.claude(result('Wren'))
+  core.naming_done()
+
+  for (const n of [1, 2]) {
+    const [write] = core.request({ id: id(n), state: 'received', text: `words ${n}` })
+    told.push(JSON.parse((write as { line: string }).line).message.content[0].text)
+  }
+
+  // The words stay the second paragraph, as a program reading the request expects them.
+  expect(told[0]!.split('\n\n')[1]).toBe('words 1')
+  expect(told[0]!.endsWith('\n\nThe board now: two pages.')).toBe(true)
+  expect(told[1]).not.toContain('The board now')
+})

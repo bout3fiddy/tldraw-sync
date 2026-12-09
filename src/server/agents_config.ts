@@ -152,8 +152,13 @@ export function agent_speaks(agent: AgentConfig): 'claude' | 'codex' {
 }
 
 // Claude Code's own command, as the person runs it, then how the host talks to it, then how it
-// asks: never, through the board, or as it decides.
-export function claude_argv(agent: AgentConfig, system: string): string[] {
+// asks: never, through the board, or as it decides. It may also read and write the folders
+// named, beside the one it starts in.
+export function claude_argv(
+  agent: AgentConfig,
+  system: string,
+  folders: readonly string[] = [],
+): string[] {
   const words = agent.start.split(/\s+/u)
   assert(words.length > 0 && words[0] !== '', 'a command has a program')
   const asking =
@@ -166,7 +171,8 @@ export function claude_argv(agent: AgentConfig, system: string): string[] {
           'stdio',
         ]
   const model = agent.model === undefined ? [] : ['--model', agent.model]
-  const argv = [...stream_argv(words), '--replay-user-messages', ...model, ...asking]
+  const added = folders.flatMap((folder) => ['--add-dir', folder])
+  const argv = [...stream_argv(words), '--replay-user-messages', ...model, ...added, ...asking]
   const skips = argv.includes('--dangerously-skip-permissions')
   assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
   return [...argv, '--append-system-prompt', system]
@@ -192,7 +198,11 @@ export function claude_models_argv(agent: AgentConfig): string[] {
 
 // The desk: the same command on a small model, which may only look, with no tools of the
 // person's own (MCP servers) and no memory of its own between runs.
-export function desk_argv(agent: AgentConfig, system: string): string[] {
+export function desk_argv(
+  agent: AgentConfig,
+  system: string,
+  folders: readonly string[] = [],
+): string[] {
   assert(agent.desk !== undefined, 'only an agent with a desk starts one')
   const words = agent.start.split(/\s+/u)
   assert(!agent.start.includes('--dangerously-skip-permissions'), 'a desk never skips asking')
@@ -200,6 +210,7 @@ export function desk_argv(agent: AgentConfig, system: string): string[] {
     ...stream_argv(words),
     '--model',
     agent.desk,
+    ...folders.flatMap((folder) => ['--add-dir', folder]),
     '--tools',
     'Read,Grep,Glob',
     '--strict-mcp-config',
@@ -209,6 +220,17 @@ export function desk_argv(agent: AgentConfig, system: string): string[] {
     '--append-system-prompt',
     system,
   ]
+}
+
+// The desk's back office: one run of its small model that is given words and answers in words,
+// with no tools at all, none of the person's own, and nothing kept of it.
+export function note_argv(agent: AgentConfig): string[] {
+  assert(agent.desk !== undefined, 'only an agent with a desk writes notes')
+  assert(agent_speaks(agent) === 'claude', 'notes are written by Claude Code')
+  const words = agent.start.split(/\s+/u)
+  const argv = [...words, '-p', '--model', agent.desk, '--tools', '', '--strict-mcp-config']
+  assert(!argv.includes('--dangerously-skip-permissions'), 'a note never skips asking')
+  return [...argv, '--no-session-persistence', '--output-format', 'text']
 }
 
 // Codex's own command, as the person runs it, serving the host instead of a terminal.
@@ -226,10 +248,15 @@ const codex_asking = {
   ask: { approval: 'untrusted', sandbox: 'workspace-write' },
 } as const satisfies Record<Permissions, Pick<CodexThread, 'approval' | 'sandbox' | 'reviewer'>>
 
-export function codex_thread(agent: AgentConfig, instructions: string): CodexThread {
+export function codex_thread(
+  agent: AgentConfig,
+  instructions: string,
+  cwd = agent_folder(agent),
+): CodexThread {
+  assert(path.isAbsolute(cwd), 'Codex works in a definite folder')
   const asking = codex_asking[agent.permissions]
   const model = agent.model === undefined ? {} : { model: agent.model }
-  const thread = { cwd: agent_folder(agent), instructions, ...asking, ...model }
+  const thread = { cwd, instructions, ...asking, ...model }
   assert(
     (thread.approval === 'never') === (agent.permissions === 'never-ask'),
     'it skips asking only when told to',
@@ -238,11 +265,15 @@ export function codex_thread(agent: AgentConfig, instructions: string): CodexThr
 }
 
 // The desk on Codex: the small model, which may only look, quickly, and keeps no history.
-export function codex_desk_thread(agent: AgentConfig, instructions: string): CodexThread {
+export function codex_desk_thread(
+  agent: AgentConfig,
+  instructions: string,
+  cwd = agent_folder(agent),
+): CodexThread {
   assert(agent.desk !== undefined, 'only an agent with a desk starts one')
-  const folder = agent_folder(agent)
+  assert(path.isAbsolute(cwd), 'the desk looks in a definite folder')
   return {
-    cwd: folder,
+    cwd,
     instructions,
     approval: 'never',
     sandbox: 'read-only',

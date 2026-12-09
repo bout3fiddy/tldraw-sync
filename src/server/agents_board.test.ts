@@ -19,6 +19,7 @@ import {
   claude_argv,
   codex_argv,
   codex_thread,
+  note_argv,
   type AgentConfig,
 } from './agents_config'
 import { claude_listed } from './agent_models'
@@ -427,4 +428,20 @@ test('install writes ChatGPT beside Claude when Codex is here, each hearing with
   expect(alone).toEqual([
     { name: 'Claude', start: 'claude', permissions: 'auto', folder: '~', desk: 'haiku' },
   ])
+})
+
+test("an agent may use its board's folder beside its own; desk notes run without tools", () => {
+  const [claude] = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"') as AgentConfig[]
+  const argv = claude_argv(claude!, 'board', ['/b/Mechanics (acc4ecca1f00000c)', '/b/parts'])
+  const added = argv.flatMap((word, at) => (argv[at - 1] === '--add-dir' ? [word] : []))
+  expect(added).toEqual(['/b/Mechanics (acc4ecca1f00000c)', '/b/parts'])
+  expect(argv.at(-2)).toBe('--append-system-prompt')
+  const notes = note_argv(claude!)
+  const tools = notes.indexOf('--tools')
+  expect(notes.slice(tools, tools + 2)).toEqual(['--tools', ''])
+  expect(notes).toContain('--no-session-persistence')
+  expect(notes).not.toContain('--dangerously-skip-permissions')
+  expect(codex_thread({ ...claude!, start: 'codex' }, 'board', '/b/Tempo')).toMatchObject({
+    cwd: '/b/Tempo',
+  })
 })
