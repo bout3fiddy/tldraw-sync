@@ -272,10 +272,36 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(await answers(ipad, /You said: hello there/).evaluate(tint)).toBe(pip)
     expect(await answers(ipad, /You said: carry on/).evaluate(tint)).not.toBe(pip)
     await shot(ipad, '11-carried')
-    const members = command(root, 'whiteboard-members', '--session', session).members
-    expect(members.map((m: { label: string; chat?: string }) => [m.label, m.chat])).toEqual([
-      ['Ash', 'Pip'],
-    ])
+    type Member = { id: string; label: string; chat?: string }
+    const members = (): Member[] =>
+      command(root, 'whiteboard-members', '--session', session).members
+    const [ash] = members()
+    expect(ash).toMatchObject({ label: 'Ash', chat: expect.stringMatching(/^m-[0-9a-f]{16}-/) })
+
+    // Started from the plus, an agent begins a chat of its own, even by the name of one that has
+    // left: here Pip, whose chat Ash carried on. That chat stays in the list beside it.
+    await agent.focus()
+    await ipad.keyboard.press('Shift+F10')
+    const end_ash = ipad.getByRole('group', { name: 'End Ash?' })
+    await end_ash.getByRole('button', { name: 'End Ash' }).click()
+    await expect(carry).toContainText('Ash has left this chat', { timeout: joined_ms })
+    await plus.click()
+    await offered.click()
+    await expect(pill_name(ipad)).toHaveText('Pip', { timeout: joined_ms })
+    await expect(agent).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    await expect(carry).toHaveCount(0)
+    await expect(mine(ipad, 'hello there')).toHaveCount(0)
+    await expect(answers(ipad, /You said: carry on/)).toHaveCount(0)
+    await field(ipad).fill('fresh start')
+    await send_button(ipad).click()
+    await expect(answers(ipad, /You said: fresh start/)).toBeVisible({ timeout: joined_ms })
+    await chats_open(ipad)
+    await expect(room_names(ipad)).toHaveText(['Pip', 'Pip and Ash'])
+    await shot(ipad, '12-own-chat')
+    const [fresh, ...more] = members()
+    expect(more).toEqual([])
+    expect(fresh).toEqual({ id: fresh!.id, label: 'Pip' })
+    expect(fresh!.id).not.toBe(ash!.chat)
   } finally {
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host

@@ -381,11 +381,11 @@ export class BoardRegistry {
     const id = `m-${this.environment.id_create()}-${version}`
     const member = chat === undefined ? { id, label } : { id, label, chat }
     assert(member_valid(member), 'a new member can be recovered')
-    assert(member_chat(member) === (chat ?? label), 'a new member is in the chat it was given')
+    assert(member_chat(member) === (chat ?? id), 'a new member is in the chat it was given')
     return member
   }
 
-  // A member added may carry on a chat another agent began, named by that agent; the caller
+  // A member added may carry on a chat another agent began, named by that agent's id; the caller
   // has checked the name.
   change_members(
     key: string,

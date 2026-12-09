@@ -116,9 +116,9 @@ export async function agent_start_route(
 
   if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent on this Mac.')
 
-  // A chat carried on is named by the agent that began it.
+  // A chat carried on is named by the id of the agent that began it.
   if (chat !== undefined && !member_label_valid(chat)) {
-    return json_error(400, 'invalid_chat', 'Name the chat by the agent that began it.')
+    return json_error(400, 'invalid_chat', 'Name the chat by the id of the agent that began it.')
   }
 
   if (agents_offer(registry, session).starting !== undefined) {

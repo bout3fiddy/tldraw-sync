@@ -33,7 +33,6 @@ import {
 } from './chat_delivery'
 import { agents_shown_max } from '../shared/addressed'
 import {
-  chat_joined,
   chat_rooms,
   lane_addressed,
   lane_open,
@@ -72,10 +71,10 @@ export type Chat = {
   readonly startable: readonly string[]
   readonly starting: string | null
 
-  // Every agent of the board, even one alone, with the chat each carries on when it carries on
-  // one another agent began.
+  // Every agent of the board, even one alone, by name, and as the board knows each: with its id,
+  // and the chat it carries on when it carries on one another agent began.
   readonly crew: readonly string[]
-  readonly carrying: Readonly<Record<string, string>>
+  readonly members: Joined
   readonly refresh: () => void
 }
 
@@ -122,7 +121,7 @@ const chat_unread: ChatShown = {
   startable: [],
   starting: null,
   crew: [],
-  carrying: {},
+  members: [],
 }
 
 export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
@@ -215,12 +214,12 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   const startable = chat.startable ?? []
   const starting = chat.starting ?? null
   const crew = chat.crew ?? []
-  const carrying = chat.carrying ?? {}
+  const members = chat.members ?? []
 
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    const offer = { startable, starting, crew, carrying }
+    const offer = { startable, starting, crew, members }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
@@ -231,9 +230,9 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
     names_same(shown.listening, listening) &&
     names_same(shown.startable, startable) &&
     names_same(shown.crew, crew) &&
-    names_same(Object.entries(shown.carrying).flat(), Object.entries(carrying).flat()) &&
+    JSON.stringify(shown.members) === JSON.stringify(members) &&
     shown.starting === starting
-  return same ? null : { ...shown, agents, listening, startable, starting, crew, carrying }
+  return same ? null : { ...shown, agents, listening, startable, starting, crew, members }
 }
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
@@ -280,8 +279,7 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
     reads_store(session, next)
   }, [session, loaded, viewing, lane, reads, chat.answers_count])
 
-  const joined = chat_joined(chat.crew, chat.carrying)
-  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, joined)
+  const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, chat.members)
   return { read_seq: reads.all, reads, unread: unread_total(entries, reads) }
 }
 
@@ -442,7 +440,7 @@ function use_chimes(session: string, chat: Chat) {
 export function use_board_chat(props: BoardChatProps) {
   const { session, linked, viewing } = props
   const chat = use_chat(session, linked, viewing)
-  const joined = useMemo(() => chat_joined(chat.crew, chat.carrying), [chat.crew, chat.carrying])
+  const joined = chat.members
   const { lane, lane_set, follow } = use_chat_lane(session, chat, joined)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   use_chimes(session, chat)
@@ -474,7 +472,7 @@ export function use_board_chat(props: BoardChatProps) {
 // What the person does to the board's agents: start one, end one, answer one's question. Each
 // says how it went, for the place it was pressed: done, refused, or this device not paired.
 export type AgentActions = {
-  // In a new chat, or carrying on the chat named by the agent that began it.
+  // In a new chat, or carrying on the chat named by the id of the agent that began it.
   start: (agent: string, chat?: string) => Promise<AgentOutcome>
   end: (agent: string) => Promise<AgentOutcome>
   choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>

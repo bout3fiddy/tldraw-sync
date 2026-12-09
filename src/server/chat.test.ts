@@ -107,6 +107,7 @@ test('standalone text changes only its board chat, not scene, history or deliver
     items: null,
     listening: ['Agent'],
     crew: ['Agent'],
+    members: [{ id: 'initial', label: 'Agent' }],
   })
   expect(notices).toEqual([])
   expect((await poll()).events).toEqual([])

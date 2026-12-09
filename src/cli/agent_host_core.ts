@@ -68,25 +68,29 @@ export function relisten_after(gone: ListenerGone, waited_ms: number): number | 
   return Math.min(waited_ms * 2, relisten_ms_max)
 }
 
-// An earlier chat, as an agent that carries it on reads it: by the agent that began it.
-export type Earlier = { chat: string; lines: string }
+// An earlier chat, as an agent that carries it on reads it: by the name of the agent that began
+// it, else of one heard in it.
+export type Earlier = { began: string; lines: string }
 
 type ChatLine = { at_ms: number; who: string; text: string }
 
-// What an earlier chat holds, as plain lines with who said each, oldest first: the person's
-// messages, the answers under them and what its agents said unasked. Only the latest lines are
-// kept, each cut short, so the chat is read in one message.
+// What an earlier chat holds, named by the id of the agent that began it, as plain lines with who
+// said each, oldest first: the person's messages, the answers under them and what its agents said
+// unasked. Only the latest lines are kept, each cut short, so the chat is read in one message.
 export function earlier_lines(
   chat: string,
   items: readonly EarlierItem[],
   messages: readonly EarlierMessage[],
   joined: Joined,
-): string {
-  assert(member_label_valid(chat), 'a chat is named by the agent that began it')
+): Earlier | undefined {
+  assert(member_label_valid(chat), 'a chat is named by the id of the agent that began it')
   const lines: ChatLine[] = []
+  const agents: Who[] = []
 
   for (const item of items) {
     if (lane_of(joined, item.claim, item.text) !== chat) continue
+
+    if (item.claim !== undefined) agents.push(item.claim)
 
     const said = item.heard ?? unaddressed(item.text, item.claim?.label)
     lines.push({ at_ms: item.created_at_ms, who: 'Person', text: said.trim() || '(a drawing)' })
@@ -100,17 +104,21 @@ export function earlier_lines(
   for (const message of messages) {
     if (message.author === undefined || lane_of(joined, message.author, null) !== chat) continue
 
+    agents.push(message.author)
     lines.push({ at_ms: message.created_at_ms, who: message.author.label, text: message.text })
   }
 
   const kept = lines.sort((a, b) => a.at_ms - b.at_ms).slice(-earlier_lines_max)
   assert(kept.length <= earlier_lines_max, 'only the latest lines are read')
-  return kept
-    .map(({ who, text }) => {
-      const cut = text.length > earlier_line_chars ? `${text.slice(0, earlier_line_chars)}…` : text
-      return `${who}: ${cut}`
-    })
-    .join('\n\n')
+  const began = (agents.find((agent) => agent.id === chat) ?? agents[0])?.label
+
+  if (began === undefined) return undefined
+
+  const said = kept.map(({ who, text }) => {
+    const cut = text.length > earlier_line_chars ? `${text.slice(0, earlier_line_chars)}…` : text
+    return `${who}: ${cut}`
+  })
+  return { began, lines: said.join('\n\n') }
 }
 
 // The person's words, without the name of the agent they were sent to.
@@ -174,7 +182,7 @@ export class HostCore {
       earlier === undefined
         ? []
         : [
-            `You carry on a chat there that ${earlier.chat} began, whose agents have left. This`,
+            `You carry on a chat there that ${earlier.began} began, whose agents have left. This`,
             'is that chat so far, oldest first. Read it: the person goes on from it with you.',
             `\n\n${earlier.lines}\n\n`,
           ]

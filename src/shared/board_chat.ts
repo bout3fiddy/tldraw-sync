@@ -5,7 +5,13 @@
 import { voice_peaks_valid } from './chat_voice'
 import { video_seconds_valid } from './chat_video'
 import { pictures_count_max } from './chat_crop'
-import { member_label_valid, member_valid, type BoardMember } from './board_member'
+import {
+  member_chat,
+  member_label_valid,
+  member_valid,
+  type BoardMember,
+  type ChatsRead,
+} from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
 import { board_name_length_max, document_hash_pattern } from './constants'
@@ -118,6 +124,11 @@ export type AskedItem = {
   // Asked by an agent of another board of the project: that board's name. The question is
   // then shown in the conversation of the agent asked.
   readonly from?: string
+
+  // The chats of the asker, when it is of this board, and of the agent asked, each by the id of
+  // the agent that began it.
+  readonly by_chat?: string
+  readonly to_chat?: string
 }
 
 export type ChatResponse = {
@@ -144,8 +155,9 @@ export type ChatResponse = {
   // Every agent of the board by name, even one alone: the ones the person can end.
   readonly crew?: readonly string[]
 
-  // The agents here that carry on a chat another agent began, each with the name of that one.
-  readonly carrying?: Readonly<Record<string, string>>
+  // The agents of the crew as the board knows them, in its order: each with its id, and the chat
+  // it carries on, by the id of the agent that began it, when it carries on one.
+  readonly members?: readonly BoardMember[]
 }
 
 // A short key for the names of the agents listening, which a reader sends back with a question
@@ -171,7 +183,7 @@ const count_max = 2 ** 48
 
 // What a paired reader is shown of one durable request. Nothing of the host's replay or
 // delivery bookkeeping is added, and nothing is invented: a missing field stays missing.
-export function chat_item(event: BoardEvent): ChatItem {
+export function chat_item(event: BoardEvent, read: ChatsRead = (member) => member): ChatItem {
   const terminal = event_state_terminal(event.state)
   const sketch = event.include_sketch !== false
   const sent = event.revision_sent
@@ -179,7 +191,7 @@ export function chat_item(event: BoardEvent): ChatItem {
   const moved = sent !== undefined && answered !== undefined && answered > sent
   const item: ChatItem = {
     id: event.id,
-    ...(event.claim && { claim: event.claim }),
+    ...(event.claim && { claim: read(event.claim) }),
     ...(event.prior_answers !== undefined && { prior_answers: event.prior_answers }),
     request_id: event.request_id ?? null,
     kind: event.kind,
@@ -217,7 +229,11 @@ export function chat_item(event: BoardEvent): ChatItem {
 }
 
 // `from` is the name of the asker's board, when that is another board.
-export function asked_item(event: BoardEvent, from?: string): AskedItem {
+export function asked_item(
+  event: BoardEvent,
+  from?: string,
+  read: ChatsRead = (member) => member,
+): AskedItem {
   assert(event.asked !== undefined && event.text !== undefined, 'only an agent asks in words')
   assert((from !== undefined) === (event.asked.board !== undefined), 'from another board, named')
   const terminal = event_state_terminal(event.state)
@@ -232,6 +248,8 @@ export function asked_item(event: BoardEvent, from?: string): AskedItem {
     answered_at_ms: event.answered_at_ms ?? null,
     prior_answers: event.prior_answers ?? 0,
     ...(from !== undefined && { from }),
+    ...(from === undefined && { by_chat: member_chat(read(event.asked.by)) }),
+    to_chat: member_chat(read(event.asked.to)),
   }
   assert(asked_item_valid(item), 'the board serves only what a reader accepts')
   assert(item.reply === null || terminal, 'an answer is shown only once it is given')
@@ -254,6 +272,8 @@ export function asked_item_valid(value: unknown): value is AskedItem {
     (from === undefined
       ? item.by !== item.to
       : typeof from === 'string' && from.length > 0 && from.length <= board_name_length_max) &&
+    (item.by_chat === undefined || (from === undefined && member_label_valid(item.by_chat))) &&
+    (item.to_chat === undefined || member_label_valid(item.to_chat)) &&
     request_text_valid(item.text) &&
     item.text !== '' &&
     event_states.includes(item.state as EventState) &&

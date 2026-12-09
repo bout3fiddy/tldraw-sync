@@ -105,13 +105,13 @@ export async function agent_host_main(args: string[]): Promise<number> {
   const { session } = values
 
   if (session === undefined || !/^[0-9a-f]{16}$/.test(session)) {
-    const usage = '--session <board-id> [--agent <name>] [--chat <name>]'
+    const usage = '--session <board-id> [--agent <name>] [--chat <id>]'
     return refused(`usage_error: use agent-host ${usage}`)
   }
 
-  // A chat carried on is named by the agent that began it.
+  // A chat carried on is named by the id of the agent that began it.
   if (values.chat !== undefined && !member_label_valid(values.chat)) {
-    return refused('usage_error: name the chat to carry on by the agent that began it')
+    return refused('usage_error: name the chat to carry on by the id of the agent that began it')
   }
 
   const agents = agents_read()
@@ -148,7 +148,8 @@ type Place = {
   agent: AgentConfig
   directory: string
 
-  // The earlier chat the agent carries on, by the agent that began it; none for a new chat.
+  // The earlier chat the agent carries on, by the id of the agent that began it; none for a new
+  // chat.
   chat: string | undefined
 }
 
@@ -259,7 +260,7 @@ class AgentHost {
     for (let attempt = 0; attempt < 3; attempt++) {
       const fields: Record<string, string> = { session, label: name, out: this.binding_file }
 
-      // An agent that takes the name of the one that began the chat is in it by its own name.
+      // A chat is carried on by another than the one that began it, so never by its own name.
       if (this.place.chat !== undefined && this.place.chat !== name) fields.chat = this.place.chat
 
       const joined = await membership_command('join', membership_options(fields))
@@ -543,8 +544,7 @@ async function earlier_read(
     const body = (await response.json()) as Partial<ChatResponse>
     const items = Array.isArray(body.items) ? body.items : []
     const messages = Array.isArray(body.messages) ? body.messages : []
-    const lines = earlier_lines(chat, items, messages, joined)
-    return lines === '' ? undefined : { chat, lines }
+    return earlier_lines(chat, items, messages, joined)
   } catch {
     return undefined
   }

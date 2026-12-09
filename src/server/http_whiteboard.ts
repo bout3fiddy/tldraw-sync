@@ -6,7 +6,8 @@
 import { origin_own } from './http_origin'
 import { project_of } from '../shared/board_project'
 import { agents_shown_max } from '../shared/addressed'
-import type { BoardMember } from '../shared/board_member'
+import type { BoardMember, ChatsRead } from '../shared/board_member'
+import { chats_heard } from '../shared/board_news'
 import { membership_route } from './http_members'
 import {
   crop_base64_max,
@@ -1064,21 +1065,21 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
 
   const { changes_count, answers_count, events, messages } = lookup.board.events.chat()
   const unchanged = since !== null && Number(since) === changes_count
-  const agents = registry
-    .members(session)
-    .slice(0, agents_shown_max)
-    .map((member) => member.label)
+  const crew = registry.members(session).slice(0, agents_shown_max)
+  // An agent of another board that asks here is of that board's members, not of these.
+  const asks = events.flatMap(({ asked }) =>
+    asked === undefined ? [] : asked.board === undefined ? [asked.by, asked.to] : [asked.to],
+  )
+  const read = chats_heard([...events, ...messages, ...asks.map((claim) => ({ claim }))], crew)
+  const members = crew.map(read)
+  const agents = members.map((member) => member.label)
+  assert(members.every((member, at) => member.id === crew[at]!.id), 'each agent is read as itself')
   const listening = listening_names(registry, session)
-  // The agents here that carry on a chat another began, and that chat.
-  const carrying = registry
-    .members(session)
-    .slice(0, agents_shown_max)
-    .flatMap((member) => (member.chat === undefined ? [] : [[member.label, member.chat] as const]))
   // What agents asked one another is kept apart: it is shown in the asker's conversation, and
   // is never one of the person's requests.
   const shown = events.filter((event) => event.asked === undefined)
   const asked = unchanged ? [] : events.filter((event) => event.asked !== undefined)
-  const items = unchanged ? null : shown.map(chat_item)
+  const items = unchanged ? null : shown.map((event) => chat_item(event, read))
   assert(listening.length <= agents.length, 'only the board’s own agents listen to it')
   const chat: ChatResponse = {
     session,
@@ -1088,13 +1089,13 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     listening,
     ...(agents.length > 1 && { agents }),
     ...(agents.length > 0 && { crew: agents }),
-    ...(carrying.length > 0 && { carrying: Object.fromEntries(carrying) }),
+    ...(members.length > 0 && { members }),
     ...agents_offer(registry, session),
-    ...(asked.length > 0 && { asked: asked.map((event) => asked_shown(registry, event)) }),
+    ...(asked.length > 0 && { asked: asked.map((event) => asked_shown(registry, event, read)) }),
     ...(!unchanged &&
       messages.length > 0 && {
         messages: messages.map(({ text, created_at_ms, answer_seq, author }) => ({
-          ...(author && { author }),
+          ...(author && { author: read(author) }),
           text,
           created_at_ms,
           answer_seq,
@@ -1156,13 +1157,13 @@ async function say_route(
 }
 
 // A question as the chat shows it; one from another board names that board.
-function asked_shown(registry: BoardRegistry, event: BoardEvent) {
+function asked_shown(registry: BoardRegistry, event: BoardEvent, read: ChatsRead) {
   const board = event.asked?.board
 
-  if (board === undefined) return asked_item(event)
+  if (board === undefined) return asked_item(event, undefined, read)
 
   const name = registry.find(board)?.name ?? null
-  return asked_item(event, name ?? board)
+  return asked_item(event, name ?? board, read)
 }
 
 // POST asks another agent; GET with `event` reads back what this agent asked.

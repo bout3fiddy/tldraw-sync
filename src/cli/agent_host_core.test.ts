@@ -30,8 +30,9 @@ function host() {
 }
 
 test('an agent carrying on an earlier chat reads it, oldest first, before naming itself', () => {
-  const fern = { id: 'm-f', label: 'Fern' }
-  const ash = { id: 'm-a', label: 'Ash', chat: 'Fern' }
+  const fern = { id: 'm-000000000000000f-1', label: 'Fern' }
+  const ash = { id: 'm-000000000000000a-2', label: 'Ash', chat: fern.id }
+  const moss = { id: 'm-000000000000000d-3', label: 'Moss' }
   const asked = (n: number, text: string, claim: Who, reply: string | null) => ({
     text,
     claim,
@@ -41,12 +42,13 @@ test('an agent carrying on an earlier chat reads it, oldest first, before naming
   })
   const items = [
     asked(1, '@Fern put Fit on the canvas', fern, 'Fit is at the foot.'),
-    asked(2, 'make it round', { label: 'Moss' }, 'Round now.'),
+    asked(2, 'make it round', moss, 'Round now.'),
     { ...asked(3, '', ash, 'Ash here.'), heard: 'and the eraser?' },
   ]
   const messages = [{ author: fern, text: 'Done for today.', created_at_ms: 15 }]
-  const lines = earlier_lines('Fern', items, messages, [{ label: 'Moss' }])
-  expect(lines).toBe(
+  const earlier = earlier_lines(fern.id, items, messages, [moss])
+  expect(earlier?.began).toBe('Fern')
+  expect(earlier?.lines).toBe(
     [
       'Person: put Fit on the canvas',
       'Fern: Fit is at the foot.',
@@ -57,7 +59,7 @@ test('an agent carrying on an earlier chat reads it, oldest first, before naming
   )
 
   const core = new HostCore(() => id(1))
-  const [write] = core.begin(['Moss'], 'Board UX', { chat: 'Fern', lines })
+  const [write] = core.begin(['Moss'], 'Board UX', earlier)
   const said = JSON.parse((write as { line: string }).line).message.content[0].text
   expect(said).toContain('You carry on a chat there that Fern began')
   expect(said).toContain('Person: put Fit on the canvas')

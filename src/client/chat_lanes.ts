@@ -1,9 +1,9 @@
 // A board keeps its talk in chats. A chat is its own lines and the agents in it: an agent
-// started from the plus begins a chat of its own, and one added to an earlier chat carries that
-// chat on. A chat stays when its agents leave, and its lines stay in it. The chat on screen is
-// both the conversation that is read and, while its agent is here, the agent a message goes
-// to, so agents answering at once are never braided into one column. A board with one chat has
-// no lanes, and everything here leaves it as it was.
+// started from the plus begins a chat of its own, even by the name of one that has left, and one
+// added to an earlier chat carries that chat on. A chat stays when its agents leave, and its
+// lines stay in it. The chat on screen is both the conversation that is read and, while its
+// agent is here, the agent a message goes to, so agents answering at once are never braided into
+// one column. A board with one chat has no lanes, and everything here leaves it as it was.
 //
 // Pure: which chat a line belongs to, the board's chats as a list, which answers are news in
 // each, and how a message is addressed. What belongs to no chat, a request nobody has taken
@@ -11,21 +11,14 @@
 
 import { assert } from '../shared/assert'
 import { address_set, addressed_to } from '../shared/addressed'
-import { lane_of, type BoardNews, type Joined } from '../shared/board_news'
+import { lane_named, lane_of, type BoardNews, type Joined } from '../shared/board_news'
 import { member_chat } from '../shared/board_member'
 import type { Entry } from './chat_thread'
 
-export { lane_of, type Joined }
-
-// The board's agents now, each with the chat it is in.
-export const chat_joined = (crew: readonly string[], carrying: Readonly<Record<string, string>>) =>
-  crew.map((label) => {
-    const chat = carrying[label]
-    return chat === undefined ? { label } : { label, chat }
-  }) satisfies Joined
+export { lane_named, lane_of, type Joined }
 
 // One chat as the list of chats shows it. It is chosen by its lane: the name of its agent here,
-// else of the agent that began it.
+// else the id of the agent that began it.
 export type Room = {
   readonly lane: string
   // Its agent on the board now; none once all its agents have left.

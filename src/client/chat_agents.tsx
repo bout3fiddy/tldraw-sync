@@ -28,8 +28,8 @@ type StartProps = {
   starting: string | null
   actions: AgentActions
 
-  // An earlier chat whose agents have left, to carry on: by the agent that began it, and the
-  // one last heard there. The offer stands where the field would be.
+  // An earlier chat whose agents have left, to carry on: by the id of the agent that began it,
+  // and the name of the one last heard there. The offer stands where the field would be.
   carry?: { chat: string; left: string }
 }
 

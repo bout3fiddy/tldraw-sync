@@ -160,7 +160,7 @@ test('a retired request shows the board’s line under it, and no answer', () =>
 // A member's answer is placed by its number among the answers, and one still being written
 // has none: it must stay under its request, not rise to the top of the thread.
 test('an answer being written by a member stays under its request', () => {
-  const claim = { id: 'm-1', label: 'claude-main' }
+  const claim = { id: 'm-aaaaaaaaaaaaaaaa-1', label: 'claude-main' }
   const items = [
     item(1, { claim, prior_answers: 0, state: 'updated', reply: 'Done.', answer_seq: 1 }),
     item(2, { claim, prior_answers: 1, state: 'working', draft: 'Moving the' }),
@@ -189,8 +189,9 @@ test('a recording is heard once, and its words stay under it', () => {
 // One agent asking another is shown in the asker's conversation only, after the request it
 // was answering and before its answer to it, and is never news: the asker's answer is.
 test('what one agent asked another sits in the asker’s lane before its answer, never news', () => {
-  const agents = [{ label: 'Code' }, { label: 'Builder' }]
   const code = { id: 'm-aaaaaaaaaaaaaaaa-1', label: 'Code' }
+  const builder = { id: 'm-aaaaaaaaaaaaaaaa-2', label: 'Builder' }
+  const agents = [code, builder]
   const request = item(1, { claim: code, prior_answers: 0, state: 'updated', reply: 'Set to 48.' })
   const answered = { ...request, answer_seq: 2, answered_at_ms: 4000 }
   const asked: AskedItem = {
@@ -203,6 +204,8 @@ test('what one agent asked another sits in the asker’s lane before its answer,
     created_at_ms: 2000,
     answered_at_ms: 3000,
     prior_answers: 0,
+    by_chat: code.id,
+    to_chat: builder.id,
   }
   const entries = thread_entries([answered], [], 0, [], agents, [asked])
   expect(entries.map((entry) => entry.type)).toEqual(['mine', 'asked', 'answer'])
@@ -220,7 +223,8 @@ test('what one agent asked another sits in the asker’s lane before its answer,
 // Asked by an agent of another board of the project, the question is in the conversation of the
 // agent asked here: the asker has none on this board.
 test('a question from another board sits in the asked agent’s lane, naming that board', () => {
-  const agents = [{ label: 'Code' }, { label: 'Builder' }]
+  const builder = { id: 'm-aaaaaaaaaaaaaaaa-2', label: 'Builder' }
+  const agents = [{ id: 'm-aaaaaaaaaaaaaaaa-1', label: 'Code' }, builder]
   const asked: AskedItem = {
     id: '00000009-0000-4000-8000-000000000000',
     by: 'Sprocket',
@@ -232,6 +236,7 @@ test('a question from another board sits in the asked agent’s lane, naming tha
     answered_at_ms: null,
     prior_answers: 0,
     from: 'Mechanics',
+    to_chat: builder.id,
   }
   const entries = thread_entries([], [], 0, [], agents, [asked])
   const shown = { type: 'asked', lane: 'Builder', by: 'Sprocket', from: 'Mechanics' }

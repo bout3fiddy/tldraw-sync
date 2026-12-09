@@ -5,7 +5,7 @@
 
 import { assert } from './assert'
 import { addressed_to } from './addressed'
-import { member_chat } from './board_member'
+import { chats_by_id, member_chat, type BoardMember, type ChatsRead } from './board_member'
 import { event_kind_retired, event_state_terminal, type EventState } from './whiteboard'
 
 // A mark counts to nine and then says "9+": no reader needs more than the last ten.
@@ -14,14 +14,14 @@ export const news_answers_max = 10
 export type NewsAnswer = readonly [seq: number, lane: string | null]
 export type BoardNews = readonly NewsAnswer[]
 
-// The board's agents now, as their chats know them: each by its name, with the chat it carries
-// on when it carries on one another agent began.
-export type Who = { readonly label: string; readonly chat?: string }
+// The board's agents now, as their chats know them: each by its id and name, with the chat it
+// carries on when it carries on one another agent began.
+export type Who = BoardMember
 export type Joined = readonly Who[]
 
-// Which chat a line is in, named as it is read: by the agent in that chat now, else by the
-// agent that began it. A line is in the chat of the agent that took it or wrote it, even after
-// that agent has left, else in the chat of the agent here it names. `taken_by` is undefined
+// Which chat a line is in, named as it is read: by the agent in that chat now, else by the id of
+// the agent that began it. A line is in the chat of the agent that took it or wrote it, even
+// after that agent has left, else in the chat of the agent here it names. `taken_by` is undefined
 // for a request nobody has taken; one of those that names no agent here is in no chat.
 export function lane_of(
   joined: Joined,
@@ -36,12 +36,25 @@ export function lane_of(
       ? joined.find((who) => who.label === addressed_to(text ?? undefined, labels))
       : taken_by
 
-  if (named === undefined) return null
+  return named === undefined ? null : lane_named(joined, member_chat(named))
+}
 
-  const chat = member_chat(named)
+// A chat, by the id of the agent that began it, as it is read: by its agent here, else by that id.
+export function lane_named(joined: Joined, chat: string): string {
+  assert(chat.length > 0, 'a chat is named')
   const here = joined.find((who) => member_chat(who) === chat)
   assert(here === undefined || member_chat(here) === chat, 'a chat is read by its agent here')
   return here?.label ?? chat
+}
+
+// The members of a board's lines and its agents here, each read with its chat named by id.
+export function chats_heard(
+  lines: readonly { readonly claim?: Who; readonly author?: Who }[],
+  joined: Joined,
+): ChatsRead {
+  const heard = lines.flatMap(({ claim, author }) => [claim, author].filter((one) => !!one))
+  assert(heard.length <= 2 * lines.length, 'a line has at most its taker and its writer')
+  return chats_by_id([...heard, ...joined])
 }
 
 type Asked = {
@@ -62,20 +75,22 @@ export function board_news(
   joined: Joined,
 ): BoardNews {
   const answers: NewsAnswer[] = []
-  assert(joined.every((who) => who.label.length > 0), 'an agent has a name')
+  const read = chats_heard([...events, ...messages], joined)
+  const here = joined.map(read)
+  assert(here.length === joined.length, 'every agent here is read')
 
   for (const event of events) {
     const ended = event_state_terminal(event.state) && event.message !== undefined
     const seq = event.answer_seq
 
     if (seq !== undefined && ended && !event_kind_retired(event.kind)) {
-      answers.push([seq, lane_of(joined, event.claim, event.text)])
+      answers.push([seq, lane_of(here, event.claim && read(event.claim), event.text)])
     }
   }
 
   for (const message of messages) {
     assert(Number.isSafeInteger(message.answer_seq), 'what an agent says is counted')
-    answers.push([message.answer_seq, lane_of(joined, message.author, null)])
+    answers.push([message.answer_seq, lane_of(here, message.author && read(message.author), null)])
   }
 
   const news = answers.sort((a, b) => b[0] - a[0]).slice(0, news_answers_max)

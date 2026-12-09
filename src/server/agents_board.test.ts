@@ -101,23 +101,61 @@ test('the Mac starts an agent where none is; the page says it starts until it jo
   registry.close()
 })
 
-test('an agent started into an earlier chat carries it on, and joins into it', async () => {
-  const { registry, session, launched, route, chat, end } = await board()
-  const carry = (body: object) => route(post('agent/start', session, body), true)
-  expect((await carry({ agent: 'Claude', chat: 7 })).status).toBe(400)
-  expect((await carry({ agent: 'Claude', chat: 'Fern' })).status).toBe(200)
-  expect(launched).toEqual([`${session}:Claude:Fern`])
-  end()
-
-  // It joins carrying Fern's chat; the page is told which chat it is in, and so are its lines.
-  const joined = registry.change_members(key, session, 'Ash', undefined, undefined, 'Fern')
+// A member joined, or the reason it was refused.
+function member_joined(registry: BoardRegistry, session: string, label: string, chat?: string) {
+  const joined = registry.change_members(key, session, label, undefined, undefined, chat)
 
   if (typeof joined === 'string' || joined.member === null) throw Error('expected a member')
 
-  expect(joined.member).toMatchObject({ label: 'Ash', chat: 'Fern' })
-  expect(typeof registry.change_members(key, session, 'Moss')).toBe('object')
-  expect(await chat()).toMatchObject({ crew: ['Ash', 'Moss'], carrying: { Ash: 'Fern' } })
-  expect(registry.members(session).map((member) => member.chat)).toEqual(['Fern', undefined])
+  return joined.member
+}
+
+function member_left(registry: BoardRegistry, session: string, id: string) {
+  const revision = registry.membership_revision(key, session)
+  expect(typeof registry.change_members(key, session, null, id, revision)).toBe('object')
+}
+
+test('an agent started into an earlier chat carries it on, and joins into it', async () => {
+  const { registry, session, launched, route, chat, end } = await board()
+  const fern = member_joined(registry, session, 'Fern')
+  member_left(registry, session, fern.id)
+  const carry = (body: object) => route(post('agent/start', session, body), true)
+  expect((await carry({ agent: 'Claude', chat: 7 })).status).toBe(400)
+  expect((await carry({ agent: 'Claude', chat: fern.id })).status).toBe(200)
+  expect(launched).toEqual([`${session}:Claude:${fern.id}`])
+  end()
+
+  // It joins carrying Fern's chat, by Fern's id, even by Fern's name; the page is told which
+  // chat each agent is in.
+  const ash = member_joined(registry, session, 'Fern', fern.id)
+  expect(ash).toMatchObject({ label: 'Fern', chat: fern.id })
+  const moss = member_joined(registry, session, 'Moss')
+  expect(await chat()).toMatchObject({ crew: ['Fern', 'Moss'], members: [ash, moss] })
+  expect(registry.members(session).map((member) => member.chat)).toEqual([fern.id, undefined])
+  registry.close()
+})
+
+// An agent started from the plus took the name of one that had left, and the board put it in
+// that agent's chat. It is in a chat of its own: its id, and no chat carried on.
+test('an agent started by the name of one that has left begins a chat of its own', async () => {
+  const { registry, session, chat } = await board()
+  const before = member_joined(registry, session, 'Gimbal')
+  member_left(registry, session, before.id)
+  const now = member_joined(registry, session, 'Gimbal')
+  expect(now.id).not.toBe(before.id)
+  expect(now).not.toHaveProperty('chat')
+  expect(await chat()).toMatchObject({ crew: ['Gimbal'], members: [now] })
+  registry.close()
+})
+
+// Until 2026-12-09 an agent carried on a chat named by the name of the agent that began it. The
+// page is told that chat by the id of the agent of that name that joined last before it.
+test('a chat carried on by the name of its first agent is told by that agent\'s id', async () => {
+  const { registry, session, chat } = await board()
+  const fern = member_joined(registry, session, 'Fern')
+  const ash = member_joined(registry, session, 'Ash', 'Fern')
+  expect(ash.chat).toBe('Fern')
+  expect(await chat()).toMatchObject({ members: [fern, { ...ash, chat: fern.id }] })
   registry.close()
 })
 

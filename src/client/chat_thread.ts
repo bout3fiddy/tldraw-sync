@@ -14,7 +14,7 @@ import {
 } from '../shared/whiteboard'
 import type { Question } from '../shared/whiteboard'
 import type { Send } from './chat_delivery'
-import { lane_of, type Joined } from './chat_lanes'
+import { lane_named, lane_of, type Joined } from './chat_lanes'
 
 // What this device alone knows of a request: it is on its way, or nobody knows whether the
 // board has it. A request the board has confirmed is the board's from then on.
@@ -216,14 +216,15 @@ export function thread_entries(
 function asked_of(item: AskedItem, joined: Joined, chats: ReadonlySet<string | null>): Asked {
   const ended = event_state_terminal(item.state)
   assert(item.reply === null || ended, 'an answer comes only at the end')
-  const lane = (label: string) =>
-    lane_of(joined, joined.find((who) => who.label === label) ?? { label }, null)
-  const asker = item.from === undefined ? lane(item.by) : null
+  // By the chat each is in, else by its name, as a board that did not say the chat read it.
+  const lane = (label: string, chat: string | undefined) =>
+    chat === undefined ? label : lane_named(joined, chat)
+  const asker = item.from === undefined ? lane(item.by, item.by_chat) : null
   const visiting = asker === null || !chats.has(asker)
   return {
     type: 'asked',
     key: item.id,
-    lane: visiting ? lane(item.to) : asker,
+    lane: visiting ? lane(item.to, item.to_chat) : asker,
     by: item.by,
     to: item.to,
     ...(item.from !== undefined && { from: item.from }),

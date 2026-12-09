@@ -6,7 +6,7 @@
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
 import { agents_shown_max } from '../shared/addressed'
-import { member_label_valid } from '../shared/board_member'
+import { member_label_valid, member_valid } from '../shared/board_member'
 import {
   crop_base64_max,
   crop_draft_valid,
@@ -579,7 +579,8 @@ async function agents_post(session: string, action: string, body: object) {
   return refusal?.code === 'unpaired' ? ('unpaired' as const) : false
 }
 
-// An agent starts in a new chat, or carries on the chat named, by the agent that began it.
+// An agent starts in a new chat, or carries on the chat named, by the id of the agent that began
+// it.
 export const agent_start = (session: string, agent: string, chat?: string) =>
   agents_post(session, 'agent/start', chat === undefined ? { agent } : { agent, chat })
 
@@ -755,13 +756,15 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
 
   if (chat.crew !== undefined && !names(chat.crew)) return null
 
-  // Only an agent here carries on a chat, and not its own.
-  const carrying = chat.carrying === undefined ? [] : Object.entries(chat.carrying)
-  const carried = carrying.every(
-    ([name, began]) => chat.crew?.includes(name) && member_label_valid(began) && began !== name,
-  )
+  // The crew as the board knows it: the same agents, in the same order, each whole.
+  const members = chat.members ?? []
+  const crew = chat.crew ?? []
+  const known =
+    Array.isArray(members) &&
+    members.length === crew.length &&
+    members.every((member, at) => member_valid(member) && member.label === crew[at])
 
-  if (carrying.length > agents_shown_max || !carried) return null
+  if (!known) return null
 
   return chat as ChatResponse
 }
