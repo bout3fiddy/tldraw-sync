@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { board_sessions_count_max, boards_open_count_max } from '../shared/constants'
+import { board_sessions_count_max } from '../shared/constants'
 import { Prng } from '../simulation/prng'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -60,7 +60,9 @@ test('a Mac with a tab on each of nine boards leaves room to open another', () =
   for (const id of watched) expect(registry.board_open(id)?.idle()).toBe(false)
 })
 
-test('registry and room limits refuse overflow; idle eviction preserves boards', () => {
+// Every listed board has a place: with a pen on each board of a full list, none is set aside
+// and none is refused. A smaller limit on open boards once answered here with "busy".
+test('a full list refuses another board, and opens every board it lists at once', () => {
   const { registry } = fixture()
   const ids = Array.from({ length: board_sessions_count_max - 1 }, () => create(registry))
   expect(registry.create(null)).toEqual({ kind: 'full' })
@@ -68,19 +70,17 @@ test('registry and room limits refuse overflow; idle eviction preserves boards',
 
   for (const id of ids) {
     expect(room(registry, id).native.revision).toBe(0)
-    expect(registry.open_count()).toBeLessThanOrEqual(boards_open_count_max)
+    expect(room(registry, id).session_open(id, 'draw', socket)).toBe(true)
   }
 
-  const busy = ids.slice(-(boards_open_count_max - 1))
+  expect(registry.open_count()).toBeGreaterThanOrEqual(ids.length)
+  expect(registry.open_count()).toBeLessThanOrEqual(board_sessions_count_max)
 
-  for (const id of busy) expect(room(registry, id).session_open(id, 'draw', socket)).toBe(true)
+  for (const id of ids) {
+    expect(registry.board(id).kind).toBe('board')
+    expect(registry.board_open(id)?.idle()).toBe(false)
+  }
 
-  expect(registry.board(ids[0]!)).toEqual({ kind: 'busy' })
-
-  for (const id of busy) expect(registry.board_open(id)?.idle()).toBe(false)
-
-  room(registry, busy[0]!).session_close(busy[0]!, socket)
-  expect(registry.board(ids[0]!).kind).toBe('board')
   registry.destroy()
 })
 
@@ -414,7 +414,7 @@ test('seeded: registry faults preserve names, board identities and isolated ink'
     const fixture_state = fixture()
     const { env } = fixture_state
     let registry = fixture_state.registry
-    const ids = Array.from({ length: boards_open_count_max + 1 }, () => create(registry))
+    const ids = Array.from({ length: 12 }, () => create(registry))
     const names = new Map<string, string>()
 
     for (const id of ids) {
@@ -447,7 +447,7 @@ test('seeded: registry faults preserve names, board identities and isolated ink'
           .map((s) => s.id),
         label,
       ).toEqual([`shape:${id}`])
-      expect(registry.open_count(), label).toBeLessThanOrEqual(boards_open_count_max)
+      expect(registry.open_count(), label).toBeLessThanOrEqual(board_sessions_count_max)
     }
 
     registry.close()

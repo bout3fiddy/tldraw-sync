@@ -10,10 +10,6 @@ export function lookup_error(lookup: BoardLookupFailure): Response {
     return json_error(404, 'unknown_session', 'No board has that session id. List the boards.')
   }
 
-  if (lookup.kind === 'busy') {
-    return json_error(503, 'boards_busy', 'Every open board is in use. Close an unused board.')
-  }
-
   assert(lookup.kind === 'damaged', 'every lookup failure is handled')
   return json_error(503, 'storage_damaged', `${lookup.message} Nothing was overwritten.`)
 }

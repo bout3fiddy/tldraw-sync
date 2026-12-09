@@ -7,9 +7,8 @@
 // change it records is served. A missing registry is safe only on a fresh root. Never invent a
 // list that might hide an existing board, its history or a binding.
 //
-// Boards are opened on first use. At most `boards_open_count_max` are in memory; to open another,
-// the least recently used idle board is saved and closed. The default board stays open, as it
-// always did. When every open board is in use, the request is refused, never queued.
+// Boards are opened on first use and stay open: every listed board has a place in memory, so
+// the list's own limit bounds them and none is refused for want of one.
 
 import { createHmac } from 'node:crypto'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
@@ -51,7 +50,6 @@ import {
   board_name_length_max,
   board_projects_count_max,
   board_sessions_count_max,
-  boards_open_count_max,
   project_depth_max,
 } from '../shared/constants'
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
@@ -79,7 +77,7 @@ export type RegistryEnvironment = {
 
 export type BoardLookup = { kind: 'board'; board: Board } | BoardLookupFailure
 export type BoardLookupFailure =
-  { kind: 'not_found' } | { kind: 'busy' } | { kind: 'damaged'; message: string }
+  { kind: 'not_found' } | { kind: 'damaged'; message: string }
 
 export type CreateResult = { kind: 'created'; session: BoardSession } | { kind: 'full' }
 export type LinkResult = CreateResult
@@ -999,9 +997,7 @@ export class BoardRegistry {
 
     if (this.find(id) === null) return { kind: 'not_found' }
 
-    if (this.boards.size === boards_open_count_max && !this.board_evict()) return { kind: 'busy' }
-
-    assert(this.boards.size < boards_open_count_max, 'there is room for one more board')
+    assert(this.boards.size < this.sessions.length, 'a listed board not yet open has a place')
     let board: Board
 
     try {
@@ -1022,6 +1018,7 @@ export class BoardRegistry {
 
     this.reconcile(board)
     assert(board.session === id, 'the opened board is the one asked for')
+    assert(this.boards.size <= this.sessions.length, 'every open board is a listed one')
     return { kind: 'board', board }
   }
 
@@ -1034,7 +1031,7 @@ export class BoardRegistry {
   }
 
   open_count(): number {
-    assert(this.boards.size <= boards_open_count_max, 'open boards are bounded')
+    assert(this.boards.size <= board_sessions_count_max, 'open boards are bounded')
     assert(this.boards.size <= this.sessions.length, 'only listed rooms are open')
     return this.boards.size
   }
@@ -1054,22 +1051,6 @@ export class BoardRegistry {
 
     this.boards.clear()
     assert(this.boards.size === 0, 'every board was destroyed')
-  }
-
-  // The least recently used idle board, other than the default one, is saved and closed.
-  private board_evict(): boolean {
-    assert(this.boards.size === boards_open_count_max, 'eviction only makes room when full')
-
-    for (const [id, board] of this.boards) {
-      if (id === board_default_id || !board.idle()) continue
-
-      board.close()
-      this.boards.delete(id)
-      assert(this.boards.size < boards_open_count_max, 'eviction made room')
-      return true
-    }
-
-    return false
   }
 
   private id_unused(): { id: string; serial: number } | null {
