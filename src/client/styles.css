@@ -3704,6 +3704,28 @@ button.chat__asked-head {
   font-weight: 500;
 }
 
+/* An agent is there, at work or waiting for words: a green dot in the slot before the name,
+   where a project's caret stands, so the boards with one are read down a single column. What
+   it is doing and what it has said stay at the other end, in the mark. It lies over the
+   link's own margin and takes no room from it, and a press there is a press on the link. */
+.rail__listening {
+  --dot: 9px;
+  --before: calc(var(--rail-inset) + (var(--rail-slot) - var(--dot)) / 2);
+
+  flex: none;
+  width: var(--dot);
+  height: var(--dot);
+  margin: 0 calc(-1 * (var(--before) + var(--dot))) 0 var(--before);
+  border-radius: 50%;
+  background: #5f9a45;
+  pointer-events: none;
+}
+
+/* The board on screen is evergreen itself: there the dot is as pale as the plant. */
+.rail__item[data-active='true'] .rail__listening {
+  background: #d9ebc4;
+}
+
 /* What waits on a board, in one place in every row: a stone, a ring, or the one in the other. */
 .rail__mark {
   position: relative;
@@ -4096,6 +4118,11 @@ button.chat__asked-head {
   .rail__unread,
   .chat-toggle__unread {
     outline: 1px solid CanvasText;
+  }
+
+  .rail__listening {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 }
 

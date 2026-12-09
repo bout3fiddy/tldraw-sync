@@ -277,6 +277,36 @@ test('the list of boards says where an agent is at work, while it is there', asy
   registry.close()
 })
 
+test('the list of boards says where an agent is there, at work or not, while it is', async () => {
+  const { pad, host, poll, registry, session } = await linked()
+  const listed = async () => {
+    const { listening, working } = await sessions_list_response(registry).json()
+    return { listening, working }
+  }
+  const ack = (event: string, state: string, message?: string) =>
+    host('ack', { event, state, message })
+
+  // No listener, no agent there, though one has joined the board.
+  expect(await listed()).toEqual({ listening: [], working: [] })
+  const leave = registry.subscribe(session, () => {})!
+  expect(await listed()).toEqual({ listening: [session], working: [] })
+
+  // At work it is there; its work done, it waits there.
+  const words = { kind: 'sketch_notify', request_id: request_id(7), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Build it' })).json()
+  expect((await poll()).events).toMatchObject([{ id }])
+  expect((await ack(id, 'received')).status).toBe(200)
+  expect((await ack(id, 'working', 'Building')).status).toBe(200)
+  expect(await listed()).toEqual({ listening: [session], working: [session] })
+  expect((await ack(id, 'updated', 'Built')).status).toBe(200)
+  expect(await listed()).toEqual({ listening: [session], working: [] })
+
+  // Gone, it is not there.
+  leave()
+  expect(await listed()).toEqual({ listening: [], working: [] })
+  registry.close()
+})
+
 test('a status line is short; the answer is the final acknowledgement and is kept', async () => {
   const { pad, host, poll, board, registry } = await linked()
   const words = { kind: 'sketch_notify', request_id: request_id(5), include_sketch: false }

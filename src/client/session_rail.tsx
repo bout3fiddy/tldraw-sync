@@ -716,6 +716,7 @@ function rail_row(
         held={held?.kind === 'board' && held.id === session.id}
         unread={unread(session.id)}
         working={sessions.working.includes(session.id)}
+        listening={sessions.listening.includes(session.id)}
         menu={session.id === active ? menu : none}
         menu_open={row_menu.open(own)}
         onMenuOpen={(open) => row_menu.open_set(own, open)}
@@ -738,6 +739,9 @@ type ItemProps = {
   unread: number
   working: boolean
 
+  // An agent is there, at work or waiting for words.
+  listening: boolean
+
   // The board on screen's own actions, and whether the row's menu is open.
   menu: readonly BoardMenuItem[]
   menu_open: boolean
@@ -751,7 +755,7 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { session, active, held, unread, working, menu, menu_open } = props
+  const { session, active, held, unread, working, listening, menu, menu_open } = props
   const { onMenu, onMenuOpen, onRenamed, onRemoved } = props
   const link = useRef<HTMLAnchorElement>(null)
   const [editing, editing_set] = useState(false)
@@ -791,6 +795,7 @@ function RailItem(props: ItemProps) {
         onRemove={onRemoved}
         onError={() => problem_set('Deletion not confirmed. Check the list and try again.')}
       >
+        {listening && <span className="rail__listening" data-testid="rail-listening" />}
         <BoardLink {...props} link={link} problem={problem} />
         <RailMark unread={unread} working={working} />
       </BoardActions>
@@ -801,7 +806,8 @@ function RailItem(props: ItemProps) {
 type LinkProps = ItemProps & { link: RefObject<HTMLAnchorElement>; problem: string | null }
 
 // The board's name, as its link. Its menu is its second thing, asked for by hand: see rail_drag.
-function BoardLink({ role, session, active, unread, working, link, problem, onChoose }: LinkProps) {
+function BoardLink(props: LinkProps) {
+  const { role, session, active, unread, working, listening, link, problem, onChoose } = props
   const href = role === 'draw' ? board_draw_path(session.id) : board_stage_path(session.id)
   return (
     <a
@@ -829,7 +835,7 @@ function BoardLink({ role, session, active, unread, working, link, problem, onCh
       {problem !== null && (
         <span className="rail__meta rail__meta--problem" role="status">{problem}</span>
       )}
-      <span className="visually-hidden">{mark_words({ unread, working })}</span>
+      <span className="visually-hidden">{mark_words({ unread, working, listening })}</span>
     </a>
   )
 }

@@ -7,7 +7,7 @@
 //
 // Run: bun run build && npx playwright test tests/chat.e2e.ts
 
-import { expect, test, type Page, type Request } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -131,6 +131,50 @@ async function agent_there(root: string, file: string) {
   }
   return { event: JSON.parse(line).id as string, leave }
 }
+
+test('a dot stands before a board in the list while an agent is there, at work or not', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad, session, origin }) => {
+    const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    const dots = boards.getByTestId('rail-listening')
+    const there = boards.getByRole('link', { name: /, agent listening/ })
+    const middle = async (part: Locator) => {
+      const { x, y, width, height } = (await part.boundingBox())!
+      return { x: x + width / 2, y: y + height / 2, left: x, right: x + width }
+    }
+    await chat_send(ipad, 'Are you there?')
+    await ipad.goto(`${origin}/s/${session}/draw`)
+    await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+    await boards.getByRole('button', { name: 'New project' }).click()
+    await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
+    await ipad.keyboard.press('Enter')
+    await expect(boards.getByRole('region', { name: 'Garden' })).toBeVisible()
+    await expect(dots).toHaveCount(0)
+    const agent = await agent_there(root, file)
+
+    try {
+      await expect(there).toHaveCount(1)
+      await expect(dots).toHaveCount(1)
+
+      // In the slot before the name, where a project's caret stands, in the row's middle.
+      const row = boards.locator(`[data-board="${session}"]`)
+      const dot = await middle(dots)
+      const caret = await middle(boards.locator('.rail__project-caret'))
+      const name = await middle(row.locator('.rail__name'))
+      expect(Math.abs(dot.x - caret.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(dot.y - (await middle(row.locator('.rail__row'))).y)).toBeLessThanOrEqual(1)
+      expect(dot.right).toBeLessThan(name.left - 6)
+      await ipad.screenshot({ path: test.info().outputPath('rail-listening.png') })
+    } finally {
+      await agent.leave()
+    }
+
+    // Gone, it is not there.
+    await expect(dots).toHaveCount(0)
+    await expect(there).toHaveCount(0)
+  })
+})
 
 test('a plant stands in the list of boards where an agent is at work, while it is there', async ({
   browser,

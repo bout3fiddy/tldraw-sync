@@ -46,6 +46,9 @@ export type SessionsState = {
   // The boards where an agent is at work now.
   readonly working: readonly string[]
 
+  // The boards where an agent is there now, at work or waiting for words.
+  readonly listening: readonly string[]
+
   // The board did not answer the last request for the list.
   readonly failed: boolean
   merge(session: BoardSession, created?: boolean): void
@@ -65,6 +68,7 @@ type Listed = {
   arranged: readonly string[]
   news: Readonly<Record<string, BoardNews>>
   working: readonly string[]
+  listening: readonly string[]
 }
 
 export type CreateOutcome =
@@ -72,13 +76,17 @@ export type CreateOutcome =
 
 export type RenameOutcome = { kind: 'renamed'; session: BoardSession } | { kind: 'failed' }
 
+type Marks = Pick<Listed, 'news' | 'working' | 'listening'>
+
+const marks_of = ({ news, working, listening }: Listed): Marks => ({ news, working, listening })
+
 const request_timeout_ms = 5000
 
 export function use_sessions(): SessionsState {
   const [list, list_set] = useState<readonly BoardSession[] | null>(null)
   const [projects, projects_set] = useState<readonly BoardProject[]>([])
   const [arranged, arranged_set] = useState<readonly string[]>([])
-  const [marks, marks_set] = useState<Pick<Listed, 'news' | 'working'>>({ news: {}, working: [] })
+  const [marks, marks_set] = useState<Marks>({ news: {}, working: [], listening: [] })
   const [failed, failed_set] = useState(false)
   // Counts merges, so a list requested before a merge is known to be older than it.
   const merges = useRef(0)
@@ -106,7 +114,7 @@ export function use_sessions(): SessionsState {
           list_set(sessions.sessions)
           projects_set(sessions.projects)
           arranged_set(sessions.arranged)
-          marks_set({ news: sessions.news, working: sessions.working })
+          marks_set(marks_of(sessions))
         }
       }
 
@@ -207,13 +215,15 @@ function sessions_parse(text: string): Listed | null {
   if (!named || !arranged_consistent(arranged, projects, ids)) return null
 
   // A board from before the marks sends no news, and news that cannot be read marks nothing.
-  const { news, working } = json as { news?: unknown; working?: unknown }
+  // One from before the dots says nowhere an agent is there.
+  const { news, working, listening } = json as Record<string, unknown>
   return {
     sessions,
     projects,
     arranged,
     news: news_valid(news) ? news : {},
     working: Array.isArray(working) ? working.filter((id) => ids.has(id)) : [],
+    listening: Array.isArray(listening) ? listening.filter((id) => ids.has(id)) : [],
   }
 }
 

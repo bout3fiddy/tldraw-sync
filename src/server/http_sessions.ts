@@ -31,6 +31,7 @@ export function sessions_list_response(registry: BoardRegistry): Response {
     arranged: registry.loose_order(),
     news: boards_news(registry),
     working: boards_working(registry),
+    listening: boards_listening(registry),
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })
@@ -73,6 +74,19 @@ function boards_working(registry: BoardRegistry): string[] {
   assert(working.length <= registry.open_count(), 'an agent works on an open board')
   assert(new Set(working).size === working.length, 'a board is named once')
   return working
+}
+
+// The boards where an agent is there now, its listener connected, at work or waiting for words.
+// Each board the list says is at work is among them, as only an agent that is there works.
+function boards_listening(registry: BoardRegistry): string[] {
+  const listening = registry.list().flatMap(({ id }) => {
+    const there = registry.members(id).some((member) => registry.listening(id, member.id))
+    return there ? [id] : []
+  })
+  const working = boards_working(registry)
+  assert(new Set(listening).size === listening.length, 'a board is named once')
+  assert(working.every((id) => listening.includes(id)), 'an agent at work is there')
+  return listening
 }
 
 // `{"name": "..."}` names the new board; `{}` or `{"name": null}` leaves it for a title.

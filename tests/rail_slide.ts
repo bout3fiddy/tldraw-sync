@@ -11,6 +11,9 @@ export async function rail_slide(
   way: 1 | -1,
   latched: Locator,
 ): Promise<boolean> {
+  // Over the row once it has come to rest: just after the list changes its rows glide, and a
+  // press where one was seen is a press on another.
+  await held.hover()
   const box = await held.boundingBox()
   expect(box).not.toBeNull()
   const x = box!.x + 30
