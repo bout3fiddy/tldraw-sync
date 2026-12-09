@@ -113,6 +113,7 @@ export const commands = [
   'whiteboard-say',
   'whiteboard-key',
   'whiteboard-ask',
+  'whiteboard-draw',
   'whiteboard-ack',
   'whiteboard-scene',
   'whiteboard-edit',
@@ -304,6 +305,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-say    Send standalone text to this board's chat, without a user request
   whiteboard-key    Print a new key for say or ask to send once
   whiteboard-ask    Ask another agent of this board, and read back its answer
+  whiteboard-draw   Hand your drawer a drawing, and read back what it drew
   whiteboard-ack    Mark a request received, working, updated or failed
   whiteboard-scene  Read the shared scene and each record's hash
   whiteboard-edit   Apply one reversible edit
@@ -353,6 +355,8 @@ Which to use. Take the first line that does the job:
    "deletes": [{"id": id, "base_hash": hash}, …],           include children and bindings
    "view_controls": {"base_hash": hash, "controls": […]},   optional: replace only this field
    "request_id": "…"}           optional: 8 to 64 letters, digits, - or _
+Give only the lists the edit uses. With --file - the edit is read from the command's input,
+so it is written and applied in one step.
 
 A record gives only what it needs. An add needs its id and type, and a binding its fromId and
 toId: every other field takes tldraw's own default, props too. A shape without parentId goes on
@@ -757,6 +761,18 @@ success, as every command's JSON does. Read it back later with --event and the i
 A request asked while answering another agent's is one more in a row; after 3 in a row the board
 refuses with too_deep, so answer from what you have. An agent can't ask itself.
 Generate the key once and keep it: a retry with the same key and words gets the same request.`,
+  'whiteboard-draw': `Usage: tldraw-sync whiteboard-draw --binding <file>
+    (--message <what to draw> | --message-file <path>) [--wait <seconds>] --json
+Hand your drawer a drawing. An agent a host runs may have a drawer (drawer = "haiku" in
+agents.toml): a small fast model that only draws, under the agent's name, already holding the
+board's commands, its styles and the parts. Say what to draw, not where each shape goes: the
+page, what the drawing is of, its words in full, what goes beside what, and what on the board it
+sits near or replaces. The command waits for the drawing, 300 seconds unless --wait says
+otherwise (at most 600), so run it in the background to go on working meanwhile.
+JSON reports drawn with answer, what the drawer drew and the ids of its main shapes;
+handed_up with answer, why the job is more than drawing, so do it yourself; draw_failed when
+the drawer stopped without drawing; or no_drawer (exit 4) when this agent has none, which an
+agent joined from a terminal never has.`,
   'whiteboard-ack': `Usage: tldraw-sync whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text> | --message-file <path>]
     [--at <shape ids>] --json

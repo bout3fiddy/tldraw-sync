@@ -286,7 +286,7 @@ export function pages_seen(records: readonly SceneRecord[]): PageSeen[] {
   })
 }
 
-function page_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): string | null {
+export function page_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): string | null {
   let parent = shape.parentId
 
   for (let depth = 0; depth < 64 && parent !== undefined; depth++) {
@@ -298,10 +298,10 @@ function page_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): string | 
   return null
 }
 
-type Place = { x: number; y: number }
+export type Place = { x: number; y: number }
 
 // Where a shape is on its page: its own place within each group or frame it sits in, added up.
-function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Place {
+export function place_of(shape: SceneRecord, by_id: Map<string, SceneRecord>): Place {
   let x = shape.x ?? 0
   let y = shape.y ?? 0
   let parent = by_id.get(shape.parentId ?? '')

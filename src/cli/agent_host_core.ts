@@ -467,12 +467,12 @@ function sender_of(request: HostRequest): string {
   return request.asked_by === undefined ? '' : `${request.asked_by} ${request.asked_from ?? ''}`
 }
 
-const interrupt = (request_id: string): HostAction => ({
+export const interrupt = (request_id: string): { kind: 'write'; line: string } => ({
   kind: 'write',
   line: JSON.stringify({ type: 'control_request', request_id, request: { subtype: 'interrupt' } }),
 })
 
-function user_line(uuid: string, text: string): string {
+export function user_line(uuid: string, text: string): string {
   return JSON.stringify({
     type: 'user',
     uuid,
@@ -608,13 +608,17 @@ export type DeskAction =
   | { kind: 'write'; line: string }
   | { kind: 'answer'; id: string; text: string }
   | { kind: 'pass'; request: HostRequest }
+  | { kind: 'draw'; request: HostRequest }
 
 const desk_answer = /^\s*ANSWER:\s*/u
+const desk_draw = /^\s*DRAW\b/u
 
 // The desk: a small fast model beside Claude, for while Claude is busy. It is handed each message
 // that comes then, with a brief of the work in hand, and either answers it at once, under the
 // same name, or passes it on to Claude, which reads it when its current step ends. One message
 // at a time; the rest wait in order.
+// Beside an agent with a drawer the desk is its switchboard: it is handed every message of the
+// person's, busy or not, and may also send one that asks only for a simple drawing to the drawer.
 export class DeskCore {
   private readonly waiting: { request: HostRequest; brief: string }[] = []
   private current: HostRequest | null = null
@@ -622,6 +626,7 @@ export class DeskCore {
   constructor(
     private readonly uuid: () => string,
     private readonly name: string,
+    private readonly draws = false,
   ) {}
 
   ask(request: HostRequest, brief: string): DeskAction[] {
@@ -640,9 +645,10 @@ export class DeskCore {
     this.current = null
     const words = typeof message.result === 'string' ? message.result : ''
     const answered = message.subtype === 'success' && desk_answer.test(words)
+    const drawn = this.draws && message.subtype === 'success' && desk_draw.test(words)
     const told: DeskAction = answered
       ? { kind: 'answer', id: request.id, text: answer_text(words.replace(desk_answer, ''), false) }
-      : { kind: 'pass', request }
+      : { kind: drawn ? 'draw' : 'pass', request }
     return [told, ...this.next()]
   }
 
@@ -677,7 +683,21 @@ export class DeskCore {
       'look), or a short fact. Then reply with ANSWER: and the answer, in a few plain sentences,',
       `as the person will read it. Anything else, such as new work, a change to what ${this.name}`,
       'is doing, or a question that needs more than a quick look, reply PASS alone.',
+      ...(this.draws ? this.drawing_said() : []),
     ].join('\n')
     return [{ kind: 'write', line: user_line(this.uuid(), text) }]
+  }
+
+  // The third way, beside an agent with a drawer: a small fast model that only draws.
+  private drawing_said(): string[] {
+    return [
+      '',
+      'There is a third reply, DRAW alone: for a message that asks only for a simple drawing, or',
+      'a simple change to one, that needs nothing but drawing. Such as: add or change a card, a',
+      'note, a label or an arrow, recolour, move or tidy shapes, or a plain diagram of things the',
+      `message itself names. ${this.name}'s drawer draws it at once. Reply PASS, not DRAW, when`,
+      `the drawing needs what ${this.name} knows or is working out, the code, a file, the web, a`,
+      `decision, or changes what ${this.name} is doing now. When unsure, PASS.`,
+    ]
   }
 }

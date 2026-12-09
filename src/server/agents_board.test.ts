@@ -19,6 +19,7 @@ import {
   claude_argv,
   codex_argv,
   codex_thread,
+  drawer_argv,
   note_argv,
   type AgentConfig,
 } from './agents_config'
@@ -443,5 +444,26 @@ test("an agent may use its board's folder beside its own; desk notes run without
   expect(notes).not.toContain('--dangerously-skip-permissions')
   expect(codex_thread({ ...claude!, start: 'codex' }, 'board', '/b/Tempo')).toMatchObject({
     cwd: '/b/Tempo',
+  })
+})
+
+test('a drawer is the agent\'s command on a small model, with the tools drawing takes', () => {
+  const agents = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"\ndrawer = "haiku"\n')
+  expect(agents).toMatchObject([{ drawer: 'haiku', permissions: 'ask' }])
+  const [agent] = agents as AgentConfig[]
+  const argv = drawer_argv(agent!, 'SYSTEM', ['/b/parts'])
+  const at = (flag: string) => argv[argv.indexOf(flag) + 1]
+  expect(at('--model')).toBe('haiku')
+  expect(at('--tools')).toBe('Bash,Read,Write,Edit,Glob,Grep')
+  expect(at('--add-dir')).toBe('/b/parts')
+  expect(at('--permission-prompt-tool')).toBe('stdio')
+  expect(argv).toContain('--strict-mcp-config')
+  expect(argv).toContain('--no-session-persistence')
+  expect(argv).not.toContain('--dangerously-skip-permissions')
+  expect(argv.slice(-2)).toEqual(['--append-system-prompt', 'SYSTEM'])
+  const free = drawer_argv({ ...agent!, permissions: 'never-ask' }, 'SYSTEM')
+  expect(free).toContain('--dangerously-skip-permissions')
+  expect(agents_parse('[Claude]\nstart = "claude"\ndrawer = 3\n')).toMatchObject({
+    error: '[Claude] drawer is the name of a model, such as "haiku".',
   })
 })

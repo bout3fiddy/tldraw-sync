@@ -8,6 +8,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
@@ -27,6 +28,7 @@ import {
   codex_desk_thread,
   codex_thread,
   desk_argv,
+  drawer_argv,
   note_argv,
   type AgentConfig,
 } from '../server/agents_config'
@@ -71,7 +73,19 @@ import {
   type HostRequest,
   type ListenerGone,
   relisten_after,
+  request_words,
 } from './agent_host_core'
+import { DrawerCore, type DrawerAction } from './drawer_core'
+import {
+  door_answer_read,
+  door_file,
+  door_text_valid,
+  door_write,
+  drawer_system,
+  style_file,
+  type DoorAnswer,
+} from './drawer_door'
+import { page_shapes_text } from './drawer_page'
 import { api_request, board_find } from './board_client'
 import { cli_entry, data_directory, repo_root } from './board_process'
 import type { Options } from './commands'
@@ -91,7 +105,12 @@ type Ask = Extract<HostAction, { kind: 'ask' }>
 // The board's folder, where its agents start unless it has code of its own to work in.
 type BoardPlace = { folder: string; code: string | null; parts: string; title: string }
 
-const host_system = (binding_file: string, board: BoardPlace | null, folder: string) =>
+const host_system = (
+  binding_file: string,
+  board: BoardPlace | null,
+  folder: string,
+  draws: boolean,
+) =>
   [
     [
       'You are an agent on a tldraw-sync whiteboard, run by its host. People talk to you from the',
@@ -107,7 +126,22 @@ const host_system = (binding_file: string, board: BoardPlace | null, folder: str
     ].join(' '),
     ...(board?.code == null ? [] : agents_said(board.folder)),
     primer(binding_file),
+    ...(draws ? [drawer_said(binding_file)] : []),
   ].join('\n\n')
+
+// What an agent with a drawer is told of it: what it is for, and the command that hands it work.
+function drawer_said(binding_file: string): string {
+  return [
+    'You have a drawer: a small fast model that only draws, already holding the commands above,',
+    "the board's styles and the parts. Hand it your drawings instead of drawing them yourself,",
+    'unless one is a few shapes: write what to draw, not where each shape goes (the page, what',
+    'the drawing is of, its words in full, what goes beside what, and what on the board it sits',
+    'near or replaces), and go on with your own work while it draws. The command returns with',
+    'what it drew and the ids, or with handed_up and why when the job is more than drawing:',
+    `  tldraw-sync whiteboard-draw --binding ${binding_file} --message-file <what-to-draw>`,
+    '--wait <seconds> --json',
+  ].join(' ')
+}
 
 function folder_said(board: BoardPlace): string[] {
   return [
@@ -221,12 +255,21 @@ class AgentHost {
   private folder: string
   private readonly core = new HostCore(
     () => crypto.randomUUID(),
-    (request) => this.context_for(request),
+    (request) => this.context_for(request, this.told_agent),
   )
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, string>()
   private claude: Engine | null = null
   private desk: { engine: Engine; core: DeskCore } | null = null
+
+  // The drawer, the requests of the person's it draws, and who waits on the agent's own.
+  private drawer: { engine: Engine; core: DrawerCore } | null = null
+  private readonly drawn_for = new Map<string, HostRequest>()
+  private readonly drawn_waiting = new Map<string, (answer: DoorAnswer) => void>()
+  private door: http.Server | null = null
+  private readonly desk_asked = new Map<string, number>()
+  private readonly drawn_since = new Map<string, number>()
+  private name = 'Your agent'
   private listener: ChildProcess | null = null
   private relisten_waited_ms = 0
   private binding: Binding | null = null
@@ -236,8 +279,8 @@ class AgentHost {
   // The board's folder, and what the agent has been told from it.
   private board: BoardPlace | null = null
   private pages: PageSeen[] = []
-  private briefed = false
-  private readonly pages_told = new Set<string>()
+  private readonly told_agent: Told = { briefed: false, pages: new Set() }
+  private readonly told_drawer: Told = { briefed: false, pages: new Set() }
   private brief_writing: Promise<void> | null = null
   private brief_again = false
 
@@ -280,6 +323,7 @@ class AgentHost {
     }
 
     this.log(`joined as ${joined}`)
+    this.drawer_start(joined)
     this.desk_start(joined)
     await this.brief_write()
     this.listen()
@@ -319,9 +363,15 @@ class AgentHost {
     return [board.folder, board.parts].filter((folder) => folder !== this.folder)
   }
 
+  // Whether the agent has a drawer: Claude's only, for now.
+  private draws(): boolean {
+    const { agent } = this.place
+    return agent.drawer !== undefined && agent_speaks(agent) === 'claude'
+  }
+
   private claude_start() {
     const { agent, session } = this.place
-    const system = host_system(this.binding_file, this.board, this.folder)
+    const system = host_system(this.binding_file, this.board, this.folder, this.draws())
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
     this.log(`starting ${agent.name} in ${this.folder}`)
@@ -416,7 +466,7 @@ class AgentHost {
     if (agent.desk === undefined || agent_speaks(agent) === 'agy') return
 
     const codex = agent_speaks(agent) === 'codex'
-    const core = new DeskCore(() => crypto.randomUUID(), name)
+    const core = new DeskCore(() => crypto.randomUUID(), name, this.drawer !== null)
     const also = this.board === null || this.board.folder === this.folder ? [] : [this.board.folder]
     const desk = engine_start({
       argv: codex ? codex_argv(agent) : desk_argv(agent, desk_system, also),
@@ -434,6 +484,166 @@ class AgentHost {
       this.desk = null
       this.desk_act(core.gone())
     })
+  }
+
+  // The drawer starts once the agent has joined, in the board's folder, so it reads the board's
+  // own notes and none of the code's.
+  private drawer_start(name: string) {
+    const { agent, session } = this.place
+
+    if (!this.draws()) return
+
+    this.name = name
+    const cwd = this.board?.folder ?? this.folder
+    const also = this.board === null ? [] : [this.board.parts]
+    const system = drawer_system(name, this.binding_file, this.board, primer(this.binding_file))
+    const core = new DrawerCore(() => crypto.randomUUID())
+    const engine = engine_start({
+      argv: drawer_argv(agent, system, also),
+      thread: null,
+      cwd,
+      log: (line) => this.log(`drawer: ${line}`),
+      log_fd: this.log_fd,
+      env: { ...process.env, TLDRAW_SYNC_BOARD: session },
+      read: (message) => {
+        const failed = step_failed(message)
+
+        if (failed !== null) this.log(`drawer: a step failed: ${failed}`)
+
+        this.drawer_act(core.claude(message))
+      },
+    })
+    this.drawer = { engine, core }
+    this.log(`drawer started in ${cwd}`)
+    engine.process.on('exit', (code) => {
+      this.log(`drawer exited ${code}`)
+      this.drawer = null
+      this.drawer_act(core.gone())
+    })
+    this.door_open()
+  }
+
+  // A message of the person's that the desk sent to the drawer: drawn under their request.
+  private draw_for(request: HostRequest) {
+    const drawer = this.drawer
+
+    if (drawer === null) return this.act(this.core.request(request))
+
+    this.drawn_for.set(request.id, request)
+    this.drawn_since.set(request.id, Date.now())
+    this.ack_queue({ kind: 'ack', id: request.id, state: 'working', message: 'Drawing' })
+    void this.drawing_told(request).then((told) => {
+      // Stopped, or the drawer gone, while the page was read.
+      if (!this.drawn_for.has(request.id) || this.drawer === null) return
+
+      const text = [request_words(request), ...told].join('\n\n')
+      this.drawer_act(this.drawer.core.draw({ id: request.id, from: 'person', text }))
+    })
+  }
+
+  // What the drawer is told with a drawing of the person's, so it need not look first: the
+  // board's brief and the page's note the first time, then the board's styles and every shape
+  // of the page as they are now.
+  private async drawing_told(request: HostRequest): Promise<string[]> {
+    const told = this.context_for(request, this.told_drawer)
+    const style = this.board === null ? null : text_read(style_file(this.board.folder), 4000)
+    const page = request.page ?? (this.pages.length === 1 ? this.pages[0]!.id : undefined)
+    const scene = this.binding === null ? null : await scene_read(this.place, this.binding)
+    const shapes =
+      scene === null || page === undefined
+        ? null
+        : page_shapes_text(scene.records, scene.hashes, page, scene.base_sequence)
+    return [
+      ...(told === null ? [] : [told]),
+      style === null ? 'There is no style.md yet.' : `style.md now:\n${style}`,
+      ...(shapes === null ? [] : [shapes]),
+    ]
+  }
+
+  private drawer_act(actions: DrawerAction[]) {
+    for (const action of actions) {
+      if (action.kind === 'write') this.drawer?.engine.write(action.line)
+      else if (action.kind === 'ask') void this.drawer_asks(action)
+      else if (action.kind === 'step') this.drawer_stepped(action.id, action.text)
+      else this.drawer_ended(action)
+    }
+  }
+
+  // A question of the drawer's goes under the request it draws for, else the agent's in hand.
+  private drawer_asks(action: Ask) {
+    const job = this.drawer?.core.in_hand()
+    return this.question_ask(action, job?.from === 'person' ? job.id : undefined)
+  }
+
+  private drawer_stepped(id: string, text: string) {
+    this.log(`drawer: step ${id} ${text}`)
+
+    if (this.drawn_for.has(id)) this.ack_queue({ kind: 'ack', id, state: 'working', message: text })
+  }
+
+  // A drawing done, failed or handed up: said under the person's request, or to the agent that
+  // waits on it. What the drawer hands up of the person's, the agent takes as it came.
+  private drawer_ended(action: Extract<DrawerAction, { kind: 'done' | 'handed_up' }>) {
+    const request = this.drawn_for.get(action.id)
+    const waiting = this.drawn_waiting.get(action.id)
+    this.drawn_for.delete(action.id)
+    this.drawn_waiting.delete(action.id)
+    this.quiet_since_ms = Date.now()
+    const since_ms = this.drawn_since.get(action.id) ?? Date.now()
+    this.drawn_since.delete(action.id)
+    this.log(`drawer: ${action.kind} ${action.id} in ${Date.now() - since_ms} ms`)
+
+    if (action.kind === 'handed_up') {
+      this.log(`drawer handed up ${action.id}: ${action.why}`)
+      waiting?.({ code: 'handed_up', answer: action.why })
+
+      if (request !== undefined) this.act(this.core.request(request))
+
+      return
+    }
+
+    waiting?.({ code: action.failed ? 'draw_failed' : 'drawn', answer: action.text })
+
+    if (request === undefined) return
+
+    const state = action.failed ? 'failed' : 'updated'
+    this.ack_queue({ kind: 'ack', id: action.id, state, message: action.text })
+    void Promise.all(this.acks.values()).then(() => this.brief_write())
+  }
+
+  // The door the agent's own drawings come in by: whiteboard-draw finds it beside the binding.
+  private door_open() {
+    const token = crypto.randomUUID()
+    const door = http.createServer((request, response) => {
+      void door_answer_read(request, token).then((asked) => {
+        if (typeof asked !== 'string') return door_write(response, asked.status, asked.body)
+
+        this.door_draw(asked, (answer) => door_write(response, 200, answer))
+      })
+    })
+    door.listen(0, '127.0.0.1', () => {
+      const address = door.address()
+
+      if (address === null || typeof address === 'string') return
+
+      text_write(door_file(this.binding_file), JSON.stringify({ port: address.port, token }))
+    })
+    door.on('error', (error) => this.log(`drawer door: ${String(error)}`))
+    this.door = door
+  }
+
+  private door_draw(text: string, answer: (answer: DoorAnswer) => void) {
+    const drawer = this.drawer
+
+    if (drawer === null || !door_text_valid(text)) {
+      return answer({ code: 'handed_up', answer: 'There is no drawer now: draw it yourself.' })
+    }
+
+    const id = crypto.randomUUID()
+    const words = `${this.name} hands you this to draw (job ${id}):\n\n${text}`
+    this.drawn_waiting.set(id, answer)
+    this.drawn_since.set(id, Date.now())
+    this.drawer_act(drawer.core.draw({ id, from: 'agent', text: words }))
   }
 
   private listen() {
@@ -482,22 +692,44 @@ class AgentHost {
 
     if (request.page_name !== undefined) this.last_page = request.page_name
 
-    if (!this.core.busy() || this.desk === null || this.core.holding().includes(request.id)) {
+    if (this.drawer?.core.holding().includes(request.id)) return
+
+    // With a drawer the desk is the switchboard for all the person says, busy or not.
+    const routed = this.drawer !== null && request.asked_by === undefined
+    const by_desk = this.desk !== null && (this.core.busy() || routed)
+
+    if (!by_desk || this.core.holding().includes(request.id)) {
       return this.act(this.core.request(request))
     }
 
     if (request.state === 'queued')
       this.ack_queue({ kind: 'ack', id: request.id, state: 'received' })
 
-    this.desk_act(this.desk.core.ask({ ...request, state: 'received' }, this.core.brief()))
+    this.desk_asked.set(request.id, Date.now())
+    this.desk_act(this.desk!.core.ask({ ...request, state: 'received' }, this.core.brief()))
   }
 
   private desk_act(actions: DeskAction[]) {
     for (const action of actions) {
+      this.desk_logged(action)
+
       if (action.kind === 'write') this.desk?.engine.write(action.line)
       else if (action.kind === 'pass') this.act(this.core.request(action.request))
+      else if (action.kind === 'draw') this.draw_for(action.request)
       else this.ack_queue({ kind: 'ack', id: action.id, state: 'updated', message: action.text })
     }
+  }
+
+  // Each choice of the desk goes in the log with how long it took, so wrong routes and slow
+  // ones can be counted.
+  private desk_logged(action: DeskAction) {
+    if (action.kind === 'write') return
+
+    const id = action.kind === 'answer' ? action.id : action.request.id
+    const asked_ms = this.desk_asked.get(id)
+    this.desk_asked.delete(id)
+    const took = asked_ms === undefined ? '' : ` in ${Date.now() - asked_ms} ms`
+    this.log(`desk: ${action.kind} ${id}${took}`)
   }
 
   private act(actions: HostAction[]) {
@@ -542,10 +774,8 @@ class AgentHost {
   }
 
   // A question before acting is put on the request in hand, for the person to answer there.
-  private async question_ask(action: Ask) {
-    const event = this.core.in_hand().at(-1)
-
-    if (event === undefined) return this.act(this.core.answer(action.key, false))
+  private async question_ask(action: Ask, event = this.core.in_hand().at(-1)) {
+    if (event === undefined) return this.question_answered(action.key, false)
 
     this.questions.set(action.key, event)
     const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
@@ -553,8 +783,14 @@ class AgentHost {
     if (status !== 200) {
       this.log(`question refused ${status}`)
       this.questions.delete(action.key)
-      this.act(this.core.answer(action.key, false))
+      this.question_answered(action.key, false)
     }
+  }
+
+  // An answer goes to whichever asked: a key is the agent's or the drawer's, never both.
+  private question_answered(key: string, allow: boolean) {
+    this.act(this.core.answer(key, allow))
+    this.drawer_act(this.drawer?.core.answer(key, allow) ?? [])
   }
 
   // The status of one of the host's own requests to the board, or null when it is unreachable.
@@ -581,26 +817,32 @@ class AgentHost {
         this.act(this.core.stop(item.id))
       }
 
+      if (item.stopped === true && this.drawer?.core.holding().includes(item.id)) {
+        this.drawn_for.delete(item.id)
+        this.drawn_since.delete(item.id)
+        this.drawer_act(this.drawer.core.stop(item.id))
+      }
+
       const question = item.question
 
       if (question?.chosen === undefined || this.questions.get(question.key) !== item.id) continue
 
       this.questions.delete(question.key)
-      this.act(this.core.answer(question.key, question.choices[question.chosen] === 'Allow'))
+      this.question_answered(question.key, question.choices[question.chosen] === 'Allow')
     }
   }
 
   // What the agent is told of the board after a request's words: the brief with the first, and
   // the note of each page the first time it works there.
-  private context_for(request: HostRequest): string | null {
+  private context_for(request: HostRequest, said: Told): string | null {
     const board = this.board
 
     if (board === null) return null
 
     const told: string[] = []
 
-    if (!this.briefed) {
-      this.briefed = true
+    if (!said.briefed) {
+      said.briefed = true
       const file = path.join(board.folder, 'brief.md')
       const brief = text_read(file, brief_chars_max)
 
@@ -612,8 +854,8 @@ class AgentHost {
     const only = this.pages.length === 1 ? this.pages[0]!.name : undefined
     const page = request.page_name ?? only
 
-    if (page !== undefined && !this.pages_told.has(page)) {
-      this.pages_told.add(page)
+    if (page !== undefined && !said.pages.has(page)) {
+      said.pages.add(page)
       const note = note_read(board.folder, page)
 
       if (note !== null) told.push(`The note of page "${page}", from the board's pages/:`, note)
@@ -645,7 +887,7 @@ class AgentHost {
     if (board === null || binding === null) return
 
     const [records, chat, roster] = await Promise.all([
-      scene_records(place, binding),
+      scene_read(place, binding).then((scene) => scene?.records ?? null),
       chat_read(place),
       members(place),
     ])
@@ -675,7 +917,8 @@ class AgentHost {
   private back_office() {
     const board = this.board
     const now = Date.now()
-    const desk_idle = this.desk === null || this.desk.core.idle()
+    const desk_idle =
+      (this.desk === null || this.desk.core.idle()) && (this.drawer?.core.idle() ?? true)
 
     if (board === null || this.ending || this.note !== null || this.core.busy() || !desk_idle) {
       return
@@ -712,7 +955,12 @@ class AgentHost {
     this.listener?.kill('SIGTERM')
     this.note?.stop()
 
-    for (const child of [this.claude?.process, this.desk?.engine.process]) {
+    this.door?.close()
+    fs.rmSync(door_file(this.binding_file), { force: true })
+
+    const engines = [this.claude, this.desk?.engine, this.drawer?.engine]
+
+    for (const child of engines.map((engine) => engine?.process)) {
       try {
         if (child?.pid !== undefined) process.kill(-child.pid, 'SIGTERM')
       } catch {
@@ -724,6 +972,29 @@ class AgentHost {
     setTimeout(() => process.exit(code), 300).unref()
   }
 }
+
+// What a step of the drawer's came back with when it failed, cut short: each failed step is
+// seconds the person waited, so the log says why.
+function step_failed(message: Record<string, unknown>): string | null {
+  if (message.type !== 'user') return null
+
+  const content = (message.message as { content?: unknown } | undefined)?.content
+
+  for (const block of Array.isArray(content) ? content : []) {
+    if (block?.type !== 'tool_result') continue
+
+    const text = typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
+
+    if (block.is_error === true || text.includes('"status":"failure"')) {
+      return text.replace(/\s+/gu, ' ').slice(0, 400)
+    }
+  }
+
+  return null
+}
+
+// What an agent or its drawer has been told of the board so far.
+type Told = { briefed: boolean; pages: Set<string> }
 
 type ChatSeen = {
   id: string
@@ -843,15 +1114,21 @@ async function names_elsewhere(place: Place, listing: Listing | null): Promise<s
   return [...new Set(names)]
 }
 
-// Every record of the board's scene, or null when it cannot be read.
-async function scene_records(place: Place, binding: Binding): Promise<SceneRecord[] | null> {
+type Scene = { records: SceneRecord[]; hashes: Record<string, string>; base_sequence: number }
+
+// Every record of the board's scene with its hash, or null when it cannot be read.
+async function scene_read(place: Place, binding: Binding): Promise<Scene | null> {
   const route = `${whiteboard_path}${native_route_scene}?${board_query(place.session)}`
   const answer = await api_request(place.port, route, null, binding_headers(binding))
 
   if (answer.kind !== 'answer' || answer.status !== 200) return null
 
-  const records: unknown = answer.body.records
-  return Array.isArray(records) ? (records as SceneRecord[]) : null
+  const { records, hashes, base_sequence } = answer.body as Record<string, unknown>
+
+  if (!Array.isArray(records) || typeof base_sequence !== 'number') return null
+
+  const hashed = (typeof hashes === 'object' && hashes !== null ? hashes : {}) as Scene['hashes']
+  return { records: records as SceneRecord[], hashes: hashed, base_sequence }
 }
 
 async function chat_read(place: Place) {

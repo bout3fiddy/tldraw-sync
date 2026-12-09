@@ -9,6 +9,9 @@
 //   "What were you told?" -> whether it was told the board and given the primer
 //   anything else    -> reads a file, then answers with the words
 //
+// Started as a desk it replies DRAW to a message with "draw:" and PASS to any other; started as
+// a drawer it takes a step and answers "Drew: " and the words, or hands up one with "handup:".
+//
 // Asked to initialize, it lists models as Claude Code does: its default alias, three it offers,
 // a small one for the desk, and an older one kept apart.
 
@@ -75,6 +78,18 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   // A request's words are its second paragraph; what the host tells of the board comes after.
   const words = text.split('\n\n')[1] ?? ''
+
+  if (system.includes('the front desk')) {
+    result(text.split('\n')[0]!.includes('draw:') ? 'DRAW' : 'PASS')
+    continue
+  }
+
+  if (system.includes('You are the drawer of')) {
+    tool('Bash', { command: 'tldraw-sync whiteboard-edit', description: 'Apply one edit' })
+    await Bun.sleep(300)
+    result(words.includes('handup:') ? 'HANDUP: it needs thought.' : `Drew: ${words}`)
+    continue
+  }
 
   if (text.includes('Choose a name')) {
     const read = text.includes('a chat there that Pip began') && text.includes('Person: hello')

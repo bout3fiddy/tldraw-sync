@@ -36,6 +36,10 @@ export type AgentConfig = {
   // The model of the desk that answers quick questions while the agent works, or none.
   readonly desk?: string
 
+  // The model of the drawer, which only draws: the desk sends it simple drawings and the agent
+  // hands it its own. None without one.
+  readonly drawer?: string
+
   // The model that does the work, as chosen on a board or written here; without one, the
   // program's own default.
   readonly model?: string
@@ -70,6 +74,20 @@ export function agents_read(file = agents_config_path()): AgentConfig[] | { erro
   return agents_parse(text)
 }
 
+// The first of an agent's models that is not the name of one, said as the file's error.
+function model_unnamed(name: string, models: Record<string, unknown>): { error: string } | null {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+
+  for (const [key, value] of Object.entries(models)) {
+    if (value === undefined || (typeof value === 'string' && model_pattern.test(value))) continue
+
+    const such = key === 'model' ? 'fable' : 'haiku'
+    return { error: `[${name}] ${key} is the name of a model, such as "${such}".` }
+  }
+
+  return null
+}
+
 export function agents_parse(text: string): AgentConfig[] | { error: string } {
   let parsed: Record<string, unknown>
 
@@ -90,7 +108,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] is not a table.` }
     }
 
-    const { start, permissions = 'ask', folder = '~', transcriber, desk, model } = entry
+    const { start, permissions = 'ask', folder = '~', transcriber, desk, drawer, model } = entry
 
     if (typeof start !== 'string' || start.trim() === '') {
       return { error: `[${name}] needs start, the command that starts it.` }
@@ -108,13 +126,9 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] transcriber is the path of a program.` }
     }
 
-    if (desk !== undefined && (typeof desk !== 'string' || !model_pattern.test(desk))) {
-      return { error: `[${name}] desk is the name of a model, such as "haiku".` }
-    }
+    const unnamed = model_unnamed(name, { desk, drawer, model })
 
-    if (model !== undefined && (typeof model !== 'string' || !model_pattern.test(model))) {
-      return { error: `[${name}] model is the name of a model, such as "fable".` }
-    }
+    if (unnamed !== null) return unnamed
 
     agents.push({
       name,
@@ -122,8 +136,9 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       permissions: permissions as Permissions,
       folder,
       ...(transcriber !== undefined && { transcriber: home(transcriber) }),
-      ...(desk !== undefined && { desk }),
-      ...(model !== undefined && { model }),
+      ...(typeof desk === 'string' && { desk }),
+      ...(typeof drawer === 'string' && { drawer }),
+      ...(typeof model === 'string' && { model }),
     })
   }
 
@@ -170,6 +185,20 @@ export function agy_argv(agent: AgentConfig): string[] {
   return [...argv, ...model, ...asking]
 }
 
+// How an agent asks before it acts: never, through the board, or as it decides.
+function asking_argv(agent: AgentConfig): string[] {
+  assert(permissions_modes.includes(agent.permissions), 'a known way of asking')
+  assert(!/--(dangerously-skip-permissions|permission-mode)\b/u.test(agent.start), 'asked once')
+  return agent.permissions === 'never-ask'
+    ? ['--dangerously-skip-permissions']
+    : [
+        '--permission-mode',
+        agent.permissions === 'auto' ? 'auto' : 'default',
+        '--permission-prompt-tool',
+        'stdio',
+      ]
+}
+
 // Claude Code's own command, as the person runs it, then how the host talks to it, then how it
 // asks: never, through the board, or as it decides. It may also read and write the folders
 // named, beside the one it starts in.
@@ -180,15 +209,7 @@ export function claude_argv(
 ): string[] {
   const words = agent.start.split(/\s+/u)
   assert(words.length > 0 && words[0] !== '', 'a command has a program')
-  const asking =
-    agent.permissions === 'never-ask'
-      ? ['--dangerously-skip-permissions']
-      : [
-          '--permission-mode',
-          agent.permissions === 'auto' ? 'auto' : 'default',
-          '--permission-prompt-tool',
-          'stdio',
-        ]
+  const asking = asking_argv(agent)
   const model = agent.model === undefined ? [] : ['--model', agent.model]
   const added = folders.flatMap((folder) => ['--add-dir', folder])
   const argv = [...stream_argv(words), '--replay-user-messages', ...model, ...added, ...asking]
@@ -239,6 +260,35 @@ export function desk_argv(
     '--append-system-prompt',
     system,
   ]
+}
+
+// The drawer: the same command on a small model, with the tools drawing takes (commands and
+// files, so it can run the board's commands and write a part) and none of the person's own
+// (MCP servers). It asks before it acts as its agent does, and keeps nothing between starts.
+export const drawer_tools = 'Bash,Read,Write,Edit,Glob,Grep'
+
+export function drawer_argv(
+  agent: AgentConfig,
+  system: string,
+  folders: readonly string[] = [],
+): string[] {
+  assert(agent.drawer !== undefined, 'only an agent with a drawer starts one')
+  assert(agent_speaks(agent) === 'claude', 'the drawer is Claude Code')
+  const words = agent.start.split(/\s+/u)
+  const argv = [
+    ...stream_argv(words),
+    '--model',
+    agent.drawer,
+    ...folders.flatMap((folder) => ['--add-dir', folder]),
+    '--tools',
+    drawer_tools,
+    '--strict-mcp-config',
+    ...asking_argv(agent),
+    '--no-session-persistence',
+  ]
+  const skips = argv.includes('--dangerously-skip-permissions')
+  assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
+  return [...argv, '--append-system-prompt', system]
 }
 
 // The desk's back office: one run of its small model that is given words and answers in words,

@@ -23,7 +23,7 @@ import { scene_operations_max } from '../server/native_scene_request'
 import { api_request, type ApiAnswer } from './board_client'
 import { output_directory, type Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
-import { file_read_bounded } from './proposal_reader'
+import { file_read_bounded, stream_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
 
 const scene_help = 'tldraw-sync whiteboard-scene --help'
@@ -62,10 +62,19 @@ export async function native_scene(port: number, binding: Binding, options: Opti
   return success('scene_read', human, file, data)
 }
 
+// An edit is read from its file, or from the command's own input when the file is "-", so an
+// edit is written and applied in one step.
+function edit_read(file: string) {
+  assert(file !== '', 'an edit is read from somewhere')
+  return file === '-'
+    ? stream_read_bounded(Bun.stdin.stream(), native_edit_bytes_max)
+    : file_read_bounded(file, native_edit_bytes_max)
+}
+
 export async function native_edit(port: number, binding: Binding, options: Options) {
   if (!options.file) return usage('Name the edit file with --file <path>.')
 
-  const read = file_read_bounded(options.file, native_edit_bytes_max)
+  const read = await edit_read(options.file)
 
   if (read.kind === 'too_large')
     return usage(`Keep the edit file to ${native_edit_bytes_max} bytes.`)
@@ -86,7 +95,9 @@ export async function native_edit(port: number, binding: Binding, options: Optio
 
   // Without a request id, the file's own bytes name the request: running the same file again
   // is a retry, answered from the board's journal and never applied twice.
-  const fields = value as Record<string, unknown>
+  // An edit says only the lists it uses: the board is sent all three.
+  const lists = { adds: [], updates: [], deletes: [] }
+  const fields: Record<string, unknown> = { ...lists, ...(value as Record<string, unknown>) }
   const request_id = fields.request_id ?? `file-${digest(read.bytes)}`
 
   if (typeof request_id !== 'string' || !native_request_id_pattern.test(request_id)) {

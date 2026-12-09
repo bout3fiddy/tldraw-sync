@@ -47,6 +47,7 @@ import { binding_directory, binding_install, binding_read } from './whiteboard_f
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { show_block } from './whiteboard_show'
 import { answer_stream } from './whiteboard_stream'
+import { door_ask, door_read, door_text_valid, door_wait_s_max } from './drawer_door'
 import { sleep } from '../runtime/runtime'
 
 export type BoardFlags = Partial<
@@ -113,6 +114,7 @@ const bound_commands = new Map<string, (binding: Binding, options: Options) => P
   ['whiteboard-render', render_command],
   ['whiteboard-say', (binding, options) => say(binding, options)],
   ['whiteboard-ask', (binding, options) => ask(binding, options)],
+  ['whiteboard-draw', (_binding, options) => draw(options)],
 ])
 
 export async function whiteboard(command: string, options: Options): Promise<Outcome> {
@@ -253,6 +255,48 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
   return success('message_sent', 'Message sent to board chat.', key, {
     session: binding.session, key, answer_seq: seq,
   })
+}
+
+const draw_wait_s_default = 300
+
+// Hand the drawer of this binding's agent a drawing, and wait for what it drew.
+async function draw(asked: Options): Promise<Outcome> {
+  const options = message_filed(asked)
+
+  if (options === null) return message_file_usage('whiteboard-draw')
+
+  const wait = options.wait === undefined ? draw_wait_s_default : Number(options.wait)
+
+  if (!Number.isInteger(wait) || wait < 1 || wait > door_wait_s_max) {
+    return usage('whiteboard-draw', `Give --wait whole seconds, at most ${door_wait_s_max}.`)
+  }
+
+  if (!door_text_valid(options.message)) {
+    return usage('whiteboard-draw', 'Say what to draw, in 1 to 4000 characters.')
+  }
+
+  const door = door_read(options.binding!)
+
+  if (door === null) {
+    const next: NextAction = { action: 'ask_human', message: 'Draw it yourself.' }
+    return failure('no_drawer', 'This agent has no drawer.', next, exit_codes.not_ready)
+  }
+
+  const answer = await door_ask(door, options.message, wait)
+
+  if (answer === null) {
+    const next: NextAction = { action: 'ask_human', message: 'Look at the board, then decide.' }
+    return failure('draw_unconfirmed', 'The drawer did not answer in time.', next)
+  }
+
+  const known = ['drawn', 'handed_up', 'draw_failed'].includes(answer.code)
+
+  if (!known) {
+    const next: NextAction = { action: 'ask_human', message: answer.answer }
+    return failure('draw_refused', 'The drawer turned the drawing away.', next)
+  }
+
+  return success(answer.code, answer.answer, answer.answer, { answer: answer.answer })
 }
 
 // The longest an agent waits on another agent's answer in one command, and how often it looks.

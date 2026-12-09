@@ -77,6 +77,12 @@ const options_by_command = {
     event: string_option,
     wait: string_option,
   },
+  'whiteboard-draw': {
+    ...bound,
+    message: string_option,
+    'message-file': string_option,
+    wait: string_option,
+  },
   'whiteboard-crop': {
     ...bound,
     out: string_option,
