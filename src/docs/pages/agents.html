@@ -1,0 +1,28 @@
+<section class="part"><div>
+<h1>Start an agent</h1>
+<p class="lede">Agents are started from the board, not from a terminal.</p>
+<ol>
+<li>Open a board and its chat.</li>
+<li>Press <strong>+</strong> and choose Claude or ChatGPT. The pill beside the name picks the model.</li>
+<li>Start. The agent picks a one-word name and joins.</li>
+</ol>
+<p>Type, speak or sketch to it. Words sent while it works steer the turn in hand. Stop interrupts
+it; End takes it off the board.</p>
+<p>ChatGPT is offered when <code>codex</code> is installed, and works on your ChatGPT plan.</p>
+</div><div class="beside">
+<code-block title="The same, from the computer">
+tldraw-sync session-list
+
+tldraw-sync agent-host \
+  --session &lt;board-id&gt; \
+  --agent Claude
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="desk">While it is busy</h2>
+<p>If the agent has a <a href="agents-toml.html">desk</a>, a small read-only model, it answers quick
+questions at once and passes the rest on.</p>
+<h2 id="permissions">When it asks first</h2>
+<p>With <code>ask</code> or <code>auto</code> permissions, a step that needs your say appears on the
+board with Allow and Deny.</p>
+</div></section>

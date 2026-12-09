@@ -1,0 +1,30 @@
+<section class="part"><div>
+<h1>Codebase and tests</h1>
+<p class="lede">TypeScript throughout, run by Bun or Node, with a React and tldraw client.</p>
+<dl class="rows">
+<div><dt><code>src/client/</code></dt><dd>Draw page and Mac stage.</dd></div>
+<div><dt><code>src/server/</code></dt><dd>Boards, sync, HTTP, pairing, HTTPS.</dd></div>
+<div><dt><code>src/cli/</code></dt><dd>Commands, listener, agent host.</dd></div>
+<div><dt><code>src/shared/</code></dt><dd>Types and limits both sides use.</dd></div>
+<div><dt><code>src/runtime/</code></dt><dd>What differs between Bun and Node.</dd></div>
+<div><dt><code>src/relay/</code></dt><dd>The door Worker.</dd></div>
+<div><dt><code>src/names/</code></dt><dd>The HTTPS names Worker.</dd></div>
+<div><dt><code>src/simulation/</code></dt><dd>Deterministic whole-system tests.</dd></div>
+<div><dt><code>src/docs/</code></dt><dd>This documentation.</dd></div>
+<div><dt><code>tools/hear.py</code></dt><dd>Speech to text.</dd></div>
+</dl>
+<h2 id="style">House style</h2>
+<p><code>TIGER_STYLE.md</code>: bound what grows, treat bad input as expected, assert invariants.
+When a bug escapes, add a test at the boundary that missed it.</p>
+</div><div class="beside">
+<code-block title="Test">
+bun test
+bun run typecheck
+bun run simulate
+bun run test:browser
+bun run test:door   # needs wrangler
+
+# replay a simulation failure
+SEED=&lt;seed&gt; STEPS=&lt;steps&gt; bun test simulation
+</code-block>
+</div></section>

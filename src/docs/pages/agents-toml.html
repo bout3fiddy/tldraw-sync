@@ -1,0 +1,35 @@
+<section class="part"><div>
+<h1>agents.toml</h1>
+<p class="lede">The agents a board can start: one table for each, up to eight, in
+<code>~/.config/tldraw-sync/agents.toml</code>. <code>tldraw-sync install</code> writes it once and
+keeps it afterwards.</p>
+<dl class="rows">
+<div><dt><code>start</code></dt><dd>The program. <code>codex</code> is run through <code>codex app-server</code>; any other command is run as Claude Code.</dd></div>
+<div><dt><code>permissions</code></dt><dd><code>ask</code>, <code>auto</code> or <code>never-ask</code>. Without it, <code>ask</code>.</dd></div>
+<div><dt><code>folder</code></dt><dd>Where the agent works.</dd></div>
+<div><dt><code>model</code></dt><dd>The model that does the work. Choosing one on a board writes it here.</dd></div>
+<div><dt><code>desk</code></dt><dd>A small model that answers while the agent is busy. Remove it for none.</dd></div>
+<div><dt><code>transcriber</code></dt><dd>A program that turns a recording into words. See <a href="voice.html">Voice</a>.</dd></div>
+</dl>
+</div><div class="beside">
+<code-block title="agents.toml">
+[Claude]
+<b>start</b> = <em>"claude"</em>
+<b>permissions</b> = <em>"auto"</em>
+<b>folder</b> = <em>"~/Projects/app"</em>
+<b>desk</b> = <em>"haiku"</em>
+
+[ChatGPT]
+<b>start</b> = <em>"codex"</em>
+<b>permissions</b> = <em>"ask"</em>
+<b>folder</b> = <em>"~/Projects/app"</em>
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="permissions">Permissions</h2>
+<dl class="rows">
+<div><dt><code>auto</code></dt><dd>Steps the program’s own reviewer finds safe go ahead; the rest are asked on the board. The installer suggests this.</dd></div>
+<div><dt><code>ask</code></dt><dd>Allow or Deny on the board before the agent acts.</dd></div>
+<div><dt><code>never-ask</code></dt><dd>It acts without asking. Anything you can do on this computer, it can do.</dd></div>
+</dl>
+</div></section>

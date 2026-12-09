@@ -1,0 +1,57 @@
+/* System diagrams (src/docs/diagram.ts). Sizes are in units of a 960-wide canvas. */
+.diagram { container-type: inline-size; margin: 0 0 32px; max-width: 1100px;
+  --mono: "Source Code Pro", ui-monospace, monospace }
+.diagram figcaption { margin-bottom: 14px }
+.diagram figcaption strong { display: block; font: 400 clamp(18px, 2.6cqw, 28px)/1.35 var(--mono) }
+.diagram figcaption span { display: block; color: var(--green);
+  font: 400 clamp(13px, 1.5cqw, 16px)/1.5 var(--mono) }
+.d-canvas { --u: calc(100cqw / 960); position: relative; width: 100% }
+
+.role-device { --role: #5B5346 }
+.role-board { --role: #2F5D46 }
+.role-store { --role: #8A6314 }
+.role-agent { --role: #A2492F }
+.role-cloud { --role: #3F5F80 }
+
+.d-zone { position: absolute; border: 1.5px dotted var(--leaf);
+  border-radius: calc(6 * var(--u)) }
+.d-zone--bare { border-color: transparent }
+.d-zone > b { position: absolute; left: calc(12 * var(--u)); top: calc(8 * var(--u));
+  color: var(--green); font: 600 calc(12 * var(--u))/1.4 var(--mono); letter-spacing: .04em;
+  text-transform: uppercase; white-space: nowrap }
+.d-slot { position: absolute }
+.d-card { height: 100%; overflow: hidden; padding: calc(10 * var(--u)) calc(12 * var(--u));
+  border: calc(1.5 * var(--u)) solid var(--role); border-radius: calc(5 * var(--u));
+  background: var(--card) }
+.d-card strong { display: block; color: var(--role); font-weight: 600;
+  font-size: calc(15.5 * var(--u)); line-height: calc(20 * var(--u));
+  margin-bottom: calc(4 * var(--u)) }
+.d-card span { display: block; color: var(--ink); font-size: calc(12.5 * var(--u));
+  line-height: calc(17 * var(--u)) }
+.d-leads { display: none }
+
+.d-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
+  pointer-events: none }
+.d-lines path { fill: none; stroke: var(--role); stroke-width: 1.5; stroke-linejoin: round }
+.d-says { position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+  padding: 0 calc(5 * var(--u)); background: var(--paper); color: var(--role);
+  font-size: calc(12 * var(--u)); line-height: 1.35 }
+.d-foot { margin: 14px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--tint);
+  color: var(--body); font: 400 clamp(12px, 1.35cqw, 13.5px)/1.6 var(--mono) }
+
+/* too narrow to read as a drawing: the same parts in a column */
+@container (max-width: 699px) {
+  .d-canvas { aspect-ratio: auto !important; display: flex; flex-direction: column; gap: 14px }
+  .d-zone { position: static; display: flex; flex-direction: column; gap: 10px; padding: 10px;
+    border-radius: 10px }
+  .d-zone--bare { padding: 0 }
+  .d-zone > b { position: static; font-size: 11.5px; white-space: normal }
+  .d-slot { position: static }
+  .d-zone, .d-slot { width: auto !important; height: auto !important }
+  .d-card { height: auto; padding: 12px 14px; border-width: 1.5px; border-radius: 8px }
+  .d-card strong { font-size: 15px; line-height: 21px }
+  .d-card span { font-size: 13.5px; line-height: 20px }
+  .d-leads { display: block; list-style: none; margin: 6px 0 0; padding: 0 0 0 14px }
+  .d-leads li { margin: 2px 0; color: var(--role); font-size: 12.5px; line-height: 18px }
+  .d-lines, .d-says { display: none }
+}

@@ -1,0 +1,15 @@
+<section class="part"><div>
+<h1>HTTPS and remote access</h1>
+<p class="lede">The installer gives your computer a name of its own under
+<code>tldraw-sync.com</code>. Voice and paste need HTTPS, and the name provides it.</p>
+<dl class="rows">
+<div><dt>On your network</dt><dd>The name points at your computer’s private address. It serves HTTPS on the board’s port plus 402, with a Let’s Encrypt certificate it renews itself.</dd></div>
+<div><dt>Away from home</dt><dd>A second address, the door, carries requests to your computer over a connection your computer opens. No port forwarding.</dd></div>
+<div><dt>Tailscale</dt><dd>On macOS, <code>status</code> also shows the board’s tailnet address. Tailscale HTTPS needs a tldraw licence key of your own.</dd></div>
+</dl>
+<div class="note"><p><strong>What the door can see.</strong> TLS ends at Cloudflare, so traffic
+through the door is not end-to-end encrypted. The pairing code the board shows uses the door
+address when there is one, so a device paired that way goes through it even at home.</p>
+<p>Plain HTTP stays open on your home network as well.</p></div>
+<p><a href="architecture-access.html">The diagram of both paths</a></p>
+</div></section>

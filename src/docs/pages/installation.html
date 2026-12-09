@@ -1,0 +1,52 @@
+<section class="part"><div>
+<h1>Installation</h1>
+<p class="lede">Install the board on the computer where your agent works. The script runs on macOS
+and Linux, needs no <code>sudo</code>, and updates an existing install when run again.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="requirements">Requirements</h2>
+<p>macOS or Linux, and Claude Code or Codex to start agents with (the script offers to sign you
+in). Node 22 or newer is used if present; otherwise the script uses Bun 1.3 or newer and fetches
+it if needed.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="install">Run the install script</h2>
+<p>It asks <a href="agents-toml.html#permissions">how much agents may do without asking</a>, and on a
+computer where speech is slow to hear, <a href="voice.html">where to hear it</a>. Then it downloads
+the latest build, keeps the board running as a service, and prints a code that
+<a href="pairing.html">pairs your iPad or phone</a>.</p>
+</div><div class="beside">
+<code-block title="Install or update">
+curl -fsSL https://tldraw-sync.com/install | sh
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="variables">Environment variables</h2>
+<dl class="rows">
+<div><dt><code>TLDRAW_SYNC_HOME</code></dt><dd>Install folder. Default <code>~/.tldraw-sync</code>.</dd></div>
+<div><dt><code>TLDRAW_SYNC_PORT</code></dt><dd>Board port. Default <code>7357</code>; an update keeps the one in use.</dd></div>
+<div><dt><code>TLDRAW_SYNC_RUNTIME</code></dt><dd><code>node</code> or <code>bun</code>.</dd></div>
+<div><dt><code>TLDRAW_SYNC_DOCKER</code></dt><dd>Linux only, <code>0</code> or <code>1</code>. Docker is used by default when your user can use it.</dd></div>
+</dl>
+</div><div class="beside">
+<code-block title="With options">
+curl -fsSL https://tldraw-sync.com/install \
+  | <b>TLDRAW_SYNC_PORT</b>=7400 sh
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="installed">What gets installed</h2>
+<dl class="rows">
+<div><dt>Boards</dt><dd><code>~/.tldraw-sync/data</code>, kept by every update</dd></div>
+<div><dt>Agent settings</dt><dd><code>~/.config/tldraw-sync/agents.toml</code></dd></div>
+<div><dt>The command</dt><dd><code>tldraw-sync</code>, in <code>~/.local/bin</code> or Bun’s bin folder</dd></div>
+<div><dt>Service, macOS</dt><dd><code>com.tldraw-sync.board</code> (launchd)</dd></div>
+<div><dt>Service, Linux</dt><dd><code>tldraw-sync.service</code> (systemd), or a Docker container</dd></div>
+<div><dt>Log</dt><dd><code>~/.tldraw-sync/data/server.log</code></dd></div>
+</dl>
+</div><div class="beside">
+<code-block title="Verify">
+# addresses, connections, shapes
+tldraw-sync status
+</code-block>
+</div></section>

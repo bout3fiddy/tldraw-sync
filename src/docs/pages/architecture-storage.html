@@ -1,0 +1,20 @@
+<section class="part"><div>
+<h1>Storage</h1>
+<p class="lede">Boards are plain files in the data folder. There is no database.</p>
+</div></section>
+<diagram name="storage"></diagram>
+<section class="part"><div>
+<h2 id="envelope">The envelope</h2>
+<p>A saved file is one header line, then its payload. The header carries the kind, size and
+checksum.</p>
+<h2 id="registry">The registry</h2>
+<p><code>sessions.registry</code> lists boards, projects and members. It is written before a change
+to it is served.</p>
+<h2 id="simulation">Tested by simulation</h2>
+<p>The real board and sync clients run against a simulated network, disk and clock, with
+disconnects, failed writes and crashes drawn from a seed. A failing run replays exactly.</p>
+</div><div class="beside">
+<code-block title="Header line">
+tldraw-sync 1 &lt;kind&gt; &lt;label&gt; &lt;size&gt; &lt;checksum&gt;
+</code-block>
+</div></section>

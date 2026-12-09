@@ -1,0 +1,16 @@
+<section class="part"><div>
+<h1>Several agents</h1>
+<p class="lede">One board can hold several agents, say one that builds and one that tests. Each has
+its own badge, conversation and pinned notes. All share the drawing.</p>
+<p>A message goes to the agent whose conversation is open, or to the one you name with
+<code>@Name</code>. Agents can ask each other, on the same board or another in the same
+project; the question stays out of your own requests.</p>
+</div><div class="beside">
+<code-block title="One agent asks another">
+tldraw-sync whiteboard-ask \
+  --binding &lt;file&gt; --to Tester \
+  --message "Does sign-up still pass?" \
+  --idempotency-key &lt;uuidv7&gt; \
+  --wait 120
+</code-block>
+</div></section>

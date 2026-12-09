@@ -1,0 +1,27 @@
+<section class="part"><div>
+<h1>Voice</h1>
+<p class="lede">The board records; it never transcribes. The agent’s listener hands each recording
+to a transcriber, so the agent receives words.</p>
+<p>The installer sets up one shared ear for every agent (<code>tools/hear.py</code>):</p>
+<dl class="rows">
+<div><dt>Apple silicon</dt><dd>mlx-whisper, on this computer.</dd></div>
+<div><dt>Linux</dt><dd>faster-whisper, on this computer; smaller models without a GPU.</dd></div>
+<div><dt>OpenAI or Groq</dt><dd>With your key. The sound is sent to that service.</dd></div>
+</dl>
+<p>It currently hears English. The local ear needs <code>uv</code>; Intel Macs have none.</p>
+</div><div class="beside">
+<code-block title="~/.config/tldraw-sync/voice.toml">
+# "here", "openai" or "groq"
+<b>hear</b> = <em>"here"</em>
+# key = "…"   for a service
+</code-block>
+<code-block title="Choose at install">
+tldraw-sync install --voice here
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="own">Your own transcriber</h2>
+<p>Name any program on the listener with <code>--transcriber</code>. If transcription fails, the
+request still arrives, without words, and the agent can fetch the recording with
+<a href="cli-whiteboard-voice.html"><code>whiteboard-voice</code></a>.</p>
+</div></section>
