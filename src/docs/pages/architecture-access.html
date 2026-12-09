@@ -13,6 +13,14 @@
 </ol>
 <p>An unpaired visitor gets the app’s static files and a page that says to pair, and nothing of
 yours.</p>
+<h2 id="app">What the door serves</h2>
+<p>The door serves the app from builds of its own, never from your computer. Your computer names the
+build it runs by its <em>app id</em>, a digest of the app’s files. Every push to main publishes that
+app as a pack under its id; the door fetches the pack, takes it only if its files match the id,
+and keeps it. A build that was never published gets a page saying so.</p>
+<p>From your computer the door passes on only its word on a device, which pairs there, and data:
+answers to the board’s routes are sent as data, never opened as a page. A release is a tag
+<code>v&lt;version&gt;</code>; it is what <code>install</code> downloads.</p>
 <h2 id="leaves">What leaves your computer</h2>
 <ul>
 <li>What an agent reads from a board goes to its model provider.</li>
