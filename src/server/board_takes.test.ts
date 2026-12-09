@@ -44,7 +44,7 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
   const first = takes.hear_next()!
   expect(first).toMatchObject({ take: id(1), phrase: 1, pieces: 1, whole: false })
   expect(first.type).toBe('audio/webm')
-  expect(takes.heard(id(1), 1, 1, 'so the')).toBe('kept')
+  expect(takes.heard(id(1), 1, 1, 'so the', false)).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'open', interim: 'so the' })
 
   // Nothing new to hear until another piece comes.
@@ -54,7 +54,7 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
   expect(whole).toMatchObject({ pieces: 2, whole: true })
   expect(Buffer.from(whole.bytes).equals(Buffer.concat([sound(), Buffer.from('more')]))).toBe(true)
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so the' })
-  expect(takes.heard(id(1), 1, 2, ' so the request\ncomes in ')).toBe('kept')
+  expect(takes.heard(id(1), 1, 2, ' so the request\ncomes in ', true)).toBe('kept')
   const heard = takes.view(id(1))!.phrases[0]!
   expect(heard).toEqual({
     n: 1,
@@ -95,12 +95,44 @@ test('words for the sound so far never settle a phrase that ends while they are 
 
   // It ends with no more sound than the listener was given.
   expect(takes.piece(piece(1, 1, { closed: true, audio: '' }))).toBe('kept')
-  expect(takes.heard(id(1), 1, 1, 'so quick')).toBe('kept')
+  expect(takes.heard(id(1), 1, 1, 'so quick', false)).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so quick' })
   expect(takes.hear_next()).toMatchObject({ pieces: 1, whole: true })
-  expect(takes.heard(id(1), 1, 1, 'so well')).toBe('kept')
+  expect(takes.heard(id(1), 1, 1, 'so well', true)).toBe('kept')
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'heard', text: 'so well' })
   expect(takes.hear_next()).toBeNull()
+})
+
+// Found on the Mechanics board, with two agents' listeners on it: an iPad ends every phrase
+// with a piece that carries no sound, so the sound so far is all of it. The quick model failed
+// and its nothing, told after the other listener was given the whole, settled the phrase as
+// "Not heard".
+test('words for the sound so far never settle a phrase another listener was given whole', () => {
+  const { open } = board()
+  const takes = open()
+  takes.hear_next()
+  expect(takes.piece(piece(1, 0))).toBe('kept')
+  expect(takes.piece(piece(1, 1, { audio: Buffer.from('more').toString('base64') }))).toBe('kept')
+
+  // Both listeners are given the sound so far, and the phrase ends with nothing more.
+  expect(takes.hear_next()).toMatchObject({ pieces: 2, whole: false })
+  expect(takes.hear_next()).toMatchObject({ pieces: 2, whole: false })
+  expect(takes.piece(piece(1, 2, { closed: true, audio: '' }))).toBe('kept')
+
+  // One says its quick words and is given the whole; the other's quick model heard nothing.
+  expect(takes.heard(id(1), 1, 2, 'so quick', false)).toBe('kept')
+  expect(takes.hear_next()).toMatchObject({ pieces: 2, whole: true })
+  expect(takes.heard(id(1), 1, 2, '', false)).toBe('kept')
+  expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so quick' })
+
+  expect(takes.heard(id(1), 1, 2, 'so well said', true)).toBe('kept')
+  expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'heard', text: 'so well said' })
+  expect(takes.hear_next()).toBeNull()
+
+  // A listener cannot settle a phrase by saying it heard the whole before it was given it.
+  expect(takes.piece(piece(2, 0, { closed: true }))).toBe('kept')
+  expect(takes.heard(id(1), 2, 1, 'so sure', true)).toBe('kept')
+  expect(takes.view(id(1))!.phrases[1]).toMatchObject({ state: 'closed', interim: 'so sure' })
 })
 
 test('a take is on disk before it is acknowledged, and a failed write changes nothing', () => {
@@ -199,7 +231,7 @@ test('with nobody hearing a take keeps its time and shapes and no sound', () => 
   // Drawn and not said: a phrase with no sound is silent, and has nothing to hear.
   expect(takes.piece(piece(3, 0, { audio: '', closed: true }))).toBe('kept')
   expect(takes.view(id(1))!.phrases[2]!.state).toBe('silent')
-  expect(takes.heard(id(1), 2, 1, '')).toBe('kept')
+  expect(takes.heard(id(1), 2, 1, '', true)).toBe('kept')
   expect(takes.view(id(1))!.phrases[1]!.state).toBe('unheard')
   expect(takes.read(id(1))!.phrases.map((phrase) => phrase.text)).toEqual([
     undefined,
@@ -251,11 +283,11 @@ test('a reader waiting on a take is told when it changes', () => {
   const rev = takes.view(id(1))!.rev
   let told = 0
   takes.watch(() => (told += 1))
-  expect(takes.heard(id(1), 1, 1, 'so')).toBe('kept')
+  expect(takes.heard(id(1), 1, 1, 'so', false)).toBe('kept')
   expect(told).toBe(1)
   expect(takes.view(id(1))!.rev).toBeGreaterThan(rev)
-  expect(takes.heard(id(1), 7, 1, 'so')).toBe('gone')
-  expect(takes.heard('x', 1, 1, 'so')).toBe('invalid')
+  expect(takes.heard(id(1), 7, 1, 'so', false)).toBe('gone')
+  expect(takes.heard('x', 1, 1, 'so', false)).toBe('invalid')
 })
 
 test('the take being recorded is the newest whose page still sends, until it stops', () => {

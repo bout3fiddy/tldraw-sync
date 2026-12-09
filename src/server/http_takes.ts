@@ -176,13 +176,18 @@ export async function take_host_route(
 
   if (!body.ok) return body.response
 
-  const { take, phrase, pieces, words, ...rest } = (body.value ?? {}) as Record<string, unknown>
+  const fields = (body.value ?? {}) as Record<string, unknown>
+  const { take, phrase, pieces, words, whole, ...rest } = fields
 
   if (typeof take !== 'string' || typeof words !== 'string' || Object.keys(rest).length > 0) {
     return refused('invalid')
   }
 
-  return settled(board.takes.heard(take, phrase as number, pieces as number, words))
+  if (whole !== undefined && typeof whole !== 'boolean') return refused('invalid')
+
+  // A listener started before it said whether it heard the whole is taken at its count.
+  const of_whole = whole ?? true
+  return settled(board.takes.heard(take, phrase as number, pieces as number, words, of_whole))
 }
 
 // A take as an agent reads it, with the shapes its phrases name as they are on the board

@@ -453,12 +453,22 @@ export class BoardTakes {
     return null
   }
 
-  // What the listener made of the sound it was given. The whole of a phrase settles it: its
-  // words are kept and its sound let go. Less than the whole is the words so far, and so is
-  // all of the sound when it was given before the phrase had ended: a listener may hear that
-  // quickly and the whole well.
-  heard(id: string, n: number, pieces: number, raw: string): 'kept' | 'gone' | 'invalid' {
+  // What the listener made of the sound it was given, and whether it was given that as whole.
+  // The whole of a phrase settles it: its words are kept and its sound let go. Less than the
+  // whole is the words so far, and so is all of the sound when it was given before the phrase
+  // had ended: a listener may hear that quickly and the whole well. A page's last piece of a
+  // phrase often carries no sound, so the sound so far can be all of it: with two listeners,
+  // words for it can come after the other was given the whole, and only `whole` tells them
+  // apart.
+  heard(
+    id: string,
+    n: number,
+    pieces: number,
+    raw: string,
+    whole: boolean,
+  ): 'kept' | 'gone' | 'invalid' {
     assert(typeof raw === 'string', 'what was heard is text')
+    assert(typeof whole === 'boolean', 'the listener says whether it heard the whole')
 
     if (!take_id_pattern.test(id) || !Number.isSafeInteger(n) || !Number.isSafeInteger(pieces)) {
       return 'invalid'
@@ -475,7 +485,7 @@ export class BoardTakes {
     const words = phrase_words(raw)
     assert(phrase.state === 'open' || phrase.state === 'closed', 'a waiting phrase is heard')
 
-    if (this.given_whole.has(key(id, n)) && pieces === phrase.audio.length) {
+    if (whole && this.given_whole.has(key(id, n)) && pieces === phrase.audio.length) {
       assert(phrase.state === 'closed', 'only a phrase that has ended is given as whole')
       const settled: Kept = {
         ...phrase,

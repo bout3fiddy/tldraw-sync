@@ -1,12 +1,13 @@
-// A person talking while they sketch, and the listener that hears them, as the board sees
-// both: pieces of a take sent in order, a piece sent again when no answer came, and now and
-// then a listener asking for sound and saying what it heard. The model is what the board has
-// acknowledged, piece by piece: after any restart the board holds exactly that, no less and
-// no more.
+// A person talking while they sketch, and the listeners that hear them, as the board sees
+// them: pieces of a take sent in order, a piece sent again when no answer came, a phrase
+// ended with a piece of no sound as an iPad ends them, and now and then a listener asking
+// for sound and saying what it heard, at once or, as a second listener's words may, late.
+// The model is what the board has acknowledged, piece by piece: after any restart the board
+// holds exactly that, no less and no more. Words kept are always words for a whole phrase.
 
-import type { BoardTakes } from '../server/board_takes'
+import type { BoardTakes, Hearing } from '../server/board_takes'
 import { assert } from '../shared/assert'
-import type { Piece } from '../shared/take'
+import { takes_kept_max, type Piece } from '../shared/take'
 import type { Prng } from './prng'
 
 export const talker_stats_zero = { pieces_kept: 0, phrases_heard: 0, takes_stopped: 0 }
@@ -15,9 +16,13 @@ type TalkerStats = typeof talker_stats_zero
 const webm = [0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0]
 const phrases_per_take_max = 2
 const pieces_per_phrase_max = 4
+const listeners = 2
 
 export class SimulatedTalker {
   private take = 0
+
+  // Sound the listeners were given and have not yet answered for, one each.
+  private readonly late: Hearing[] = []
 
   // What the board has acknowledged of the take in hand.
   private phrases_closed = 0
@@ -30,15 +35,16 @@ export class SimulatedTalker {
     private readonly stats: TalkerStats,
   ) {}
 
-  private id(): string {
-    return `00000000-0000-4000-8000-${String(this.take).padStart(12, '0')}`
+  private id(take = this.take): string {
+    return `00000000-0000-4000-8000-${String(take).padStart(12, '0')}`
   }
 
   // The next piece a page would send: the one after the last the board acknowledged. A piece
   // that got no answer is this same piece, sent again.
   private next(): Piece {
     const closed = this.pieces_open + 1 >= pieces_per_phrase_max || this.prng.chance(0.4)
-    const bytes = this.pieces_open === 0 ? webm : [this.pieces_open, 7, 7]
+    const silent_end = closed && this.pieces_open > 0 && this.prng.chance(0.5)
+    const bytes = this.pieces_open === 0 ? webm : silent_end ? [] : [this.pieces_open, 7, 7]
     return {
       take: this.id(),
       page: 'page:page',
@@ -82,21 +88,46 @@ export class SimulatedTalker {
   }
 
   private hear(takes: BoardTakes): string {
+    if (this.late.length > 0 && this.prng.chance(0.5)) {
+      const [late] = this.late.splice(this.prng.below(this.late.length), 1)
+      return this.answer(takes, late!, ['kept', 'gone'])
+    }
+
     const sound = takes.hear_next()
 
     if (sound === null) return 'talk hear nothing'
 
     assert(sound.bytes.length > 0 && sound.pieces >= 1, 'there is sound to hear')
-    const words = this.prng.chance(0.8) ? `heard ${sound.phrase}` : ''
-    assert(takes.heard(sound.take, sound.phrase, sound.pieces, words) === 'kept', 'heard is kept')
 
-    if (sound.whole && words !== '') this.stats.phrases_heard += 1
+    if (this.late.length < listeners && this.prng.chance(sound.whole ? 0.3 : 0.7)) {
+      this.late.push(sound)
+      return `talk hearing ${sound.phrase} ${sound.whole ? 'whole' : 'so far'}`
+    }
 
-    return `talk heard ${sound.phrase} ${sound.whole ? 'whole' : 'so far'}`
+    return this.answer(takes, sound, ['kept'])
   }
 
-  // The board holds exactly what it acknowledged of the take in hand.
+  // Words for a whole phrase say so, so a phrase kept as heard shows it was heard whole.
+  private answer(takes: BoardTakes, sound: Hearing, outcomes: readonly string[]): string {
+    const said = sound.whole ? 'whole' : 'so far'
+    const words = this.prng.chance(0.8) ? `heard ${sound.phrase} ${said}` : ''
+    const outcome = takes.heard(sound.take, sound.phrase, sound.pieces, words, sound.whole)
+    assert(outcomes.includes(outcome), `heard is ${outcomes.join(' or ')}, not ${outcome}`)
+
+    if (sound.whole && words !== '' && outcome === 'kept') this.stats.phrases_heard += 1
+
+    return `talk heard ${sound.phrase} ${said}`
+  }
+
+  // The board holds exactly what it acknowledged of the take in hand, and of every take it
+  // keeps, only words heard whole.
   check(takes: BoardTakes): void {
+    for (let take = Math.max(0, this.take - takes_kept_max); take <= this.take; take += 1) {
+      const phrases = takes.read(this.id(take))?.phrases ?? []
+      const kept = phrases.flatMap((phrase) => (phrase.text === undefined ? [] : [phrase.text]))
+      assert(kept.every((text) => text.endsWith(' whole')), 'only words for a whole are kept')
+    }
+
     const view = takes.view(this.id())
     const begun = this.phrases_closed > 0 || this.pieces_open > 0
     assert((view !== null) === begun, 'the board has the take once a piece was acknowledged')

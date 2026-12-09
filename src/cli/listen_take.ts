@@ -124,10 +124,11 @@ export async function takes_hear(
     }
 
     // Whatever the transcriber made of it is told, even nothing: the board then offers the
-    // phrase again only when there is more of it.
+    // phrase again only when there is more of it. Words for the sound so far never settle a
+    // phrase, though another listener was given it whole meanwhile.
     const words = await heard_words(sound, hearer).catch(() => '')
-    const { take, phrase, pieces } = sound
-    const body = JSON.stringify({ take, phrase, pieces, words })
+    const { take, phrase, pieces, whole } = sound
+    const body = JSON.stringify({ take, phrase, pieces, words, whole })
     const route = `${whiteboard_path}take/heard?${query}`
     const told = await api_request(port, route, body, binding_headers(binding), signal)
 

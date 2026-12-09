@@ -22,8 +22,8 @@
 # A voice message heard as it is recorded (voice-<draft>-so-far.*, then voice-<draft>.* once
 # sent) is heard a stretch at a time, cut at the speaker's pauses, and each stretch once: when
 # it is sent, only what came after the last pause is new.
-import fcntl, io, os, platform, queue, re, socket, subprocess, sys, threading, time, tomllib
-import urllib.request, uuid, wave
+import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, threading, time
+import tomllib, urllib.request, uuid, wave
 
 HOME = os.environ.get("TLDRAW_SYNC_EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
@@ -66,6 +66,19 @@ def chosen():
 def config_stamp():
     try:
         return os.stat(CONFIG).st_mtime_ns
+    except OSError:
+        return None
+
+
+# The packages this ear runs from. uv can build its environment anew under a running ear, when
+# the script's needs change or its cache is cleared, and what the ear had not yet read is gone:
+# on 2026-12-08 the quick model's mel filters went so, and every phrase heard as it was said
+# came back empty. An ear whose packages change goes before its next recording, and the
+# listener that sent it starts one that reads them anew. Only the folder itself is compared:
+# what lands in it as the ear runs, such as compiled bytecode, is no change.
+def packages_stamp():
+    try:
+        return os.stat(sysconfig.get_paths()["purelib"]).st_ino
     except OSError:
         return None
 
@@ -244,7 +257,7 @@ def ear():
 
     import numpy as np
 
-    stamp = config_stamp()
+    stamp, packages = config_stamp(), packages_stamp()
     SAMPLE_RATE, load_audio, heard = models()
     jobs = queue.PriorityQueue()  # a voice message still being recorded waits behind the rest
     order = iter(range(1 << 62))
@@ -338,6 +351,10 @@ def ear():
     threading.Thread(target=accept, daemon=True).start()
     while True:
         _, _, path, reply = jobs.get()
+        if packages_stamp() != packages:  # each listener's ear asks again, of an ear made anew
+            print("ear: its packages changed; going", file=sys.stderr, flush=True)
+            os.unlink(SOCKET)
+            os._exit(0)
         try:
             reply.put(hear(path) if path else "")
         except Exception as error:
