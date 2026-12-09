@@ -193,7 +193,11 @@ type MacProps = { settings: Settings; onVoice: () => void }
 function MacSection({ settings, onVoice }: MacProps) {
   const [chime, chime_shown] = useState(chime_on)
   const [copied, copied_set] = useState(false)
-  const { link, voice, version } = settings
+  const { voice, version } = settings
+
+  // The Mac's address as a paired device opens it: at Home. The bare address is the Mac's own
+  // screen, which showed the person whichever board came first.
+  const link = settings.link === null ? null : `${settings.link}/draw`
   const copy = async () => {
     if (link !== null && (await text_copy(link))) copied_set(true)
   }
