@@ -184,3 +184,18 @@ export class DrawerCore {
     return [{ kind: 'ask', key, tool: String(request.tool_name), input }]
   }
 }
+
+// At most this many spare drawers run at once beside the kept one.
+export const spares_max = 2
+
+// Which drawer takes a drawing of the person's: the kept one when it is free; a spare of its
+// own, started for it and ended with it, while the kept one is busy and there is room; else
+// the kept one's queue. With no kept drawer there is none to take it.
+export function lane_pick(kept_idle: boolean | null, spares_count: number): 'kept' | 'spare' {
+  assert(Number.isInteger(spares_count) && spares_count >= 0, 'spares are counted')
+  assert(spares_count <= spares_max, 'spares are bounded')
+
+  if (kept_idle === null || kept_idle) return 'kept'
+
+  return spares_count < spares_max ? 'spare' : 'kept'
+}

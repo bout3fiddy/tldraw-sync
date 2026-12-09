@@ -53,7 +53,7 @@ test('the same requests, timed', async ({ browser }) => {
     `folder = "${process.env.FOLDER ?? work}"`,
     'desk = "haiku"',
     `model = "${process.env.MODEL ?? 'sonnet'}"`,
-    ...(drawer ? ['drawer = "haiku"'] : []),
+    ...(drawer ? [`drawer = "${process.env.DRAWER_MODEL ?? 'haiku'}"`] : []),
     '',
   ].join('\n')
   fs.writeFileSync(path.join(config, 'agents.toml'), agents)
@@ -109,6 +109,38 @@ test('the same requests, timed', async ({ browser }) => {
 
       return undefined
     }
+    // While the drawer is on a big drawing, a simple one is asked for: it gets a spare.
+    let lane = 0
+
+    if (drawer) {
+      const held = fs.readdirSync(path.join(root, 'agents'))
+      const file = path.join(root, 'agents', held.find((name) => name.endsWith('.binding'))!)
+      const big =
+        'Draw twelve cards in a grid of four by three, far to the right of everything: each ' +
+        'names a month and has one line about its weather.'
+      const began = Date.now()
+      command(root, 'whiteboard-draw', '--binding', file, '--message', big)
+      await page.waitForTimeout(4000)
+      const tea = 'Add a card that says Tea at four, above everything.'
+      await field(page).fill(tea)
+      await send_button(page).click()
+      const spare = await answered(asks.length)
+      const spare_s =
+        spare?.answered_at_ms == null ? null : (spare.answered_at_ms - spare.created_at_ms) / 1000
+      rows.push({ n: 'while the drawer draws', words: tea, seconds: spare_s, reply: spare?.reply })
+      fs.writeFileSync(process.env.OUT!, JSON.stringify({ drawer, root, rows }, null, 1))
+      lane = 1
+
+      // The big drawing is said on the board when it is done.
+      for (let waited = 0; waited < 300; waited += 2) {
+        if ((await page.getByText(/twelve|month/iu).count()) > 1) break
+
+        await page.waitForTimeout(2000)
+      }
+
+      rows.push({ n: 'the big drawing', seconds_at_most: (Date.now() - began) / 1000 })
+    }
+
     const busy = 'Run the command `sleep 75` in one step, then tell me it is done.'
     const quick = 'Add a card that says Lunch at noon, below everything.'
     await field(page).fill(busy)
@@ -116,12 +148,12 @@ test('the same requests, timed', async ({ browser }) => {
     await page.waitForTimeout(10_000)
     await field(page).fill(quick)
     await send_button(page).click()
-    const drawn = await answered(asks.length + 1)
+    const drawn = await answered(asks.length + lane + 1)
     const seconds =
       drawn?.answered_at_ms == null ? null : (drawn.answered_at_ms - drawn.created_at_ms) / 1000
     rows.push({ n: 'while busy', words: quick, seconds, reply: drawn?.reply })
     fs.writeFileSync(process.env.OUT!, JSON.stringify({ drawer, root, rows }, null, 1))
-    await answered(asks.length)
+    await answered(asks.length + lane)
 
     const whole = command(root, 'fetch', '--session', session)
     rows.push({ picture: whole.path })

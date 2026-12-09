@@ -692,11 +692,13 @@ export class DeskCore {
   private drawing_said(): string[] {
     return [
       '',
-      'There is a third reply, DRAW alone: for a message that asks only for a simple drawing, or',
-      'a simple change to one, that needs nothing but drawing. Such as: add or change a card, a',
-      'note, a label or an arrow, recolour, move or tidy shapes, or a plain diagram of things the',
-      `message itself names. ${this.name}'s drawer draws it at once. Reply PASS, not DRAW, when`,
-      `the drawing needs what ${this.name} knows or is working out, the code, a file, the web, a`,
+      'There is a third reply, DRAW alone: for a message that asks only for a plain drawing, or',
+      'a plain change to one, of a few shapes, that needs nothing but drawing. Such as: add or',
+      'change a card, a note, a label or an arrow, recolour, move or tidy shapes, or a few boxes',
+      `and arrows of things the message itself names. ${this.name}'s drawer draws it at once.`,
+      `Reply PASS, not DRAW, for a hard drawing, which is ${this.name}'s: music, a chart, a`,
+      'scale, a designed or many-part diagram, anything that takes working out; and when the',
+      `drawing needs what ${this.name} knows or is working out, the code, a file, the web, a`,
       `decision, or changes what ${this.name} is doing now. When unsure, PASS.`,
     ]
   }

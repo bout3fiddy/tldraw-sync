@@ -763,14 +763,14 @@ refuses with too_deep, so answer from what you have. An agent can't ask itself.
 Generate the key once and keep it: a retry with the same key and words gets the same request.`,
   'whiteboard-draw': `Usage: tldraw-sync whiteboard-draw --binding <file>
     (--message <what to draw> | --message-file <path>) [--wait <seconds>] --json
-Hand your drawer a drawing. An agent a host runs may have a drawer (drawer = "haiku" in
-agents.toml): a small fast model that only draws, under the agent's name, already holding the
+Hand your drawer a drawing. An agent a host runs may have a drawer (drawer = "sonnet" in
+agents.toml): a quick model that only draws, under the agent's name, already holding the
 board's commands, its styles and the parts. Say what to draw, not where each shape goes: the
 page, what the drawing is of, its words in full, what goes beside what, and what on the board it
 sits near or replaces. The command returns at once with handed: the drawer draws alone, says
 on the board in the agent's name what it drew, and the agent is told if it gives the job
-back, so there is nothing to wait for or check. Hand over a big drawing; a few shapes are
-quicker drawn than described.
+back, so there is nothing to wait for or check. Hand over a big plain drawing; a few shapes
+are quicker drawn than described, and a hard drawing, one that takes working out, is yours.
 With --wait <seconds> (at most 600) the command waits for the drawing instead, and nothing is
 said on the board: JSON reports drawn with answer, what the drawer drew and the ids of its main
 shapes; handed_up with answer, why the job is more than drawing, so do it yourself; or

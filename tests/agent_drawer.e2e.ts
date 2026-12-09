@@ -2,7 +2,8 @@
 // the desk to the drawer and is answered under the person's request, in the agent's name;
 // anything else goes to the agent as before; what the drawer hands up the agent takes; and the
 // agent hands its drawer a drawing of its own with whiteboard-draw, through its host's door,
-// and goes on: the drawer says on the board what it drew.
+// and goes on: the drawer says on the board what it drew. A quick drawing of the person's
+// never waits behind a long one: it gets a spare drawer, ended once it has drawn.
 // Claude here is a stand-in (fake_claude.ts): as a desk it replies DRAW to "draw:", as a drawer
 // it answers "Drew: " and the words, and hands up "handup:".
 //
@@ -42,7 +43,7 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     'permissions = "ask"',
     `folder = "${root}"`,
     'desk = "haiku"',
-    'drawer = "haiku"',
+    'drawer = "sonnet"',
     '',
   ].join('\n')
   fs.writeFileSync(path.join(config, 'agents.toml'), agents)
@@ -110,6 +111,27 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     const env = { ...process.env, BOARD_DATA_DIR: root }
     const run = spawnSync(process.env.BUN ?? 'bun', argv, { input: edit, env, encoding: 'utf8' })
     expect(JSON.parse(run.stdout)).toMatchObject({ status: 'success', code: 'edit_written' })
+
+    // While the drawer is on a long drawing, a quick one of the person's gets a spare drawer
+    // of its own, is answered first, and the spare is gone once it has drawn.
+    // Every program of this board's agent names the root in its arguments: the spare is one
+    // more of them while it draws, and none stays behind.
+    const programs = () => {
+      const listed = spawnSync('pgrep', ['-f', root], { encoding: 'utf8' })
+      return listed.stdout.split('\n').filter((line) => line.trim() !== '').length
+    }
+    const before = programs()
+    const long = ['--binding', file, '--message', 'long: a big map']
+    expect(command(root, 'whiteboard-draw', ...long)).toMatchObject({ code: 'handed' })
+    await field(page).fill('draw: a quick card')
+    await send_button(page).click()
+    await expect.poll(programs, { timeout: joined_ms }).toBe(before + 1)
+    await expect(answers(page, 'Drew: draw: a quick card')).toBeVisible({ timeout: joined_ms })
+    await expect(messages(page).getByText('Drew: long: a big map')).toHaveCount(0)
+    await expect(messages(page).getByText('Drew: long: a big map')).toBeVisible({
+      timeout: joined_ms,
+    })
+    await expect.poll(programs, { timeout: joined_ms }).toBe(before)
 
     const none = path.join(root, 'none.binding')
     fs.copyFileSync(file, none)

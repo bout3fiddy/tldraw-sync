@@ -8,6 +8,8 @@ import {
   drawer_full,
   drawer_gone,
   drawer_jobs_max,
+  lane_pick,
+  spares_max,
   type DrawerAction,
 } from './drawer_core'
 
@@ -141,4 +143,15 @@ test('a desk beside a drawer may send a simple drawing to it; one without never 
   expect(plain.core.result({ type: 'result', subtype: 'success', result: 'DRAW' })).toEqual([
     { kind: 'pass', request: plain.request },
   ])
+})
+
+test("a drawing of the person's takes the kept drawer when free, a spare when not", () => {
+  expect(lane_pick(true, 0)).toBe('kept')
+  expect(lane_pick(true, spares_max)).toBe('kept')
+  expect(lane_pick(false, 0)).toBe('spare')
+  expect(lane_pick(false, spares_max - 1)).toBe('spare')
+  // No more spares than the limit: past it a drawing waits its turn with the kept drawer.
+  expect(lane_pick(false, spares_max)).toBe('kept')
+  expect(lane_pick(null, 0)).toBe('kept')
+  expect(() => lane_pick(false, spares_max + 1)).toThrow()
 })

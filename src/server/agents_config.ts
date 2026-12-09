@@ -81,7 +81,7 @@ function model_unnamed(name: string, models: Record<string, unknown>): { error: 
   for (const [key, value] of Object.entries(models)) {
     if (value === undefined || (typeof value === 'string' && model_pattern.test(value))) continue
 
-    const such = key === 'model' ? 'fable' : 'haiku'
+    const such = key === 'model' ? 'fable' : key === 'drawer' ? 'sonnet' : 'haiku'
     return { error: `[${name}] ${key} is the name of a model, such as "${such}".` }
   }
 
@@ -375,6 +375,7 @@ export function agents_default(
     'start = "claude"',
     ...shared,
     'desk = "haiku"   # answers quick questions while Claude works; remove for none',
+    'drawer = "sonnet"   # draws simple drawings at once, and big ones Claude hands it',
     ...(here.codex ? chatgpt : []),
     ...(here.agy === true ? antigravity : []),
     '',

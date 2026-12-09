@@ -422,12 +422,26 @@ test('install writes ChatGPT beside Claude when Codex is here, each hearing with
   const ear = '/r/tools/hear.py'
   const both = agents_parse(agents_default('ask', '~/w', { codex: true, transcriber: ear }))
   expect(both).toMatchObject([
-    { name: 'Claude', start: 'claude', permissions: 'ask', transcriber: ear, desk: 'haiku' },
+    {
+      name: 'Claude',
+      start: 'claude',
+      permissions: 'ask',
+      transcriber: ear,
+      desk: 'haiku',
+      drawer: 'sonnet',
+    },
     { name: 'ChatGPT', start: 'codex', permissions: 'ask', folder: '~/w', transcriber: ear },
   ])
   const alone = agents_parse(agents_default('auto', '~', { codex: false, transcriber: null }))
   expect(alone).toEqual([
-    { name: 'Claude', start: 'claude', permissions: 'auto', folder: '~', desk: 'haiku' },
+    {
+      name: 'Claude',
+      start: 'claude',
+      permissions: 'auto',
+      folder: '~',
+      desk: 'haiku',
+      drawer: 'sonnet',
+    },
   ])
 })
 
@@ -464,6 +478,6 @@ test('a drawer is the agent\'s command on a small model, with the tools drawing 
   const free = drawer_argv({ ...agent!, permissions: 'never-ask' }, 'SYSTEM')
   expect(free).toContain('--dangerously-skip-permissions')
   expect(agents_parse('[Claude]\nstart = "claude"\ndrawer = 3\n')).toMatchObject({
-    error: '[Claude] drawer is the name of a model, such as "haiku".',
+    error: '[Claude] drawer is the name of a model, such as "sonnet".',
   })
 })

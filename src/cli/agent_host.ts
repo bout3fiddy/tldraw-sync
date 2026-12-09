@@ -76,7 +76,7 @@ import {
   request_words,
   user_line,
 } from './agent_host_core'
-import { DrawerCore, type DrawerAction } from './drawer_core'
+import { DrawerCore, lane_pick, type DrawerAction } from './drawer_core'
 import {
   door_answer_read,
   door_file,
@@ -134,10 +134,12 @@ const host_system = (
 // What an agent with a drawer is told of it: what it is for, and the command that hands it work.
 function drawer_said(binding_file: string): string {
   return [
-    'You have a drawer: a small fast model that only draws, already holding the commands above,',
-    "the board's styles and the parts. Draw a small drawing yourself, up to a dozen shapes or",
-    'so: describing it costs more than drawing it. Hand the drawer a big one, or one a part',
-    'draws (music, a chart): write what to draw, not where each shape goes (the page, what the',
+    'You have a drawer: a quick model that only draws, already holding the commands above, the',
+    "board's styles and the parts. Draw a small drawing yourself, up to a dozen shapes or so:",
+    'describing it costs more than drawing it. Draw a hard one yourself too, one that takes',
+    'working out (music, a chart, a designed diagram): the drawer cannot think it through as',
+    'you can. Hand the drawer a big plain one, many cards, notes, boxes and arrows whose words',
+    'you already know: write what to draw, not where each shape goes (the page, what the',
     'drawing is of, its words in full, what goes beside what, and what on the board it sits near',
     'or replaces), in as few lines as say it. The command returns at once and the drawer goes',
     'on alone: do not wait for it, look at its drawing or check it. Go on with your own work,',
@@ -268,7 +270,11 @@ class AgentHost {
   private desk: { engine: Engine; core: DeskCore } | null = null
 
   // The drawer, the requests of the person's it draws, and who waits on the agent's own.
-  private drawer: { engine: Engine; core: DrawerCore } | null = null
+  private drawer: Lane | null = null
+
+  // Drawers started for one drawing of the person's while the kept one is busy, and ended
+  // with it: none stays behind.
+  private readonly spares: Lane[] = []
   private readonly drawn_for = new Map<string, HostRequest>()
   private readonly drawn_waiting = new Map<string, (answer: DoorAnswer) => void>()
   private readonly drawn_loose = new Set<string>()
@@ -495,38 +501,93 @@ class AgentHost {
   // The drawer starts once the agent has joined, in the board's folder, so it reads the board's
   // own notes and none of the code's.
   private drawer_start(name: string) {
-    const { agent, session } = this.place
-
     if (!this.draws()) return
 
     this.name = name
+    this.drawer = this.lane_start(false)
+    this.door_open()
+  }
+
+  // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
+  private lane_start(spare: boolean): Lane {
+    const { agent, session } = this.place
     const cwd = this.board?.folder ?? this.folder
     const also = this.board === null ? [] : [this.board.parts]
-    const system = drawer_system(name, this.binding_file, this.board, primer(this.binding_file))
+    const binding = this.binding_file
+    const system = drawer_system(this.name, binding, this.board, primer(binding))
     const core = new DrawerCore(() => crypto.randomUUID())
+    const said = spare ? 'spare drawer' : 'drawer'
     const engine = engine_start({
       argv: drawer_argv(agent, system, also),
+      agy: null,
       thread: null,
       cwd,
-      log: (line) => this.log(`drawer: ${line}`),
+      log: (line) => this.log(`${said}: ${line}`),
       log_fd: this.log_fd,
       env: { ...process.env, TLDRAW_SYNC_BOARD: session },
       read: (message) => {
         const failed = step_failed(message)
 
-        if (failed !== null) this.log(`drawer: a step failed: ${failed}`)
+        if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
 
-        this.drawer_act(core.claude(message))
+        this.drawer_act(core.claude(message), lane)
       },
     })
-    this.drawer = { engine, core }
-    this.log(`drawer started in ${cwd}`)
+    const lane: Lane = { engine, core, spare, timer: null }
+    this.log(`${said} started in ${cwd}`)
     engine.process.on('exit', (code) => {
-      this.log(`drawer exited ${code}`)
-      this.drawer = null
-      this.drawer_act(core.gone())
+      this.log(`${said} exited ${code}`)
+      this.lane_forget(lane)
+      this.drawer_act(core.gone(), lane)
     })
-    this.door_open()
+
+    // A spare that outlives its time is ended, and what it held goes to the agent.
+    if (spare) lane.timer = setTimeout(() => this.lane_end(lane, 'out of time'), spare_ms_max)
+
+    return lane
+  }
+
+  private lane_forget(lane: Lane) {
+    if (lane.timer !== null) clearTimeout(lane.timer)
+
+    lane.timer = null
+
+    if (this.drawer === lane) this.drawer = null
+
+    const at = this.spares.indexOf(lane)
+
+    if (at >= 0) this.spares.splice(at, 1)
+  }
+
+  // A spare is ended as soon as its drawing is: its program and all it started.
+  private lane_end(lane: Lane, why: string) {
+    assert(lane.spare, 'only a spare is ended while its agent stays')
+    this.log(`spare drawer ended: ${why}`)
+    this.lane_forget(lane)
+
+    try {
+      if (lane.engine.process.pid !== undefined) process.kill(-lane.engine.process.pid, 'SIGTERM')
+    } catch {
+      // Gone already.
+    }
+  }
+
+  // Every drawer now running, the kept one first.
+  private lanes(): Lane[] {
+    return [...(this.drawer === null ? [] : [this.drawer]), ...this.spares]
+  }
+
+  // The drawer for a drawing of the person's: the kept one when it is free, else a spare of
+  // its own while there is room for one, so a quick drawing never waits behind a long one.
+  private lane_for_person(): Lane | null {
+    const kept = this.drawer
+    const pick = lane_pick(kept === null ? null : kept.core.idle(), this.spares.length)
+
+    if (pick !== 'spare') return kept
+
+    const spare = this.lane_start(true)
+    this.spares.push(spare)
+    return spare
   }
 
   // A message of the person's that the desk sent to the drawer: drawn under their request.
@@ -540,10 +601,17 @@ class AgentHost {
     this.ack_queue({ kind: 'ack', id: request.id, state: 'working', message: 'Drawing' })
     void this.drawing_told(request).then((told) => {
       // Stopped, or the drawer gone, while the page was read.
-      if (!this.drawn_for.has(request.id) || this.drawer === null) return
+      if (!this.drawn_for.has(request.id)) return
+
+      const lane = this.lane_for_person()
+
+      if (lane === null) {
+        this.drawn_for.delete(request.id)
+        return this.act(this.core.request(request))
+      }
 
       const text = [request_words(request), ...told].join('\n\n')
-      this.drawer_act(this.drawer.core.draw({ id: request.id, from: 'person', text }))
+      this.drawer_act(lane.core.draw({ id: request.id, from: 'person', text }), lane)
     })
   }
 
@@ -566,18 +634,20 @@ class AgentHost {
     ]
   }
 
-  private drawer_act(actions: DrawerAction[]) {
+  private drawer_act(actions: DrawerAction[], lane: Lane) {
     for (const action of actions) {
-      if (action.kind === 'write') this.drawer?.engine.write(action.line)
-      else if (action.kind === 'ask') void this.drawer_asks(action)
+      if (action.kind === 'write') lane.engine.write(action.line)
+      else if (action.kind === 'ask') void this.drawer_asks(action, lane)
       else if (action.kind === 'step') this.drawer_stepped(action.id, action.text)
       else this.drawer_ended(action)
     }
+
+    if (lane.spare && lane.core.idle() && this.spares.includes(lane)) this.lane_end(lane, 'done')
   }
 
   // A question of the drawer's goes under the request it draws for, else the agent's in hand.
-  private drawer_asks(action: Ask) {
-    const job = this.drawer?.core.in_hand()
+  private drawer_asks(action: Ask, lane: Lane) {
+    const job = lane.core.in_hand()
     return this.question_ask(action, job?.from === 'person' ? job.id : undefined)
   }
 
@@ -679,7 +749,7 @@ class AgentHost {
     }
 
     this.drawn_since.set(id, Date.now())
-    this.drawer_act(drawer.core.draw({ id, from: 'agent', text: words }))
+    this.drawer_act(drawer.core.draw({ id, from: 'agent', text: words }), drawer)
   }
 
   private listen() {
@@ -728,7 +798,7 @@ class AgentHost {
 
     if (request.page_name !== undefined) this.last_page = request.page_name
 
-    if (this.drawer?.core.holding().includes(request.id)) return
+    if (this.lanes().some((lane) => lane.core.holding().includes(request.id))) return
 
     // With a drawer the desk is the switchboard for all the person says, busy or not.
     const routed = this.drawer !== null && request.asked_by === undefined
@@ -826,7 +896,7 @@ class AgentHost {
   // An answer goes to whichever asked: a key is the agent's or the drawer's, never both.
   private question_answered(key: string, allow: boolean) {
     this.act(this.core.answer(key, allow))
-    this.drawer_act(this.drawer?.core.answer(key, allow) ?? [])
+    for (const lane of this.lanes()) this.drawer_act(lane.core.answer(key, allow), lane)
   }
 
   // Words said on the board in the agent's name, under no request: the board takes them at
@@ -866,10 +936,12 @@ class AgentHost {
         this.act(this.core.stop(item.id))
       }
 
-      if (item.stopped === true && this.drawer?.core.holding().includes(item.id)) {
+      const lane = this.lanes().find((lane) => lane.core.holding().includes(item.id))
+
+      if (item.stopped === true && lane !== undefined) {
         this.drawn_for.delete(item.id)
         this.drawn_since.delete(item.id)
-        this.drawer_act(this.drawer.core.stop(item.id))
+        this.drawer_act(lane.core.stop(item.id), lane)
       }
 
       const question = item.question
@@ -966,8 +1038,8 @@ class AgentHost {
   private back_office() {
     const board = this.board
     const now = Date.now()
-    const desk_idle =
-      (this.desk === null || this.desk.core.idle()) && (this.drawer?.core.idle() ?? true)
+    const drawers_idle = this.lanes().every((lane) => lane.core.idle())
+    const desk_idle = (this.desk === null || this.desk.core.idle()) && drawers_idle
 
     if (board === null || this.ending || this.note !== null || this.core.busy() || !desk_idle) {
       return
@@ -1007,7 +1079,9 @@ class AgentHost {
     this.door?.close()
     fs.rmSync(door_file(this.binding_file), { force: true })
 
-    const engines = [this.claude, this.desk?.engine, this.drawer?.engine]
+    for (const lane of this.spares) if (lane.timer !== null) clearTimeout(lane.timer)
+
+    const engines = [this.claude, this.desk?.engine, ...this.lanes().map((lane) => lane.engine)]
 
     for (const child of engines.map((engine) => engine?.process)) {
       try {
@@ -1041,6 +1115,17 @@ function step_failed(message: Record<string, unknown>): string | null {
 
   return null
 }
+
+// A drawer running: the kept one, or a spare started for one drawing and ended with it.
+type Lane = {
+  engine: Engine
+  core: DrawerCore
+  spare: boolean
+  timer: ReturnType<typeof setTimeout> | null
+}
+
+// A spare draws one simple drawing: past this it is ended, and the agent takes the drawing.
+const spare_ms_max = 180_000
 
 // What an agent or its drawer has been told of the board so far.
 type Told = { briefed: boolean; pages: Set<string> }

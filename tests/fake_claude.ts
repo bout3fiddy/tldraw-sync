@@ -10,7 +10,8 @@
 //   anything else    -> reads a file, then answers with the words
 //
 // Started as a desk it replies DRAW to a message with "draw:" and PASS to any other; started as
-// a drawer it takes a step and answers "Drew: " and the words, or hands up one with "handup:".
+// a drawer it takes a step and answers "Drew: " and the words, after a while with "long:", or
+// hands up one with "handup:".
 //
 // Asked to initialize, it lists models as Claude Code does: its default alias, three it offers,
 // a small one for the desk, and an older one kept apart.
@@ -86,7 +87,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
   if (system.includes('You are the drawer of')) {
     tool('Bash', { command: 'tldraw-sync whiteboard-edit', description: 'Apply one edit' })
-    await Bun.sleep(300)
+    await Bun.sleep(words.includes('long:') ? 4000 : 300)
     result(words.includes('handup:') ? 'HANDUP: it needs thought.' : `Drew: ${words}`)
     continue
   }
