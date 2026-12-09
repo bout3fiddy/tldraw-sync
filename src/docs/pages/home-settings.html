@@ -1,0 +1,32 @@
+<section class="part"><div>
+<h1>Home and Settings</h1>
+<p class="lede">Home is the page the pen opens on no board. Settings is where you set how your agents
+and devices behave. Both are in the list of boards.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="home">Home</h2>
+<p>Home shows the boards you touched last, each as you left it, and the latest answers from every
+board. Answers this device has not read are marked. Open Home from the list of boards: it is beside
+the boards on an iPad, and within them on a phone.</p>
+<p>Home is at <code>/draw</code> on the computer’s address. The code and link that pair a device open
+Home too, so a pairing address never leads to a board that happens to be first.</p>
+<h2 id="settings">Settings</h2>
+<dl class="rows">
+<div><dt>Your words to agents</dt><dd>One prompt every agent is told when it starts: Claude, ChatGPT and Antigravity. It is kept in <code>prompt.md</code>.</dd></div>
+<div><dt>How agents ask</dt><dd>Whether each agent asks before it acts: <code>ask</code>, <code>auto</code> or <code>never-ask</code>, as in <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
+<div><dt>Paired devices</dt><dd>Each by name, with a button to forget it.</dd></div>
+<div><dt>Pair another</dt><dd>A code and link that pair one more device, from a device that is already paired.</dd></div>
+<div><dt>Voice</dt><dd>Where speech is transcribed. See <a href="voice.html">Voice</a>.</dd></div>
+<div><dt>Chime</dt><dd>The quiet sound when an answer arrives. It is set for this device only.</dd></div>
+<div><dt>The computer’s link</dt><dd>Copy the address of Home on this computer.</dd></div>
+</dl>
+<h2 id="board">A board’s own settings</h2>
+<p>A board’s menu holds a prompt for that board and its <code>AGENTS.md</code>, the notes the board’s
+agents start from. If an agent changed <code>AGENTS.md</code> while you were editing it, your save
+is refused so nothing is overwritten.</p>
+<h2 id="safe">Who can change them</h2>
+<p>Only a paired device, or the computer with its own key. See
+<a href="security-devices.html#settings">Devices and pairing</a>.</p>
+<p class="next"><a href="boards.html">Boards, projects and pages →</a>
+<a href="agents-toml.html">agents.toml →</a></p>
+</div></section>

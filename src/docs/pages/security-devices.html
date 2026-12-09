@@ -10,7 +10,7 @@ icon keeps its own storage, so one tablet may need more than one), and at most f
 It is in the QR code’s address, and pairing requests are logged without it.</p>
 <h2 id="token">The token</h2>
 <p>A device receives a token of 256 random bits. The computer stores only its SHA-256 digest, compares
-digests in constant time, and keeps up to 32 devices, dropping the oldest. If the registry is corrupted, the server refuses to start and tells you to restore it.</p>
+digests in constant time, and keeps up to 32 devices. When the list is full, no more can pair until you forget one. If the registry is corrupted, the server refuses to start and tells you to restore it.</p>
 <h2 id="cookie">The cookie</h2>
 <p><code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Path=/</code>, 400 days. Over HTTPS it is
 <code>Secure</code> and carries the <code>__Host-</code> prefix, which no sibling name under
@@ -28,7 +28,13 @@ sent with <code>X-Frame-Options: DENY</code>.</p>
 present; and the socket’s own peer is the loopback. A request forwarded by a proxy, or by a name that
 points to loopback from the web, is not treated as local.</p>
 <p>Minting a code, unpairing, and the machine key are local only.</p>
+<h2 id="settings">Changing settings</h2>
+<p>Settings can be changed by a paired device or by the computer with its own key, and no one
+else. Each change is logged with who made it. A prompt that contains hidden or direction-changing
+characters is refused. Forgetting a device clears the pairing codes too, so a code it made cannot
+bring it back.</p>
 <h2 id="unpair">Losing a device</h2>
+<p>Forget one device in <a href="home-settings.html">Settings</a>.</p>
 <p><code>tldraw-sync unpair</code> wipes every digest and code, and closes every device’s open
 connections. Pair the ones you keep again.</p>
 <p class="next"><a href="pairing.html">Pair a device →</a>

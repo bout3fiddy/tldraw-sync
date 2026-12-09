@@ -21,6 +21,8 @@ const guides: Partial<Record<Command, [string, string]>> = {
   'whiteboard-join': ['your-own-agent.html', 'Connect your own agent'],
   'whiteboard-listen': ['your-own-agent.html', 'Connect your own agent'],
   'whiteboard-ask': ['several-agents.html', 'Several agents'],
+  'whiteboard-draw': ['architecture-agents.html#drawer', 'Agents and the host'],
+  'whiteboard-map': ['architecture-agents.html#map', 'Agents and the host'],
   'whiteboard-edit': ['interactive.html', 'Interactive drawings'],
   'script-try': ['interactive.html', 'Interactive drawings'],
   'whiteboard-voice': ['voice.html', 'Voice'],
