@@ -68,6 +68,37 @@ function hits(words) {
   return scored.sort((a, b) => b.score - a.score).slice(0, results_max)
 }
 
+// A short run of the page's own words around the first word asked for that is not in the title,
+// with the words asked for marked. The page's words are lower case, as the index keeps them.
+const snippet_chars = 110
+
+function snippet(entry, words) {
+  const title = entry.title.toLowerCase()
+  const word = words.find((each) => !title.includes(each)) ?? words[0]
+  const at = entry.text.toLowerCase().indexOf(word)
+  if (at < 0) return null
+  // Whole words at both ends: the cut moves to the next space inside the run.
+  let start = Math.max(0, at - snippet_chars / 3)
+  let end = Math.min(entry.text.length, start + snippet_chars)
+  if (start > 0) start = entry.text.indexOf(' ', start) + 1
+  if (end < entry.text.length) end = Math.max(end - 8, entry.text.lastIndexOf(' ', end))
+  const piece = entry.text.slice(start, end)
+  const out = document.createElement('span')
+  out.className = 'snip'
+  out.append(start > 0 ? '… ' : '')
+  const escaped = words.map((each) => each.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const marker = new RegExp(`(${escaped.join('|')})`, 'gi')
+  piece.split(marker).forEach((part, place) => {
+    if (place % 2 === 0) return out.append(part)
+    const mark = document.createElement('mark')
+    mark.className = 'mark'
+    mark.textContent = part
+    out.append(mark)
+  })
+  out.append(end < entry.text.length ? ' …' : '')
+  return out
+}
+
 function show() {
   const words = input.value.toLowerCase().split(/\s+/).filter(Boolean)
   const found = words.length ? hits(words) : []
@@ -81,6 +112,8 @@ function show() {
       link.setAttribute('aria-selected', String(place === 0))
       where.textContent = entry.where
       link.append(where)
+      const found = snippet(entry, words)
+      if (found) link.append(found)
       item.append(link)
       return item
     }),

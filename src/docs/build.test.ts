@@ -27,7 +27,7 @@ test('no link, picture or anchor leads nowhere', () => {
   const broken: string[] = []
 
   for (const { slug } of pages_all) {
-    for (const [, to] of read(slug).matchAll(/(?:href|src)="([^"]*)"/g)) {
+    for (const [, to] of read(slug).matchAll(/(?:href|src|poster)="([^"]*)"/g)) {
       if (/^(https?:|data:)/.test(to!) || to === '../') continue
 
       const [file, anchor] = to!.split('#') as [string, string?]

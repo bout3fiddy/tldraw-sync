@@ -6,6 +6,34 @@ import { cli_groups, cli_slug } from './nav'
 export const html_escape = (words: string) =>
   words.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
+// A --flag in escaped words, set apart so a reader finds it. A flag has letters and hyphens only,
+// and never follows a letter, so "a--b" and a URL's "--" are left alone.
+const flag_pattern = /(?<![\w-])--[a-z][a-z-]*/g
+const flags_marked = (words: string) =>
+  words.replace(flag_pattern, (flag) => `<span class="flag">${flag}</span>`)
+
+// The guide a command is explained in, where there is one.
+const guides: Partial<Record<Command, [string, string]>> = {
+  'whiteboard-take': ['sketch-and-talk.html', 'Talk while you sketch'],
+  'whiteboard-show': ['code-references.html', 'Code references'],
+  'whiteboard-say': ['code-references.html', 'Code references'],
+  'whiteboard-ack': ['your-own-agent.html', 'Connect your own agent'],
+  'whiteboard-join': ['your-own-agent.html', 'Connect your own agent'],
+  'whiteboard-listen': ['your-own-agent.html', 'Connect your own agent'],
+  'whiteboard-ask': ['several-agents.html', 'Several agents'],
+  'whiteboard-edit': ['interactive.html', 'Interactive drawings'],
+  'script-try': ['interactive.html', 'Interactive drawings'],
+  'whiteboard-voice': ['voice.html', 'Voice'],
+  'whiteboard-video': ['chat.html', 'Chat, pictures and video'],
+  'whiteboard-picture': ['chat.html', 'Chat, pictures and video'],
+  pair: ['pairing.html', 'Pair a device'],
+  unpair: ['pairing.html', 'Pair a device'],
+  install: ['installation.html', 'Installation'],
+  'agent-host': ['agents.html', 'Start an agent'],
+  'session-create': ['boards.html', 'Boards, projects and pages'],
+  'project-create': ['boards.html', 'Boards, projects and pages'],
+}
+
 // The usage is the first line and every line set in under it.
 export function help_parts(help: string): { usage: string; rest: string[] } {
   const lines = help.split('\n')
@@ -44,18 +72,31 @@ function help_blocks(lines: string[]): string {
 function help_block(block: { set_in: boolean; lines: string[] }): string {
   const words = html_escape(block.lines.join('\n'))
 
-  if (block.set_in) return `<pre class="help-code">${words}</pre>`
+  if (block.set_in) return `<pre class="help-code">${flags_marked(words)}</pre>`
 
-  return `<p>${words.replaceAll('\n', ' ')}</p>`
+  return `<p>${flags_marked(words.replaceAll('\n', ' '))}</p>`
+}
+
+// The usage is a panel with a Copy button, as the code on the other pages is.
+function usage_panel(usage: string): string {
+  return `<figure class="code wrap"><figcaption class="code__head">Usage` +
+    `<button class="code__copy" type="button">Copy</button></figcaption>` +
+    `<pre>${flags_marked(html_escape(usage))}</pre></figure>`
+}
+
+function guide_line(command: Command): string {
+  const guide = guides[command]
+  return guide ? `<p class="guide">Guide: <a href="${guide[0]}">${guide[1]}</a></p>` : ''
 }
 
 export function cli_page(command: Command): string {
   const { usage, rest } = help_parts(help_commands[command])
   return `<section class="part"><div>
 <h1 class="mono">${command}</h1>
-<pre class="usage">${html_escape(usage)}</pre>
+${usage_panel(usage)}
+${guide_line(command)}
 ${help_blocks(rest)}
-<p class="note">The same words as <code>tldraw-sync ${command} --help</code>.</p>
+<p class="note">Generated from <code>tldraw-sync ${command} --help</code>.</p>
 </div></section>`
 }
 
@@ -80,10 +121,10 @@ export function cli_overview(): string {
   const conventions = help_top.slice(help_top.indexOf('Options: --json'))
   return `<section class="part"><div>
 <h1>CLI reference</h1>
-<p class="lede">One command, <code>tldraw-sync</code>, runs the board and is how an agent reads
-and draws on it. Every command explains itself with <code>--help</code>.</p>
+<p class="lede">The <code>tldraw-sync</code> CLI runs the server and lets agents read and edit
+boards. Every command explains itself with <code>--help</code>.</p>
 <pre class="usage">tldraw-sync &lt;command&gt; [options]</pre>
-<pre class="usage">${html_escape(conventions)}</pre>
+<pre class="usage">${flags_marked(html_escape(conventions))}</pre>
 ${lists.join('\n')}
 </div></section>`
 }
