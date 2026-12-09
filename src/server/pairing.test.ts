@@ -234,7 +234,9 @@ test('both QR addresses scan to the board link, and pair the one device that sca
 
     if (!sheet.local) throw new Error('Missing local alternative.')
 
-    const route = `/s/${board.id}/draw`
+    // The QR leads to the pen's Home, on no board: the device pairs with the Mac. Until
+    // 2026-12-09 it led to the board on the Mac's screen, and the person asked for Home.
+    const route = '/draw'
     const code = code_of(sheet.url)
 
     for (const [pair, host] of [
@@ -384,7 +386,7 @@ test('an unlinked board shows its plain link too', async () => {
     if (!pair.local) throw new Error('Missing local alternative.')
 
     for (const option of [pair, pair.local]) {
-      expect(new URL(option.url).pathname).toBe('/s/default/draw')
+      expect(new URL(option.url).pathname).toBe('/draw')
       expect(decode(option) === option.url).toBe(true)
     }
   } finally {
@@ -454,7 +456,7 @@ test('with a licence key the QR is https, and only that page carries the key', a
   try {
     const sheet = await licensed.sheet()
     const code = code_of(sheet.url)
-    expect(sheet.url).toBe(`https://mac-mini.tail1234.ts.net/s/${licensed.id}/draw?device=${code}`)
+    expect(sheet.url).toBe(`https://mac-mini.tail1234.ts.net/draw?device=${code}`)
     expect(decode(sheet)).toBe(sheet.url)
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
 
@@ -516,7 +518,7 @@ test('with its own certificate the board serves https, and its QR is that name',
     // The Mac's own name comes before a Tailscale front: the iPad needs nothing installed.
     const sheet = await plain.sheet()
     const code = code_of(sheet.url)
-    expect(sheet.url).toBe(`https://mac-one.example:50443/s/${plain.id}/draw?device=${code}`)
+    expect(sheet.url).toBe(`https://mac-one.example:50443/draw?device=${code}`)
     expect(decode(sheet)).toBe(sheet.url)
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
     expect((await keyless.sheet()).url.startsWith('http://')).toBe(true)

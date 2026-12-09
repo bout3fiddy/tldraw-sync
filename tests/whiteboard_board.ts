@@ -195,6 +195,21 @@ export async function phases(settle: () => Promise<void>, list: readonly Phase[]
   throw first.error
 }
 
+// The list of boards has one plus in its header, which opens a menu of what it makes where the
+// list stands: a board or a project. Only a list with nothing in it has a plain New board.
+export async function rail_new(list: Locator, what: 'New board' | 'New project') {
+  await list.getByRole('button', { name: 'New', exact: true }).click()
+  await list.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: what }).click()
+}
+
+// The list of boards once nothing in it is moving: its menu opens and folds away by pushing the
+// rows under it, so a row is measured only when the list has come to rest.
+export async function rail_rest(list: Locator) {
+  await list.evaluate((rail) =>
+    Promise.allSettled(rail.getAnimations({ subtree: true }).map((motion) => motion.finished)),
+  )
+}
+
 // Chat opens from the top right. The drawer holds the attachment control, field and Send.
 export const chat_button = (page: Page) => page.getByRole('button', { name: /^Chat/ })
 
@@ -565,11 +580,12 @@ export async function open_link(
   // The host may be the tailnet address the stage prefers; the address is otherwise the same, and
   // carries the code that pairs the device that scans it: only loopback is let in unpaired.
   expect(scanned.search).toMatch(/^\?device=[0-9a-f]{32}$/)
-  expect(scanned.href).toBe(`${scanned.origin}${printed.pathname}${scanned.search}`)
+  // The QR leads to the pen's Home, on no board; the journey opens the board itself.
+  expect(scanned.href).toBe(`${scanned.origin}/draw${scanned.search}`)
   expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
-  expect(scanned.pathname).toBe(`/s/${linked.session}/draw`)
+  expect(printed.pathname).toBe(`/s/${linked.session}/draw`)
   expect(scanned.hash + scanned.username).toBe('')
-  await ipad.goto(new URL(linked.stage_url).origin + scanned.pathname)
+  await ipad.goto(new URL(linked.stage_url).origin + printed.pathname)
   await chat_open(ipad)
 
   // Nothing stands in the way, and no agent is connected yet: a host that polls is not.

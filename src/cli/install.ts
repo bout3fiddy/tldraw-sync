@@ -20,7 +20,7 @@ import { data_directory, repo_root } from './board_process'
 import { api_request, board_find } from './board_client'
 import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
-import { path_pairing, path_status } from '../shared/constants'
+import { path_draw, path_pairing, path_status } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
 import { https_here, https_setup } from './install_https'
 import { names_client } from '../server/own_name'
@@ -271,7 +271,8 @@ export async function pair_main(): Promise<number> {
     return 1
   }
 
-  // The address the Mac's own stage shows first: where the iPad opens its boards.
+  // The address the Mac's own stage shows first is where the device reaches this Mac; it opens
+  // there at Home, on no board, since it is paired with the Mac and not with one board.
   const home = found.status.session
   const shown = await api_request(
     found.status.port,
@@ -281,10 +282,8 @@ export async function pair_main(): Promise<number> {
   )
   // The stage's address carries a code of its own; this one carries the code just asked for.
   const urls = [shown.kind === 'answer' ? shown.body.url : null, found.status.draw_url]
-  const draw = urls
-    .find((url): url is string => typeof url === 'string' && /^https?:\/\//.test(url))!
-    .split(/[?#]/)[0]!
-  const pairing = pairing_device(draw, code)
+  const reached = urls.find((url): url is string => typeof url === 'string' && URL.canParse(url))!
+  const pairing = pairing_device(`${new URL(reached).origin}${path_draw}`, code)
   say('  Scan this with your phone or iPad camera, or open the address on it, within ten')
   say('  minutes. Add the page it opens to the Home Screen and the icon is paired too:')
   say(pairing_terminal(pairing))

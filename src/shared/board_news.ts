@@ -76,7 +76,7 @@ export function chats_heard(
   return chats_by_id([...heard, ...joined])
 }
 
-type Asked = {
+export type AnswerAsked = {
   readonly kind: string
   readonly state: EventState
   readonly message?: string
@@ -84,17 +84,27 @@ type Asked = {
   readonly claim?: Who
   readonly text?: string
 }
-type Said = { readonly answer_seq: number; readonly author?: Who }
+export type AnswerSaid = { readonly answer_seq: number; readonly author?: Who }
+
+// One of a board's latest answers: its place among the answers, its chat by id, and the request
+// it ended or the words an agent said unasked, whichever it was.
+export type Answered<E, M> = {
+  readonly seq: number
+  readonly chat: string | null
+  readonly request: E | null
+  readonly said: M | null
+}
 
 // The latest answers of one board, newest first: those that ended a request with words, and
 // those an agent said unasked, each with its chat by id, as a device keeps what it has read.
-// They are the same answers the board's chat counts as unread.
-export function board_news(
-  events: readonly Asked[],
-  messages: readonly Said[],
+// They are the same answers the board's chat counts as unread. Whatever reads a board's latest
+// answers reads them here, so the list's marks and the words beside them never disagree.
+export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
+  events: readonly E[],
+  messages: readonly M[],
   joined: Joined,
-): BoardNews {
-  const answers: NewsAnswer[] = []
+): readonly Answered<E, M>[] {
+  const answers: Answered<E, M>[] = []
   const read = chats_heard([...events, ...messages], joined)
   const here = joined.map(read)
   assert(here.length === joined.length, 'every agent here is read')
@@ -104,16 +114,30 @@ export function board_news(
     const seq = event.answer_seq
 
     if (seq !== undefined && ended && !event_kind_retired(event.kind)) {
-      answers.push([seq, chat_of(here, event.claim && read(event.claim), event.text)])
+      const chat = chat_of(here, event.claim && read(event.claim), event.text)
+      answers.push({ seq, chat, request: event, said: null })
     }
   }
 
   for (const message of messages) {
     assert(Number.isSafeInteger(message.answer_seq), 'what an agent says is counted')
-    answers.push([message.answer_seq, chat_of(here, message.author && read(message.author), null)])
+    const chat = chat_of(here, message.author && read(message.author), null)
+    answers.push({ seq: message.answer_seq, chat, request: null, said: message })
   }
 
-  const news = answers.sort((a, b) => b[0] - a[0]).slice(0, news_answers_max)
+  const latest = answers.sort((a, b) => b.seq - a.seq).slice(0, news_answers_max)
+  assert(latest.length <= news_answers_max, 'only the latest answers are read')
+  assert(latest.every(({ seq }) => seq > 0), 'an answer has a place among the answers')
+  return latest
+}
+
+// Those answers as the list of boards sends them: each one's place and chat, never its words.
+export function board_news(
+  events: readonly AnswerAsked[],
+  messages: readonly AnswerSaid[],
+  joined: Joined,
+): BoardNews {
+  const news = answers_latest(events, messages, joined).map(({ seq, chat }) => [seq, chat] as const)
   assert(news.length <= news_answers_max, 'only the latest answers are sent')
   assert(news.every(([seq]) => seq > 0), 'an answer has a place among the answers')
   assert(news.every(([, chat]) => chat === null || chat.length > 0), 'a chat is named')

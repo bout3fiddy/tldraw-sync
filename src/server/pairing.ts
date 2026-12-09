@@ -44,13 +44,14 @@ export function pairing_device(draw_url: string, code: string): Pairing {
   return pairing_encode(`${draw_url}?device=${code}`)
 }
 
-// One board's QR on one network: exactly the draw address a person could type. It enrolls
-// nothing and carries no fragment, so a scan and a typed or shared link are the same visit.
+// The stage's QR on one network: exactly the address a person could type, the pen's Home or
+// one board's page. It carries no fragment, so a scan and a typed or shared link are the same
+// visit.
 export function pairing_option(host: string, port: number, page: string): Pairing {
-  assert(page.startsWith('/s/'), 'a stage QR leads to one specific board')
+  assert(page === path_draw || page.startsWith('/s/'), 'a stage QR leads to the pen')
   assert(!page.includes('#') && !page.includes('?'), 'the board address is plain')
   const option = pairing_encode(`http://${host}:${port}${page}`)
-  assert(option.url.endsWith(page), 'the QR encodes the board draw page')
+  assert(option.url.endsWith(page), 'the QR encodes the page asked for')
   return option
 }
 
@@ -60,7 +61,7 @@ export function pairing_secure(origin: string, page: string): Pairing {
     /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/.test(origin),
     'a secure origin is a bare https host, perhaps with a port',
   )
-  assert(page.startsWith('/s/'), 'a stage QR leads to one specific board')
+  assert(page === path_draw || page.startsWith('/s/'), 'a stage QR leads to the pen')
   return pairing_encode(`${origin}${page}`)
 }
 

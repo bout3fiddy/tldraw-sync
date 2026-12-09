@@ -1663,6 +1663,12 @@ button {
   flex: 0 0 100%;
 }
 
+/* The menu of the list's own plus is a row of the list's column, as tall as what it holds: a
+   whole share of the column would push Home, every board and Settings out of the list. */
+.rail > .fold.rail__menu-fold {
+  flex: none;
+}
+
 /* A scroller fades at whichever end holds more than it shows (scroll_ends.ts says which), so
    what is out of sight is known to be there and nothing meets its edge cut off. The fade is a
    mask, so it is the colour of whatever lies behind; a scroller may keep a clear band at its

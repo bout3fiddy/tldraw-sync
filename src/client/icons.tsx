@@ -11,10 +11,17 @@ import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
+import { TextAlignLeft } from '@phosphor-icons/react/dist/csr/TextAlignLeft'
+import { CaretLeft } from '@phosphor-icons/react/dist/csr/CaretLeft'
+import { CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight'
 import { Copy } from '@phosphor-icons/react/dist/csr/Copy'
+import { Desktop } from '@phosphor-icons/react/dist/csr/Desktop'
+import { DeviceMobile } from '@phosphor-icons/react/dist/csr/DeviceMobile'
+import { DeviceTablet } from '@phosphor-icons/react/dist/csr/DeviceTablet'
 import { FolderPlus } from '@phosphor-icons/react/dist/csr/FolderPlus'
 import { Files } from '@phosphor-icons/react/dist/csr/Files'
 import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
+import { House } from '@phosphor-icons/react/dist/csr/House'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
 import { Microphone } from '@phosphor-icons/react/dist/csr/Microphone'
 import { Pause } from '@phosphor-icons/react/dist/csr/Pause'
@@ -24,6 +31,7 @@ import { Stop } from '@phosphor-icons/react/dist/csr/Stop'
 import { PushPin } from '@phosphor-icons/react/dist/csr/PushPin'
 import { QrCode } from '@phosphor-icons/react/dist/csr/QrCode'
 import { Scribble } from '@phosphor-icons/react/dist/csr/Scribble'
+import { SlidersHorizontal } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
 import { X } from '@phosphor-icons/react/dist/csr/X'
 import { WifiSlash } from '@phosphor-icons/react/dist/csr/WifiSlash'
@@ -139,6 +147,17 @@ export const icon_pair = glyph(QrCode)
 export const icon_offline = glyph(WifiSlash, 20)
 export const icon_recenter = glyph(FrameCorners)
 export const icon_project_new = glyph(FolderPlus)
+
+// Home and Settings, in the list of boards and on their own pages; a row that opens its
+// choices; and the kinds of device paired with this Mac.
+export const icon_home = glyph(House, 20)
+export const icon_settings = glyph(SlidersHorizontal, 20)
+export const icon_prompt = glyph(TextAlignLeft, 20)
+export const icon_back = glyph(CaretLeft, 20)
+export const icon_row_opens = glyph(CaretRight, 14)
+export const icon_phone = glyph(DeviceMobile, 22)
+export const icon_tablet = glyph(DeviceTablet, 22)
+export const icon_computer = glyph(Desktop, 22)
 
 // The chat's: adding the sketch, a sent sketch's place, sending again, opening the canvas.
 export const icon_sketch = glyph(Scribble)

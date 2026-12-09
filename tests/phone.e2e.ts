@@ -25,6 +25,8 @@ import {
   field,
   ipad_portrait,
   phases,
+  rail_new,
+  rail_rest,
   room,
   selection_button,
   send_button,
@@ -168,11 +170,11 @@ async function message_field(page: Page) {
   await expect(voice).toBeVisible()
 }
 
-// Where the words of each row of the list of boards begin: New board's, each project's and
-// board's name, and the heading over the boards in none.
+// Where the words of each row of the list of boards begin: Home's and Settings', each project's
+// and board's name, and the heading over the boards in none.
 function lanes(list: Locator) {
   return list.evaluate((rail) => {
-    const words = '.rail > .rail__new span, .rail__project-name, .rail__name, .rail__loose'
+    const words = '.rail__place span, .rail__project-name, .rail__name, .rail__loose'
     return [...rail.querySelectorAll(words)].map((element) => {
       const range = document.createRange()
       range.selectNodeContents(element)
@@ -388,7 +390,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
 
               // Held and let go, a row brings its menu; held and moved, it is filed.
               await rail_hold(page, untitled)
-              await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete'])
+              await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
               await page.keyboard.press('Escape')
               await expect(list.getByRole('menu')).toHaveCount(0)
               const coffee = list.locator('.rail__project-head', { hasText: 'Coffee app' })
@@ -408,9 +410,12 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const first = list.locator('.rail__project-head').first()
               await expect(first).toBeVisible()
               const before = await box(first)
-              await list.getByRole('button', { name: 'New project' }).click()
+              await rail_new(list, 'New project')
               const field = list.getByRole('textbox', { name: 'Project name' })
               await expect(field).toBeFocused()
+
+              // The plus's menu folds away above the field, which then stands where it will.
+              await rail_rest(list)
               const named = await box(field)
               expect(Math.abs(named.y - before.y)).toBeLessThan(1)
               const under = (await box(first)).y - (named.y + named.height)

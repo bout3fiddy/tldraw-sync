@@ -28,6 +28,7 @@ import {
   document_hash_pattern,
   header_document_hash,
   image_size_bytes_max,
+  path_draw,
   path_drawing_json,
   path_drawing_png,
   path_stage_preview,
@@ -50,9 +51,11 @@ import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, json_error, lookup_error } from './http_body'
 import { authorized } from './whiteboard_keys'
+import { device_paths, devices_settings_route } from './http_devices'
 import {
   device_code_mint,
   device_code_route,
+  device_socket_id,
   device_cookie_route,
   device_forget_route,
   device_named,
@@ -84,7 +87,10 @@ import {
   session_rename_route,
   sessions_list_response,
 } from './http_sessions'
+import { path_latest } from '../shared/board_latest'
+import { latest_route } from './http_latest'
 import { project_paths, projects_route } from './http_projects'
+import { settings_paths, settings_route } from './http_settings'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
@@ -174,13 +180,14 @@ export type DaemonStatus = Pick<
 
 // `session_id` is the sync library's id for one page's connection; `board` is the board session
 // the connection draws on or presents.
-// A page's live connection. `device`: let in by a paired device's token, not the Mac's own.
+// A page's live connection. `device`: the id of the paired device whose token let it in (see
+// devices.ts), or null for the Mac's own.
 type DrawingData = {
   session_id: string
   role: Role
   board: string
   parts: boolean
-  device: boolean
+  device: string | null
 }
 type SocketData = DrawingData | RequestListener
 type Socket = ServerSocket<SocketData>
@@ -203,6 +210,19 @@ export function device_sockets_close(): void {
   assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
   const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
   assert(open.every(devices_only), 'only pages of devices are closed')
+}
+
+// One device was forgotten: its own live connections are closed, and no one else's.
+export function device_sockets_close_one(id: string): void {
+  assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
+  const own = (socket: Socket) =>
+    !(socket.data instanceof RequestListener) && socket.data.device === id
+  const open = [...device_sockets].filter(own)
+  for (const socket of open) {
+    device_sockets.delete(socket)
+    socket.close(4001, 'This device was unpaired.')
+  }
+  assert(![...device_sockets].some(own), 'a forgotten device keeps no live connection')
 }
 
 export function server_start(options: ServerOptions): Promise<Server<SocketData>> {
@@ -236,7 +256,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
 
             if (socket.data instanceof RequestListener) return socket.data.open(socket)
 
-            if (socket.data.device) device_sockets.add(socket)
+            if (socket.data.device !== null) device_sockets.add(socket)
             socket_open(registry, socket, socket.data)
           },
           () => undefined,
@@ -443,6 +463,8 @@ function route(
   // Compare before lookup (opening a cold board persists its restart clock).
   if (stale_generation(request, url, options.registry.generation)) return generation_moved(request)
 
+  if (pathname === path_latest) return latest_route(request, options.registry)
+
   if (registry_paths.includes(pathname)) {
     return sessions_route(request, options.registry).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
@@ -451,7 +473,7 @@ function route(
     })
   }
 
-  if (pathname.startsWith('/api/devices/')) {
+  if (pathname === '/api/devices' || pathname.startsWith('/api/devices/')) {
     return devices_route(request, url, server, options, request_secure(url, relay !== null))
   }
 
@@ -481,6 +503,26 @@ function route(
   return static_response(options.static_files, page, request)
 }
 
+// Who asks for a setting. A paired device, or the Mac itself with its key, may change one: a
+// page or program that merely reaches loopback may only read. And a secret is taken only where
+// no one on the network hears it: over https, or on the Mac itself.
+function settings_asker(
+  request: Request,
+  url: URL,
+  server: Server<SocketData>,
+  options: ServerOptions,
+) {
+  const relay = options.relay_origin !== undefined
+  const local = loopback_request(url, server, request, options)
+  const key = options.machine_key
+  const mac = local && !relay && key !== undefined && authorized(request, key)
+  const paired = device_token(request, relay, device_paired) !== null
+  assert(!mac || local, 'only loopback is the Mac')
+  assert(!relay || !mac, 'nothing over the door is the Mac')
+  const who = mac ? 'the Mac' : device_named(request)
+  return { writer: mac || paired, unheard: local || request_secure(url, relay), who }
+}
+
 // A board's own routes, and the few that name none.
 function api_route(
   request: Request,
@@ -493,6 +535,11 @@ function api_route(
 
   if (target !== null && !board_id_pattern.test(target)) {
     return json_error(400, 'malformed_session', 'A session id is 16 hex digits, or default.')
+  }
+
+  if (settings_paths.includes(url.pathname)) {
+    const asker = settings_asker(request, url, server, options)
+    return settings_route(request, url, { ...options, ...asker })
   }
 
   const home = options.registry.list()[0]?.id ?? null
@@ -609,7 +656,7 @@ function board_route(
     })
   }
 
-  if (pathname === path_sync) return sync_upgrade(request, url, id, server, registry, !local)
+  if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
   if (pathname === path_drawing_png) {
     if (method === 'GET') return board_with(registry, id, (board) => image_get(board))
@@ -664,8 +711,9 @@ async function board_pairing(
     return json_no_store(pairing_board(options.pairing, page))
   }
 
-  // Only the Mac's own stage learns the tailnet address. The QR is the board's draw link with a
-  // code that pairs the device scanning it, good for a few minutes: no other device may open it.
+  // Only the Mac's own stage learns the tailnet address. The QR is the pen's Home, on no board,
+  // with a code that pairs the device scanning it, good for a few minutes: the device is paired
+  // with the Mac, not with the board the Mac happens to show. The person asked for this.
   const address = await options.tailnet_address?.()
 
   if (options.registry.find(id) === null) return lookup_error({ kind: 'not_found' })
@@ -674,7 +722,7 @@ async function board_pairing(
   assert(port !== undefined && port > 0, 'a stage shows the listening port')
   const code = device_code_mint()
   const paired = (shown: Pairing) => (code === null ? shown : pairing_device(shown.url, code))
-  const local = paired(pairing_option(host, port, page))
+  const local = paired(pairing_option(host, port, path_draw))
 
   // An https address comes first: only there may a page use the microphone. The door first,
   // which reaches this Mac from any network; then the Mac's own name, then a Tailscale front.
@@ -685,13 +733,13 @@ async function board_pairing(
       (await options.secure_origin?.(port)))
     : null
 
-  if (secure) return json_no_store({ ...paired(pairing_secure(secure, page)), local })
+  if (secure) return json_no_store({ ...paired(pairing_secure(secure, path_draw)), local })
 
   if (!address || address === host) return json_no_store(local)
 
   if (options.hostname !== '0.0.0.0' && options.hostname !== address) return json_no_store(local)
 
-  return json_no_store({ ...paired(pairing_option(address, port, page)), local })
+  return json_no_store({ ...paired(pairing_option(address, port, path_draw)), local })
 }
 
 const generation_moved = (request: Request) =>
@@ -712,7 +760,7 @@ function devices_route(
   options: ServerOptions,
   secure: boolean,
 ): Route {
-  assert(url.pathname.startsWith('/api/devices/'), 'only device routes come here')
+  assert(url.pathname.startsWith('/api/devices'), 'only device routes come here')
   const relay = options.relay_origin !== undefined
 
   if (request.method === 'POST' && url.pathname === '/api/devices/pair') {
@@ -728,8 +776,16 @@ function devices_route(
   const mac = !relay && key !== undefined && authorized(request, key)
   const posted = request.method === 'POST'
   assert(!mac || key !== undefined, 'only the machine key proves the Mac')
+
+  if (device_paths.includes(url.pathname)) {
+    const close = device_sockets_close_one
+    return devices_settings_route(request, url.pathname, local && mac, relay, close)
+  }
+
   return body_discard(request).then(() => {
-    if (posted && url.pathname === '/api/devices/code') return device_code_route(local, mac)
+    if (posted && url.pathname === '/api/devices/code') {
+      return device_code_route(request, local && mac, relay)
+    }
     if (posted && url.pathname === '/api/devices/forget') {
       return device_forget_route(local, mac, device_sockets_close)
     }
@@ -852,10 +908,15 @@ function sync_upgrade(
   url: URL,
   board: string,
   server: Server<SocketData>,
-  registry: BoardRegistry,
-  device: boolean,
+  options: ServerOptions,
+  local: boolean,
 ): Response | undefined {
   assert(board_id_pattern.test(board), 'a sync connection names a valid board')
+  const { registry } = options
+  // From anywhere but the Mac itself, the gate let it in by a paired device's token.
+  const device = local ? null : device_socket_id(request, options.relay_origin !== undefined)
+
+  if (!local && device === null) return text(403, 'Not authorized.')
   const role = roles.find((candidate) => candidate === url.searchParams.get('role'))
   const session_id = url.searchParams.get('sessionId') ?? ''
 

@@ -263,9 +263,12 @@ test('a paired device may end an agent; the agent leaves and what it said stays'
 
 test('device codes come only from the Mac with its key; its pairings spend the code', async () => {
   await board()
-  expect(device_code_route(false, true).status).toBe(403)
-  expect(device_code_route(true, false).status).toBe(403)
-  const { code } = await device_code_route(true, true).json()
+  const asked = (headers = {}) => new Request('http://mac.local/api/devices/code', { headers })
+  expect(device_code_route(asked(), false, false).status).toBe(403)
+  expect(device_code_route(asked({ 'x-board-device': 'f'.repeat(64) }), false, false).status).toBe(
+    403,
+  )
+  const { code } = await device_code_route(asked(), true, false).json()
   const pair = (body: object) => {
     const text = JSON.stringify(body)
     const headers = { 'content-type': 'application/json', 'content-length': `${text.length}` }

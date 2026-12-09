@@ -119,7 +119,7 @@ test('ink written and shown far zoomed out is never a hairline', async ({ browse
     const stage = await contexts[0]!.newPage()
     const ipad = await contexts[1]!.newPage()
     await stage.goto(origin)
-    await ipad.goto(`${origin}/draw`)
+    await ipad.goto(`${origin}/s/default/draw`)
     await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
     await expect(ipad.getByRole('tab')).toHaveCount(0)
     await pen_take(ipad)

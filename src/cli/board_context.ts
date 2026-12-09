@@ -26,7 +26,7 @@ const chat_lines_max = 12
 const chat_line_chars_max = 300
 const folder_name_chars_max = 60
 const note_chars_max = 2000
-const agents_chars_max = 8000
+export const agents_chars_max = 8000
 
 // Where the folders are: ~/tldraw-sync for the board's own data, and beside the data of any
 // other board, as a test's or a throwaway board's, so those never reach the person's folder.
@@ -84,14 +84,15 @@ export function code_for_new(
 
 // A name that is safe as one part of a path, and still reads as the name.
 export function name_cleaned(name: string): string {
+  // Cut by whole characters, and no half of a pair kept: the disk would spell it otherwise.
   const cleaned = name
+    .replace(/[\p{Cs}\ufffd]/gu, '')
     .replace(/[/\\:\0]/gu, '-')
     .replace(/\s+/gu, ' ')
     .trim()
     .replace(/^\.+/u, '')
-    .slice(0, folder_name_chars_max)
-    .trim()
-  return cleaned === '' ? 'Untitled' : cleaned
+  const cut = Array.from(cleaned).slice(0, folder_name_chars_max).join('').trim()
+  return cut === '' ? 'Untitled' : cut
 }
 
 export const folder_name = (name: string | null, session: string) =>
@@ -120,7 +121,10 @@ export function folder_ensure(
 ): BoardFolder {
   const wanted = path.join(home, 'boards', folder_name(name, session))
   const found = folder_find(home, session)
-  const created = found === null
+
+  // A folder the person wrote the board's words into before any agent came (http_settings.ts)
+  // holds those words alone: to its first agent it is new.
+  const created = found === null || !fs.existsSync(path.join(found, 'CLAUDE.md'))
 
   if (found === null) fs.mkdirSync(wanted, { recursive: true, mode: 0o700 })
   else if (found !== wanted && !fs.existsSync(wanted)) fs.renameSync(found, wanted)
@@ -130,7 +134,10 @@ export function folder_ensure(
   file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
   file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')
 
-  if (created && code_of_new !== null) fs.symlinkSync(code_of_new, path.join(folder, 'code'))
+  const link = path.join(folder, 'code')
+  const linked = fs.lstatSync(link, { throwIfNoEntry: false }) !== undefined
+
+  if (created && code_of_new !== null && !linked) fs.symlinkSync(code_of_new, link)
 
   parts_ensure(home)
   readme_ensure(home)

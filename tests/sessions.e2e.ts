@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_ready, child_start, child_stop, contexts_close } from './board_child'
-import { pen_take, scan } from './whiteboard_board'
+import { pen_take, rail_new, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 import { rail_hold, rail_slide } from './rail_slide'
 
@@ -289,7 +289,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await page.goto(`${origin}/s/${loose}/draw`)
   await rail_open(page)
   const list = rail(page)
-  await list.getByRole('button', { name: 'New project' }).click()
+  await rail_new(list, 'New project')
   const field = list.getByRole('textbox', { name: 'Project name' })
   await field.fill('Tempo')
   await field.press('Enter')
@@ -332,7 +332,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   // moved by hand.
   await rail_hold(page, list.getByRole('link', { name: 'Loose sketch' }))
   await page.screenshot({ path: test.info().outputPath('rail-menu.png') })
-  await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Delete'])
+  await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
   await page.keyboard.press('Escape')
 
   // Slid down past its project's boards, it latches among the boards in none; the rows jump
@@ -352,7 +352,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
     .getByRole('button', { name: 'Delete project' })
     .click()
   await expect(tempo).toHaveCount(0)
-  await expect(list.getByRole('link')).toHaveCount(3)
+  await expect(list.locator('.rail__link')).toHaveCount(3)
   await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
   const listed = await (await page.request.get(`${origin}/api/sessions`)).json()
   expect(listed.projects).toEqual([])
@@ -442,8 +442,13 @@ async function delete_current(page: Page, origin: string) {
     .getByRole('dialog', { name: 'Delete “Current sketch”?' })
     .getByRole('button', { name: 'Delete board' })
     .click()
+
+  // The pen's own address is Home, which opens no other board in the deleted one's place.
   await expect(page).toHaveURL(`${origin}/draw`)
-  await expect(list.locator('a[href="/s/default/draw"]')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
+  await expect(page.locator('.tl-canvas')).toHaveCount(0)
+  await expect(list.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+  await expect(list.locator('a[href="/s/default/draw"]')).not.toHaveAttribute('aria-current')
 }
 
 test('an unlinked board QR retries on request and stays closed when the pen leaves', async ({
@@ -462,10 +467,10 @@ test('an unlinked board QR retries on request and stays closed when the pen leav
   await pair.click()
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
   const address = await scan(stage)
-  expect(address.pathname).toBe('/s/default/draw')
+  expect(address.pathname).toBe('/draw')
   expect(address.hash.length).toBe(0)
   const pen = await context.newPage()
-  await pen.goto(origin + address.pathname)
+  await pen.goto(`${origin}/s/default/draw`)
   await pen_take(pen)
   await stroke(pen, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
@@ -485,7 +490,7 @@ test('both role homes follow deletion through an empty list and a new first boar
   await stage.goto(origin)
   await expect(stage).toHaveTitle('Untitled board · Board')
   await ipad.setViewportSize({ width: 1024, height: 768 })
-  await ipad.goto(`${origin}/draw`)
+  await ipad.goto(`${origin}/s/default/draw`)
   const creation = await ipad.request.post(`${origin}/api/sessions`, {
     headers,
     data: { name: 'Second' },
@@ -504,8 +509,11 @@ test('both role homes follow deletion through an empty list and a new first boar
   await expect(ipad).toHaveTitle('Untitled board · Board')
   await rail_open(ipad)
   await remove('Untitled board')
+
+  // The pen's home is Home, with the list beside it; the stage's is the first board left.
   await expect(ipad).toHaveURL(`${origin}/draw`)
-  await expect(ipad).toHaveTitle('Second · Board')
+  await expect(ipad).toHaveTitle('Home · Board')
+  await expect(ipad.getByRole('main', { name: 'Home' })).toBeVisible()
   await stage.bringToFront()
   await expect(stage).toHaveTitle('Second · Board')
   await ipad.bringToFront()
@@ -528,7 +536,8 @@ test('both role homes follow deletion through an empty list and a new first boar
   expect(first).not.toBe(second)
   await ipad.goBack()
   await expect(ipad).toHaveURL(`${origin}/draw`)
-  await expect(ipad).toHaveTitle('Untitled board · Board')
+  await expect(ipad).toHaveTitle('Home · Board')
+  await expect(rail(ipad).getByRole('link', { name: 'Untitled board' })).toBeVisible()
   await stage.bringToFront()
   await expect(stage).toHaveTitle('Untitled board · Board')
   expect(await status(first)).toMatchObject({ shapes_count: 0, session: first })
@@ -536,10 +545,10 @@ test('both role homes follow deletion through an empty list and a new first boar
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()
 })
 
-// The default board first, at its old address; then two new boards from the rail and the CLI.
+// The default board first, at its own address; then two new boards from the rail and the CLI.
 async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   const origin = `http://127.0.0.1:${port}`
-  await ipad.goto(`${origin}/draw`)
+  await ipad.goto(`${origin}/s/default/draw`)
   await pen_take(ipad)
   await stroke(ipad, 0)
   await expect.poll(async () => (await status()).shapes_count).toBe(1)
@@ -552,7 +561,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   await expect(ipad.getByRole('button', { name: 'Boards', exact: true })).toBeFocused()
 
   await rail_open(ipad)
-  await rail(ipad).getByRole('button', { name: 'New board' }).click()
+  await rail_new(rail(ipad), 'New board')
   await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}\/draw$/)
   await expect(rail(ipad)).toBeHidden()
   const one = board_id_of(ipad)
@@ -566,7 +575,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
   expect(made.json).toMatchObject({ code: 'session_created' })
   const two = String((made.json.session as { id: string }).id)
   await rail_open(ipad)
-  await expect(rail(ipad).getByRole('link')).toHaveCount(3)
+  await expect(rail(ipad).locator('.rail__link')).toHaveCount(3)
   await rail(ipad).locator(`a[href="/s/${two}/draw"]`).click()
   await expect(ipad).toHaveURL(new RegExp(`/s/${two}/draw$`))
   await pen_take(ipad)

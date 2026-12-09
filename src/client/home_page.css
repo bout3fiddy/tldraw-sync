@@ -1,0 +1,297 @@
+/* Home: a page of the same paper as the boards, with no instruments on it. Its parts are named
+   in plain words, and nothing on it is boxed but the boards' own pictures. */
+
+.home,
+.settings {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 40px)
+    calc(env(safe-area-inset-bottom) + 40px) 40px;
+  background: var(--vellum);
+  color: var(--ink);
+  font-family: var(--type);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home > *,
+.settings > * {
+  max-width: 920px;
+}
+
+.home__top,
+.settings__top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--module);
+  margin-bottom: 12px;
+}
+
+.home__title,
+.settings__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home__settings,
+.settings__back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 2px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--blotter);
+  background-clip: content-box;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* Beside the list of boards, Settings is a row of the list: the button is for a narrow screen. */
+.shell:not([data-rail='inline']) .home__settings {
+  display: none;
+}
+
+.home__part {
+  margin-bottom: 36px;
+}
+
+.home__head,
+.settings__head {
+  margin: 0 0 12px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.home__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home__card-link {
+  -webkit-touch-callout: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* A board as it was left: its drawing on its own paper, lifted a little off the page. */
+.home__shot {
+  display: block;
+  aspect-ratio: 4 / 3;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: var(--card);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+}
+
+.home__shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home__card-name {
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home__card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--lead);
+  font-size: 0.875rem;
+}
+
+.home__card-meta[data-working]::before {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--round);
+  background: var(--green);
+  content: '';
+}
+
+.home__latest {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+
+.home__row-link {
+  -webkit-touch-callout: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 12px;
+  border-radius: calc(16px * var(--turn));
+  corner-shape: var(--corner);
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .home__row-link:hover {
+    background: var(--wash);
+  }
+}
+
+.home__disc {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--round);
+  color: var(--sheet);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.home__said {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.home__words,
+.home__place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home__words {
+  font-size: 1rem;
+  line-height: 1.375;
+}
+
+.home__words b {
+  font-weight: 600;
+}
+
+.home__place,
+.home__when {
+  color: var(--lead);
+  font-size: 0.875rem;
+}
+
+.home__when {
+  flex: none;
+}
+
+.home__unread {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--round);
+}
+
+.home__unread[data-unread] {
+  background: var(--green);
+}
+
+/* On a narrow screen Home and the boards are one page: the boards to carry on with pass
+   sideways, and the whole list follows the latest answers. */
+.shell[data-rail='inline'] :is(.home, .settings) {
+  padding-right: calc(env(safe-area-inset-right) + 20px);
+  padding-left: calc(env(safe-area-inset-left) + 20px);
+}
+
+.shell[data-rail='inline'] .home__cards {
+  grid-auto-columns: 62%;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  gap: 14px;
+  margin: 0 -20px;
+  padding: 4px 20px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.shell[data-rail='inline'] .home__card {
+  scroll-snap-align: center;
+}
+
+.shell[data-rail='inline'] .rail {
+  position: static;
+  z-index: auto;
+  width: auto;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+.shell[data-rail='inline'] .rail__header {
+  padding-left: 0;
+}
+
+.shell[data-rail='inline'] .rail__title {
+  font-size: 1.0625rem;
+}
+
+.shell[data-rail='inline'] .rail__nav {
+  flex: none;
+  margin: 0 -12px;
+  padding: 0;
+  overflow: visible;
+}
+
+/* Home and Settings, as rows of the list of boards: an icon in the slot, the name on the lane. */
+.rail__place {
+  -webkit-touch-callout: none;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--rail-row);
+  padding: 0 var(--rail-inset);
+  border-radius: var(--round);
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1.375;
+  text-decoration: none;
+}
+
+.rail__place svg {
+  flex: none;
+  width: var(--rail-slot);
+  height: var(--rail-slot);
+}
+
+.rail__place[aria-current='page'] {
+  background: var(--green);
+  color: var(--sheet);
+  font-weight: 500;
+}

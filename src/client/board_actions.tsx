@@ -9,7 +9,8 @@ import {
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
-import { icon_delete, icon_rename } from './icons'
+import { icon_delete, icon_prompt, icon_rename } from './icons'
+import { BoardPrompt } from './board_prompt'
 import { ConfirmDelete } from './confirm_delete'
 import { Fold } from './motion'
 
@@ -40,7 +41,7 @@ type Props = {
 // still opens the board.
 export function BoardActions(props: Props) {
   const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
-  const [confirm, confirm_set] = useState<BoardSession | null>(null)
+  const [asking, asking_set] = useState<'delete' | 'prompt' | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const { busy, remove } = use_board_delete(link, onRemove, onError)
@@ -50,6 +51,16 @@ export function BoardActions(props: Props) {
   const dismiss = () => {
     onOpen(false)
     link.current?.focus()
+  }
+  const settle = () => {
+    asking_set(null)
+    link.current?.focus()
+  }
+  const pick = (action: MenuAction) => {
+    onOpen(false)
+
+    if (action === 'rename') onRename()
+    else asking_set(action)
   }
 
   return (
@@ -76,34 +87,25 @@ export function BoardActions(props: Props) {
           trigger={button}
           onOutside={() => onOpen(false)}
           onDismiss={dismiss}
-          onRename={() => {
-            onOpen(false)
-            onRename()
-          }}
+          onPick={pick}
           onExtra={(item) => {
             onOpen(false)
             onExtra()
             item.run()
           }}
-          onDelete={() => {
-            onOpen(false)
-            confirm_set(session)
-          }}
         />
       </Fold>
-      {confirm && (
+      {asking === 'delete' && (
         <ConfirmDelete
-          {...board_delete_said(confirm)}
+          {...board_delete_said(session)}
           onConfirm={() => {
-            confirm_set(null)
-            void remove(confirm)
+            asking_set(null)
+            void remove(session)
           }}
-          onCancel={() => {
-            confirm_set(null)
-            link.current?.focus()
-          }}
+          onCancel={settle}
         />
       )}
+      {asking === 'prompt' && <BoardPrompt session={session} onClose={settle} />}
     </>
   )
 }
@@ -147,6 +149,9 @@ function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElem
   })
 }
 
+// What a board's menu offers of its own: its name, its words to its agents, its end.
+type MenuAction = 'rename' | 'prompt' | 'delete'
+
 type MenuProps = {
   session: BoardSession
   extra: readonly BoardMenuItem[]
@@ -154,13 +159,12 @@ type MenuProps = {
   trigger: RefObject<HTMLButtonElement>
   onOutside(): void
   onDismiss(): void
-  onRename(): void
+  onPick(action: MenuAction): void
   onExtra(item: BoardMenuItem): void
-  onDelete(): void
 }
 
 function ActionMenu(props: MenuProps) {
-  const { session, extra, menu, trigger, onOutside, onDismiss, onRename, onExtra, onDelete } = props
+  const { session, extra, menu, trigger, onOutside, onDismiss, onPick, onExtra } = props
   use_menu_outside(menu, trigger, onOutside)
 
   return (
@@ -171,8 +175,11 @@ function ActionMenu(props: MenuProps) {
       ref={menu}
       onKeyDown={(event) => menu_keys(event, onDismiss)}
     >
-      <button role="menuitem" tabIndex={-1} onClick={onRename}>
+      <button role="menuitem" tabIndex={-1} onClick={() => onPick('rename')}>
         {icon_rename} Rename
+      </button>
+      <button role="menuitem" tabIndex={-1} onClick={() => onPick('prompt')}>
+        {icon_prompt} Prompt
       </button>
       {extra.map((item) => (
         <button
@@ -185,7 +192,7 @@ function ActionMenu(props: MenuProps) {
           {item.label}
         </button>
       ))}
-      <button role="menuitem" tabIndex={-1} onClick={onDelete}>
+      <button role="menuitem" tabIndex={-1} onClick={() => onPick('delete')}>
         {icon_delete} Delete
       </button>
     </div>

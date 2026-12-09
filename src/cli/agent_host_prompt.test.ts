@@ -1,0 +1,85 @@
+// The person's own prompt (prompt.md) reaches every kind of agent: Claude Code as part of its
+// system prompt, Codex in its instructions, and agy before its first message. The config home
+// here is a temporary one.
+
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  claude_argv,
+  codex_thread,
+  prompt_config_path,
+  prompt_read,
+  type AgentConfig,
+} from '../server/agents_config'
+import { host_system } from './agent_host'
+import { AgyBridge } from './agy_bridge'
+
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-prompt-'))
+const config_before = process.env.XDG_CONFIG_HOME
+const words = 'Answer in one line.\nNever push to main.'
+const introduced =
+  "These are the person's own standing instructions for every agent on every board:\n" + words
+const agent = (start: string): AgentConfig => ({
+  name: 'Agent',
+  start,
+  permissions: 'ask',
+  folder: directory,
+})
+
+beforeAll(() => {
+  process.env.XDG_CONFIG_HOME = directory
+})
+
+afterAll(() => {
+  if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
+  else process.env.XDG_CONFIG_HOME = config_before
+
+  fs.rmSync(directory, { recursive: true })
+})
+
+test('the prompt is read from prompt.md beside the agents file, and is none when empty', () => {
+  const file = prompt_config_path()
+  expect(file).toBe(path.join(directory, 'tldraw-sync', 'prompt.md'))
+  expect(prompt_read()).toBeNull()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, ' \n')
+  expect(prompt_read()).toBeNull()
+  fs.writeFileSync(file, `${words}\n`)
+  expect(prompt_read()).toBe(words)
+  fs.writeFileSync(file, 'a'.repeat(9000))
+  expect(prompt_read()).toHaveLength(8000)
+  fs.writeFileSync(file, `${words}\n`)
+})
+
+test('what an agent is told holds the prompt as its own paragraph, and nothing when none', () => {
+  const told = host_system('/tmp/binding.json', null, directory, prompt_read())
+  expect(told.split('\n\n')).toContain(introduced.split('\n\n')[0]!)
+  expect(told).toContain(`\n\n${introduced}\n\n`)
+  expect(told.startsWith('You are an agent on a tldraw-sync whiteboard')).toBe(true)
+
+  const plain = host_system('/tmp/binding.json', null, directory, null)
+  expect(plain).not.toContain('standing instructions')
+  expect(told.replace(`${introduced}\n\n`, '')).toBe(plain)
+})
+
+test('Claude Code, Codex and agy are each told the prompt', () => {
+  const told = host_system('/tmp/binding.json', null, directory, prompt_read())
+
+  const argv = claude_argv(agent('claude'), told)
+  expect(argv[argv.indexOf('--append-system-prompt') + 1]).toContain(introduced)
+
+  expect(codex_thread(agent('codex'), told, directory).instructions).toContain(introduced)
+
+  const agy = new AgyBridge(told)
+  const content = [{ type: 'text', text: 'Hello' }]
+  const user = { type: 'user', uuid: 'u1', message: { role: 'user', content } }
+  const first = agy.host(JSON.stringify(user)).agy.join('\n')
+  expect(first).toContain(JSON.stringify(introduced).slice(1, -1))
+  expect(first).toContain('Hello')
+
+  // Said once: the next message is the person's words alone.
+  const second = agy.host(JSON.stringify({ ...user, uuid: 'u2' })).agy.join('\n')
+  expect(second).not.toContain('standing instructions')
+})

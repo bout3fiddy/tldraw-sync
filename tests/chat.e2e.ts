@@ -30,6 +30,7 @@ import {
   mine,
   navigation_ms,
   pen_take,
+  rail_new,
   retired_controls,
   send_button,
   sketch_open,
@@ -90,11 +91,11 @@ test('a board with unread answers is marked in the list of boards on another boa
     await sketch_open(ipad)
     await expect(unread(ipad)).toHaveCount(0)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
-    await boards.getByRole('button', { name: 'New board' }).click()
+    await rail_new(boards, 'New board')
     await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
     const elsewhere = ipad.url()
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
-    await expect(boards.getByRole('link')).toHaveCount(3)
+    await expect(boards.locator('.rail__link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
 
     // Two answers come while another board is on screen: its row counts them.
@@ -112,7 +113,7 @@ test('a board with unread answers is marked in the list of boards on another boa
     await expect(unread(ipad)).toHaveCount(0)
     await ipad.goto(elsewhere)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
-    await expect(boards.getByRole('link')).toHaveCount(3)
+    await expect(boards.locator('.rail__link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
   })
 })
@@ -146,7 +147,7 @@ test('a dot stands before a board in the list while an agent is there, at work o
     await chat_send(ipad, 'Are you there?')
     await ipad.goto(`${origin}/s/${session}/draw`)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
-    await boards.getByRole('button', { name: 'New project' }).click()
+    await rail_new(boards, 'New project')
     await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
     await ipad.keyboard.press('Enter')
     await expect(boards.getByRole('region', { name: 'Garden' })).toBeVisible()
@@ -206,7 +207,7 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       await expect(at_work).toHaveCount(1)
       await expect(plants).toHaveCount(1)
       await ipad.screenshot({ path: test.info().outputPath('rail-plant-here.png') })
-      await boards.getByRole('button', { name: 'New board' }).click()
+      await rail_new(boards, 'New board')
       await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
       await open()
       await expect(at_work).toHaveCount(1)
@@ -238,7 +239,7 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       await ipad.screenshot({ path: test.info().outputPath('rail-plant.png') })
 
       // Folded away in a project, its heading has both.
-      await boards.getByRole('button', { name: 'New project' }).click()
+      await rail_new(boards, 'New project')
       await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
       await ipad.keyboard.press('Enter')
       const garden = boards.getByRole('region', { name: 'Garden' }).locator('[data-project]')

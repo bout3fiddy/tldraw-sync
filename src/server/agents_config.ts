@@ -55,6 +55,29 @@ export function agents_config_path(): string {
   return file
 }
 
+// The person's own words to every agent on every board, kept beside the agents file.
+export const prompt_chars_max = 8000
+
+export function prompt_config_path(): string {
+  const file = path.join(path.dirname(agents_config_path()), 'prompt.md')
+  assert(path.isAbsolute(file), 'the prompt file has a definite place')
+  assert(path.dirname(file) === path.dirname(agents_config_path()), 'beside the agents file')
+  return file
+}
+
+// The person's prompt, or none: no file, an empty one, and one that cannot be read are none.
+export function prompt_read(file = prompt_config_path()): string | null {
+  assert(path.isAbsolute(file), 'the prompt is read from a definite place')
+
+  try {
+    const text = fs.readFileSync(file, 'utf8').trim().slice(0, prompt_chars_max)
+    assert(text.length <= prompt_chars_max, 'a prompt read is bounded')
+    return text === '' ? null : text
+  } catch {
+    return null
+  }
+}
+
 const home = (folder: string) =>
   folder === '~' || folder.startsWith('~/') ? path.join(os.homedir(), folder.slice(1)) : folder
 
@@ -398,13 +421,19 @@ const header_name = (line: string) => {
   return found === null ? null : (found[1] ?? found[2] ?? found[3])!
 }
 
-// The agents file with one agent's model set, as the person would have written it: the model
-// line of that agent's table changed, or added after its last line, and every other line as it
-// was. Null when the file does not read back the same but for that one model, so that a file
-// laid out in a way not foreseen here is never rewritten.
-export function agents_model_set(text: string, name: string, model: string): string | null {
+// The agents file with one line of one agent's table set, as the person would have written it:
+// that line changed, or added after the table's last line, and every other line as it was. Null
+// when the file does not read back the same but for that one value, so that a file laid out in
+// a way not foreseen here is never rewritten.
+function agents_line_set(
+  text: string,
+  name: string,
+  key: 'model' | 'permissions',
+  value: string,
+  said: string,
+): string | null {
   assert(agent_name_pattern.test(name), 'an agent is named')
-  assert(model_pattern.test(model), 'a model is named')
+  assert(said.startsWith(`${key} = "${value}"`), 'the line says the value')
   const before = agents_parse(text)
 
   if (!Array.isArray(before) || !before.some((agent) => agent.name === name)) return null
@@ -416,8 +445,9 @@ export function agents_model_set(text: string, name: string, model: string): str
 
   const next = lines.findIndex((line, at) => at > first && /^\s*\[/u.test(line))
   const end = next < 0 ? lines.length : next
-  const said = `model = "${model}"   # does the work; chosen on a board`
-  const at = lines.findIndex((line, at) => at > first && at < end && /^\s*model\s*=/u.test(line))
+  assert(end > first, 'a table ends after its header')
+  const written = new RegExp(`^\\s*${key}\\s*=`, 'u')
+  const at = lines.findIndex((line, at) => at > first && at < end && written.test(line))
 
   if (at >= 0) {
     lines[at] = said
@@ -431,20 +461,65 @@ export function agents_model_set(text: string, name: string, model: string): str
 
   const changed = lines.join('\n')
   const after = agents_parse(changed)
-  const plain = ({ model: _, ...rest }: AgentConfig) => JSON.stringify(rest)
+  const plain = (agent: AgentConfig) => JSON.stringify({ ...agent, [key]: undefined })
   const same =
     Array.isArray(after) &&
     after.length === before.length &&
     after.every((agent, index) => {
       const was = before[index]!
-      const model_now = agent.name === name ? model : was.model
-      return plain(agent) === plain(was) && agent.model === model_now
+      const now = agent.name === name ? value : was[key]
+      return plain(agent) === plain(was) && agent[key] === now
     })
 
   if (!same) return null
 
-  assert(changed.includes(said), 'the model is written')
+  assert(changed.includes(said), 'the line is written')
   return changed
+}
+
+export function agents_model_set(text: string, name: string, model: string): string | null {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+  assert(model_pattern.test(model), 'a model is named')
+  const said = `model = "${model}"   # does the work; chosen on a board`
+  return agents_line_set(text, name, 'model', model, said)
+}
+
+// How an agent asks, set as install writes it, with the other ways beside it.
+export function agents_permissions_set(
+  text: string,
+  name: string,
+  permissions: Permissions,
+): string | null {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+  assert(permissions_modes.includes(permissions), 'a known way of asking')
+  const others = permissions_modes.filter((mode) => mode !== permissions)
+  const said = `permissions = "${permissions}"   # or ${others.map((m) => `"${m}"`).join(', or ')}`
+  return agents_line_set(text, name, 'permissions', permissions, said)
+}
+
+// The agents file changed and kept. False when it cannot be read, written, or safely changed.
+function agents_save(file: string, change: (text: string) => string | null): boolean {
+  assert(path.isAbsolute(file), 'the agents file is written in a definite place')
+
+  try {
+    const text = fs.readFileSync(file, 'utf8')
+    const changed = change(text)
+
+    if (changed === null) return false
+
+    if (changed === text) return true
+
+    assert(Array.isArray(agents_parse(changed)), 'what is written reads as agents')
+
+    // Written whole beside it, then moved over it, so a reader never sees half a file.
+    const mode = fs.statSync(file).mode & 0o777
+    const temporary = `${file}.${process.pid}.set`
+    fs.writeFileSync(temporary, changed, { mode })
+    fs.renameSync(temporary, file)
+    return true
+  } catch {
+    return false
+  }
 }
 
 // The agent's model kept in the agents file for its next start. False when the file cannot be
@@ -452,23 +527,16 @@ export function agents_model_set(text: string, name: string, model: string): str
 export function agents_model_save(name: string, model: string, file = agents_config_path()) {
   assert(agent_name_pattern.test(name), 'an agent is named')
   assert(model_pattern.test(model), 'a model is named')
-  assert(path.isAbsolute(file), 'the agents file is written in a definite place')
+  return agents_save(file, (text) => agents_model_set(text, name, model))
+}
 
-  try {
-    const text = fs.readFileSync(file, 'utf8')
-    const changed = agents_model_set(text, name, model)
-
-    if (changed === null) return false
-
-    if (changed === text) return true
-
-    // Written whole beside it, then moved over it, so a reader never sees half a file.
-    const mode = fs.statSync(file).mode & 0o777
-    const temporary = `${file}.${process.pid}.model`
-    fs.writeFileSync(temporary, changed, { mode })
-    fs.renameSync(temporary, file)
-    return true
-  } catch {
-    return false
-  }
+// How the agent asks, kept in the agents file for its next start, as chosen in Settings.
+export function agents_permissions_save(
+  name: string,
+  permissions: Permissions,
+  file = agents_config_path(),
+) {
+  assert(agent_name_pattern.test(name), 'an agent is named')
+  assert(permissions_modes.includes(permissions), 'a known way of asking')
+  return agents_save(file, (text) => agents_permissions_set(text, name, permissions))
 }

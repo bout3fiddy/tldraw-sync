@@ -16,7 +16,7 @@ import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
-import type { Devices } from './devices'
+import { device_code_ms, device_name_length_max, type Devices } from './devices'
 import { device_cookie_header, device_token } from './http_gate'
 
 export const starting_ms_max = 120_000
@@ -119,6 +119,35 @@ export function device_named(request: Request): string {
   assert(/^[A-Za-z ]+$/.test(named), 'a device is named in plain words')
   assert(named.length < 40, 'a device is named briefly')
   return named
+}
+
+// What a device is first called in the list of paired devices: a guess from what its browser
+// says it is, in a word of ours. An iPad often says it is a Mac; it can name itself after.
+export function device_kind(request: Request): string {
+  const agent = request.headers.get('user-agent') ?? ''
+  const kinds = ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows', 'Linux']
+  const kind = kinds.find((known) => agent.includes(known)) ?? 'Device'
+  const named = kind === 'Macintosh' ? 'Mac' : kind
+  assert(/^[A-Za-z]+$/.test(named), 'a device is named by a word of ours, never by what it sent')
+  assert(named.length <= device_name_length_max, 'a guessed name is short')
+  return named
+}
+
+// The id of the device whose token a live connection came in with: by it the connection is
+// closed when that device is forgotten. The gate has let the request in, so a token is known.
+export function device_socket_id(request: Request, relay: boolean): string | null {
+  const token = device_token(request, relay, device_paired)
+  const id = state?.devices.id_of(token) ?? null
+  assert(id === null || token !== null, 'only a token shown has an id')
+  assert(id === null || /^[0-9a-f]{16}$/.test(id), 'an id is 64 bits of hex')
+  return id
+}
+
+// The devices kept and the clock they are judged by, for the routes that list and remove them
+// (http_devices.ts); null on a board that serves none.
+export function devices_serving(): { devices: Devices; now_ms: () => number } | null {
+  assert(state === null || Number.isFinite(state.now_ms()), 'devices are judged on a clock')
+  return state === null ? null : { devices: state.devices, now_ms: state.now_ms }
 }
 
 export async function agent_start_route(
@@ -252,16 +281,23 @@ export async function agent_end_route(
   return json_no_store({ status: 'success', code: 'ended', agent: member.label })
 }
 
-// A code a device pairs with, for the Mac's own command line only.
-export function device_code_route(local: boolean, authorized: boolean) {
-  if (state === null || !local || !authorized) {
-    return json_error(403, 'forbidden', 'Not authorized.')
-  }
+// A code a device pairs with: for the Mac's own command line (`mac`: loopback, with its key), and
+// for a device already paired, which shows it so the person can pair another. A paired device
+// may do all the Mac's person may; a code is no more than it holds already. Loopback alone is
+// not enough: any program on the Mac could ask, so one that is not a paired page shows the key.
+export function device_code_route(request: Request, mac: boolean, relay: boolean) {
+  if (state === null) return json_error(403, 'forbidden', 'Not authorized.')
 
-  assert(local && authorized, 'only the Mac itself mints a code')
-  const code = state.devices.code(state.now_ms())
+  const device = device_token(request, relay, device_paired) !== null
+
+  if (!mac && !device) return json_error(403, 'forbidden', 'Not authorized.')
+
+  assert(mac || device, 'only the Mac itself or a paired device mints a code')
+  const now_ms = state.now_ms()
+  const code = state.devices.code(now_ms)
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
-  return json_no_store({ code })
+  console.error(`pairing: a code minted for ${mac ? 'the Mac' : device_named(request)}`)
+  return json_no_store({ code, until_ms: now_ms + device_code_ms })
 }
 
 // A device already paired, by the cookie its page opened with, is told its own token again;
@@ -324,15 +360,17 @@ function token_given(token: string, secure: boolean): Response {
   return response
 }
 
+// Whether a token shown is a paired device's: asked of every request from elsewhere, so the
+// device is noted as seen now.
 export function device_paired(token: string | null): boolean {
-  const paired = state !== null && state.devices.paired(token)
+  const paired = state !== null && state.devices.seen(token, state.now_ms())
   assert(!paired || token !== null, 'only a token shown is paired')
   return paired
 }
 
 // A code traded for a token, or null when the code is spent, too old or no code at all.
 export function device_pair_code(code: unknown, request: Request): string | null {
-  const token = state?.devices.pair(code, state.now_ms()) ?? null
+  const token = state?.devices.pair(code, state.now_ms(), device_kind(request)) ?? null
   assert(token === null || /^[0-9a-f]{64}$/.test(token), 'a token is 256 bits of hex')
   const told = token === null ? 'a code refused to' : 'paired'
   console.error(`pairing: ${told} ${device_named(request)}`)

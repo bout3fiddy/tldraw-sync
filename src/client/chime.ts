@@ -4,6 +4,7 @@
 // They pass the board's tone maker (`script_tones.ts`), quietly, and follow silent mode: unlike
 // a script, a chime never says the page plays sound, so it stops no music and a silent iPad
 // stays silent. A page is heard only once the person has touched it, and only while it is open.
+// A device may turn them off for itself, in Settings.
 
 import type { ChatItem } from '../shared/board_chat'
 import type { Tone } from '../shared/board_script'
@@ -49,6 +50,26 @@ export const chime_notes: Readonly<Record<Chime, readonly Tone[]>> = {
 // A tone maker that never says the page plays sound.
 export const chime_tones = (make?: () => Audio | null) => new Tones(make, () => undefined)
 
+const chime_key = 'tldraw-sync.chime'
+
+// The chime sounds unless this device has turned it off. A browser that keeps nothing chimes.
+export function chime_on(): boolean {
+  try {
+    return window.localStorage.getItem(chime_key) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+export function chime_set(on: boolean): void {
+  try {
+    if (on) window.localStorage.removeItem(chime_key)
+    else window.localStorage.setItem(chime_key, 'off')
+  } catch {
+    // Nothing is kept: the chime stays as it was.
+  }
+}
+
 // One per page, whichever board it shows: its audio is made at the first touch and kept.
 const page_tones = chime_tones()
 
@@ -69,7 +90,7 @@ export class Chimes {
     const due = chime_due(this.heard, now)
     this.heard = now
 
-    if (due === null) return null
+    if (due === null || !chime_on()) return null
 
     for (const tone of chime_notes[due]) this.tones.play('chime', tone, fade_seconds)
 

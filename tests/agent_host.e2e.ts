@@ -145,8 +145,11 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
       encoding: 'utf8',
     })
     expect(paired.status).toBe(0)
-    const code = /\?device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
+    // The address it prints opens Home, on no board: the person asked for that on 2026-12-09,
+    // when it led to whichever board came first.
+    const code = /\/draw\?device=([0-9a-f]{32})/.exec(paired.stdout)?.[1]
     expect(code).toBeDefined()
+    expect(paired.stdout).not.toMatch(/\/s\/[^/]+\/draw\?device=/)
     await ipad.goto(`${origin}/s/${session}/draw?device=${code}`)
     await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
     const told = (words: string) => ipad.getByRole('status').filter({ hasText: words })

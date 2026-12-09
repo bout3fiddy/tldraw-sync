@@ -14,6 +14,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { child_start, child_stop } from './board_child'
 import { rail_hold, rail_slide } from './rail_slide'
+import { rail_new, rail_rest } from './whiteboard_board'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -100,12 +101,22 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(list.getByRole('link', { name: 'Senior four' })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('standing.png') })
 
+  // The plus's menu opens between the header and the rows, which stay in the list under it:
+  // it once took the list's whole height and pushed every board out.
+  await list.getByRole('button', { name: 'New', exact: true }).click()
+  await expect(list.getByRole('menu', { name: 'New' })).toBeVisible()
+  await rail_rest(list)
+  await expect(list.getByRole('link', { name: 'Senior four' })).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: test.info().outputPath('new-menu.png') })
+  await page.keyboard.press('Escape')
+  await expect(list.getByRole('menu')).toHaveCount(0)
+
   // A new board and a new project are made where the list stands.
-  await list.getByRole('button', { name: 'New board', exact: true }).click()
+  await rail_new(list, 'New board')
   await expect(page).toHaveTitle('Untitled board · Rowing club · Board')
   const fresh = /\/s\/([0-9a-f]{16})/.exec(page.url())![1]!
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
-  await list.getByRole('button', { name: 'New project' }).click()
+  await rail_new(list, 'New project')
   await list.getByRole('textbox', { name: 'Project name' }).fill('Regatta 2027')
   await list.getByRole('textbox', { name: 'Project name' }).press('Enter')
   await expect(list.getByRole('region', { name: 'Regatta 2027' })).toBeVisible()
@@ -114,11 +125,15 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   expect(regatta.parent).toBe(rowing)
   expect(after.projects.find((one: Json) => one.id === rowing).boards).toEqual([fresh])
 
-  // The device remembers where its list stood, and the role's own address opens a board there.
+  // The device remembers where its list stood: the pen's own address is Home, with the list
+  // beside it standing there still, and a board opens from it.
   await page.goto(`http://127.0.0.1:${port}/draw`)
-  await expect(page).toHaveTitle(/· Rowing club · Board$/)
-  await page.getByRole('button', { name: 'Boards', exact: true }).click()
+  await expect(page).toHaveTitle('Home · Board')
+  await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(heading(page)).toHaveText('Rowing club')
+  await list.getByRole('link', { name: 'Untitled board' }).click()
+  await expect(page).toHaveTitle('Untitled board · Rowing club · Board')
+  await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await list.getByRole('button', { name: 'Up to all boards' }).click()
   await expect(heading(page)).toHaveText('Boards')
   await expect(list.getByRole('region', { name: 'Work' })).toBeVisible()
@@ -129,11 +144,15 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   const elsewhere = await browser.newContext({ viewport: ipad })
   const linked = await elsewhere.newPage()
   await linked.goto(`http://127.0.0.1:${port}/draw?in=${crew}`)
-  await expect(linked).toHaveTitle('Senior four · Crew lineups · Board')
-  await linked.getByRole('button', { name: 'Boards', exact: true }).click()
+  await expect(linked).toHaveTitle('Home · Board')
   await expect(heading(linked)).toHaveText('Crew lineups')
+  await expect(rail(linked).getByRole('link', { name: 'Senior four' })).toBeVisible()
   await rail(linked).getByRole('button', { name: 'Up to Rowing club' }).click()
   await expect(heading(linked)).toHaveText('Rowing club')
+
+  // The stage shows a board always: at its own address, the first where its list stands.
+  await linked.goto(`http://127.0.0.1:${port}/?in=${crew}`)
+  await expect(linked).toHaveTitle('Senior four · Crew lineups · Board')
   await elsewhere.close()
   expect(four).toMatch(/^[0-9a-f]{16}$/)
 
@@ -190,7 +209,7 @@ test('the list stands under one line of name, whole or cut short', async ({ page
     ['Interview Study', true],
     ['The rowing club’s winter training camp in Portugal', false],
   ] as const) {
-    await page.goto(`http://127.0.0.1:${port}/draw?in=${await named(name)}`)
+    await page.goto(`http://127.0.0.1:${port}/s/default/draw?in=${await named(name)}`)
     await page.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(heading(page)).toHaveText(name)
     const box = await heading(page).evaluate((h) => ({

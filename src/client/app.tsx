@@ -15,38 +15,23 @@ import { boards_within, project_of } from '../shared/board_project'
 import type { Role } from '../shared/constants'
 import { use_sessions, type SessionsState } from './board_sessions'
 import { DrawPage } from './draw_page'
+import { HomePage } from './home_page'
+import { place_path, settings_named, type Screen } from './home_place'
 import { Notice } from './notice'
 import { use_stand } from './rail_stand'
 import { SessionShell } from './session_rail'
+import { SettingsPage } from './settings_page'
 import { StagePage } from './stage_page'
 
 export function App({ role, initial }: { role: Role; initial: string | null }) {
-  const [board, board_set] = useState(initial)
+  const { board, board_set, settings, choose, go } = use_address(role, initial)
   const sessions = use_sessions()
-
-  // Back and forward move between boards as they do between pages.
-  useEffect(() => {
-    const pop = () => {
-      const parsed = board_page_parse(window.location.pathname)
-
-      if (parsed !== null && parsed.role === role) board_set(parsed.id)
-    }
-    window.addEventListener('popstate', pop)
-    return () => window.removeEventListener('popstate', pop)
-  }, [role])
-
-  const choose = useCallback(
-    (id: string) => {
-      if (id === board) return
-
-      const pathname = role === 'draw' ? board_draw_path(id) : board_stage_path(id)
-      window.history.pushState(null, '', pathname)
-      board_set(id)
-    },
-    [board, role],
-  )
-
   const { standing, stand_set, active } = use_place(role, board, sessions)
+
+  // The pen on no board is at Home, or in its Settings. The stage is the Mac's own screen,
+  // which always shows a board.
+  const apart = role === 'draw' && board === null
+  const screen: Screen = !apart ? 'board' : settings ? 'settings' : 'home'
   const session = sessions.list?.find((candidate) => candidate.id === active) ?? null
 
   // A page which actually had this board open returns to its role's default address. A
@@ -68,7 +53,8 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
   const filed = session === null ? null : project_of(sessions.projects, session.id)
   const project = filed?.name ?? null
   const place = project === null ? '' : `${project} · `
-  const title = session === null ? 'Board' : `${board_label(session)} · ${place}Board`
+  const named = session === null ? 'Board' : `${board_label(session)} · ${place}Board`
+  const title = screen === 'board' ? named : screen === 'home' ? 'Home · Board' : 'Settings · Board'
   useEffect(() => {
     window.document.title = title
   }, [title])
@@ -83,10 +69,55 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
       stand={standing}
       onStand={stand_set}
       onChoose={choose}
+      screen={screen}
+      onScreen={go}
     >
-      {board_content(role, active, session, sessions.list === null, sessions.failed)}
+      {screen === 'board' &&
+        board_content(role, active, session, sessions.list === null, sessions.failed)}
+      {screen === 'home' && <HomePage sessions={sessions} onChoose={choose} onSettings={go} />}
+      {screen === 'settings' && <SettingsPage onHome={() => go('home')} />}
     </SessionShell>
   )
+}
+
+// Where the page is: on a board, or on none, at Home or in Settings. The address says it, and
+// back and forward move between them as they do between pages.
+function use_address(role: Role, initial: string | null) {
+  const [board, board_set] = useState(initial)
+  const [settings, settings_set] = useState(() => settings_named(window.location.search))
+
+  // Back and forward move between boards, Home and Settings as they do between pages.
+  useEffect(() => {
+    const pop = () => {
+      const parsed = board_page_parse(window.location.pathname)
+
+      if (parsed === null || parsed.role !== role) return
+
+      board_set(parsed.id)
+      settings_set(settings_named(window.location.search))
+    }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [role])
+
+  const choose = useCallback(
+    (id: string) => {
+      if (id === board) return
+
+      const pathname = role === 'draw' ? board_draw_path(id) : board_stage_path(id)
+      window.history.pushState(null, '', pathname)
+      board_set(id)
+    },
+    [board, role],
+  )
+
+  const go = useCallback((to: 'home' | 'settings') => {
+    window.history.pushState(null, '', place_path(to, window.location.search))
+    board_set(null)
+    settings_set(to === 'settings')
+  }, [])
+
+  return { board, board_set, settings, choose, go }
 }
 
 // Where the list stands, and the board on screen. Where the list stood as the page opened picks
@@ -96,12 +127,20 @@ function use_place(role: Role, board: string | null, sessions: SessionsState) {
   const [stand, stand_set] = use_stand(role)
   const [opened_in] = useState(stand)
   const standing = sessions.projects.some((one) => one.id === stand) ? stand : null
-  return { standing, stand_set, active: board_shown(board, sessions, opened_in) }
+  return { standing, stand_set, active: board_shown(role, board, sessions, opened_in) }
 }
 
-// The board the address names. At the role's own address, where the list stood as the page
-// opened names it: the first board in that project, or the first board of all.
-function board_shown(board: string | null, sessions: SessionsState, opened_in: string | null) {
+// The board the address names. At the stage's own address, where the list stood as the page
+// opened names it: the first board in that project, or the first board of all. The pen's own
+// address names no board: it is Home.
+function board_shown(
+  role: Role,
+  board: string | null,
+  sessions: SessionsState,
+  opened_in: string | null,
+) {
+  if (role === 'draw') return board
+
   const listed = sessions.projects.some((one) => one.id === opened_in)
   const first = listed && opened_in !== null ? boards_within(sessions.projects, opened_in) : []
   return board ?? first[0] ?? sessions.list?.[0]?.id ?? null

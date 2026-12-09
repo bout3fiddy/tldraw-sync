@@ -16,6 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { assert } from '../shared/assert'
 import {
   board_default_id,
@@ -49,20 +50,23 @@ import { read_key, reads_stored } from './chat_state'
 import {
   icon_boards,
   icon_close,
+  icon_home,
   icon_pin,
   icon_plus,
   icon_project_new,
+  icon_settings,
   icon_step_back,
 } from './icons'
 import { NameField, ProjectSection } from './rail_projects'
 import { mark_words, RailMark } from './rail_mark'
 import { use_rail_drag, type Drag } from './rail_drag'
 import type { Held, Place } from './rail_place'
-import { BoardActions } from './board_actions'
+import { BoardActions, menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
-import { use_presence } from './motion'
+import { Fold, use_presence } from './motion'
 import { pull_listen } from './pull'
+import { path_home, path_settings, RailSlotContext, type Screen } from './home_place'
 import { use_media } from './use_media'
 
 type ShellProps = {
@@ -79,48 +83,69 @@ type ShellProps = {
   stand: string | null
   onStand: (id: string | null) => void
   onChoose: (id: string) => void
+
+  // What fills the screen: a board, or the pen's Home or Settings, and going to those two.
+  screen: Screen
+  onScreen: (screen: 'home' | 'settings') => void
   children: ReactNode
 }
 
 const rail_id = 'board-rail'
 const wide_query = '(min-width: 1200px)'
 
+// Home and Settings are pages of words, not a canvas: the list stands beside them on an iPad
+// held either way, and only a phone has it within the page.
+const roomy_query = '(min-width: 760px)'
+
 export function SessionShell(props: ShellProps) {
-  const { role, sessions, active, title, project, stand, onStand, onChoose, children } = props
+  const { role, sessions, active, title, project, stand, onStand, screen, children } = props
   const wide = use_media(wide_query)
+  const roomy = use_media(roomy_query)
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
   const [open, open_set] = useState(false)
   const [menu, menu_set] = useState<readonly BoardMenuItem[]>([])
   const [slot, slot_set] = useState<HTMLElement | null>(null)
+  const [within, within_set] = useState<HTMLElement | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  const docked = wide && pinned
+
+  // Home and Settings have no canvas to give way to: the list is part of them. Beside them on
+  // a wide screen, and on a narrow one within Home itself, under what Home says.
+  const apart = screen !== 'board'
+  const docked = apart ? roomy : wide && pinned
+  const inline = apart && !roomy
   const empty = sessions.list?.length === 0
-  const shown = empty || docked || open
+  const shown = empty || docked || open || inline
 
-  const close = useCallback(() => {
-    open_set(false)
-    pinned_set(false)
-    window.requestAnimationFrame(() => toggle.current?.focus())
-  }, [pinned_set])
-
-  // In the drawer, choosing a board hands the screen straight back to the pen.
-  const choose = useCallback(
-    (id: string) => {
-      onChoose(id)
-
-      if (!docked) open_set(false)
-    },
-    [docked, onChoose],
-  )
-
-  const mode = docked ? 'docked' : open ? 'open' : 'closed'
+  const { close, choose, go } = use_shell_moves(props, open_set, pinned_set, toggle)
+  const mode = inline ? 'inline' : docked ? 'docked' : open ? 'open' : 'closed'
+  const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
-  const lies_over = !empty && !docked
+  const lies_over = !empty && !docked && !inline
+  const rail = presence.mounted && (
+    <Rail
+      node={presence.ref}
+      leaving={presence.props}
+      {...shared}
+      docked={docked}
+      wide={wide}
+      inline={inline}
+      menu={menu}
+      onMenu={() => {
+        if (!docked) open_set(false)
+      }}
+      onChoose={choose}
+      onScreen={go}
+      onPin={() => pinned_set(!pinned)}
+      onClose={close}
+    />
+  )
   return (
-    <div className="shell" data-rail={mode}>
+    <div className="shell" data-rail={mode} data-screen={screen}>
       <BoardMenuContext.Provider value={menu_set}>
         <TitleSlotContext.Provider value={slot}>
-          <div className="shell__board">{children}</div>
+          <RailSlotContext.Provider value={within_set}>
+            <div className="shell__board">{children}</div>
+          </RailSlotContext.Provider>
         </TitleSlotContext.Provider>
       </BoardMenuContext.Provider>
       <div className="headline">
@@ -132,28 +157,39 @@ export function SessionShell(props: ShellProps) {
       {presence.mounted && lies_over && (
         <div className="rail-scrim" onPointerDown={close} {...presence.props} />
       )}
-      {presence.mounted && (
-        <Rail
-          node={presence.ref}
-          leaving={presence.props}
-          role={role}
-          sessions={sessions}
-          active={active}
-          stand={stand}
-          onStand={onStand}
-          docked={docked}
-          wide={wide}
-          menu={menu}
-          onMenu={() => {
-            if (!docked) open_set(false)
-          }}
-          onChoose={choose}
-          onPin={() => pinned_set(!pinned)}
-          onClose={close}
-        />
-      )}
+      {inline ? within !== null && rail && createPortal(rail, within) : rail}
     </div>
   )
+}
+
+// What the shell does when the list is closed by hand, and when a board or a place is chosen
+// from it: in the drawer, choosing hands the screen straight back.
+function use_shell_moves(
+  { onChoose, onScreen }: Pick<ShellProps, 'onChoose' | 'onScreen'>,
+  open_set: (open: boolean) => void,
+  pinned_set: (pinned: boolean) => void,
+  toggle: RefObject<HTMLButtonElement>,
+) {
+  const close = useCallback(() => {
+    open_set(false)
+    pinned_set(false)
+    window.requestAnimationFrame(() => toggle.current?.focus())
+  }, [open_set, pinned_set, toggle])
+  const choose = useCallback(
+    (id: string) => {
+      onChoose(id)
+      open_set(false)
+    },
+    [onChoose, open_set],
+  )
+  const go = useCallback(
+    (to: 'home' | 'settings') => {
+      onScreen(to)
+      open_set(false)
+    },
+    [onScreen, open_set],
+  )
+  return { close, choose, go }
 }
 
 type HeadlineProps = {
@@ -205,24 +241,35 @@ type RailProps = {
   onStand: (id: string | null) => void
   docked: boolean
   wide: boolean
+  screen: Screen
+
+  // Within Home on a narrow screen: a part of the page, with no rows of its own for Home and
+  // Settings, which the page has.
+  inline: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
+  onScreen: (screen: 'home' | 'settings') => void
   onPin: () => void
   onClose: () => void
 }
 
 function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
+  const { screen, inline, onScreen } = props
   const rail = props.node
   const making = use_making(sessions, stand, onChoose)
   const { creating, naming, naming_set, problem, problem_set, create, name_project } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
-  use_rail_focus(rail, docked, empty)
-  const away = use_rail_away(rail, !docked && !empty, props.onClose)
+  const apart = screen !== 'board'
+  use_rail_focus(rail, docked || inline, empty)
+  const away = use_rail_away(rail, !docked && !inline && !empty, props.onClose)
 
   // A board or project held above the list, to go up a level from where it stands.
   const [rising, rising_set] = useState(false)
+
+  // The pen has a Home and its Settings; the stage is the Mac's own screen and has neither.
+  const places = role === 'draw' && !inline && !empty
 
   return (
     <aside
@@ -234,21 +281,24 @@ function Rail(props: RailProps) {
       {...away}
     >
       {empty ? (
-        <header className="rail__header"><h2 className="rail__title">Boards</h2></header>
+        <RailEmpty creating={creating} onCreate={() => void create(stand)} />
       ) : (
         <RailHeader
           docked={docked}
-          wide={wide}
+          wide={wide && !apart}
+          closes={!apart}
+          creating={creating}
           projects={sessions.projects}
           stand={stand}
           rising={rising}
           onStand={onStand}
+          onBoard={() => void create(stand)}
           onProject={() => naming_set(true)}
           onPin={props.onPin}
           onClose={props.onClose}
         />
       )}
-      <NewBoard creating={creating} onCreate={() => void create(stand)} />
+      {places && <PlaceRow to="home" here={screen === 'home'} onGo={onScreen} />}
       {problem !== null && (
         <p className="rail__problem" role="status">
           {problem}
@@ -270,16 +320,53 @@ function Rail(props: RailProps) {
         onProblem={problem_set}
         onRising={rising_set}
       />
+      {places && <PlaceRow to="settings" here={screen === 'settings'} onGo={onScreen} />}
     </aside>
   )
 }
 
-function NewBoard({ creating, onCreate }: { creating: boolean; onCreate: () => void }) {
+type PlaceProps = {
+  to: 'home' | 'settings'
+  here: boolean
+  onGo: (to: 'home' | 'settings') => void
+}
+
+// Home, above the boards, and Settings, under them: each a row as a board's is, and a real
+// link, so either opens in a tab of its own.
+function PlaceRow({ to, here, onGo }: PlaceProps) {
   return (
-    <button type="button" className="rail__new" disabled={creating} onClick={onCreate}>
-      {icon_plus}
-      <span>New board</span>
-    </button>
+    <a
+      className="rail__place"
+      href={to === 'home' ? path_home : path_settings}
+      draggable={false}
+      aria-current={here ? 'page' : undefined}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+
+        if (event.altKey) return
+
+        event.preventDefault()
+        onGo(to)
+      }}
+    >
+      {to === 'home' ? icon_home : icon_settings}
+      <span>{to === 'home' ? 'Home' : 'Settings'}</span>
+    </a>
+  )
+}
+
+// A list with no board yet: its name, and the press that makes the first.
+function RailEmpty({ creating, onCreate }: { creating: boolean; onCreate: () => void }) {
+  return (
+    <>
+      <header className="rail__header">
+        <h2 className="rail__title">Boards</h2>
+      </header>
+      <button type="button" className="rail__new" disabled={creating} onClick={onCreate}>
+        {icon_plus}
+        <span>New board</span>
+      </button>
+    </>
   )
 }
 
@@ -312,7 +399,7 @@ function use_rail_focus(rail: RefObject<HTMLElement>, docked: boolean, empty: bo
     const element = rail.current
     const target =
       element?.querySelector<HTMLElement>('[aria-current="page"]') ??
-      element?.querySelector<HTMLElement>('.rail__new')
+      element?.querySelector<HTMLElement>('.rail__new, .rail__add')
     target?.focus()
   }, [rail, docked, empty])
 }
@@ -364,7 +451,12 @@ function use_making(
 
 type HeaderProps = {
   docked: boolean
+
+  // Whether the list can be kept open beside the board, and whether it can be put away: beside
+  // Home or Settings it is part of the screen, and neither.
   wide: boolean
+  closes: boolean
+  creating: boolean
 
   // The projects, and the one the list stands in, and whether something held above the list
   // would go up from it.
@@ -372,6 +464,7 @@ type HeaderProps = {
   stand: string | null
   rising: boolean
   onStand: (id: string | null) => void
+  onBoard: () => void
   onProject: () => void
   onPin: () => void
   onClose: () => void
@@ -380,57 +473,116 @@ type HeaderProps = {
 // Pinning is offered only where there is room to keep the list beside the board. Standing in
 // a project, the list is named for it, and the arrow before the name goes up one level.
 function RailHeader(props: HeaderProps) {
-  const { docked, wide, projects, stand, rising, onStand, onProject, onPin, onClose } = props
+  const { docked, wide, closes, projects, stand, rising, onStand, onPin, onClose } = props
   const stood = projects.find((one) => one.id === stand) ?? null
   const up = projects.find((one) => one.id === stood?.parent)?.name ?? null
+  const [adding, adding_set] = useState(false)
+  const add = useRef<HTMLButtonElement>(null)
   return (
-    <header className="rail__header" data-stood={stood !== null}>
-      {stood !== null && (
+    <>
+      <header className="rail__header" data-stood={stood !== null}>
+        {stood !== null && (
+          <button
+            type="button"
+            className="rail__icon rail__up"
+            data-target={rising || undefined}
+            aria-label={`Up to ${up ?? 'all boards'}`}
+            title={`Up to ${up ?? 'all boards'}`}
+            onClick={() => onStand(stood.parent ?? null)}
+          >
+            {icon_step_back}
+          </button>
+        )}
+        <h2 className="rail__title" title={stood?.name}>
+          {stood?.name ?? 'Boards'}
+        </h2>
         <button
           type="button"
-          className="rail__icon rail__up"
-          data-target={rising || undefined}
-          aria-label={`Up to ${up ?? 'all boards'}`}
-          title={`Up to ${up ?? 'all boards'}`}
-          onClick={() => onStand(stood.parent ?? null)}
+          ref={add}
+          className="rail__icon rail__add"
+          aria-label="New"
+          title="New"
+          aria-haspopup="menu"
+          aria-expanded={adding}
+          onClick={() => adding_set(!adding)}
         >
-          {icon_step_back}
+          {icon_plus}
         </button>
-      )}
-      <h2 className="rail__title" title={stood?.name}>
-        {stood?.name ?? 'Boards'}
-      </h2>
+        {wide && (
+          <button
+            type="button"
+            className="rail__icon"
+            aria-pressed={docked}
+            aria-label="Keep the list open"
+            title="Keep the list open"
+            onClick={onPin}
+          >
+            {icon_pin}
+          </button>
+        )}
+        {closes && (
+          <button
+            type="button"
+            className="rail__icon"
+            aria-label="Close the list of boards"
+            title="Close"
+            onClick={onClose}
+          >
+            {icon_close}
+          </button>
+        )}
+      </header>
+      <Fold open={adding} className="rail__menu-fold">
+        <AddMenu {...props} trigger={add} onDone={() => adding_set(false)} />
+      </Fold>
+    </>
+  )
+}
+
+type AddProps = HeaderProps & { trigger: RefObject<HTMLButtonElement>; onDone: () => void }
+
+// What the plus makes: a board, where the list stands, or a project there. One press for the
+// two, so the header holds one button for making and not a row and a button.
+function AddMenu({ creating, trigger, onBoard, onProject, onDone }: AddProps) {
+  const menu = useRef<HTMLDivElement>(null)
+  use_menu_focus(menu, true)
+  use_menu_outside(menu, trigger, onDone)
+
+  const dismiss = () => {
+    onDone()
+    trigger.current?.focus()
+  }
+
+  return (
+    <div
+      role="menu"
+      className="rail__menu"
+      aria-label="New"
+      ref={menu}
+      onKeyDown={(event) => menu_keys(event, dismiss)}
+    >
       <button
-        type="button"
-        className="rail__icon"
-        aria-label="New project"
-        title="New project"
-        onClick={onProject}
+        role="menuitem"
+        tabIndex={-1}
+        disabled={creating}
+        onClick={() => {
+          onDone()
+          onBoard()
+        }}
       >
-        {icon_project_new}
+        {icon_plus} New board
       </button>
-      {wide && (
-        <button
-          type="button"
-          className="rail__icon"
-          aria-pressed={docked}
-          aria-label="Keep the list open"
-          title="Keep the list open"
-          onClick={onPin}
-        >
-          {icon_pin}
-        </button>
-      )}
       <button
-        type="button"
-        className="rail__icon"
-        aria-label="Close the list of boards"
-        title="Close"
-        onClick={onClose}
+        role="menuitem"
+        tabIndex={-1}
+        onClick={() => {
+          onDone()
+          onProject()
+        }}
       >
-        {icon_close}
+        {icon_project_new} New project
       </button>
-    </header>
+    </div>
   )
 }
 

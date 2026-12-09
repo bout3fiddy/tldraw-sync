@@ -30,6 +30,7 @@ import {
   desk_argv,
   drawer_argv,
   note_argv,
+  prompt_read,
   type AgentConfig,
 } from '../server/agents_config'
 import { native_route_scene } from '../shared/native_scene'
@@ -105,13 +106,17 @@ type Ack = Extract<HostAction, { kind: 'ack' }>
 type Ask = Extract<HostAction, { kind: 'ask' }>
 
 // The board's folder, where its agents start unless it has code of its own to work in.
-type BoardPlace = { folder: string; code: string | null; parts: string; title: string }
+export type BoardPlace = { folder: string; code: string | null; parts: string; title: string }
 
-const host_system = (
+// What an agent is told when it starts, whatever program it is: Claude Code takes it as its
+// system prompt, Codex as its instructions, and agy before its first message. `prompt` is the
+// person's own (prompt.md), or none.
+export const host_system = (
   binding_file: string,
   board: BoardPlace | null,
   folder: string,
-  draws: boolean,
+  prompt: string | null,
+  draws = false,
 ) =>
   [
     [
@@ -126,6 +131,7 @@ const host_system = (
       ...(board === null ? [] : folder_said(board)),
       `You work in ${folder}.`,
     ].join(' '),
+    ...(prompt === null ? [] : [prompt_said(prompt)]),
     ...(board?.code == null ? [] : agents_said(board.folder)),
     primer(binding_file),
     ...(draws ? [drawer_said(binding_file)] : []),
@@ -149,6 +155,9 @@ function drawer_said(binding_file: string): string {
     '--json',
   ].join(' ')
 }
+
+const prompt_said = (prompt: string) =>
+  `These are the person's own standing instructions for every agent on every board:\n${prompt}`
 
 function folder_said(board: BoardPlace): string[] {
   return [
@@ -383,7 +392,13 @@ class AgentHost {
 
   private claude_start() {
     const { agent, session } = this.place
-    const system = host_system(this.binding_file, this.board, this.folder, this.draws())
+    const system = host_system(
+      this.binding_file,
+      this.board,
+      this.folder,
+      prompt_read(),
+      this.draws(),
+    )
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
     this.log(`starting ${agent.name} in ${this.folder}`)
