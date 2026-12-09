@@ -305,12 +305,13 @@ async function ask(binding: Binding, asked: Options): Promise<Outcome> {
 
     if (read.kind !== 'answer' || read.status !== 200) return refusal(read)
 
-    const { state, to, answer, status } = read.body
+    // What the agent asked is doing, while it works: the board calls it status.
+    const { state, to, answer, status: working } = read.body
     const ended = state === 'updated' || state === 'failed'
 
     if (ended || Date.now() + ask_look_ms > deadline_ms) {
       const there = read.body.board === undefined ? {} : { board: read.body.board }
-      const data = { session: binding.session, ...there, event, to, state, answer, status }
+      const data = { session: binding.session, ...there, event, to, state, answer, working }
       return ended
         ? success('asked_answered', `${String(to)} answered.`, event, data)
         : success('asked_waiting', `Waiting on ${String(to)}.`, event, data)

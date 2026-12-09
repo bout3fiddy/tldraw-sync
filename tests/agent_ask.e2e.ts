@@ -49,6 +49,15 @@ test('what one agent asked another shows in the asker’s conversation and opens
       cli('whiteboard-ack', '--binding', second, '--event', asked.event, '--state', state, ...rest)
     expect(ack('received').code).toBe('acknowledged')
 
+    // While Second works, what it is doing is read as working, and the read's status stays
+    // success: Sprocket waited forever on a status an answer had overwritten.
+    expect(ack('working', '--message', 'Measuring the hero gap').code).toBe('acknowledged')
+    expect(cli('whiteboard-ask', '--binding', file, '--event', asked.event)).toMatchObject({
+      status: 'success',
+      code: 'asked_waiting',
+      working: 'Measuring the hero gap',
+    })
+
     // A long answer, written as agents write: bold, code and a numbered list.
     const findings = Array.from({ length: 12 }, (_, i) => `${i + 1}. Finding ${i + 1} of the page.`)
     const answer = [
@@ -59,7 +68,7 @@ test('what one agent asked another shows in the asker’s conversation and opens
     fs.writeFileSync(said, answer)
     expect(ack('updated', '--message-file', said).code).toBe('acknowledged')
     const read = cli('whiteboard-ask', '--binding', file, '--event', asked.event)
-    expect(read).toMatchObject({ code: 'asked_answered', answer })
+    expect(read).toMatchObject({ status: 'success', code: 'asked_answered', answer })
 
     // Folded to who asked whom; touched, it opens into the question and the answer.
     const head = line.getByRole('button', { name: /Agent asked Second/ })

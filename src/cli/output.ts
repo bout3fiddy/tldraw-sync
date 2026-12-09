@@ -55,6 +55,7 @@ export function success(
   data: Record<string, unknown>,
 ): Outcome {
   assert(/^[a-z_]+$/.test(code), 'a code is snake_case')
+  assert(!('status' in data) && !('code' in data), 'a command says its status and code once')
   return { kind: 'success', code, human, quiet, data }
 }
 
@@ -76,7 +77,9 @@ export function failure(
 export function outcome_print(outcome: Outcome, mode: OutputMode): ExitCode {
   if (outcome.kind === 'success') {
     if (mode === 'json') {
-      line_write({ status: 'success', code: outcome.code, ...outcome.data })
+      // A command's own fields never stand in for its status and code: a reader waits on those.
+      const { status: _status, code: _code, ...data } = outcome.data
+      line_write({ status: 'success', code: outcome.code, ...data })
     } else if (mode === 'quiet') {
       if (outcome.quiet.length > 0) process.stdout.write(`${outcome.quiet}\n`)
     } else {

@@ -748,7 +748,8 @@ reaches that agent with asked_from, this board's id, to ask back with. A board i
 in another project, can't be asked. Give the same --board to read it back with --event.
 JSON reports the request's event id. With --wait the command returns once the answer has come,
 or after that many seconds (at most 600): asked_answered carries the answer, asked_waiting says
-it has not come yet. Read it back later with --event and the id.
+it has not come yet, with working, what that agent is doing, once it has said. Either has status
+success, as every command's JSON does. Read it back later with --event and the id.
 A request asked while answering another agent's is one more in a row; after 3 in a row the board
 refuses with too_deep, so answer from what you have. An agent can't ask itself.
 Generate the key once and keep it: a retry with the same key and words gets the same request.`,
