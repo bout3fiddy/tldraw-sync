@@ -1,0 +1,16 @@
+<section class="part"><div>
+<h1>A request</h1>
+<p class="lede">What happens between pressing Send on the iPad and reading the answer.</p>
+</div></section>
+<diagram name="requests"></diagram>
+<section class="part"><div>
+<h2 id="states">States</h2>
+<p><code>queued → received → working → updated</code> or <code>failed</code>. The board holds 64
+requests and retires the oldest finished one.</p>
+<h2 id="steering">Steering and stopping</h2>
+<p>Words sent while a hosted agent works join the running turn. Stop ends the request at once, and
+the host interrupts the agent.</p>
+<h2 id="voice">Voice</h2>
+<p>Sound is sent while you are still recording, so the listener can start hearing early. The board
+never transcribes it.</p>
+</div></section>

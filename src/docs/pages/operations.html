@@ -1,0 +1,41 @@
+<section class="part"><div>
+<h1>Run and troubleshoot</h1>
+<p class="lede">The installed board starts at login and restarts if it fails.</p>
+</div></section>
+<section class="part"><div>
+<h2 id="updating">Updating</h2>
+<p>Run the install script again. Boards and settings are kept.</p>
+</div><div class="beside">
+<code-block title="Update">
+curl -fsSL https://tldraw-sync.com/install | sh
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="logs">Logs and data</h2>
+<p>Everything the board keeps is in its data folder: boards, chat, pictures, the paired devices and
+the HTTPS key. Back up that folder with the board stopped.</p>
+</div><div class="beside">
+<code-block title="Log">
+tail -f ~/.tldraw-sync/data/server.log
+</code-block>
+</div></section>
+<section class="part"><div>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<h3>“Pair this device first”</h3>
+<p>The code expired or was already used. Run <code>tldraw-sync pair</code> and scan the new one.</p>
+<h3>An agent does not start</h3>
+<p>Check that Claude Code or Codex is signed in on the computer, and that its <code>folder</code> in
+<code>agents.toml</code> exists. Each host logs under <code>data/agents/</code>.</p>
+<h3>Voice is not heard</h3>
+<p>The speech models may still be downloading. On a computer without a quick ear, choose a service
+in <a href="voice.html">voice.toml</a>.</p>
+<h3>The port is in use</h3>
+<p>Install with another <code>TLDRAW_SYNC_PORT</code>.</p>
+</div><div class="beside">
+<code-block title="Is it running?">
+tldraw-sync status
+</code-block>
+<code-block title="Stop until the next login">
+tldraw-sync stop
+</code-block>
+</div></section>
