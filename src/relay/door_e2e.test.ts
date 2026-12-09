@@ -516,6 +516,7 @@ function answer_theirs(path: string): [number, [string, string][], Uint8Array] {
     '/api/script': [200, [['content-type', 'text/javascript']], text('steal()')],
     '/api/away': [302, [['location', 'https://evil.example/']], text('')],
     '/api/json': [200, json, text('{"ok":true}')],
+    '/api/reset': [205, [], text('')],
   }
   const own: [string, string][] = [
     ['content-type', 'text/html'],
@@ -562,6 +563,14 @@ test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there
   expect(data.headers.get('content-security-policy')).toContain('sandbox')
   const opened = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
   expect((await visit_theirs('/api/json', opened)).status).toBe(404)
+
+  // Found in review: a browser too old to say how it asks could open data as a page; it is
+  // given it to keep instead. And an answer of no content crossed as a failure of the door's.
+  const fetched = { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }
+  expect((await visit_theirs('/api/json', fetched)).headers.get('content-disposition')).toBeNull()
+  const unsaid = await visit_theirs('/api/json')
+  expect(unsaid.headers.get('content-disposition')).toBe('attachment')
+  expect((await visit_theirs('/api/reset', fetched)).status).toBe(205)
   theirs.close()
 })
 
@@ -572,6 +581,8 @@ test.skipIf(!run)('a build never published, or none named, is shown no page', as
   const page = await visit_theirs('/')
   expect(page.status).toBe(503)
   expect(await page.text()).toContain('never published')
+  // Found in review: a device the Mac paired lost its cookie when the door had no page to show.
+  expect(page.headers.get('set-cookie')).toContain(`${cookie_name}=${token_theirs}`)
   expect((await visit_theirs('/assets/app.js')).status).toBe(503)
   unknown.close()
 

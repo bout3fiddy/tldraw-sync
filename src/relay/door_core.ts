@@ -46,6 +46,8 @@ export type Visit = {
 export type Keys = {
   readonly devices: readonly string[]
   readonly codes: readonly [string, number][]
+  // Every code heard in the last day, with the life it was first given (kept since 2026-12-09).
+  readonly heard?: readonly [string, number][]
 }
 
 export type Refusal = { readonly status: 400 | 404 | 405 | 503; readonly words: string }
@@ -103,6 +105,10 @@ export const mac_outdated: Refusal = {
     'and this computer runs a version from before.',
 }
 const code_life_ms_max = 11 * 60_000
+// How long the door remembers a code it has heard, and how many it remembers: a code said again
+// within a day lives no longer for it, and a door hears few codes in a day.
+const code_heard_ms = 24 * 3600_000
+const codes_heard_max = 64
 
 // What a door holds of live messages its Mac has begun and not finished, over all of them: two
 // boards at their largest. Cloudflare may run other people's doors in the same memory.
@@ -112,7 +118,8 @@ export class DoorCore {
   private mac = false
   private app: App | null = null
   private devices = new Set<string>()
-  private codes = new Map<string, number>()
+  private codes = new Set<string>()
+  private heard = new Map<string, number>()
   private readonly streams = new Map<number, Http | Live>()
   private next_id = 1
 
@@ -125,7 +132,11 @@ export class DoorCore {
   restore(keys: Keys | null, live: readonly number[], mac: boolean, app: App | null): void {
     assert(this.streams.size === 0, 'a door is restored before it serves')
     assert(mac || app === null, 'only a Mac connected runs a build')
-    if (keys !== null) this.keys_set(keys)
+    if (keys !== null) {
+      this.devices = new Set(keys.devices)
+      this.heard = new Map(keys.heard ?? keys.codes)
+      this.codes = new Set(keys.codes.map(([d]) => d).filter((d) => this.heard.has(d)))
+    }
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0, 'a live connection has its id')
       this.streams.set(id, { kind: 'live', open: true, parts: [], part_bytes: 0, binary: false })
@@ -171,7 +182,8 @@ export class DoorCore {
   ): { refused: Refusal } | { file: string; app: App } | { id: number; actions: DoorAction[] } {
     assert(Number.isFinite(now_ms), 'a visit happens at a time')
     const key = v.key_digest !== null && this.devices.has(v.key_digest)
-    const until = v.code_digest === null ? 0 : (this.codes.get(v.code_digest) ?? 0)
+    const told = v.code_digest !== null && this.codes.has(v.code_digest)
+    const until = told ? (this.heard.get(v.code_digest!) ?? 0) : 0
     // A Mac's code lives ten minutes. One said to live longer is no code of a Mac's own.
     const code = until > now_ms && until - now_ms <= code_life_ms_max
     const pairing = code && ((v.method === 'GET' && !v.websocket) || pairing_post(v.method, v.path))
@@ -284,18 +296,24 @@ export class DoorCore {
     return actions
   }
 
-  // A frame from the Mac.
-  from_mac(data: unknown): DoorAction[] {
+  // A frame from the Mac, heard at this time.
+  from_mac(data: unknown, now_ms: number): DoorAction[] {
+    assert(Number.isFinite(now_ms), 'a frame is heard at a time')
     if (!this.mac) return []
     const f = frame_decode(data)
     if ('refused' in f) return this.violation(f.refused)
 
     if (f.type === frame.keys) {
-      this.keys_set(f)
-      return [{ kind: 'keys_keep', keys: { devices: f.devices, codes: [...this.codes] } }]
+      this.keys_set(f, now_ms)
+      const codes = [...this.codes].map((d) => [d, this.heard.get(d)!] as [string, number])
+      const keys = { devices: f.devices, codes, heard: [...this.heard] }
+      return [{ kind: 'keys_keep', keys }]
     }
 
+    // A Mac names its build once a connection: a build it runs does not change while it runs.
     if (f.type === frame.app) {
+      const same = this.app?.id === f.app && this.app.generation === f.generation
+      if (this.app !== null) return same ? [] : this.violation('a second build')
       this.app = { id: f.app, generation: f.generation }
       return [{ kind: 'app_keep', app: this.app }]
     }
@@ -387,20 +405,30 @@ export class DoorCore {
   private page_answered(id: number, status: number, headers: readonly Header[]): DoorAction[] {
     assert(this.streams.get(id)?.kind === 'http', 'a page is answered on its stream')
     this.streams.delete(id)
-    const cookies = headers.filter(([name, value]) => name === 'set-cookie' && cookie_own(value))
-    const cookie = cookies.length === 1 ? cookies[0]![1] : null
+    const cookies = headers.flatMap(([name, value]) => {
+      const own = name === 'set-cookie' ? cookie_own(value) : null
+      return own === null ? [] : [own]
+    })
+    const cookie = cookies.length === 1 ? cookies[0]! : null
     return [{ kind: 'page', id, status, cookie }, mac({ type: frame.abort, id })]
   }
 
-  private keys_set(keys: Keys): void {
+  // A code the door has heard of keeps the life it was first given, for a day after it is let
+  // go as well: said again, even after a list without it, it lives no longer, so no one link
+  // stays a way in. A door that has heard its fill of codes in a day takes no new one.
+  private keys_set(keys: Keys, now_ms: number): void {
     assert(keys.devices.length <= 32 && keys.codes.length <= 4, 'the keys are few')
     this.devices = new Set(keys.devices)
-    // A code the door has heard of keeps the life it was first given: said again, it lives no
-    // longer, so no one link stays a way in.
-    const heard = this.codes
-    const first = (d: string, until: number) => Math.min(until, heard.get(d) ?? until)
-    this.codes = new Map(keys.codes.map(([d, until]) => [d, first(d, until)] as const))
+    for (const [d, until] of this.heard) if (until + code_heard_ms < now_ms) this.heard.delete(d)
+    this.codes = new Set()
+    for (const [d, until] of keys.codes) {
+      const first = this.heard.get(d)
+      if (first === undefined && this.heard.size >= codes_heard_max) continue
+      this.heard.set(d, Math.min(until, first ?? until))
+      this.codes.add(d)
+    }
     assert(this.codes.size <= keys.codes.length, 'the door keeps only codes it was told')
+    assert(this.heard.size <= codes_heard_max, 'the door remembers few codes')
   }
 
   private held_bytes(): number {
@@ -493,9 +521,9 @@ export function data_answer(status: number, headers: readonly Header[]): Header[
   const text = type === 'text/plain' || type === 'application/json'
   const kept: Header[] = [['content-type', text ? `${type}; charset=utf-8` : type]]
   for (const [name, value] of headers) {
-    if (data_headers.has(name) || (name === 'set-cookie' && cookie_own(value))) {
-      kept.push([name, value])
-    }
+    const cookie = name === 'set-cookie' ? cookie_own(value) : null
+    if (data_headers.has(name)) kept.push([name, value])
+    if (cookie !== null) kept.push(['set-cookie', cookie])
   }
   kept.push(['x-content-type-options', 'nosniff'])
   kept.push(['content-security-policy', "default-src 'none'; sandbox"])
@@ -504,13 +532,22 @@ export function data_answer(status: number, headers: readonly Header[]): Header[
   return kept
 }
 
-// A device cookie as the Mac sets one: a token, for this address alone. A Domain would send it
-// to every address under tldraw-sync.com, were it not for the browser's rule for __Host- names.
-function cookie_own(value: string): boolean {
+// A device cookie as the door writes it, from one the Mac set: its token, for this address alone,
+// sent only with what this address's own pages ask, for no longer than a browser keeps one. A
+// Domain would send it to every address under tldraw-sync.com, were it not for the browser's rule
+// for __Host- names: a cookie that names one is no device cookie.
+const cookie_age_s_max = 400 * 24 * 3600
+
+function cookie_own(value: string): string | null {
   const [first, ...attributes] = value.split(';').map((part) => part.trim())
   assert(first !== undefined, 'a cookie has a name')
-  const token = new RegExp(`^${device_cookie}=[0-9a-f]{64}$`).test(first)
-  return token && attributes.every((a) => !/^domain\s*=/i.test(a))
+  const token = new RegExp(`^${device_cookie}=([0-9a-f]{64})$`).exec(first)?.[1]
+  if (token === undefined || attributes.some((a) => /^domain\s*=/i.test(a))) return null
+  const age = attributes.map((a) => /^max-age\s*=\s*(\d{1,10})$/i.exec(a)?.[1]).find(Boolean)
+  const kept = age !== undefined && Number(age) <= cookie_age_s_max ? `; Max-Age=${age}` : ''
+  const cookie = `${device_cookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Secure${kept}`
+  assert(cookie.startsWith(`${device_cookie}=`) && !/domain/i.test(cookie), 'a cookie of its own')
+  return cookie
 }
 
 const pairing_post = (method: string, path: string) =>

@@ -381,7 +381,7 @@ class World {
     else if (roll < 50 && this.to_mac.length > 0) {
       this.client_do(this.client.from_door(this.to_mac.shift()!))
     } else if (roll < 80 && this.to_door.length > 0) {
-      this.door_do(this.door.from_mac(this.to_door.shift()!))
+      this.door_do(this.door.from_mac(this.to_door.shift()!, this.all.length))
     } else if (this.tasks.length > 0) {
       this.tasks.splice(this.prng.below(this.tasks.length), 1)[0]!()
     }
@@ -400,7 +400,7 @@ class World {
     const busy = () => this.to_mac.length || this.to_door.length || this.tasks.length
     for (let rest = 0; rest < 200_000 && busy(); rest++) {
       if (this.to_mac.length) this.client_do(this.client.from_door(this.to_mac.shift()!))
-      else if (this.to_door.length) this.door_do(this.door.from_mac(this.to_door.shift()!))
+      else if (this.to_door.length) this.door_do(this.door.from_mac(this.to_door.shift()!, 0))
       else this.tasks.shift()!()
     }
     for (const v of this.all) {

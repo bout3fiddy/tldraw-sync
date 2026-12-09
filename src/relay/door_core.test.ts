@@ -20,7 +20,7 @@ function door_with_mac(code_until_ms = 0, said = true): DoorCore {
   const door = new DoorCore(own)
   door.restore({ devices: [key], codes: [[code, code_until_ms]] }, [], false, null)
   door.mac_open()
-  if (said) door.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }))
+  if (said) door.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }), 0)
   return door
 }
 
@@ -120,7 +120,7 @@ test('a code the door has heard of never lives longer for being said again', () 
   const door = door_with_mac(now + 9 * minute_ms)
   const codes: [string, number][] = [[code, now + 30 * minute_ms]]
   const again = frame_encode({ type: frame.keys, id: 0, devices: [key], codes })
-  door.from_mac(again)
+  door.from_mac(again, now)
   expect('id' in door.visit(visit('/draw?device=x', [], pairing), now + 8 * minute_ms)).toBe(true)
   const late = door.visit(visit('/draw?device=x', [], pairing), now + 10 * minute_ms)
   expect('refused' in late).toBe(true)
@@ -135,10 +135,10 @@ test('a door holds a bounded amount of unfinished live messages, whatever its Ma
   for (let n = 0; n < 4 && !dropped; n++) {
     const opened = door.visit(visit('/sync', [], { websocket: true, origin: own }), 1000)
     if (!('id' in opened)) throw new Error('a live connection was refused')
-    door.from_mac(frame_encode({ type: frame.ws_accept, id: opened.id, protocol: null }))
+    door.from_mac(frame_encode({ type: frame.ws_accept, id: opened.id, protocol: null }), 0)
     for (let sent = 0; sent < 15 * 1024 * 1024 && !dropped; sent += piece.length) {
       const data = { type: frame.ws_data, id: opened.id, binary: true, more: true, bytes: piece }
-      dropped = door.from_mac(frame_encode(data)).some((a) => a.kind === 'drop_mac')
+      dropped = door.from_mac(frame_encode(data), 0).some((a) => a.kind === 'drop_mac')
     }
   }
   expect(dropped).toBe(true)
@@ -172,7 +172,7 @@ test('a Mac sets only its own device cookie, for its own address alone', () => {
     ['set-cookie', `${device_cookie}=${token}; Path=/; Secure; domain=.tldraw-sync.com`],
     ['set-cookie', `${device_cookie}=x; Path=/; Secure`],
   ])
-  const set = `${device_cookie}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax`
+  const set = `${device_cookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Secure`
   expect(kept?.filter(([name]) => name === 'set-cookie')).toEqual([['set-cookie', set]])
 })
 
@@ -189,14 +189,15 @@ test('a Mac\'s own page is never what a visitor at its door is shown', () => {
     ['set-cookie', cookie],
   ]
   const answer = frame_encode({ type: frame.response, id: opened.id, status: 200, headers })
-  const answered = door.from_mac(answer)
+  const answered = door.from_mac(answer, 0)
+  const written = `${device_cookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Secure`
   expect(answered.filter((a) => a.kind !== 'mac')).toEqual([
-    { kind: 'page', id: opened.id, status: 200, cookie },
+    { kind: 'page', id: opened.id, status: 200, cookie: written },
   ])
   const told = frames_to_mac(answered).map((bytes) => frame_decode(bytes))
   expect(told).toEqual([{ type: frame.abort, id: opened.id }])
   const page = new TextEncoder().encode('<script>steal()</script>')
-  const more = door.from_mac(frame_encode({ type: frame.body, id: opened.id, bytes: page }))
+  const more = door.from_mac(frame_encode({ type: frame.body, id: opened.id, bytes: page }), 0)
   expect(more).toEqual([])
   expect(door.streams_open).toBe(0)
   expect(door.mac_here).toBe(true)
@@ -262,7 +263,7 @@ test('a Mac\'s page in place of data ends that request alone', () => {
   if (!('id' in opened)) throw new Error('data was not asked of the Mac')
   const headers: Header[] = [['content-type', 'text/html']]
   const answer = frame_encode({ type: frame.response, id: opened.id, status: 200, headers })
-  const acted = door.from_mac(answer)
+  const acted = door.from_mac(answer, 0)
   expect(acted.filter((a) => a.kind !== 'mac')).toEqual([{ kind: 'fail', id: opened.id }])
   expect(frames_to_mac(acted).map((bytes) => frame_decode(bytes))).toEqual([
     { type: frame.abort, id: opened.id },
@@ -308,7 +309,7 @@ test('a Mac that names its build wrongly is cut off', () => {
     const bytes = new Uint8Array(5 + payload.length)
     bytes[0] = frame.app
     bytes.set(payload, 5)
-    return door.from_mac(bytes).some((a) => a.kind === 'drop_mac')
+    return door.from_mac(bytes, 0).some((a) => a.kind === 'drop_mac')
   }
   expect(said({ a: app, g: generation })).toBe(false)
   expect(said({ a: app, g: null })).toBe(false)
@@ -316,4 +317,51 @@ test('a Mac that names its build wrongly is cut off', () => {
   expect(said({ a: app.toUpperCase(), g: null })).toBe(true)
   expect(said({ a: app, g: '"><script>' })).toBe(true)
   expect(said({ a: app })).toBe(true)
+})
+
+// Found in review: a Mac said a code, then a list without it, then the code again, fresh each
+// time, and one link stayed a way in to its door for as long as it liked.
+test('a code said again after it was taken away keeps the life it was first given', () => {
+  const start = 10 * minute_ms
+  const pairing = { key_digest: null, code_digest: code }
+  const door = door_with_mac()
+  let now = start
+  for (let hour = 0; hour < 6; hour++, now += 60 * minute_ms) {
+    door.from_mac(frame_encode({ type: frame.keys, id: 0, devices: [key], codes: [] }), now)
+    const again: [string, number][] = [[code, now + 10 * minute_ms]]
+    door.from_mac(frame_encode({ type: frame.keys, id: 0, devices: [key], codes: again }), now)
+  }
+  const late = door.visit(visit('/draw?device=x', [], pairing), now - 60 * minute_ms + 1)
+  expect('refused' in late).toBe(true)
+  // A code the door has not heard of before still pairs, for its ten minutes.
+  const fresh = 'd'.repeat(64)
+  const codes: [string, number][] = [[fresh, now + 10 * minute_ms]]
+  door.from_mac(frame_encode({ type: frame.keys, id: 0, devices: [key], codes }), now)
+  const shown = { key_digest: null, code_digest: fresh }
+  expect('id' in door.visit(visit('/draw?device=x', [], shown), now + minute_ms)).toBe(true)
+})
+
+// Found in review: a Mac's device cookie went on with whatever else the Mac wrote on it, such as
+// SameSite=None, which sends it with what any site fetches. The door writes the cookie itself.
+test('a device cookie reaches the visitor as the door writes it, whatever the Mac wrote', () => {
+  const token = 'a'.repeat(64)
+  const said = (value: string) =>
+    data_answer(200, [['set-cookie', value]])?.find(([name]) => name === 'set-cookie')?.[1]
+  const plain = `${device_cookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Secure`
+  const year = `${device_cookie}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`
+  expect(said(`${year}; Secure`)).toBe(`${plain}; Max-Age=31536000`)
+  expect(said(`${device_cookie}=${token}; SameSite=None; Partitioned; Secure; x=y`)).toBe(plain)
+  expect(said(`${device_cookie}=${token}; Max-Age=999999999999; Secure`)).toBe(plain)
+  expect(said(`${device_cookie}=${token}; Max-Age=0; Secure`)).toBe(`${plain}; Max-Age=0`)
+  expect(said(`${device_cookie}=${token}; Path=/; Domain=tldraw-sync.com; Secure`)).toBeUndefined()
+})
+
+// Found in review: a Mac could name build after build on one connection, and each was a load of
+// the door's own. A build does not change while a Mac runs: a second one cuts the Mac off.
+test('a Mac names its build once a connection', () => {
+  const door = door_with_mac()
+  const again = frame_encode({ type: frame.app, id: 0, app, generation })
+  expect(door.from_mac(again, 1)).toEqual([])
+  const other = frame_encode({ type: frame.app, id: 0, app: 'f'.repeat(64), generation })
+  expect(door.from_mac(other, 1).some((a) => a.kind === 'drop_mac')).toBe(true)
 })

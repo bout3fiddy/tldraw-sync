@@ -41,37 +41,66 @@ export const door_headers: Readonly<Record<string, string>> = {
 const kept_seconds = 90 * 24 * 3600
 const missing_ms = 60_000
 const held_max = 3
+const loads_max = 2
+const missing_max = 256
+const fetches_max = 20
+const fetch_window_ms = 60_000
 
-// The packs this copy of the door holds, by id, shared by every door it runs. A build not found
-// is asked for again after a minute, as it may have been published since.
-const held = new Map<string, { at_ms: number; pack: Promise<Pack | null> }>()
+// What this copy of the door holds, shared by every door it runs, each bounded whatever a Mac
+// names: the builds in use, the last used kept longest; the names of builds not found, each
+// asked for again a minute on, as it may have been published since, and never taking a build's
+// place; how many builds are loading; and how many times the releases were asked this minute.
+const held = new Map<string, Promise<Pack | null>>()
+const missing = new Map<string, number>()
+const counts = { loading: 0, fetched: 0, window_ms: 0 }
 
+export class Busy extends Error {}
+
+// The build by its id: held, or loaded if few are loading. Null for one never published; a
+// rejection (Busy, or a store that did not answer) is no answer, and the next visit asks again.
 export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack | null> {
   assert(app_id_pattern.test(id), 'a build is named by its digest')
   const found = held.get(id)
-  if (found !== undefined && now_ms - found.at_ms < missing_ms) return found.pack
   if (found !== undefined) {
-    const kept = found.pack.then((pack) => pack ?? pack_load(env, id))
-    return held_set(id, { at_ms: now_ms, pack: kept })
+    held.delete(id)
+    held.set(id, found)
+    return found
   }
-  return held_set(id, { at_ms: now_ms, pack: pack_load(env, id) })
-}
+  if ((missing.get(id) ?? 0) > now_ms) return Promise.resolve(null)
+  if (counts.loading >= loads_max) return Promise.reject(new Busy('busy'))
 
-function held_set(id: string, entry: { at_ms: number; pack: Promise<Pack | null> }) {
-  held.delete(id)
+  counts.loading += 1
+  const loaded = pack_load(env, id, now_ms).finally(() => (counts.loading -= 1))
+  const entry = loaded.then((pack) => {
+    if (pack === null) {
+      if (held.get(id) === entry) held.delete(id)
+      missing.delete(id)
+      missing.set(id, now_ms + missing_ms)
+      while (missing.size > missing_max) missing.delete(missing.keys().next().value!)
+    }
+    return pack
+  })
+  entry.catch(() => held.get(id) === entry && held.delete(id))
   held.set(id, entry)
-  // A failure to reach either store is no answer: the next visit asks again.
-  entry.pack.catch(() => held.get(id) === entry && held.delete(id))
   while (held.size > held_max) held.delete(held.keys().next().value!)
-  assert(held.size <= held_max, 'a door holds few builds')
-  return entry.pack
+  assert(held.size <= held_max && missing.size <= missing_max, 'a door holds a bounded amount')
+  assert(counts.loading <= loads_max, 'a door loads few builds at once')
+  return entry
 }
 
-async function pack_load(env: AppEnv, id: string): Promise<Pack | null> {
+async function pack_load(env: AppEnv, id: string, now_ms: number): Promise<Pack | null> {
   const key = `app:${id}`
-  const kept = await env.APPS.get(key, { type: 'arrayBuffer', cacheTtl: 3600 })
+  const kept = await env.APPS.get(key, { type: 'arrayBuffer', cacheTtl: 60 })
   const known = kept === null ? null : app_pack_decode(new Uint8Array(kept))
-  if (known !== null) return new Map(known.map((f) => [f.path, f.bytes]))
+  // The kept copy is checked as a fetched one is: the id is the whole of what makes it ours.
+  if (known !== null && (await app_id(known)) === id) return pack_map(known)
+
+  if (now_ms - counts.window_ms >= fetch_window_ms) {
+    counts.fetched = 0
+    counts.window_ms = now_ms
+  }
+  if (counts.fetched >= fetches_max) throw new Busy('the releases were asked enough this minute')
+  counts.fetched += 1
 
   assert(/^https?:\/\/[^/]+\/(.*\/)?$/.test(env.APP_RELEASES), 'packs are published at an address')
   const answer = await fetch(`${env.APP_RELEASES}app-${id}.pack`, { redirect: 'follow' })
@@ -86,6 +115,10 @@ async function pack_load(env: AppEnv, id: string): Promise<Pack | null> {
   // Kept while the visitor is already answered: a copy not kept is fetched once more, no worse.
   const keep = env.APPS.put(key, bytes!.buffer as ArrayBuffer, { expirationTtl: kept_seconds })
   keep.catch(() => undefined)
+  return pack_map(files)
+}
+
+function pack_map(files: readonly { path: string; bytes: Uint8Array }[]): Pack {
   return new Map(files.map((f) => [f.path, f.bytes]))
 }
 

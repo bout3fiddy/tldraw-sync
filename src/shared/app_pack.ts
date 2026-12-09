@@ -17,7 +17,7 @@ export type AppFiles = ReadonlyMap<string, Uint8Array>
 
 export const app_id_pattern = /^[0-9a-f]{64}$/
 export const app_files_max = 1024
-export const app_bytes_max = 24 * 1024 * 1024
+export const app_bytes_max = 16 * 1024 * 1024
 const index_bytes_max = 256 * 1024
 const magic = new TextEncoder().encode('tldraw-sync app 1\n')
 

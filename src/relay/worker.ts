@@ -176,16 +176,18 @@ export class Door {
     return pack ?? refusal({ status: 503, words: build_unknown })
   }
 
-  // What a visitor sees of a page: the app's own, if the Mac said the device may see it.
+  // What a visitor sees of a page: the app's own, if the Mac said the device may see it. A device
+  // the Mac paired keeps its cookie even when there is no page to show it.
   private async page_shown(answer: { status: number; cookie: string | null }, head: boolean) {
     if (answer.status === 403) return pair_first()
     if (answer.status !== 200) {
       return refusal(answer.status === 404 ? nothing_here : { status: 503, words: page_failed })
     }
     const app = this.core?.app_running ?? null
-    if (app === null) return refusal({ status: 503, words: page_failed })
-    const pack = await this.pack(app)
-    return pack instanceof Response ? pack : app_page(pack, app, answer.cookie, head)
+    const pack = app === null ? refusal({ status: 503, words: page_failed }) : await this.pack(app)
+    if (!(pack instanceof Response)) return app_page(pack, app!, answer.cookie, head)
+    if (answer.cookie !== null) pack.headers.append('set-cookie', answer.cookie)
+    return pack
   }
 
   private mac_came(core: DoorCore): Response {
@@ -215,8 +217,11 @@ export class Door {
       const headers = new Headers(head.headers)
       // Whatever the Mac says: no other address under tldraw-sync.com frames a door's pages.
       for (const [name, value] of Object.entries(door_headers)) headers.set(name, value)
+      // A browser too old to say how it asks may be opening it as a page: it is given it to keep.
+      if (!request.headers.has('sec-fetch-dest')) headers.set('content-disposition', 'attachment')
       const encoded = headers.has('content-encoding')
-      const empty = head.status === 204 || head.status === 304 || request.method === 'HEAD'
+      const nothing = head.status === 204 || head.status === 205 || head.status === 304
+      const empty = nothing || request.method === 'HEAD'
       const manual = encoded ? ({ encodeBody: 'manual' } as const) : {}
       return new Response(empty ? null : readable, { status: head.status, headers, ...manual })
     })
@@ -249,7 +254,7 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
-      return this.act(core.from_mac(message))
+      return this.act(core.from_mac(message, Date.now()))
     }
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id

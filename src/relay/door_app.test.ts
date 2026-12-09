@@ -144,3 +144,66 @@ test('a door woken from sleep knows the build its Mac named, or knows it does no
   expect(app_said([{ id: 'a'.repeat(64), generation: '"><script>' }])).toBeNull()
   expect(app_said([])).toBeNull()
 })
+
+// Found in review: a door's Mac could name build after build, and the copy of the door that
+// serves many doors loaded each at once, fetched each it did not know, and let go of the builds
+// other doors were using to hold names of nothing.
+test('a door loads few builds at once, and asks little for names of nothing', async () => {
+  const asked = published({})
+  let reading = 0
+  let reading_most = 0
+  const env = env_with()
+  const store = env.APPS
+  const slow: AppEnv = {
+    ...env,
+    APPS: {
+      ...store,
+      get: async (key, options) => {
+        reading += 1
+        reading_most = Math.max(reading_most, reading)
+        await Bun.sleep(20)
+        reading -= 1
+        return store.get(key, options)
+      },
+    },
+  }
+  const names = Array.from({ length: 24 }, (_, n) => n.toString(16).padStart(64, '7'))
+  const settled = await Promise.allSettled(names.map((id) => app_pack(slow, id, 0)))
+  expect(reading_most).toBeLessThanOrEqual(2)
+  expect(settled.filter((s) => s.status === 'rejected').length).toBeGreaterThan(0)
+
+  for (let n = 0; n < 200; n++) {
+    await app_pack(env, n.toString(16).padStart(64, '6'), 120_000).catch(() => null)
+  }
+  expect(asked.length).toBeLessThanOrEqual(22)
+})
+
+test('names of nothing take no place from builds a door is using', async () => {
+  const ours = await build()
+  const asked = published({ [`app-${ours.id}.pack`]: ours.pack })
+  const kept = env_with()
+  const read: string[] = []
+  const env: AppEnv = {
+    ...kept,
+    APPS: { ...kept.APPS, get: (key, options) => (read.push(key), kept.APPS.get(key, options)) },
+  }
+  expect(await app_pack(env, ours.id, 10_000_000)).not.toBeNull()
+  for (let n = 0; n < 8; n++) {
+    await app_pack(env, n.toString(16).padStart(64, '5'), 20_000_000 + n * 61_000).catch(() => null)
+  }
+  const fetched = asked.length
+  const reads = read.filter((key) => key === `app:${ours.id}`).length
+  expect(await app_pack(env, ours.id, 30_000_000)).not.toBeNull()
+  expect(asked.length).toBe(fetched)
+  expect(read.filter((key) => key === `app:${ours.id}`).length).toBe(reads)
+})
+
+// Found in review: the door checked a pack against its name when it fetched one, and not when it
+// read the copy it had kept.
+test('a kept copy whose files are not the ones its name says is not served', async () => {
+  const ours = await build()
+  const theirs = await build()
+  published({})
+  const env = env_with(new Map([[`app:${ours.id}`, theirs.pack.slice().buffer]]))
+  expect(await app_pack(env, ours.id, 40_000_000)).toBeNull()
+})
