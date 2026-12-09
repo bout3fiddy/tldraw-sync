@@ -56,6 +56,16 @@ export function page_opening(listed: readonly PageListed[], kept: string | null)
   return listed.some((page) => page.id === kept) ? kept! : listed.at(-1)!.id
 }
 
+// Where a device turns when the page it has in front is deleted: to the page before it on the
+// pad, or, for the first page, the one after. Null when it is the only page, which a board keeps.
+export function page_beside(listed: readonly PageListed[], gone: string): string | null {
+  const at = listed.findIndex((page) => page.id === gone)
+
+  if (at < 0 || listed.length < 2) return null
+
+  return (listed[at - 1] ?? listed[at + 1])!.id
+}
+
 const day_ms = 24 * 60 * 60 * 1000
 
 function day_start(ms: number) {

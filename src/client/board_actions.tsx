@@ -10,6 +10,7 @@ import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
 import { icon_delete, icon_rename } from './icons'
+import { ConfirmDelete } from './confirm_delete'
 import { Fold } from './motion'
 
 type Props = {
@@ -91,8 +92,8 @@ export function BoardActions(props: Props) {
         />
       </Fold>
       {confirm && (
-        <DeleteDialog
-          session={confirm}
+        <ConfirmDelete
+          {...board_delete_said(confirm)}
           onConfirm={() => {
             confirm_set(null)
             void remove(confirm)
@@ -106,6 +107,13 @@ export function BoardActions(props: Props) {
     </>
   )
 }
+
+// What the board asks before a board is deleted.
+const board_delete_said = (session: BoardSession) => ({
+  title: `Delete “${board_label(session)}”?`,
+  said: 'This deletes the board and its contents. It cannot be undone.',
+  action: 'Delete board',
+})
 
 // Deletes a confirmed board: busy while the board answers, then focus goes where the row was.
 function use_board_delete(
@@ -241,48 +249,4 @@ export function menu_keys(event: KeyboardEvent<HTMLDivElement>, dismiss: () => v
   const step = key === 'ArrowUp' ? -1 : 1
   const next = key === 'Home' ? 0 : key === 'End' ? count - 1 : (current + count + step) % count
   buttons[next]!.focus()
-}
-
-function DeleteDialog({
-  session,
-  onCancel,
-  onConfirm,
-}: {
-  session: BoardSession
-  onCancel(): void
-  onConfirm(): void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-
-  const cancel = () => {
-    dialog.current?.close()
-    onCancel()
-  }
-
-  return (
-    <dialog
-      ref={dialog}
-      className="rail__confirm"
-      aria-labelledby="delete-title"
-      aria-describedby="delete-description"
-      onCancel={cancel}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <h3 id="delete-title">Delete “{board_label(session)}”?</h3>
-      <p id="delete-description">This deletes the board and its contents. It cannot be undone.</p>
-      <div className="rail__confirm-buttons">
-        <button className="rail__new" onClick={cancel} autoFocus>
-          Cancel
-        </button>
-        <button className="rail__new" onClick={onConfirm}>
-          {icon_delete} Delete board
-        </button>
-      </div>
-    </dialog>
-  )
 }

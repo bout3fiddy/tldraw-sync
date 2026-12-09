@@ -5,13 +5,14 @@
 // boards; folded, it says how many it holds. It is renamed or deleted from its menu. Deleting a
 // project hands what it held to the project it was in, or leaves it at the top, in no project.
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { projects_removed, type BoardProject } from '../shared/board_project'
 import { board_name_clean } from '../shared/board_session'
 import { board_name_length_max, type Role } from '../shared/constants'
 import { menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
 import { project_delete, project_rename, projects_with, type SessionsState } from './board_sessions'
 import { icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
+import { ConfirmDelete } from './confirm_delete'
 import { mark_words, RailMark } from './rail_mark'
 import { Fold } from './motion'
 import { project_href } from './rail_stand'
@@ -222,9 +223,10 @@ function ProjectActions(props: ActionsProps) {
         </div>
       </Fold>
       {confirm && (
-        <ProjectDeleteDialog
-          project={project}
-          projects={sessions.projects}
+        <ConfirmDelete
+          title={`Delete the project “${project.name}”?`}
+          said={kept_text(project, sessions.projects)}
+          action="Delete project"
           onConfirm={() => void remove()}
           onCancel={() => {
             confirm_set(false)
@@ -255,13 +257,6 @@ function use_project_delete(
   return { confirm, confirm_set, remove }
 }
 
-type DialogProps = {
-  project: BoardProject
-  projects: readonly BoardProject[]
-  onCancel(): void
-  onConfirm(): void
-}
-
 // Where what a deleted project holds goes: up to the project it is in, or to the top.
 function kept_text(project: BoardProject, projects: readonly BoardProject[]): string {
   const above = projects.find((one) => one.id === project.parent)
@@ -271,36 +266,6 @@ function kept_text(project: BoardProject, projects: readonly BoardProject[]): st
   const inner = projects.some((one) => one.parent === project.id)
   return inner ? 'Its boards are kept, in no project, and its projects go to the top.'
     : 'Its boards are kept, in no project.'
-}
-
-function ProjectDeleteDialog({ project, projects, onCancel, onConfirm }: DialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-  return (
-    <dialog
-      ref={dialog}
-      className="rail__confirm"
-      aria-labelledby="project-delete-title"
-      aria-describedby="project-delete-description"
-      onCancel={onCancel}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <h3 id="project-delete-title">Delete the project “{project.name}”?</h3>
-      <p id="project-delete-description">{kept_text(project, projects)}</p>
-      <div className="rail__confirm-buttons">
-        <button className="rail__new" onClick={onCancel} autoFocus>
-          Cancel
-        </button>
-        <button className="rail__new" onClick={onConfirm}>
-          {icon_delete} Delete project
-        </button>
-      </div>
-    </dialog>
-  )
 }
 
 type NameProps = {

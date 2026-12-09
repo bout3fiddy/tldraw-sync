@@ -3811,11 +3811,20 @@ button.chat__asked-head {
 .rail__confirm {
   width: min(24rem, calc(100vw - 32px));
   padding: 20px;
+
+  /* A card, lifted as the board's cards are, without the browser's hard frame. */
+  border: 0;
   overflow-wrap: anywhere;
 }
 
 .rail__confirm h3 {
   margin: 0;
+}
+
+/* A finger let go after a hold leaves the focus on the question itself, which is no control:
+   it wears no ring. */
+.rail__confirm:focus {
+  outline: none;
 }
 
 .rail__confirm-buttons {
@@ -4264,6 +4273,23 @@ button.chat__asked-head {
 
 .pages__item:disabled {
   cursor: default;
+}
+
+/* A page is held to be deleted: it swells as the press takes hold, as an agent's name does, and
+   a long press selects no words and calls up nothing of the browser's. */
+.pages__item,
+.pages__item button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.pages__item {
+  transition: scale var(--quick) var(--ease);
+}
+
+.pages__item:is([data-holding='true'], :has([data-holding='true'])) {
+  scale: 1.04;
 }
 
 .pages__shot {

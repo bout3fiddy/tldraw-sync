@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
-import { pencil_owned } from './finger'
+import { finger_hold, pencil_owned } from './finger'
 import { board_linked, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
 
 const pill = (page: Page) => page.getByRole('button', { name: /^Pages/ })
@@ -54,6 +54,96 @@ test('a page turned on one device stays there, and a request names it', async ({
     await ipad.reload()
     await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
     await phone.close()
+  })
+})
+
+// A page is deleted by holding it, as a board in the list is, and the board asks first. The person
+// could not delete a page at all. It goes from every screen; a device that had it in front turns
+// to the page before it, not to the first; Undo on the device that deleted it brings it back.
+test('a page held is deleted, once asked, from every screen, and Undo brings it back', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, origin, session }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    const pages = ipad.getByRole('dialog', { name: 'Pages' })
+    for (const n of [2, 3]) {
+      await pill(ipad).click()
+      await pages.getByRole('button', { name: 'New page' }).click()
+      await expect(pill(ipad)).toHaveAccessibleName(`Pages, page ${n} of ${n}`)
+      await draw(ipad)
+    }
+    const [first, second, third] = await (await canvas_editor(ipad)).evaluate((editor) =>
+      [...editor.getPages()].sort((a, b) => (a.index < b.index ? -1 : 1)).map((page) => page.id),
+    )
+
+    // The phone opens on the newest page, the one the iPad has in front and will delete.
+    const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true })
+    await phone.addInitScript(pencil_owned)
+    const other = await phone.newPage()
+    await other.goto(`${origin}/s/${session}/draw`)
+    await expect(pill(other)).toHaveAccessibleName('Pages, page 3 of 3')
+
+    // A page held asks; Cancel keeps it, and the pages stay open.
+    await pill(ipad).click()
+    const older = pages.getByRole('button', { name: /^Page 2, Today/ })
+    await expect(older).toHaveAccessibleDescription('Hold to delete Page 2')
+    await finger_hold(ipad, older, 600)
+    const asked = ipad.getByRole('dialog', { name: 'Delete page 2?' })
+    await expect(asked).toBeVisible()
+    await asked.getByRole('button', { name: 'Cancel' }).click()
+    await expect(asked).toHaveCount(0)
+    await expect(pages).toBeVisible()
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 3 of 3')
+
+    // The page in front, held and deleted: both screens turn to the page before it.
+    await finger_hold(ipad, pages.getByRole('button', { name: /^Page 3, Today, you are here/ }), 600)
+    const front = ipad.getByRole('dialog', { name: 'Delete page 3?' })
+    await ipad.screenshot({ path: test.info().outputPath('page-delete-asked.png') })
+    await front.getByRole('button', { name: 'Delete page' }).click()
+    await expect(front).toHaveCount(0)
+    await expect(pages.getByRole('button', { name: /^Page \d/ })).toHaveCount(2)
+    await expect(pages.getByRole('button', { name: /^Page 2, Today, you are here/ })).toBeVisible()
+    await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    await expect(pill(other)).toHaveAccessibleName('Pages, page 2 of 2')
+    expect(await page_in_front(other)).toBe(second)
+    const left = (await canvas_editor(other)).evaluate((editor) => editor.getPages().map((page) => page.id))
+    expect((await left).sort()).toEqual([first, second].sort())
+    await ipad.screenshot({ path: test.info().outputPath('page-deleted.png') })
+
+    // From the keyboard, Shift+F10 asks too, with Cancel ready; Escape is Cancel.
+    await pages.getByRole('button', { name: /^Page 1, Today/ }).focus()
+    await ipad.keyboard.press('Shift+F10')
+    const keyed = ipad.getByRole('dialog', { name: 'Delete page 1?' })
+    await expect(keyed.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await ipad.keyboard.press('Escape')
+    await expect(keyed).toHaveCount(0)
+    await expect(pages).toBeVisible()
+
+    // Undo on the iPad brings the third page back, with its drawing, on both screens.
+    await ipad.keyboard.press('Escape')
+    await expect(pages).toHaveCount(0)
+    await (await canvas_editor(ipad)).evaluate((editor) => void editor.undo())
+    await expect(pill(ipad)).toHaveAccessibleName(/^Pages, page \d of 3$/)
+    await expect(pill(other)).toHaveAccessibleName('Pages, page 2 of 3')
+    const back = (await canvas_editor(other)).evaluate(
+      (editor, id) => editor.getPageShapeIds(id as never).size,
+      third,
+    )
+    expect(await back).toBe(1)
+    await phone.close()
+  })
+})
+
+// The last page of a board cannot be deleted: holding it is a tap.
+test('the only page of a board is not offered to delete', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    await pill(ipad).click()
+    const only = ipad.getByRole('dialog', { name: 'Pages' }).getByRole('button', { name: /^Page 1/ })
+    await expect(only).not.toHaveAttribute('aria-description')
+    await only.focus()
+    await ipad.keyboard.press('Shift+F10')
+    await expect(ipad.getByRole('dialog', { name: /^Delete/ })).toHaveCount(0)
   })
 })
 

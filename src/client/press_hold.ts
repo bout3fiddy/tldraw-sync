@@ -7,7 +7,15 @@
 // asks `tapped` before it acts on one. Keys and assistive technology click without a press,
 // so a button's second thing must also be somewhere it can be chosen, such as a menu.
 
-import { useEffect, useMemo, useRef, type MouseEvent, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react'
 import { assert } from '../shared/assert'
 
 export const hold_sure_ms = 160
@@ -109,4 +117,41 @@ export function use_press_hold(hold: Hold) {
     onContextMenu: (event: MouseEvent) => event.preventDefault(),
   }
   return { events, tapped: (event: MouseEvent) => press.tapped(event) }
+}
+
+// A button's second thing, beside its tap: held, right-clicked, or asked for from the keyboard
+// with Shift+F10 or the menu key. `said` tells a screen reader how. While a press is sure to be
+// a hold, the button is `data-holding`, and swells. Without `second` it is a button like any
+// other.
+export function use_second(said: string, second: (() => void) | undefined) {
+  const [holding, holding_set] = useState(false)
+  const hold = use_press_hold({
+    able: () => second !== undefined,
+    sure: () => holding_set(true),
+    held: () => {
+      holding_set(false)
+      second?.()
+    },
+    let_go: () => holding_set(false),
+  })
+
+  if (second === undefined) return { props: {}, tapped: () => true }
+
+  const props = {
+    ...hold.events,
+    'data-holding': holding,
+    'aria-description': said,
+    'aria-keyshortcuts': 'Shift+F10',
+    onContextMenu: (event: MouseEvent) => {
+      event.preventDefault()
+      second()
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+
+      event.preventDefault()
+      second()
+    },
+  }
+  return { props, tapped: hold.tapped }
 }

@@ -4,7 +4,7 @@
 // where it pressed.
 
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import type { Thinkers } from '../shared/agent_models'
 import type { Question } from '../shared/whiteboard'
@@ -15,7 +15,7 @@ import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
 import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
 import { Fold } from './motion'
-import { use_press_hold } from './press_hold'
+import { use_second } from './press_hold'
 import { use_media } from './use_media'
 import './chat_agents.css'
 
@@ -251,36 +251,7 @@ export function AgentsCrew(props: CrewProps) {
 // What an agent's name does beside a tap: held, right-clicked, or given Shift+F10 from the
 // keyboard, it brings up End. Without `end` it is a name like any other.
 export function use_end_hold(name: string, end: Ending | undefined) {
-  const [holding, holding_set] = useState(false)
-  const hold = use_press_hold({
-    able: () => end !== undefined,
-    sure: () => holding_set(true),
-    held: () => {
-      holding_set(false)
-      end?.(name)
-    },
-    let_go: () => holding_set(false),
-  })
-
-  if (end === undefined) return { props: {}, tapped: () => true }
-
-  const props = {
-    ...hold.events,
-    'data-holding': holding,
-    'aria-description': `Hold to end ${name}`,
-    'aria-keyshortcuts': 'Shift+F10',
-    onContextMenu: (event: MouseEvent) => {
-      event.preventDefault()
-      end(name)
-    },
-    onKeyDown: (event: KeyboardEvent) => {
-      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-
-      event.preventDefault()
-      end(name)
-    },
-  }
-  return { props, tapped: hold.tapped }
+  return use_second(`Hold to end ${name}`, end && (() => end(name)))
 }
 
 type CrewButtonProps = { label: string; open: boolean; press: () => void; children: ReactNode }

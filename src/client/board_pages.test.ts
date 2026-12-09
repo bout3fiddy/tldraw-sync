@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { page_day, page_opening, page_title, pages_listed } from './board_pages'
+import { page_beside, page_day, page_opening, page_title, pages_listed } from './board_pages'
 import { page_opening_install } from './board_pages_view'
 import { page_name_clean } from '../shared/page_name'
 
@@ -75,6 +75,11 @@ function editor_fake(ids: string[], front: string) {
       editor.current = id
       listeners.forEach((listen) => listen())
     },
+    // Turning away from a page deleted in front is seen in the browser, with a real editor.
+    sideEffects: {
+      registerBeforeDeleteHandler: () => () => {},
+      registerAfterDeleteHandler: () => () => {},
+    },
     store: {
       listen: (listen: () => void) => {
         listeners.push(listen)
@@ -105,4 +110,16 @@ test('each device keeps its own page, and a page kept that is gone opens the new
   const lost = editor_fake(['page:a'], 'page:a')
   page_opening_install(lost as never, 'board', null, () => null)()
   expect(lost.current).toBe('page:a')
+})
+
+// A device whose page is deleted turns to the page before it, or after the first; the only page
+// of a board is never deleted, so it has none beside it.
+test('a page deleted in front gives way to the page before it', () => {
+  const pads = [page('page:a', 'a1'), page('page:b', 'a2'), page('page:c', 'a3')]
+  const listed = pages_listed(pads, null)
+  expect(page_beside(listed, 'page:c')).toBe('page:b')
+  expect(page_beside(listed, 'page:b')).toBe('page:a')
+  expect(page_beside(listed, 'page:a')).toBe('page:b')
+  expect(page_beside(listed, 'page:x')).toBeNull()
+  expect(page_beside(listed.slice(0, 1), 'page:a')).toBeNull()
 })
