@@ -4,7 +4,7 @@
 <code>~/.config/tldraw-sync/agents.toml</code>. <code>tldraw-sync install</code> writes it once and
 keeps it afterwards.</p>
 <dl class="rows">
-<div><dt><code>start</code></dt><dd>The program. <code>codex</code> is run through <code>codex app-server</code>; any other command is run as Claude Code.</dd></div>
+<div><dt><code>start</code></dt><dd>The program. <code>codex</code> is run through <code>codex app-server</code>; <code>agy</code> is run as Antigravity, with no desk; any other command is run as Claude Code.</dd></div>
 <div><dt><code>permissions</code></dt><dd><code>ask</code>, <code>auto</code> or <code>never-ask</code>. Without it, <code>ask</code>.</dd></div>
 <div><dt><code>folder</code></dt><dd>Where the agent works.</dd></div>
 <div><dt><code>model</code></dt><dd>The model that does the work. Choosing one on a board writes it here.</dd></div>
@@ -23,6 +23,10 @@ keeps it afterwards.</p>
 <b>start</b> = <em>"codex"</em>
 <b>permissions</b> = <em>"ask"</em>
 <b>folder</b> = <em>"~/Projects/app"</em>
+
+[Antigravity]
+<b>start</b> = <em>"agy"</em>
+<b>permissions</b> = <em>"never-ask"</em>
 </code-block>
 </div></section>
 <section class="part"><div>

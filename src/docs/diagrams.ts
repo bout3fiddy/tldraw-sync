@@ -49,7 +49,7 @@ const overview: Diagram = {
         'Snapshots, journals, chat and pictures, replaced atomically.'),
       card('host', 'board', [540, 70, 180, 110], 'Agent host',
         'One per started agent. Requests in, steps and answers out.'),
-      card('agent', 'agent', [540, 215, 180, 110], 'Claude or Codex',
+      card('agent', 'agent', [540, 215, 180, 110], 'Your agent',
         'Your own sign-in, working in the folder you chose.'),
       card('ear', 'agent', [540, 355, 180, 110], 'Ear',
         'Turns speech into words: Whisper here, or a service you chose.'),
