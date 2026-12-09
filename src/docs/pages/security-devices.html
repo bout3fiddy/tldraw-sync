@@ -27,12 +27,15 @@ sent with <code>X-Frame-Options: DENY</code>.</p>
 (<code>Forwarded</code>, <code>X-Forwarded-*</code>, <code>Tailscale-*</code> and the like) is
 present; and the socket’s own peer is the loopback. A request forwarded by a proxy, or by a name that
 points to loopback from the web, is not treated as local.</p>
-<p>Minting a code, unpairing, and the machine key are local only.</p>
+<p>Unpairing every device and the machine key are local only. A paired device, or the computer with its
+own key, can mint a pairing code or forget a single device.</p>
 <h2 id="settings">Changing settings</h2>
 <p>Settings can be changed by a paired device or by the computer with its own key, and no one
 else. Each change is logged with who made it. A prompt that contains hidden or direction-changing
 characters is refused. Forgetting a device clears the pairing codes too, so a code it made cannot
-bring it back.</p>
+bring it back. Voice keys are accepted only over HTTPS or on the computer itself, never over plain
+HTTP on your network. A prompt is passed to the agent’s program on its command line, so other
+programs on the computer can read it: keep secrets out of it.</p>
 <h2 id="unpair">Losing a device</h2>
 <p>Forget one device in <a href="home-settings.html">Settings</a>.</p>
 <p><code>tldraw-sync unpair</code> wipes every digest and code, and closes every device’s open

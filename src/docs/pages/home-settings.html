@@ -1,6 +1,6 @@
 <section class="part"><div>
 <h1>Home and Settings</h1>
-<p class="lede">Home is the page the pen opens on no board. Settings is where you set how your agents
+<p class="lede">Home is what opens when no board is selected. Settings is where you set how your agents
 and devices behave. Both are in the list of boards.</p>
 </div></section>
 <section class="part"><div>
@@ -12,7 +12,7 @@ the boards on an iPad, and within them on a phone.</p>
 Home too, so a pairing address never leads to a board that happens to be first.</p>
 <h2 id="settings">Settings</h2>
 <dl class="rows">
-<div><dt>Your words to agents</dt><dd>One prompt every agent is told when it starts: Claude, ChatGPT and Antigravity. It is kept in <code>prompt.md</code>.</dd></div>
+<div><dt>Your words to agents</dt><dd>One prompt passed to every agent when it starts: Claude, ChatGPT and Antigravity. It is kept in <code>prompt.md</code>.</dd></div>
 <div><dt>How agents ask</dt><dd>Whether each agent asks before it acts: <code>ask</code>, <code>auto</code> or <code>never-ask</code>, as in <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
 <div><dt>Paired devices</dt><dd>Each by name, with a button to forget it.</dd></div>
 <div><dt>Pair another</dt><dd>A code and link that pair one more device, from a device that is already paired.</dd></div>
@@ -21,12 +21,11 @@ Home too, so a pairing address never leads to a board that happens to be first.<
 <div><dt>The computer’s link</dt><dd>Copy the address of Home on this computer.</dd></div>
 </dl>
 <h2 id="board">A board’s own settings</h2>
-<p>A board’s menu holds a prompt for that board and its <code>AGENTS.md</code>, the notes the board’s
+<p>A board’s menu lets you edit its prompt, which is its <code>AGENTS.md</code>: the notes the board’s
 agents start from. If an agent changed <code>AGENTS.md</code> while you were editing it, your save
 is refused so nothing is overwritten.</p>
 <h2 id="safe">Who can change them</h2>
 <p>Only a paired device, or the computer with its own key. See
 <a href="security-devices.html#settings">Devices and pairing</a>.</p>
-<p class="next"><a href="boards.html">Boards, projects and pages →</a>
-<a href="agents-toml.html">agents.toml →</a></p>
+<p class="next"><a href="agents-toml.html">agents.toml →</a></p>
 </div></section>
