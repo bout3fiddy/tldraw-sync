@@ -139,18 +139,16 @@ export const receipt_trouble = (state: ReceiptState) =>
 export const receipt_ended = (state: ReceiptState) =>
   state === "updated" || state === "failed";
 
-// The chat in reading order: each request the board holds, its answer under it, and last the
-// requests this device holds alone, unless the board already shows them.
-export function thread_entries(
-  items: readonly ChatItem[],
-  locals: readonly Local[],
-  read_seq: number | null,
-  messages: readonly AgentMessage[] = [],
-  joined: Joined = [],
-  asked: readonly AskedItem[] = [],
-): Entry[] {
-  const ordered: { order: number; entry: Entry }[] = [];
+type Ordered = { order: number; entry: Entry }[];
 
+// Each request the board holds, and its answer under it.
+function request_rows(
+  ordered: Ordered,
+  items: readonly ChatItem[],
+  messages: readonly AgentMessage[],
+  joined: Joined,
+  read_seq: number | null,
+): void {
   for (const item of items) {
     // An answer normally stays under its request. If a standalone send intervened, leave the
     // answer after that send. Use journal counters, not clocks that can tie or run backwards.
@@ -171,7 +169,15 @@ export function thread_entries(
       ordered.push({ order: placed ? seq * 2 : order, entry: answer });
     }
   }
+}
 
+// What an agent said between its answers.
+function message_rows(
+  ordered: Ordered,
+  messages: readonly AgentMessage[],
+  joined: Joined,
+  read_seq: number | null,
+): void {
   for (const message of messages) {
     ordered.push({
       order: message.answer_seq * 2,
@@ -189,7 +195,10 @@ export function thread_entries(
       },
     });
   }
+}
 
+// What one agent asked another, in the asker's conversation and in the one asked.
+function asked_rows(ordered: Ordered, asked: readonly AskedItem[], joined: Joined): void {
   // After the request the asker was answering, and before the asker's answer to it.
   const chats = new Set([
     ...joined.map((who) => who.label),
@@ -211,6 +220,23 @@ export function thread_entries(
       }
     }
   }
+}
+
+// The chat in reading order: each request the board holds, its answer under it, and last the
+// requests this device holds alone, unless the board already shows them.
+export function thread_entries(
+  items: readonly ChatItem[],
+  locals: readonly Local[],
+  read_seq: number | null,
+  messages: readonly AgentMessage[] = [],
+  joined: Joined = [],
+  asked: readonly AskedItem[] = [],
+): Entry[] {
+  const ordered: Ordered = [];
+
+  request_rows(ordered, items, messages, joined, read_seq);
+  message_rows(ordered, messages, joined, read_seq);
+  asked_rows(ordered, asked, joined);
 
   const entries = ordered
     .sort((a, b) => a.order - b.order)

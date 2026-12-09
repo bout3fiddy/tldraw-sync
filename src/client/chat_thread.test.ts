@@ -265,7 +265,7 @@ test("a recording is heard once, and its words stay under it", () => {
 // One agent asking another is shown in the asker's conversation and copied into the asked
 // agent's, after the request it
 // was answering and before its answer to it, and is never news: the asker's answer is.
-test("what one agent asked another sits in both agents’ lanes, before the asker’s answer, never news", () => {
+test("what one agent asked another sits in both agents’ lanes, never news", () => {
   const code = { id: "m-aaaaaaaaaaaaaaaa-1", label: "Code" };
   const builder = { id: "m-aaaaaaaaaaaaaaaa-2", label: "Builder" };
   const agents = [code, builder];
