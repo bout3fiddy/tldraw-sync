@@ -3,7 +3,7 @@
 import { assert } from '../shared/assert'
 import { groups, type Group, type Tab } from './nav'
 
-const tabs: Tab[] = ['Get started', 'Guides', 'CLI reference', 'Architecture']
+const tabs: Tab[] = ['Get started', 'Guides', 'CLI reference', 'Architecture', 'Security']
 const repository = 'https://github.com/bout3fiddy/tldraw-sync'
 
 const leaf = `<svg width="20" height="20" viewBox="0 0 26 26" aria-hidden="true">
@@ -17,8 +17,9 @@ stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
 function header(tab: Tab): string {
   const links = tabs.map((name) => {
     const first = groups.find((group) => group.tab === name)!.pages[0]!
+    const label = name.replace(' reference', '<span class="more"> reference</span>')
     const current = name === tab ? ' aria-current="true"' : ''
-    return `<a href="${first.slug}.html"${current}>${name}</a>`
+    return `<a href="${first.slug}.html"${current}>${label}</a>`
   })
   return `<header class="top">
 <div class="top__row">

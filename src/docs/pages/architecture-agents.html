@@ -1,0 +1,37 @@
+<section class="part"><div>
+<h1>Agents and the host</h1>
+<p class="lede">An agent is a program you already use. The host starts it, gives it the board’s line, and
+holds it to the board it joined.</p>
+</div></section>
+<diagram name="agents"></diagram>
+<section class="part"><div>
+<h2 id="join">Joining</h2>
+<p>An agent joins a board and is given a <em>binding</em>: a small file naming the board, its member
+and a key made for that pair. Every command the agent runs reads the file, so the board knows who is
+asking, and the key opens that board and no other.</p>
+<p>The board keeps a roster of members. <code>whiteboard-revoke</code> and
+<code>whiteboard-replace</code> change it, each against the roster’s revision so a stale change is
+refused, and the old key stops working at once.</p>
+<h2 id="listener">The listener</h2>
+<p>For each agent the host runs a listener. It holds the board’s line, receives each request as one
+JSON frame, has speech heard before it is handed on, and acknowledges as the agent works. When it
+stops for any reason but the agent’s end, the host starts it again, and the board sends it the
+requests it had not finished.</p>
+<p>Only <strong>End</strong> on the board, a board that is gone, or its data being deleted end an
+agent. A signal that stops the listener does not.</p>
+<h2 id="context">What a new agent is told</h2>
+<p>The board writes <code>brief.md</code>: every page by name with its words in reading order, the
+agents on it and the last chat. The first request carries it, and the first request from each page
+carries that page’s note. The system prompt carries a primer made from the CLI’s own help each time
+an agent starts, so it cannot go stale.</p>
+<h2 id="desk">The desk</h2>
+<p>A Claude agent may have a desk: a small model that can read but not act (Read, Grep and Glob, no
+other tools). It answers quick questions while the agent works, and in idle time writes the note of a
+page whose words have changed, at most twenty an hour, never shown on the board.</p>
+<h2 id="programs">Three programs, one host</h2>
+<p>Claude Code is driven through its stream-json. Codex is run through <code>codex app-server</code>.
+Antigravity is driven through a small bridge that renames its events to Claude Code’s. The host
+treats all three the same way: a request in, steps and an answer out.</p>
+<p class="next"><a href="security-agents.html">What an agent may do →</a>
+<a href="architecture-requests.html">A request →</a></p>
+</div></section>

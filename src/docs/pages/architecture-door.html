@@ -1,0 +1,31 @@
+<section class="part"><div>
+<h1>The door</h1>
+<p class="lede">A Cloudflare Worker that carries requests to your computer over a connection your
+computer opens, so there is nothing to forward and no port to open.</p>
+</div></section>
+<diagram name="door"></diagram>
+<section class="part"><div>
+<h2 id="flow">A visit</h2>
+<ol>
+<li>The Worker looks at the request. With neither a device cookie nor a live pairing code it is
+turned away, the same way every time, before anything wakes.</li>
+<li>One Durable Object for each computer, the door itself, checks the cookie against the digests
+your computer sent, or the code against the codes it heard, and for a write, the origin.</li>
+<li>The request is framed over the one WebSocket your computer holds open, and the answer comes back
+the same way.</li>
+</ol>
+<h2 id="app">The app comes from the door</h2>
+<p>The door serves the page and its files from builds of its own. Your computer names the build it
+runs by an <em>app id</em>, a digest of the app’s files; every push to main publishes that app as a
+pack under its id. The door fetches the pack, takes it only if its files match the id, and keeps it.
+A build that was never published gets a page saying so.</p>
+<h2 id="passes">What passes from your computer</h2>
+<p>For a page, only the computer’s word on the device. For the board’s routes, only data: JSON,
+pictures, video, audio and plain bytes, said once, with <code>nosniff</code> and a
+<code>sandbox</code> that runs nothing if it is opened. No redirects, and no SVG or HTML.</p>
+<h2 id="bounds">Bounds</h2>
+<p>At most 64 streams at once, heads of 16 KiB, messages of 16 MiB, and a frame that breaks the rules
+cuts that computer off. The door asks for new builds at most twenty times a minute.</p>
+<p class="next"><a href="security-door.html">What the door means for security →</a>
+<a href="architecture-access.html">Pairing and access →</a></p>
+</div></section>

@@ -1,0 +1,36 @@
+<section class="part"><div>
+<h1>Agents and permissions</h1>
+<p class="lede">An agent is a program with your sign-in, working on your computer. What it may do is
+set in <code>agents.toml</code>, and what it may do to a board is set by its key.</p>
+</div></section>
+<diagram name="agents"></diagram>
+<section class="part"><div>
+<h2 id="key">An agent’s key</h2>
+<p>A binding is <code>{session, owner, token, generation}</code>, a file readable by you alone, of at
+most 4 KiB, whose folders no one else can write. The token is an HMAC of the computer’s machine key
+over the board and the member, so it cannot be moved to another board. It is compared in constant
+time, opens only <code>/api/whiteboard/*</code>, and stops working when the member is revoked or
+replaced.</p>
+<h2 id="modes">Permissions</h2>
+<dl class="rows">
+<div><dt><code>ask</code></dt><dd>Allow or Deny on the board before a step the program would ask about. The default.</dd></div>
+<div><dt><code>auto</code></dt><dd>The program’s own reviewer lets safe steps go ahead and asks of the rest.</dd></div>
+<div><dt><code>never-ask</code></dt><dd>It acts without asking: Claude is started with <code>--dangerously-skip-permissions</code>, Codex with no sandbox and no approvals.</dd></div>
+</dl>
+<p>Antigravity cannot ask when headless, so under <code>ask</code> it refuses what it would ask about.
+Whoever is paired can answer Allow or Deny on the board, so pair only devices you trust to say yes.</p>
+<h2 id="desk">The desk is read-only</h2>
+<p>The small model beside an agent has Read, Grep and Glob, no MCP, and never skips permissions.
+Codex’s desk runs read-only with no approvals.</p>
+<h2 id="folder">Where it works</h2>
+<p>An agent starts in its board’s folder, or in the code that folder links to. It is not confined
+there by tldraw-sync: confinement is the program’s own sandbox and the mode you chose.</p>
+<h2 id="env">What it is given</h2>
+<p>The host starts the program with its own environment, and the board’s name. Keep secrets you do not
+want an agent to read out of the account that runs it.</p>
+<h2 id="leaves">What reaches a model provider</h2>
+<p>What the agent reads from a board, and what it reads on your computer, goes to Anthropic, OpenAI or
+Google as that program sends it. tldraw-sync makes no calls to a model itself.</p>
+<p class="next"><a href="agents-toml.html">agents.toml →</a>
+<a href="architecture-agents.html">How the host works →</a></p>
+</div></section>
