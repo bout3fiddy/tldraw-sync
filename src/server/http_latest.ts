@@ -3,6 +3,7 @@
 
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
+import { agents_now_merge, board_agents_now, type AgentNow } from '../shared/board_agents_now'
 import {
   board_latest,
   board_touched,
@@ -40,6 +41,7 @@ const unopened = new Set<string>()
 export function latest_response(registry: BoardRegistry): Response {
   const entries: LatestEntry[] = []
   const boards: LatestBoard[] = []
+  const agents: AgentNow[] = []
   let opens = 0
   assert(registry.list().length <= board_sessions_count_max, 'sessions are bounded')
 
@@ -60,11 +62,13 @@ export function latest_response(registry: BoardRegistry): Response {
     const said = board_latest(id, persons, messages, members)
     assert(board === null || board.session === id, 'answers are read from their own board only')
     entries.push(...said)
+    const present = (member: string) => registry.listening(id, member)
+    agents.push(...board_agents_now(id, members, present, events))
     boards.push({ id, at_ms: board_touched(created_at_ms, persons, said) })
   }
 
   const latest = latest_merge(entries, boards)
   assert(latest.boards.length === registry.list().length, 'every listed board has its place')
   assert(opens <= latest_opens_max, 'a request opens few boards')
-  return json_no_store(latest)
+  return json_no_store({ ...latest, agents: agents_now_merge(agents) })
 }

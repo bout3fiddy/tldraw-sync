@@ -6,16 +6,23 @@
 import { useContext, useEffect, useState } from 'react'
 import type { LatestEntry } from '../shared/board_latest'
 import {
-  board_draw_path,
   board_label,
   board_query,
   type BoardSession,
 } from '../shared/board_session'
 import { path_stage_preview } from '../shared/constants'
-import { agent_colors } from './agent_color'
 import type { SessionsState } from './board_sessions'
-import { ago_words, carry_on, entry_unread, latest_shown, use_latest } from './home_latest'
+import {
+  ago_words,
+  agents_shown,
+  carry_on,
+  entry_unread,
+  latest_shown,
+  use_latest,
+} from './home_latest'
+import { HomeAgents, HomeTabs, use_home_tab } from './home_agents'
 import { RailSlotContext } from './home_place'
+import { opens, who_color } from './home_rows'
 import { icon_settings } from './icons'
 import { page_write } from './page_generation'
 import './home_page.css'
@@ -32,6 +39,8 @@ export function HomePage({ sessions, onChoose, onSettings }: Props) {
   const list = sessions.list ?? []
   const boards = latest === null ? [] : carry_on(latest, list)
   const entries = latest === null ? [] : latest_shown(latest, list)
+  const agents = agents_shown(latest?.agents ?? [], list)
+  const [tab, tab_set] = use_home_tab()
   const touched = new Map(latest?.boards.map(({ id, at_ms }) => [id, at_ms]))
   const now_ms = Date.now()
   return (
@@ -64,41 +73,28 @@ export function HomePage({ sessions, onChoose, onSettings }: Props) {
           </ul>
         </section>
       )}
-      {entries.length > 0 && (
-        <section className="home__part" aria-label="Latest">
-          <h2 className="home__head">Latest</h2>
-          <ul className="home__latest">
-            {entries.map((entry) => (
-              <LatestRow
-                key={`${entry.board} ${entry.seq}`}
-                entry={entry}
-                board={list.find((one) => one.id === entry.board)}
-                ago={ago_words(entry.at_ms, now_ms)}
-                onChoose={onChoose}
-              />
-            ))}
-          </ul>
+      {latest !== null && (
+        <section className="home__part" aria-label={tab === 'agents' ? 'Agents' : 'Latest'}>
+          <HomeTabs tab={tab} busy={agents.busy} onTab={tab_set} />
+          {tab === 'agents' && <HomeAgents {...agents} list={list} onChoose={onChoose} />}
+          {tab === 'latest' && (
+            <ul className="home__latest">
+              {entries.map((entry) => (
+                <LatestRow
+                  key={`${entry.board} ${entry.seq}`}
+                  entry={entry}
+                  board={list.find((one) => one.id === entry.board)}
+                  ago={ago_words(entry.at_ms, now_ms)}
+                  onChoose={onChoose}
+                />
+              ))}
+            </ul>
+          )}
         </section>
       )}
       <div className="home__boards" ref={slot} />
     </main>
   )
-}
-
-// A plain click opens the board here; a modifier click, in a tab of its own, as in the list.
-function opens(id: string, onChoose: (id: string) => void) {
-  return {
-    href: board_draw_path(id),
-    draggable: false,
-    onClick: (event: React.MouseEvent) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
-
-      if (event.altKey) return
-
-      event.preventDefault()
-      onChoose(id)
-    },
-  }
 }
 
 type CardProps = {
@@ -194,14 +190,4 @@ function LatestRow({ entry, board, ago, onChoose }: RowProps) {
       </a>
     </li>
   )
-}
-
-// An agent's colour here, where boards meet: by its name alone, since on each board its colour
-// goes by the order its agents joined, which no two boards share.
-function who_color(who: string | null): string {
-  let sum = 0
-
-  for (const letter of who ?? '') sum = (sum * 31 + letter.charCodeAt(0)) % 997
-
-  return agent_colors[sum % agent_colors.length]!
 }

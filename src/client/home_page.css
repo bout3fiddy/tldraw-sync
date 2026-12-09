@@ -295,3 +295,88 @@
   color: var(--sheet);
   font-weight: 500;
 }
+
+/* Latest and Agents: two words, the one shown in ink. No pill, no line under it. */
+.home__tabs {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.home__tablist {
+  display: flex;
+  flex: 1;
+  gap: 18px;
+}
+
+.home__tab {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-quiet);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 2;
+  cursor: pointer;
+}
+
+.home__tab[aria-selected='true'] {
+  color: var(--ink);
+}
+
+.home__count,
+.home__none {
+  color: var(--lead);
+  font-size: 0.875rem;
+}
+
+.home__none {
+  margin: 0;
+}
+
+/* An agent that asks the person something waits on them: its mark is the agents' amber. */
+.home__row[data-state='asks'] .home__when {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+.home__row[data-state='asks'] .home__unread {
+  background: var(--agent);
+}
+
+/* The idle, folded into one line: a row as the others are, said in the quiet colour. */
+.home__idle {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--lead);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.home__idle-discs {
+  flex: none;
+  width: 32px;
+  height: 22px;
+  background:
+    radial-gradient(circle at 11px 11px, var(--moss) 10.5px, transparent 11px),
+    radial-gradient(circle at 21px 11px, var(--rule) 10.5px, transparent 11px);
+}
+
+.home__fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  transition: rotate var(--quick) var(--ease);
+}
+
+.home__fold[data-open] {
+  rotate: 90deg;
+}

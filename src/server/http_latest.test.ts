@@ -6,6 +6,7 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { agents_now_valid } from '../shared/board_agents_now'
 import { latest_valid, path_latest, type Latest } from '../shared/board_latest'
 import { initial_member } from '../shared/board_member'
 import type { BoardNews } from '../shared/board_news'
@@ -179,6 +180,55 @@ test('boards come most recently touched first, and closed ones open a few at a t
   expect(warm.entries.map((entry) => entry.board)).toEqual([answering!.session])
   expect(warm.boards[0]).toEqual({ id: asked!.session, at_ms: now_ms + 500 })
   again.destroy()
+})
+
+test('the agents that are there are told of, at work or idle, and none that are away', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const now_ms = time.now_ms()
+  const [busy, idle, away] = ['Busy', 'Idle', 'Away'].map((name) => board_make(registry, name))
+  const agents_read = async () => {
+    const { agents } = (await latest_response(registry).json()) as { agents: unknown }
+
+    if (!agents_now_valid(agents)) throw new Error('The route sent agents a page refuses.')
+
+    return agents.map(({ board, name, state, text, since_ms }) => [
+      board,
+      name,
+      state,
+      text,
+      since_ms,
+    ])
+  }
+
+  // Nobody listens yet: a board's agent that is not there is not on the list.
+  expect(await agents_read()).toEqual([])
+
+  for (const board of [busy!, idle!, away!]) {
+    const asking = { request_id: request_id(), text: 'Draw it', include_sketch: false }
+    const event = board.events.queue('sketch_notify', hash, now_ms + 7, crypto.randomUUID(), asking)
+
+    if (typeof event === 'string') throw new Error(event)
+
+    if (board === idle) continue
+
+    expect(board.events.poll()).toMatchObject([{ id: event.id }])
+    expect(board.events.ack(event.id, 'received')).toMatchObject({ state: 'received' })
+    const working = board.events.ack(event.id, 'working', 'Drawing the header')
+    expect(working).toMatchObject({ state: 'working' })
+  }
+
+  const left = [busy!, idle!].map((board) => registry.subscribe(board.session, () => {}))
+  const name = initial_member.label
+  expect(await agents_read()).toEqual([
+    [busy!.session, name, 'working', 'Drawing the header', now_ms + 7],
+    [idle!.session, name, 'idle', '', 0],
+  ])
+
+  // One that stops listening in the middle of its work is no longer told of.
+  left[0]?.()
+  expect(await agents_read()).toEqual([[idle!.session, name, 'idle', '', 0]])
+  registry.destroy()
 })
 
 test('many boards answer in a few kilobytes: twenty answers, ten of one board', async () => {

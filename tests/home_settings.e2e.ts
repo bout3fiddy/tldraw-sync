@@ -7,10 +7,19 @@
 // Run: bun run build && npx playwright test tests/home_settings.e2e.ts
 
 import { expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { board_linked, chat_open, ipad_landscape, scan } from './whiteboard_board'
+import {
+  board_linked,
+  chat_open,
+  chat_send,
+  ipad_landscape,
+  navigation_ms,
+  scan,
+} from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -181,4 +190,69 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
   } finally {
     config.restore()
   }
+})
+
+// An agent's staying listener, connected until it is stopped.
+function listener(root: string, binding: string) {
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
+  const child = spawn(process.env.BUN ?? 'bun', args, {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  const closed = once(child, 'close')
+  return async () => {
+    child.kill('SIGTERM')
+    await closed
+  }
+}
+
+// The person went from board to board to learn who was busy. Home's Agents says it in one
+// place: who is at work and on what, who is idle, and nobody once the agent has gone.
+test('Home’s Agents says who is at work, who is idle, and opens the board', async ({ browser }) => {
+  await board_linked(browser, async ({ root, file, ipad, bound, cli, session }) => {
+    const origin = new URL(ipad.url()).origin
+    const home = ipad.getByRole('main', { name: 'Home' })
+    const tab = (name: string) => home.getByRole('tab', { name })
+    const agents = home.getByRole('region', { name: 'Agents' })
+    const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
+    await ipad.setViewportSize(ipad_landscape)
+    await chat_open(ipad)
+    await chat_send(ipad, 'Draw the tide table.')
+    const [event] = bound('poll').events
+    const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
+    expect(told('--state', 'received')).toBe('success')
+    expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
+
+    // Nobody listens: the agent that went away mid-request is not at work.
+    await ipad.goto(`${origin}/draw`)
+    await expect(tab('Latest')).toHaveAttribute('aria-selected', 'true')
+    await tab('Agents').click()
+    await expect(agents.getByText('No agent is here.')).toBeVisible()
+    const leave = listener(root, file)
+
+    try {
+      await expect.poll(there, { timeout: navigation_ms }).toBe(1)
+      const row = agents.getByRole('link')
+      await expect(row).toContainText('Reading the tides', { timeout: navigation_ms })
+      await expect(home.locator('.home__count')).toHaveText('1 working')
+      await shot(ipad, '1-agents-working')
+
+      // The part of Home last looked at is the one it opens on.
+      await ipad.reload()
+      await expect(tab('Agents')).toHaveAttribute('aria-selected', 'true')
+
+      // Its answer given, it is idle: folded into one line that opens to name it.
+      expect(told('--state', 'updated', '--message', 'Drawn.')).toBe('success')
+      const idle = agents.getByRole('button', { name: /idle/ })
+      await expect(idle).toHaveAttribute('aria-expanded', 'false', { timeout: navigation_ms })
+      await expect(row).toHaveCount(0)
+      await idle.click()
+      await expect(row).toHaveCount(1)
+      await shot(ipad, '2-agents-idle')
+      await row.click()
+      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+    } finally {
+      await leave()
+    }
+  })
 })

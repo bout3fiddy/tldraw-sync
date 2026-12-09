@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
+import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
 import {
   latest_valid,
   path_latest,
@@ -24,8 +25,8 @@ const hour_ms = 60 * minute_ms
 const day_ms = 24 * hour_ms
 
 // Null until the first answer; after that, the last one that came whole.
-export function use_latest(): Latest | null {
-  const [latest, latest_set] = useState<Latest | null>(null)
+export function use_latest(): HomeNews | null {
+  const [latest, latest_set] = useState<HomeNews | null>(null)
   useEffect(() => {
     let stopped = false
     let timer = 0
@@ -64,10 +65,18 @@ async function latest_get(): Promise<string | null> {
   }
 }
 
-export function latest_parse(text: string): Latest | null {
+// The latest answers, and with them what each agent is doing now. A Mac that tells of no
+// agents, an older one, has none to show.
+export type HomeNews = Latest & { readonly agents: readonly AgentNow[] }
+
+export function latest_parse(text: string): HomeNews | null {
   try {
     const value: unknown = JSON.parse(text)
-    return latest_valid(value) ? value : null
+
+    if (!latest_valid(value)) return null
+
+    const { agents } = value as { agents?: unknown }
+    return { ...value, agents: agents_now_valid(agents) ? agents : [] }
   } catch {
     return null
   }
@@ -105,4 +114,33 @@ export function ago_words(at_ms: number, now_ms: number): string {
   if (passed < 2 * day_ms) return 'yesterday'
 
   return new Date(at_ms).toLocaleDateString([], { day: 'numeric', month: 'short' })
+}
+
+// The agents of boards still listed, as Home shows them: the busy, and the idle apart.
+export function agents_shown(agents: readonly AgentNow[], list: readonly BoardSession[]) {
+  const listed = new Set(list.map((one) => one.id))
+  const here = agents.filter((agent) => listed.has(agent.board))
+  const busy = here.filter((agent) => agent.state !== 'idle')
+  const idle = here.filter((agent) => agent.state === 'idle')
+  assert(busy.length + idle.length === here.length, 'an agent is busy or idle')
+  return { busy, idle }
+}
+
+// How many are at work and how many ask, in as few words as say it.
+export function agents_count_words(busy: readonly AgentNow[]): string {
+  const asking = busy.filter((agent) => agent.state === 'asks').length
+  const working = busy.length - asking
+  const parts = [working > 0 ? `${working} working` : '', asking > 0 ? `${asking} asks you` : '']
+  return parts.filter((part) => part !== '').join(' · ')
+}
+
+// The idle in one line: the first two by name, and how many more.
+export function idle_words(idle: readonly AgentNow[]): string {
+  assert(idle.length > 0, 'someone is idle')
+  const names = idle.slice(0, 2).map((agent) => agent.name)
+  const more = idle.length - names.length
+
+  if (more > 0) return `${names.join(', ')} and ${more} more are idle`
+
+  return idle.length === 1 ? `${names[0]} is idle` : `${names.join(' and ')} are idle`
 }
