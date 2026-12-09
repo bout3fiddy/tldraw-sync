@@ -41,11 +41,16 @@ export type Role = (typeof roles)[number]
 // not yet timed out on the server.
 export const sessions_count_max = 16
 
-// Board sessions are listed in one registry. Each is a whole board, so only a few are held in
+// Board sessions are listed in one registry. Each is a whole board, so not all are held in
 // memory at once: an idle one is saved and set aside to open another. A request for a board
 // beyond that, while every open one is in use, is refused rather than queued.
+//
+// A board is in use while any page shows it, a tab left open on the Mac too. At eight, a Mac
+// with tabs on nine boards left no room: the iPad waited seconds at "Opening the board" for
+// every other board, an empty one too, and agents on those boards were refused. The room is
+// for more boards than a person keeps on screens at once.
 export const board_sessions_count_max = 64
-export const boards_open_count_max = 8
+export const boards_open_count_max = 32
 export const board_name_length_max = 80
 
 // Projects are few: a name over some of the boards above.
@@ -209,7 +214,7 @@ assert(
 )
 assert(boards_open_count_max <= board_sessions_count_max, 'open boards are listed boards')
 assert(
-  boards_open_count_max * sessions_count_max <= 256,
+  boards_open_count_max * sessions_count_max <= 512,
   'connections across open boards stay a personal handful',
 )
 assert(Number.isSafeInteger(restart_clock_jump * 1_000_000), 'a million restarts stay exact')

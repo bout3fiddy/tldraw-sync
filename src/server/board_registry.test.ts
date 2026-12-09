@@ -45,6 +45,21 @@ test('pre-session ink cannot be initialized as an empty board', () => {
   expect(disk.read('native.journal')).toBeNull()
 })
 
+// The person's Mac had tabs left open on nine boards, and at a limit of eight open boards the
+// iPad waited seconds for any other board, an empty one too.
+test('a Mac with a tab on each of nine boards leaves room to open another', () => {
+  const { registry } = fixture()
+  const watched = Array.from({ length: 9 }, () => create(registry))
+  const fresh = create(registry)
+
+  for (const id of watched) expect(room(registry, id).session_open(id, 'stage', socket)).toBe(true)
+
+  expect(registry.board(fresh).kind).toBe('board')
+  expect(room(registry, fresh).session_open(fresh, 'draw', socket)).toBe(true)
+
+  for (const id of watched) expect(registry.board_open(id)?.idle()).toBe(false)
+})
+
 test('registry and room limits refuse overflow; idle eviction preserves boards', () => {
   const { registry } = fixture()
   const ids = Array.from({ length: board_sessions_count_max - 1 }, () => create(registry))
