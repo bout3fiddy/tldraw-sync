@@ -144,11 +144,30 @@ export function agent_folder(agent: AgentConfig): string {
 }
 
 // The program an agent starts with decides how the host talks to it: Codex through its app
-// server, on the person's ChatGPT plan; anything else as Claude Code.
-export function agent_speaks(agent: AgentConfig): 'claude' | 'codex' {
-  const program = agent.start.split(/\s+/u)[0]!
+// server, on the person's ChatGPT plan; Antigravity's agy through its stream-json, on the
+// person's Google sign-in; anything else as Claude Code.
+export function agent_speaks(agent: AgentConfig): 'claude' | 'codex' | 'agy' {
+  const program = path.basename(agent.start.split(/\s+/u)[0]!)
   assert(program !== '', 'a command has a program')
-  return path.basename(program) === 'codex' ? 'codex' : 'claude'
+  return program === 'codex' ? 'codex' : program === 'agy' ? 'agy' : 'claude'
+}
+
+// Antigravity's own command, as the person runs it, then how the host talks to it: lines of
+// JSON each way. Headless agy cannot ask the person, so how it asks is set here: never, as it
+// decides, or (ask) as its default, which refuses what it would have asked about.
+export function agy_argv(agent: AgentConfig): string[] {
+  assert(agent_speaks(agent) === 'agy', 'only agy is started this way')
+  const words = agent.start.split(/\s+/u)
+  const asking =
+    agent.permissions === 'never-ask'
+      ? ['--dangerously-skip-permissions']
+      : ['--mode', agent.permissions === 'auto' ? 'auto' : 'default']
+  const model = agent.model === undefined ? [] : ['--model', agent.model]
+  const argv = [...words, '--input-format', 'stream-json', '--output-format', 'stream-json']
+  assert(argv[0] === words[0], "the program is the person's own")
+  const skips = asking.includes('--dangerously-skip-permissions')
+  assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
+  return [...argv, ...model, ...asking]
 }
 
 // Claude Code's own command, as the person runs it, then how the host talks to it, then how it
@@ -288,7 +307,7 @@ export function codex_desk_thread(
 export function agents_default(
   permissions: Permissions,
   folder: string,
-  here: { codex: boolean; transcriber: string | null },
+  here: { codex: boolean; agy?: boolean; transcriber: string | null },
 ): string {
   assert(permissions_modes.includes(permissions), 'a known way of asking')
   const others = permissions_modes.filter((mode) => mode !== permissions)
@@ -298,6 +317,7 @@ export function agents_default(
     ...(here.transcriber === null ? [] : [`transcriber = ${JSON.stringify(here.transcriber)}`]),
   ]
   const chatgpt = ['', '[ChatGPT]', 'start = "codex"', ...shared]
+  const antigravity = ['', '[Antigravity]', 'start = "agy"', ...shared]
   const text = [
     '# The agents you can start from a board. See `tldraw-sync install --help`.',
     '',
@@ -306,10 +326,12 @@ export function agents_default(
     ...shared,
     'desk = "haiku"   # answers quick questions while Claude works; remove for none',
     ...(here.codex ? chatgpt : []),
+    ...(here.agy === true ? antigravity : []),
     '',
   ].join('\n')
   const agents = agents_parse(text)
-  assert(Array.isArray(agents) && agents.length === (here.codex ? 2 : 1), 'it reads back')
+  const count = 1 + (here.codex ? 1 : 0) + (here.agy === true ? 1 : 0)
+  assert(Array.isArray(agents) && agents.length === count, 'it reads back')
   assert(
     agents.every((agent) => agent.permissions === permissions),
     'they ask as chosen',

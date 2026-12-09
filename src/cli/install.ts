@@ -39,6 +39,9 @@ import { machine_word } from './machine_word'
 
 const say = (line: string) => process.stdout.write(`${line}\n`)
 
+// Which of the agents' programs are on PATH.
+const programs_here = () => ({ codex: which('codex') !== null, agy: which('agy') !== null })
+
 export async function install_main(args: string[]): Promise<number> {
   let values
 
@@ -83,7 +86,7 @@ export async function install_main(args: string[]): Promise<number> {
   if (!kept) {
     const permissions = given ?? permissions_choose()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    const here = { codex: which('codex') !== null, transcriber: transcriber() }
+    const here = { ...programs_here(), transcriber: transcriber() }
     const text = agents_default(permissions, shown, here)
     fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
   }
@@ -117,6 +120,10 @@ function program_hint(program: string): string {
       '      curl -fsSL https://claude.ai/install.sh | bash'
   }
   if (name === 'codex') return 'install it with npm i -g @openai/codex, then run codex to sign in'
+  if (name === 'agy') {
+    return 'install Antigravity CLI, then run agy once to sign in:\n' +
+      '      curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  }
   return 'it is not on PATH'
 }
 

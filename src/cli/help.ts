@@ -680,7 +680,11 @@ Logs go to the board's data folder, under agents/.`,
 Set up the agents you can start from a board. Writes ~/.config/tldraw-sync/agents.toml once
 (an existing one is kept; edit it to change an agent): Claude, and ChatGPT when codex is on
 PATH (Codex on your ChatGPT plan), working in --folder (your home without it). An agent whose
-start is codex is run through codex app-server; any other command is run as Claude Code.
+start is codex is run through codex app-server; one whose start is agy (Antigravity CLI, on
+your Google sign-in: run agy once to sign in, and it is added when agy is on PATH) is run
+through its stream-json, told what the board is in its first message, with no desk; "ask" makes
+it refuse what it would ask about, as headless agy cannot ask. Any other command is run as
+Claude Code.
 Permissions, asked once in a terminal when not given: "auto" (suggested, and taken without a
 terminal) lets each step the agent's own reviewer finds safe go ahead and asks of the rest, as
 Claude's auto mode and Codex's --approve-for-me do; "ask" shows Allow and Deny on the board

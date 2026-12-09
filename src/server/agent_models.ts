@@ -5,7 +5,7 @@
 // apart and the desk's small model; the one chosen is the agent's own model, or the one its
 // program would use. Each program is asked again an hour on, and at once when its agent changes.
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { assert } from '../shared/assert'
 import {
@@ -94,6 +94,20 @@ export function codex_listed(list: unknown, configured: unknown, desk: string | 
   return said
 }
 
+// Antigravity's models from `agy models`: a line each, the id, a tab, and the name; the first is
+// the one it starts with, and any other line (it says it is fetching) is no model.
+export function agy_listed(text: string): Listed | null {
+  const listed = text.split('\n').flatMap((line) => {
+    const [id, name] = line.trim().split('\t')
+    const one = name === undefined ? null : listing(id, name, '', false)
+    return one === null ? [] : [one]
+  })
+  const said = listed_with(listed, listed[0]?.id)
+  assert(said === null || said.usual === listed[0]!.id, 'agy starts with its first model')
+  assert(said === null || said.models.length === listed.length, 'each model listed is kept')
+  return said
+}
+
 function listed_with(models: Listing[], usual: unknown): Listed | null {
   assert(
     models.every((model) => model_pattern.test(model.id)),
@@ -147,6 +161,8 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
     })
     return answer === null ? null : claude_listed(answer.models, agent.desk)
   }
+
+  if (agent_speaks(agent) === 'agy') return agy_models(agent)
 
   const client = { name: 'tldraw-sync', title: 'tldraw-sync', version: '1' }
   const calls = [
@@ -282,4 +298,17 @@ export class ModelBook {
     assert(kept.asking !== null || kept.at_ms > -Infinity, 'its program is asked, or was')
     return kept
   }
+}
+
+// The models `agy models` lists, or null when it does not say in time.
+function agy_models(agent: AgentConfig): Promise<Listed | null> {
+  const words = agent.start.split(/\s+/u)
+  assert(words[0] !== '', 'a command has a program')
+  assert(agent_speaks(agent) === 'agy', 'only agy is asked this way')
+  return new Promise((resolve) => {
+    const options = { cwd: agent_folder(agent), timeout: ask_ms }
+    execFile(words[0]!, [...words.slice(1), 'models'], options, (error, out) => {
+      resolve(error === null ? agy_listed(out) : null)
+    })
+  })
 }

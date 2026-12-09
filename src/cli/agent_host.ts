@@ -22,6 +22,7 @@ import {
   agents_config_path,
   agents_read,
   claude_argv,
+  agy_argv,
   codex_argv,
   codex_desk_thread,
   codex_thread,
@@ -58,6 +59,7 @@ import {
   type NoteRun,
 } from './page_notes'
 import { model_pattern } from '../shared/agent_models'
+import { AgyBridge } from './agy_bridge'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   DeskCore,
@@ -320,11 +322,17 @@ class AgentHost {
   private claude_start() {
     const { agent, session } = this.place
     const system = host_system(this.binding_file, this.board, this.folder)
-    const codex = agent_speaks(agent) === 'codex'
+    const speaks = agent_speaks(agent)
+    const codex = speaks === 'codex'
     this.log(`starting ${agent.name} in ${this.folder}`)
     const claude = engine_start({
-      argv: codex ? codex_argv(agent) : claude_argv(agent, system, this.folders_also()),
+      argv: codex
+        ? codex_argv(agent)
+        : speaks === 'agy'
+          ? agy_argv(agent)
+          : claude_argv(agent, system, this.folders_also()),
       thread: codex ? codex_thread(agent, system, this.folder) : null,
+      agy: speaks === 'agy' ? new AgyBridge(system) : null,
       cwd: this.folder,
       log: (line) => this.log(line),
       log_fd: this.log_fd,
@@ -405,7 +413,7 @@ class AgentHost {
   private desk_start(name: string) {
     const { agent } = this.place
 
-    if (agent.desk === undefined) return
+    if (agent.desk === undefined || agent_speaks(agent) === 'agy') return
 
     const codex = agent_speaks(agent) === 'codex'
     const core = new DeskCore(() => crypto.randomUUID(), name)
@@ -413,6 +421,7 @@ class AgentHost {
     const desk = engine_start({
       argv: codex ? codex_argv(agent) : desk_argv(agent, desk_system, also),
       thread: codex ? codex_desk_thread(agent, desk_system, this.folder) : null,
+      agy: null,
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),
       log_fd: this.log_fd,
@@ -884,6 +893,7 @@ type Engine = { process: ChildProcess; write: (line: string) => void }
 type EngineStart = {
   argv: string[]
   thread: CodexThread | null
+  agy: AgyBridge | null
   cwd: string
   log: (line: string) => void
   log_fd: number
@@ -891,7 +901,7 @@ type EngineStart = {
   read: (message: Record<string, unknown>) => void
 }
 
-function engine_start({ argv, thread, cwd, log, log_fd, env, read }: EngineStart): Engine {
+function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: EngineStart): Engine {
   const child = spawn(argv[0]!, argv.slice(1), {
     cwd,
     detached: true,
@@ -901,6 +911,19 @@ function engine_start({ argv, thread, cwd, log, log_fd, env, read }: EngineStart
   const send = (line: string) => {
     assert(!line.includes('\n'), 'one message is one line')
     child.stdin?.write(`${line}\n`)
+  }
+
+  if (agy !== null) {
+    lines(child.stdout!, (event) => agy.agy(event).forEach(read))
+    const write = (line: string) => {
+      const bridged = agy.host(line)
+      bridged.agy.forEach(send)
+      bridged.host.forEach(read)
+
+      // agy has no message to stop a turn; it stops on the interrupt a terminal sends.
+      if (bridged.interrupt === true) child.kill('SIGINT')
+    }
+    return { process: child, write }
   }
 
   if (thread === null) {

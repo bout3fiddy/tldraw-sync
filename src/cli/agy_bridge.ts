@@ -1,0 +1,102 @@
+// Antigravity CLI (`agy`), on the person's own Google sign-in, spoken to as the host speaks to
+// Claude Code. agy already prints and reads lines of JSON (--input-format and --output-format
+// stream-json), so the bridge only renames: each line the host writes for Claude becomes agy's
+// `user` event, and each event agy prints becomes the line Claude Code would have printed. It
+// has no process of its own, so the same HostCore drives Claude, Codex or agy.
+//
+// agy's headless mode has no way to ask the person before acting (a control request makes it
+// exit 2), so how it asks is decided when it starts: see agy_argv.
+
+import { assert } from '../shared/assert'
+
+type Message = Record<string, unknown>
+
+export type Bridged = {
+  // What the host reads, as Claude Code would have printed it.
+  readonly host: Message[]
+
+  // What goes to agy.
+  readonly agy: string[]
+
+  // Whether the turn in hand is to be stopped.
+  readonly interrupt?: boolean
+}
+
+export class AgyBridge {
+  // What agy is told of the board, said once before the first message: it has no flag for it.
+  private instructions: string | null
+
+  // The turn's answer so far.
+  private words = ''
+  private readonly begun = new Set<number>()
+
+  constructor(instructions: string) {
+    assert(instructions !== '', 'agy is told what the board is')
+    this.instructions = instructions
+  }
+
+  // A line the host wrote for Claude, as agy takes it.
+  host(line: string): Bridged {
+    const message = JSON.parse(line) as Message
+
+    if (message.type === 'control_request') return { host: [], agy: [], interrupt: true }
+
+    if (message.type !== 'user') return { host: [], agy: [] }
+
+    const text = user_text(message)
+    const told = this.instructions === null ? text : `${this.instructions}\n\n${text}`
+    this.instructions = null
+    const sent = { event: 'user', message: { content: [{ type: 'text', text: told }] } }
+    return { host: [replay(String(message.uuid))], agy: [JSON.stringify(sent)] }
+  }
+
+  // An event agy printed: what the host reads of it.
+  agy(event: Message): Message[] {
+    if (event.event === 'step_update') return this.stepped((event.step_update ?? {}) as Message)
+
+    if (event.event !== 'result') return []
+
+    const done = (event.result ?? {}) as Message
+    const status = String(done.status ?? 'SUCCESS')
+    const error = (done.error as { message?: unknown } | string | undefined) ?? ''
+    const why = typeof error === 'string' ? error : String(error.message ?? '')
+    const response = typeof done.response === 'string' ? done.response : ''
+    const words = response !== '' ? response : this.words !== '' ? this.words : why
+    this.words = ''
+    this.begun.clear()
+    const failed = status === 'ERROR' || status === 'INVALID'
+    const subtype = status === 'SUCCESS' ? 'success' : status.toLowerCase()
+    return [{ type: 'result', subtype, is_error: failed, result: words }]
+  }
+
+  private stepped(step: Message): Message[] {
+    if (step.step_type === 'agent_response' && typeof step.text_delta === 'string') {
+      this.words += step.text_delta
+      return []
+    }
+
+    if (step.step_type !== 'tool' || typeof step.tool_name !== 'string') return []
+
+    const index = Number(step.step_index)
+
+    if (this.begun.has(index)) return []
+
+    this.begun.add(index)
+    const info = (step.tool_info ?? {}) as Message
+    const given = info.parameters
+    const input = typeof given === 'object' && given !== null ? given : {}
+    const content = [{ type: 'tool_use', name: step.tool_name, input }]
+    return [{ type: 'assistant', message: { content } }]
+  }
+}
+
+const replay = (uuid: string): Message => ({ type: 'user', isReplay: true, uuid })
+
+function user_text(message: Message): string {
+  const content = (message.message as { content?: unknown } | undefined)?.content
+  const blocks = Array.isArray(content) ? (content as Message[]) : []
+  return blocks
+    .filter((block) => block.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text as string)
+    .join('\n\n')
+}
