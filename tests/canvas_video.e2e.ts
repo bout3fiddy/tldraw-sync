@@ -6,8 +6,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { png_decode } from '../src/server/png_scale'
 import { canvas_editor } from './canvas_editor'
-import { board_linked } from './whiteboard_board'
+import { board_linked, type Cli } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -78,6 +79,13 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
 
     await ipad.screenshot({ path: test.info().outputPath('pad.png') })
 
+    // An agent sees the video in what it renders as the screens show it: the frame the shape
+    // names, under its play mark. tldraw's own drew its first frame, which can be blank paper.
+    const video_id = await canvas_editor(ipad).then((editor) =>
+      editor.evaluate((editor) => editor.getCurrentPageShapes()[0]!.id),
+    )
+    expect(play_mark_rendered(bound, video_id, root)).toBe(true)
+
     // A tap on it plays it with its sound: a finger beside the Pencil in Chromium. Playwright's
     // WebKit is no touch screen, so there a tap is free for the drawing with the hand, as the
     // Mac's is.
@@ -114,3 +122,18 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     expect((held as { type: string }[]).map((shape) => shape.type)).toEqual(['video'])
   })
 })
+
+// Whether a render of the video holds its green play mark, left of the white arrow in it.
+function play_mark_rendered(bound: Cli, id: string, root: string): boolean {
+  const out = path.join(root, 'render.png')
+  const rendered = bound('render', '--shapes', id, '--out', out)
+  expect(rendered.code, rendered.message).toBe('render_saved')
+  const pixels = png_decode(new Uint8Array(fs.readFileSync(out)))!
+  const [shape] = rendered.shapes as { x: number; y: number; w: number; h: number }[]
+  const mark = Math.max(24, Math.min(shape!.w, shape!.h) * 0.16)
+  const x = Math.round((shape!.x + shape!.w / 2 - mark * 0.5 - rendered.bounds.x) * rendered.scale)
+  const y = Math.round((shape!.y + shape!.h / 2 - rendered.bounds.y) * rendered.scale)
+  const at = (y * pixels.width + x) * 4
+  const [r, g, b] = [pixels.rgba[at]!, pixels.rgba[at + 1]!, pixels.rgba[at + 2]!]
+  return Math.abs(r - 0x2f) < 12 && Math.abs(g - 0x5d) < 12 && Math.abs(b - 0x46) < 12
+}
