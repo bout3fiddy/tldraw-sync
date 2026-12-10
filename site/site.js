@@ -1,4 +1,4 @@
-// Each part comes in as it reaches the screen, with a small sound once the page may play one;
+// Each part comes in as it reaches the screen; the page sounds only when pressed, and quietly;
 // a pencil line draws down the margin as you scroll; the strip is swiped through, or stepped with
 // Back and Next; the recordings play while on screen, and a tap on a tile grows its board to play.
 const $ = (selector, root = document) => root.querySelector(selector)
@@ -10,9 +10,7 @@ document.documentElement.classList.add('js')
 const sound = {
   context: null,
   out: null,
-  noise: null,
   on: true,
-  last: new Map(),
   wake(loud = false) {
     if (loud && navigator.audioSession) navigator.audioSession.type = 'playback'
     if (!this.context) {
@@ -26,10 +24,6 @@ const sound = {
       this.out.gain.value = this.on ? 0.6 : 0
       this.out.connect(squeeze)
       squeeze.connect(this.context.destination)
-      const length = this.context.sampleRate * 2
-      this.noise = this.context.createBuffer(1, length, this.context.sampleRate)
-      const data = this.noise.getChannelData(0)
-      for (let n = 0; n < length; n++) data[n] = Math.random() * 2 - 1
     }
     if (this.context.state !== 'running') this.context.resume()
   },
@@ -70,74 +64,16 @@ function tone(frequency, { type = 'sine', at = 0, dur = 0.2, gain = 0.2, to = 0,
   oscillator.stop(t + dur + 0.05)
 }
 
-function hiss({ at = 0, dur = 0.2, frequency = 3000, to = 0, q = 1, gain = 0.06, type = 'bandpass', grain = false, attack = 0.01 } = {}) {
-  const context = sound.context
-  const t = context.currentTime + at
-  const source = context.createBufferSource()
-  source.buffer = sound.noise
-  source.loop = true
-  const filter = context.createBiquadFilter()
-  filter.type = type
-  filter.frequency.setValueAtTime(frequency, t)
-  if (to) filter.frequency.exponentialRampToValueAtTime(to, t + dur)
-  filter.Q.value = q
-  const level = context.createGain()
-  if (grain) {
-    // A pencil's scratch: the level jitters along the stroke.
-    const steps = Math.max(8, Math.round(dur * 44))
-    const curve = new Float32Array(steps)
-    for (let n = 0; n < steps; n++) {
-      const edge = Math.min(1, n / 2, (steps - 1 - n) / 2)
-      curve[n] = gain * edge * (0.3 + 0.7 * Math.random())
-    }
-    level.gain.setValueCurveAtTime(curve, t, dur)
-  } else {
-    level.gain.setValueAtTime(0.0001, t)
-    level.gain.linearRampToValueAtTime(gain, t + attack)
-    level.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-  }
-  source.connect(filter)
-  filter.connect(level)
-  level.connect(sound.out)
-  source.start(t, Math.random() * 1.5)
-  source.stop(t + dur + 0.05)
-}
-
-const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5]
-let step = 0
-const next_note = () => scale[step++ % scale.length]
-
 const voices = {
   tok: (f, at = 0) => { tone(f, { at, dur: 0.24, gain: 0.2 }); tone(f * 4.01, { at, dur: 0.05, gain: 0.03 }) },
-  scribble: (dur, at = 0, gain = 0.07) => hiss({ at, dur, frequency: 3300, q: 0.9, gain, grain: true }),
   whistle: (from, to, dur, at = 0) => tone(from, { at, dur, to, glide: dur * 0.92, gain: 0.07, attack: 0.05, hold: true, vibrato: from * 0.025 }),
   plink: (f, at = 0) => { tone(f, { at, dur: 0.55, gain: 0.11 }); tone(f * 2, { at, dur: 0.22, gain: 0.035 }) },
   pop: (f = 700, at = 0) => tone(f, { at, dur: 0.12, gain: 0.17, to: f * 1.9, glide: 0.07 }),
-  thup: (at = 0, gain = 0.32) => { tone(170, { at, dur: 0.2, gain, to: 58, glide: 0.15 }); hiss({ at, dur: 0.06, frequency: 900, q: 0.5, gain: 0.07, type: 'lowpass' }) },
-  fwip: (at = 0) => hiss({ at, dur: 0.14, frequency: 1300, to: 500, q: 1.4, gain: 0.07 }),
   tada: (at = 0) => [523.25, 659.25, 783.99, 1046.5].forEach((f, n) => voices.plink(f, at + n * 0.08)),
   sprout: (at = 0) => [440, 554.37, 659.25, 880, 1108.73].forEach((f, n) => voices.pop(f, at + n * 0.065)),
   bloops: (at = 0) => { voices.pop(520, at); voices.pop(780, at + 0.13) },
-  tick: () => tone(1750, { dur: 0.035, gain: 0.03 }),
 }
 
-// What each part plays as it comes in, delayed to match its own animation.
-const cues_for = {
-  pop: (at) => voices.pop(next_note(), at),
-  draw: (at) => { voices.tok(next_note(), at + 0.12); voices.scribble(0.55, at + 0.3, 0.05) },
-  land: (at) => { voices.fwip(at); voices.thup(at + 0.2, 0.2) },
-  sprout: (at) => voices.sprout(at + 0.1),
-  tada: (at) => voices.tada(at + 0.1),
-  bloops: (at) => voices.bloops(at + 0.12),
-}
-function play(name, at = 0) {
-  if (!sound.ready()) return
-  // Parts that come in together each keep their sound; a fast scroll doesn't pile the same one up.
-  const when = performance.now() + at * 1000
-  if (Math.abs(when - (sound.last.get(name) ?? -1e9)) < 70) return
-  sound.last.set(name, when)
-  cues_for[name]?.(at)
-}
 for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => sound.wake())
 
 // The closing title comes in a letter at a time; each word is kept whole, so a narrow screen
@@ -174,7 +110,6 @@ const seen = new IntersectionObserver((entries) => {
     const part = entry.target
     seen.unobserve(part)
     part.classList.add('in')
-    if (part.dataset.sound) play(part.dataset.sound, (parseFloat(part.style.getPropertyValue('--d')) || 0) / 1000)
   }
 }, { rootMargin: '0px 0px -10% 0px', threshold: 0.15 })
 $$('[data-in]').forEach((part) => seen.observe(part))
@@ -186,9 +121,6 @@ const thread = {
   pencil: $('#pencil'),
   points: [],
   total: 0,
-  scratch: null,
-  last_y: 0,
-  last_t: 0,
   queued: false,
 
   build() {
@@ -248,37 +180,6 @@ const thread = {
     const angle = (Math.atan2(point.y - before.y, point.x - before.x) * 180) / Math.PI - 90
     this.pencil.setAttribute('transform', `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) rotate(${(lo ? angle : 0).toFixed(1)})`)
     this.pencil.classList.toggle('on', drawn > 0 && drawn < 1)
-    this.scratch_with(drawn > 0 && drawn < 1)
-  },
-
-  // While the line is drawing, scrolling scratches like a pencil, louder the faster it goes.
-  scratch_with(drawing) {
-    if (!sound.ready()) return
-    const context = sound.context
-    if (!this.scratch) {
-      const source = context.createBufferSource()
-      source.buffer = sound.noise
-      source.loop = true
-      const filter = context.createBiquadFilter()
-      filter.type = 'bandpass'
-      filter.frequency.value = 3400
-      filter.Q.value = 0.9
-      const level = context.createGain()
-      level.gain.value = 0
-      source.connect(filter)
-      filter.connect(level)
-      level.connect(sound.out)
-      source.start()
-      this.scratch = level
-    }
-    const now = performance.now()
-    const speed = Math.abs(scrollY - this.last_y) / Math.max(16, now - this.last_t)
-    this.last_y = scrollY
-    this.last_t = now
-    const level = drawing ? Math.min(0.045, speed * 0.02) : 0
-    this.scratch.gain.setTargetAtTime(level, context.currentTime, 0.03)
-    clearTimeout(this.quiet)
-    this.quiet = setTimeout(() => this.scratch.gain.setTargetAtTime(0, context.currentTime, 0.08), 90)
   },
 }
 addEventListener('scroll', () => {
@@ -294,7 +195,7 @@ addEventListener('resize', () => {
 addEventListener('load', () => thread.build())
 thread.build()
 
-// Back and Next go a frame at a time; each new frame makes a small paper sound.
+// Back and Next go a frame at a time.
 const track = $('#track')
 const panels = $$('.panel', track)
 const back = $('#back')
@@ -326,15 +227,9 @@ function go(by) {
 for (const name of ['pointerdown', 'wheel']) track.addEventListener(name, () => { clearTimeout(settle); settled() }, { passive: true })
 back.addEventListener('click', () => go(-1))
 next.addEventListener('click', () => go(1))
-let shown = 0
 function strip_state() {
   back.disabled = track.scrollLeft < 4
   next.disabled = track.scrollLeft >= track.scrollWidth - track.clientWidth - 4
-  const index = at_panel()
-  if (index !== shown) {
-    shown = index
-    if (sound.ready()) voices.fwip()
-  }
 }
 track.addEventListener('scroll', () => requestAnimationFrame(strip_state), { passive: true })
 track.addEventListener('keydown', (event) => {
@@ -385,13 +280,10 @@ function board_open(button) {
   recordings.forEach((video) => video.pause())
   board.showModal()
   board_grow(false)
-  sound.wake()
-  if (sound.ready()) voices.fwip()
 }
 async function board_shrink() {
   if (!board.open || board.classList.contains('closing')) return
   board.classList.add('closing')
-  if (sound.ready()) voices.fwip()
   await board_grow(true).catch(() => {})
   board.close()
   board.classList.remove('closing')
@@ -418,7 +310,7 @@ addEventListener('message', (event) => {
 const cast = $('#cast')
 new IntersectionObserver(([entry]) => cast.classList.toggle('off', !entry.isIntersecting)).observe(cast)
 const cast_voices = {
-  pad: () => { voices.tok(660); voices.scribble(0.4, 0.05) },
+  pad: () => voices.tok(660),
   plant: () => voices.sprout(),
   bird: () => { voices.whistle(1500, 2300, 0.12); voices.whistle(1700, 2600, 0.12, 0.15) },
   cat: () => { voices.whistle(760, 1180, 0.16); voices.whistle(1180, 820, 0.24, 0.15) },
@@ -441,7 +333,7 @@ $$('.cast__who', cast).forEach((who) => {
   who.addEventListener('animationend', (event) => { if (event.animationName === 'cast-poke') who.classList.remove('poke') })
 })
 
-// Small things: copy the command, a tick on hover, the sound switch.
+// Small things: copy the command, the sound switch.
 $$('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
   sound.wake()
   try { await navigator.clipboard.writeText(button.dataset.copy) } catch { return }
@@ -455,7 +347,6 @@ $$('[data-copy]').forEach((button) => button.addEventListener('click', async () 
   button.done_timer = setTimeout(() => button.classList.remove('done'), 1300)
   if (sound.ready()) voices.bloops()
 }))
-$$('.button, .round').forEach((button) => button.addEventListener('pointerenter', () => { if (sound.ready()) voices.tick() }))
 const mute = $('#mute')
 mute.addEventListener('click', () => {
   const on = mute.getAttribute('aria-pressed') !== 'true'
