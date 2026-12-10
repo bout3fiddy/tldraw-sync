@@ -299,7 +299,7 @@ const trust: Diagram = {
       [[730, 140], [660, 140], [660, 345], [576, 345]], [660, 345]),
     arrow('agent', 'server', 'binding', 'agent', [[838, 195], [838, 160]], [875, 178]),
   ],
-  foot: 'The board checks every request again, including those that arrive over a direct connection.',
+  foot: 'The board checks every request again, including those that arrive on a direct line.',
 }
 
 const pairing: Diagram = {
@@ -350,7 +350,7 @@ const handshake: Diagram = {
       card('worker', 'cloud', [230, 40, 302, 100], 'Worker',
         'Turns away what has neither cookie nor code, before anything wakes.'),
       card('handshakeobj', 'cloud', [230, 190, 302, 110], 'The handshake server',
-        'One per computer. Checks cookie, code and origin; rewrites cookies; carries the handshake.'),
+        'One per computer. Checks cookie, code and origin; sets cookies; carries the handshake.'),
     ]),
     zone('Builds', [586, 0, 170, 430], [
       card('release', 'cloud', [598, 60, 146, 110], 'Release “app”',
