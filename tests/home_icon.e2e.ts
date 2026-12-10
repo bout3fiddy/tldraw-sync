@@ -61,7 +61,7 @@ test('every board is inside the scope of an icon saved from any board', async ({
 // Through the door every request needs the device's cookie, and iOS fetches a Home Screen icon
 // without it: the icon came back refused and iOS drew the title's first letter, a "B". The icons
 // are in the page itself, so saving one asks for nothing; the manifest is fetched with the cookie.
-test('the icons a home screen saves are in the page, and need no request', async ({ page }) => {
+test('the icons a home screen saves are in the page, need no request, and say tldraw-sync', async ({ page }) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-icon-e2e-')))
 
   try {
@@ -84,6 +84,13 @@ test('the icons a home screen saves are in the page, and need no request', async
 
     const manifest = page.locator('link[rel="manifest"]')
     expect(await manifest.getAttribute('crossorigin')).toBe('use-credentials')
+
+    // Saved, the app is named tldraw-sync, where it was named Board.
+    const title = page.locator('meta[name="apple-mobile-web-app-title"]')
+    expect(await title.getAttribute('content')).toBe('tldraw-sync')
+    const href = await manifest.evaluate((element) => (element as HTMLLinkElement).href)
+    const named = (await (await page.request.get(href)).json()) as Record<string, unknown>
+    expect([named.name, named.short_name]).toEqual(['tldraw-sync', 'tldraw-sync'])
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
 
