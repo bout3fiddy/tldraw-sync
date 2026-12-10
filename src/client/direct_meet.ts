@@ -1,0 +1,166 @@
+// A page meets its computer: it asks through the door to be met (server/direct.ts), each side
+// says where it can be found, and a channel opens straight between the two. From then on the
+// door is not in it. What comes back is the page's end of the line (direct_line.ts) on that
+// channel, or why the two could not find each other (shared/direct_why.ts).
+
+import { assert } from '../shared/assert'
+import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
+import { PageLine } from './direct_line'
+
+export const direct_path = '/api/direct'
+export const direct_more_path = '/api/direct/more'
+const stun = ['stun:stun.cloudflare.com:3478']
+
+// The page says where it is as soon as it knows a little: most of it is known at once.
+const found_wait_ms = 150
+const ask_timeout_ms = 8000
+const more_after_ms = 1200
+export const open_timeout_ms = 12_000
+
+type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
+export type MeetDeps = {
+  // Through the door, whatever road the page's other requests take.
+  readonly fetch: Fetch
+  readonly connect: (stun: readonly string[]) => RTCPeerConnection
+  readonly now_ms: () => number
+  readonly wait: (ms: number) => Promise<void>
+  readonly timeout: (ms: number) => AbortSignal
+}
+
+export type Met =
+  | { readonly line: PageLine; readonly close: () => void; readonly took_ms: number }
+  // The two were introduced, and could not find each other: the network is in the way.
+  | { readonly why: Why }
+  // No meeting was had at all: there is none to be had at this address (`off`), or the door
+  // or the computer would not or could not take it now (`unmet`). The door says the rest.
+  | { readonly unmet: 'off' | 'now' }
+
+type Answer = { id: string; answer: RTCSessionDescriptionInit }
+
+export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met> {
+  const started_ms = deps.now_ms()
+  const peer = deps.connect(stun)
+  const channel = peer.createDataChannel('board', { ordered: true })
+  channel.binaryType = 'arraybuffer'
+  const mine: RTCIceCandidateInit[] = []
+  let told = 0
+  peer.onicecandidate = (event) => {
+    if (event.candidate !== null && event.candidate.candidate !== '') {
+      mine.push(event.candidate.toJSON())
+    }
+  }
+  const give_up = (met: Met): Met => {
+    peer.onicecandidate = null
+    channel.onopen = channel.onclose = channel.onmessage = null
+    peer.close()
+    return met
+  }
+
+  let met: Answer
+  try {
+    await peer.setLocalDescription(await peer.createOffer())
+    await deps.wait(found_wait_ms)
+    const offer = peer.localDescription
+    assert(offer !== null && offer.type === 'offer', 'a page that offers has an offer')
+    told = mine.length
+    const asked = await asked_json(deps, direct_path, { offer: { type: 'offer', sdp: offer.sdp } })
+    if (asked === null || asked === 'off') return give_up({ unmet: asked === null ? 'now' : 'off' })
+    met = asked as Answer
+    await peer.setRemoteDescription(met.answer)
+  } catch {
+    return give_up({ unmet: 'now' })
+  }
+
+  const computer = found_in(met.answer.sdp ?? '')
+  const opened = new Promise<boolean>((resolve) => {
+    channel.onopen = () => resolve(true)
+    channel.onclose = () => resolve(false)
+  })
+
+  // What either side learned of itself after the first word, said once.
+  const more = async () => {
+    await deps.wait(more_after_ms)
+    if (channel.readyState !== 'connecting') return
+    const late = mine.slice(told)
+    const body = { id: met.id, candidates: late, from: 0 }
+    const answered = await asked_json(deps, direct_more_path, body)
+    const said = answered === 'off' ? null : (answered as { candidates?: unknown } | null)
+    const theirs = Array.isArray(said?.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
+    for (const one of theirs.slice(0, 32)) {
+      const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null
+      if (read !== null) computer.push(read)
+      await peer.addIceCandidate(one).catch(() => undefined)
+    }
+  }
+  void more().catch(() => undefined)
+
+  const open = await Promise.race([opened, deps.wait(open_timeout_ms).then(() => false)])
+
+  if (!open) {
+    const page = mine.map((one) => found_read(one.candidate ?? '')).filter((one) => one !== null)
+    return give_up({ why: direct_why(page as Found[], computer) })
+  }
+
+  return line_on(peer, channel, deps, ended, deps.now_ms() - started_ms)
+}
+
+function line_on(
+  peer: RTCPeerConnection,
+  channel: RTCDataChannel,
+  deps: MeetDeps,
+  ended: () => void,
+  took_ms: number,
+): Met {
+  assert(channel.readyState === 'open', 'a line is made on an open channel')
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    channel.onclose = channel.onmessage = null
+    peer.onconnectionstatechange = null
+    line.end()
+    peer.close()
+    ended()
+  }
+  const line = new PageLine({
+    send: (part) => {
+      // A channel closing under a send is the line ending: said by its own event.
+      try {
+        if (channel.readyState === 'open') channel.send(part as Uint8Array<ArrayBuffer>)
+      } catch {
+        close()
+      }
+    },
+    drop: () => close(),
+    now_ms: deps.now_ms,
+  })
+  channel.onmessage = (event) => {
+    if (event.data instanceof ArrayBuffer) line.heard(new Uint8Array(event.data))
+    else close()
+  }
+  channel.onclose = () => close()
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'failed' || peer.connectionState === 'closed') close()
+  }
+  assert(!line.ended, 'a new line is open')
+  return { line, close, took_ms }
+}
+
+// What the computer answered, null when it or the door would not answer now, and `off` when
+// this is no address a device is met at: the computer's own, where nothing is in the way.
+async function asked_json(deps: MeetDeps, path: string, body: object): Promise<unknown | null> {
+  assert(path === direct_path || path === direct_more_path, 'only a meeting is asked for here')
+  const answer = await deps.fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    signal: deps.timeout(ask_timeout_ms),
+  })
+
+  if (answer.ok) return (await answer.json()) as unknown
+
+  const refusal = (await answer.json().catch(() => null)) as { code?: string } | null
+  return refusal?.code === 'no_meeting_here' ? 'off' : null
+}

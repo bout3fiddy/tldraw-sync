@@ -28,7 +28,7 @@ import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 import { path_picture, picture_src_drawn } from '../shared/board_picture'
 import { video_src_own } from './canvas_video'
-import { road_socket, road_turned } from './home_road'
+import { road_socket, road_turned } from './roads'
 
 // The sync library's own connection. It is exported, though left out of the published types.
 type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>

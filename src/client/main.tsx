@@ -15,14 +15,14 @@ import { hidden_frames_install } from './hidden_frames'
 import { stage_lent_install } from './stage_lent'
 import { device_pair } from './chat_delivery'
 import { licence_ping_install } from './licence_ping'
-import { road_install } from './home_road'
+import { roads_install } from './roads'
 import './styles.css'
 
 // Before tldraw's licence check can report this page's address with its pairing code in it.
 licence_ping_install(window)
 
 // A page opened from the door talks straight to the computer when it is at home with it.
-road_install()
+roads_install()
 
 const root = document.getElementById('root')
 assert(root !== null, 'the page has a root element')

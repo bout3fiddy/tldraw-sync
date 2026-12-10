@@ -19,6 +19,7 @@ delete process.env.TLDRAW_LICENSE
 process.env.XDG_CONFIG_HOME = path.join(os.tmpdir(), 'tldraw-sync-e2e-no-config')
 
 const webkit_journeys = [
+  '**/direct.e2e.ts',
   '**/picture.e2e.ts',
   '**/picture_copies.e2e.ts',
   '**/webkit_board.e2e.ts',

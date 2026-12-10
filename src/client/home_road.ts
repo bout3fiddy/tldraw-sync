@@ -27,7 +27,6 @@ const ticket_renew_ms = 6 * 3600 * 1000
 // How long a live connection waits to learn its road before it is made: at home the computer
 // answers well within it, and a page away is not kept from the door by a silent address.
 const socket_wait_ms = 300
-const door_look_ms = 60_000
 
 // Through the door for good: pairing sets the device's cookie at the door's own address.
 const door_only = ['/api/devices', road_path]
@@ -285,49 +284,4 @@ function road_bound(input: RequestInfo | URL): string | null {
   const path = input.split('?', 1)[0] ?? ''
   const stays = door_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
   return stays ? null : input
-}
-
-let installed: HomeRoad | null = null
-
-// On a page at an https address, once: the page's requests go by the road that is open, and
-// the road is tried when the page is seen again or the network comes back.
-export function road_install(): void {
-  if (installed !== null || window.location.protocol !== 'https:') return
-
-  const plain = window.fetch.bind(window)
-  const road = new HomeRoad({
-    fetch: plain,
-    origin: window.location.origin,
-    now_ms: () => Date.now(),
-    timeout: (ms) => AbortSignal.timeout(ms),
-    wait: (ms) => new Promise((done) => window.setTimeout(done, ms)),
-    noted: (now) => {
-      document.documentElement.dataset.boardRoad = now
-    },
-  })
-  installed = road
-  document.documentElement.dataset.boardRoad = 'door'
-  window.fetch = ((input, init) => road.fetch(input, init)) as typeof window.fetch
-  const look = () => {
-    if (document.visibilityState === 'visible') void road.check()
-  }
-  document.addEventListener('visibilitychange', look)
-  window.addEventListener('online', look)
-  window.addEventListener('pageshow', look)
-
-  // Home again with the page in sight all the while: nothing else would say so.
-  window.setInterval(() => {
-    if (road.road === 'door') look()
-  }, door_look_ms)
-  void road.check()
-}
-
-// Calls `tell` when a live connection should be made again; returns how to call that off.
-export function road_turned(tell: () => void): () => void {
-  return installed === null ? () => undefined : installed.on_turn(tell)
-}
-
-// The live connection's address by the road open now; the address given, where there is none.
-export function road_socket(href: string): Promise<string> {
-  return installed === null ? Promise.resolve(href) : installed.socket(href)
 }
