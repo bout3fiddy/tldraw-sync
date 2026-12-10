@@ -217,14 +217,19 @@ function listener(root: string, binding: string) {
   }
 }
 
-// The person went from board to board to learn who was busy. Home's Agents says it in one
-// place: who is at work and on what, who is idle, and nobody once the agent has gone.
-test('Home’s Agents says who is at work, who is idle, and opens the board', async ({ browser }) => {
+// The person went from board to board to learn who was busy, and an agent that had finished
+// showed as idle, with nothing on Home to say its answer waited. Home's Agents says it in one
+// place: who is at work and on what, who finished and waits to be read, with how many wait
+// beside the tab, who is idle once read, and nobody once the agent has gone.
+test('Home’s Agents says who is at work, who finished, who is idle, and opens the board', async ({
+  browser,
+}) => {
   await board_linked(browser, async ({ root, file, ipad, bound, cli, session }) => {
     const origin = new URL(ipad.url()).origin
     const home = ipad.getByRole('main', { name: 'Home' })
     const tab = (name: string) => home.getByRole('tab', { name })
     const agents = home.getByRole('region', { name: 'Agents' })
+    const group = (name: string) => agents.getByRole('region', { name })
     const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
     await ipad.setViewportSize(ipad_landscape)
     await chat_open(ipad)
@@ -244,22 +249,41 @@ test('Home’s Agents says who is at work, who is idle, and opens the board', as
     try {
       await expect.poll(there, { timeout: navigation_ms }).toBe(1)
       const row = agents.getByRole('link')
-      await expect(row).toContainText('Reading the tides', { timeout: navigation_ms })
-      await expect(home.locator('.home__count')).toHaveText('1 working')
+      await expect(group('Working').getByRole('link')).toContainText('Reading the tides', {
+        timeout: navigation_ms,
+      })
+      await expect(tab('Agents')).toHaveText('Agents')
       await shot(ipad, '1-agents-working')
 
       // The part of Home last looked at is the one it opens on.
       await ipad.reload()
       await expect(tab('Agents')).toHaveAttribute('aria-selected', 'true')
 
-      // Its answer given, it is idle: folded into one line that opens to name it.
+      // Its answer given and not yet read, it has finished: its answer shows under Finished,
+      // and the number beside Agents counts it, from either tab.
       expect(told('--state', 'updated', '--message', 'Drawn.')).toBe('success')
+      const finished = group('Finished').getByRole('link')
+      await expect(finished).toContainText('Drawn.', { timeout: navigation_ms })
+      await expect(group('Working')).toHaveCount(0)
+      await expect(tab('Agents')).toHaveText('Agents, 1 waiting')
+      await shot(ipad, '2-agents-finished')
+      await tab('Latest').click()
+      await expect(tab('Agents')).toHaveText('Agents, 1 waiting')
+      await tab('Agents').click()
+
+      // Read on its board, it is idle: folded into one line that opens to name it.
+      await finished.click()
+      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+      await chat_open(ipad)
+      await expect(ipad.getByRole('complementary', { name: 'Chat' })).toContainText('Drawn.')
+      await ipad.goto(`${origin}/draw`)
       const idle = agents.getByRole('button', { name: /idle/ })
       await expect(idle).toHaveAttribute('aria-expanded', 'false', { timeout: navigation_ms })
       await expect(row).toHaveCount(0)
+      await expect(tab('Agents')).toHaveText('Agents')
       await idle.click()
       await expect(row).toHaveCount(1)
-      await shot(ipad, '2-agents-idle')
+      await shot(ipad, '3-agents-idle')
       await row.click()
       await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
     } finally {

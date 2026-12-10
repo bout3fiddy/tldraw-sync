@@ -6,13 +6,14 @@
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
 import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
+import { initial_member } from '../shared/board_member'
 import {
   latest_valid,
   path_latest,
   type Latest,
   type LatestEntry,
 } from '../shared/board_latest'
-import type { BoardSession } from '../shared/board_session'
+import { board_label, type BoardSession } from '../shared/board_session'
 import { board_sessions_poll_interval_ms } from '../shared/constants'
 import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
@@ -123,22 +124,62 @@ export function ago_words(at_ms: number, now_ms: number): string {
   return new Date(at_ms).toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
-// The agents of boards still listed, as Home shows them: the busy, and the idle apart.
-export function agents_shown(agents: readonly AgentNow[], list: readonly BoardSession[]) {
-  const listed = new Set(list.map((one) => one.id))
-  const here = agents.filter((agent) => listed.has(agent.board))
-  const busy = here.filter((agent) => agent.state !== 'idle')
-  const idle = here.filter((agent) => agent.state === 'idle')
-  assert(busy.length + idle.length === here.length, 'an agent is busy or idle')
-  return { busy, idle }
+// An agent that has finished: idle, with an answer of its that this device has not opened.
+export type AgentFinished = { readonly agent: AgentNow; readonly answer: LatestEntry }
+
+// The agents of boards still listed, as Home shows them: those that need the person's
+// attention, those that finished, those at work, and the idle apart.
+export type AgentsShown = {
+  readonly attention: readonly AgentNow[]
+  readonly finished: readonly AgentFinished[]
+  readonly working: readonly AgentNow[]
+  readonly idle: readonly AgentNow[]
 }
 
-// How many are at work and how many ask, in as few words as say it.
-export function agents_count_words(busy: readonly AgentNow[]): string {
-  const asking = busy.filter((agent) => agent.state === 'asks').length
-  const working = busy.length - asking
-  const parts = [working > 0 ? `${working} working` : '', asking > 0 ? `${asking} asks you` : '']
-  return parts.filter((part) => part !== '').join(' · ')
+// Whose an answer is: the agent it names, or, when it names none, the board's first agent's, as
+// a request nobody claimed is read for what each agent is doing (board_agents_now.ts).
+const answered_by = (entry: LatestEntry, agent: AgentNow) =>
+  entry.who === null ? agent.id === initial_member.id : entry.who === agent.name
+
+export function agents_shown(
+  agents: readonly AgentNow[],
+  entries: readonly LatestEntry[],
+  list: readonly BoardSession[],
+  unread: (entry: LatestEntry) => boolean = entry_unread,
+): AgentsShown {
+  const listed = new Set(list.map((one) => one.id))
+  const here = agents.filter((agent) => listed.has(agent.board))
+  const rest = here.filter((agent) => agent.state === 'idle')
+
+  // The entries come newest first, so each agent's answer is its newest not yet opened.
+  const answer = (agent: AgentNow) =>
+    entries.find(
+      (entry) => entry.board === agent.board && answered_by(entry, agent) && unread(entry),
+    )
+  const finished = rest
+    .map((agent) => ({ agent, answer: answer(agent) }))
+    .filter((one): one is AgentFinished => one.answer !== undefined)
+    .sort((a, b) => b.answer.at_ms - a.answer.at_ms)
+  const shown = {
+    attention: here.filter((agent) => agent.state === 'asks'),
+    finished,
+    working: here.filter((agent) => agent.state === 'working'),
+    idle: rest.filter((agent) => !finished.some((one) => one.agent === agent)),
+  }
+  const count = shown.attention.length + finished.length + shown.working.length
+  assert(count + shown.idle.length === here.length, 'each agent is shown once')
+  return shown
+}
+
+// How many wait on the person: those that need their attention, and those that finished.
+export function agents_waiting(shown: AgentsShown): number {
+  return shown.attention.length + shown.finished.length
+}
+
+// Where a row is: its board, and the page when one is named.
+export function place_words(board: BoardSession | undefined, page_name: string | null): string {
+  const parts = [board === undefined ? null : board_label(board), page_name]
+  return parts.filter((part) => part !== null).join(', ')
 }
 
 // The idle in one line: the first two by name, and how many more.

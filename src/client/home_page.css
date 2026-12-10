@@ -159,6 +159,15 @@
   content: '';
 }
 
+.home__card-meta[data-finished] {
+  color: var(--green);
+  font-weight: 500;
+}
+
+.home__card-meta[data-finished] svg {
+  flex: none;
+}
+
 .home__card-pages {
   flex: none;
 }
@@ -353,24 +362,93 @@
   color: var(--ink);
 }
 
-.home__count,
 .home__none {
   color: var(--lead);
   font-size: 0.875rem;
+}
+
+/* Beside Agents, how many wait on the person: a number on the green, seen from either tab. */
+.home__tally {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--sheet);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1;
+  vertical-align: 2px;
 }
 
 .home__none {
   margin: 0;
 }
 
-/* An agent that asks the person something waits on them: its mark is the agents' amber. */
+/* The agents in groups, each under a heading that says what it is. One that needs the person's
+   attention sits on the agents' amber; one that finished, on moss; those at work, on the page. */
+.home__group {
+  margin-bottom: 20px;
+}
+
+.home__group-head {
+  margin: 0 0 6px;
+  color: var(--lead);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.33;
+}
+
+.home__group[data-tone='attention'] .home__group-head {
+  color: var(--agent);
+}
+
+.home__group[data-tone='finished'] .home__group-head {
+  color: var(--green);
+}
+
+.home__group:is([data-tone='attention'], [data-tone='finished']) .home__group-rows {
+  border-radius: calc(18px * var(--turn));
+  corner-shape: var(--corner);
+}
+
+.home__group[data-tone='attention'] .home__group-rows {
+  background: var(--agent-wash);
+}
+
+.home__group[data-tone='finished'] .home__group-rows {
+  background: var(--moss);
+}
+
 .home__row[data-state='asks'] .home__when {
   color: var(--agent);
   font-weight: 600;
 }
 
-.home__row[data-state='asks'] .home__unread {
-  background: var(--agent);
+.home__row[data-state='finished'] .home__when {
+  color: var(--green);
+  font-weight: 600;
+}
+
+/* On a phone an agent's words may take two lines, so that more of them are read. */
+.shell[data-rail='inline'] .home__group .home__row-link {
+  align-items: flex-start;
+  min-height: 0;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.shell[data-rail='inline'] .home__group .home__words {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* The idle, folded into one line: a row as the others are, said in the quiet colour. */
