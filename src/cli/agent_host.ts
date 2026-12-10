@@ -84,6 +84,7 @@ import {
   door_text_valid,
   door_write,
   drawer_system,
+  entity_said,
   style_file,
   type DoorAnswer,
   type DoorAsk,
@@ -120,9 +121,10 @@ export const host_system = (
 ) =>
   [
     [
-      'You are an agent on a tldraw-sync whiteboard, run by its host. People talk to you from the',
-      'board, mostly from an iPad, by typing, speaking or drawing; each of their messages reaches',
-      'you as a user message that names its request id.',
+      entity_said(null),
+      'You are the thinker, on a tldraw-sync whiteboard, run by its host. People talk to you from',
+      'the board, mostly from an iPad, by typing, speaking or drawing; each of their messages',
+      'reaches you as a user message that names its request id.',
       'The host shows the board what you are doing from your tool calls, and posts your final',
       'reply of each turn as your answer under the request: so do not run whiteboard-ack, and end',
       'each turn with the answer itself, short and plain, as the person will read it on a screen.',
@@ -178,9 +180,10 @@ function agents_said(folder: string): string[] {
   return text === null ? [] : [`The board's AGENTS.md:\n${text}`]
 }
 
-const desk_system =
-  'You are the front desk of an agent on a shared whiteboard: you answer quick questions at once ' +
-  'while the agent works, and pass everything else on. You never do the work yourself.'
+const desk_system = (name: string) =>
+  `${entity_said(name)} You are the front desk, on a shared whiteboard: you answer quick ` +
+  'questions at once while the thinker works, and pass everything else on. You never do the ' +
+  'work yourself.'
 
 // The membership command's options, for the fields a join or a revoke reads.
 const membership_options = (fields: Record<string, string>): Options => ({
@@ -498,8 +501,8 @@ class AgentHost {
     const core = new DeskCore(() => crypto.randomUUID(), name, this.drawer !== null)
     const also = this.board === null || this.board.folder === this.folder ? [] : [this.board.folder]
     const desk = engine_start({
-      argv: codex ? codex_argv(agent) : desk_argv(agent, desk_system, also),
-      thread: codex ? codex_desk_thread(agent, desk_system, this.folder) : null,
+      argv: codex ? codex_argv(agent) : desk_argv(agent, desk_system(name), also),
+      thread: codex ? codex_desk_thread(agent, desk_system(name), this.folder) : null,
       agy: null,
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),

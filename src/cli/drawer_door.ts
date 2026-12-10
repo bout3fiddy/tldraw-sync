@@ -127,6 +127,17 @@ type DrawerBoard = { folder: string; parts: string }
 // Where a board keeps how it draws each kind of thing: the drawer's own note, in its folder.
 export const style_file = (folder: string) => `${folder}/style.md`
 
+// Said first to each part of an agent (the thinker, its front desk and its drawer), so that all
+// three speak as the one agent, in the first person, and never of each other. The thinker is told
+// before it has chosen its name.
+export function entity_said(name: string | null): string {
+  const who = name ?? 'the agent you name'
+  return (
+    `You are part of ${who}, an agent entity: a thinker, a front desk and a drawer. ` +
+    `Speak as ${who}, in the first person.`
+  )
+}
+
 // What the drawer knows before its first drawing: what it is, the quick way to draw, where the
 // board keeps its styles and the parts, and the commands, as its agent has them.
 export function drawer_system(
@@ -137,7 +148,8 @@ export function drawer_system(
 ): string {
   assert(agent !== '' && binding_file !== '', 'the drawer is of an agent with a binding')
   const role = [
-    `You are the drawer of ${agent}, an agent on a tldraw-sync whiteboard: you only draw, and`,
+    entity_said(agent),
+    'You are the drawer, on a tldraw-sync whiteboard: you only draw, and',
     `you draw fast. What you draw is ${agent}'s, under its name. Each message is one drawing to`,
     `do: a message of the person's on the board, sent to you because it asks only for a simple`,
     `drawing, or what ${agent} hands you to draw while it thinks. Your last words of each`,

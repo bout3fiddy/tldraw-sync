@@ -15,6 +15,7 @@ import {
 } from '../server/agents_config'
 import { host_system } from './agent_host'
 import { AgyBridge } from './agy_bridge'
+import { drawer_system, entity_said } from './drawer_door'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-prompt-'))
 const config_before = process.env.XDG_CONFIG_HOME
@@ -57,7 +58,7 @@ test('what an agent is told holds the prompt as its own paragraph, and nothing w
   const told = host_system('/tmp/binding.json', null, directory, prompt_read())
   expect(told.split('\n\n')).toContain(introduced.split('\n\n')[0]!)
   expect(told).toContain(`\n\n${introduced}\n\n`)
-  expect(told.startsWith('You are an agent on a tldraw-sync whiteboard')).toBe(true)
+  expect(told.startsWith(`${entity_said(null)} You are the thinker`)).toBe(true)
 
   const plain = host_system('/tmp/binding.json', null, directory, null)
   expect(plain).not.toContain('standing instructions')
@@ -82,4 +83,11 @@ test('Claude Code, Codex and agy are each told the prompt', () => {
   // Said once: the next message is the person's words alone.
   const second = agy.host(JSON.stringify({ ...user, uuid: 'u2' })).agy.join('\n')
   expect(second).not.toContain('standing instructions')
+})
+
+test('the thinker and the drawer are each told they are one agent, speaking as I', () => {
+  expect(entity_said('Moss')).toContain('part of Moss, an agent entity')
+  expect(entity_said('Moss')).toContain('Speak as Moss, in the first person')
+  const drawer = drawer_system('Moss', '/tmp/binding.json', null, '')
+  expect(drawer.startsWith(entity_said('Moss'))).toBe(true)
 })

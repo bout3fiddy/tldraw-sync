@@ -76,7 +76,7 @@ test('a door that is not there answers nothing, and its file reads as no drawer'
 test('the drawer is told what it is, its binding, the styles, the parts and the commands', () => {
   const board = { folder: '/b/Music (aa)', parts: '/b/parts' }
   const system = drawer_system('Sprocket', '/tmp/a.binding', board, 'PRIMER')
-  expect(system).toContain('the drawer of Sprocket')
+  expect(system).toContain('part of Sprocket, an agent entity')
   expect(system).toContain('HANDUP:')
   expect(system).toContain('/tmp/a.binding')
   expect(system).toContain('/b/Music (aa)/style.md says')
