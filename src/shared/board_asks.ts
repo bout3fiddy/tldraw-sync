@@ -167,12 +167,27 @@ export function board_asks(
   const past = kept
     .filter((one) => !held.has(one.id))
     .map((one) => kept_ask(board, one, tracked_from_ms))
-  const asks = [...live, ...past]
+  const asks = gone_on_from([...live, ...past])
     .filter((ask) => ask.state !== 'done' || now_ms - (ask.ended_ms ?? ask.at_ms) <= asks_week_ms)
     .sort((a, b) => b.at_ms - a.at_ms)
   assert(asks.length <= events.length + kept.length, 'every ask is a request')
   assert(asks.every(ask_valid), 'an ask made here is one a page accepts')
   return asks
+}
+
+// An answer the person has gone on from, by asking the same agent again after it came, has
+// been read: nothing is left to check, ticked or not. Only the last answer of each agent waits.
+function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
+  const last = new Map<string | null, number>()
+
+  for (const ask of asks) last.set(ask.who, Math.max(last.get(ask.who) ?? 0, ask.at_ms))
+
+  const read = asks.map((ask): Ask =>
+    ask.state === 'check' && ask.ended_ms! < last.get(ask.who)! ? { ...ask, state: 'done' } : ask,
+  )
+  assert(read.length === asks.length, 'every ask stays')
+  assert(read.every((ask, i) => ask.state === asks[i]!.state || ask.state === 'done'), 'only done')
+  return read
 }
 
 // How many asks a board was given on each of the last two weeks' days, oldest first: Home draws

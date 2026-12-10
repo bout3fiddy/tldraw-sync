@@ -79,9 +79,10 @@ test('an ask goes by its title, else the opening of what the person said', () =>
 
 test('a board sends its open asks and those to check, and the rest of its week', () => {
   const joined = [initial_member]
+  const claim = { id: 'm-0000000000000001-1', label: 'Fern' }
   const old = now_ms - asks_week_ms - 1
   const working = event({ created_at_ms: now_ms - 10 })
-  const to_check_old = ended({ created_at_ms: old - 10, answered_at_ms: old })
+  const to_check_old = ended({ claim, created_at_ms: old - 10, answered_at_ms: old })
   const done_week = ended({ checked_at_ms: now_ms, created_at_ms: now_ms - 20 })
   const done_old = ended({ checked_at_ms: now_ms, created_at_ms: old - 10, answered_at_ms: old })
   const between = event({ asked: { by: initial_member, to: initial_member } } as never)
@@ -89,7 +90,7 @@ test('a board sends its open asks and those to check, and the rest of its week',
     board,
     [done_old, to_check_old, done_week, between, working],
     [],
-    joined,
+    [...joined, { id: claim.id, label: claim.label }],
     now_ms,
     0,
   )
@@ -144,7 +145,7 @@ test('a page takes only asks it can show, each once, as many as are sent', () =>
 })
 
 test('an ask the board has let go of is told from what it kept', () => {
-  const held = ended({ answer_seq: 2, created_at_ms: now_ms - 50 })
+  const held = ended({ answer_seq: 2, created_at_ms: now_ms - 50, answered_at_ms: now_ms - 10 })
   const gone = ended({ created_at_ms: now_ms - 60, answered_at_ms: now_ms - 40 })
   const gone_done = ended({ checked_at_ms: now_ms, created_at_ms: now_ms - 70 })
   const gone_old = ended({ stopped: true, created_at_ms: 1, answered_at_ms: 2 })
@@ -187,4 +188,28 @@ test('a board’s asks are counted by day for two weeks, each once', () => {
   expect(ask_days_valid([{ board, days }, { board, days }])).toBe(false)
   expect(ask_days_valid([{ board, days: days.slice(1) }])).toBe(false)
   expect(ask_days_valid([{ board: 'b', days }])).toBe(false)
+})
+
+test('an answer the person went on from, asking that agent again, is not to check', () => {
+  const fern = { id: 'm-0000000000000001-1', label: 'Fern' }
+  const wren = { id: 'm-0000000000000001-2', label: 'Wren' }
+  const first = ended({ claim: fern, created_at_ms: now_ms - 50, answered_at_ms: now_ms - 40 })
+  const asked_before = ended({
+    claim: fern,
+    created_at_ms: now_ms - 45,
+    answered_at_ms: now_ms - 5,
+  })
+  const other = ended({ claim: wren, created_at_ms: now_ms - 48, answered_at_ms: now_ms - 30 })
+  const again = event({ claim: fern, state: 'working', created_at_ms: now_ms - 20 })
+  const told = [first, asked_before, other, again]
+  const asks = board_asks(board, told, [], [initial_member, fern, wren], now_ms, 0)
+  const state = (one: BoardEvent) => asks.find((ask) => ask.id === one.id)?.state
+
+  // Asked again after Fern answered: read. Asked before Fern's answer came: still to check.
+  expect(state(first)).toBe('done')
+  expect(state(asked_before)).toBe('check')
+
+  // Another agent's answer waits for its own reader.
+  expect(state(other)).toBe('check')
+  expect(state(again)).toBe('working')
 })
