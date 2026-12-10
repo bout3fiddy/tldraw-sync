@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { gate_report, type GateJob, type GateRun } from './gate_report'
+import { failure_lines, gate_report, type GateJob, type GateRun } from './gate_report'
 
 function job(name: string, conclusion: string | null, status = 'completed'): GateJob {
   const startedAt = '2026-12-10T18:00:00Z'
@@ -38,4 +38,20 @@ test('a run not finished says so, and is neither pass nor failure', () => {
   const report = gate_report(run('in_progress', null, jobs))
   expect(report.exit_code).toBe(2)
   expect(report.text).toContain('running   browser')
+})
+
+test('a failed job shows each failure with its own error, then the end of the log', () => {
+  const filler = Array.from({ length: 100 }, (_, index) => `(pass) test ${index}`)
+  const unit = [...filler, 'error: expected 1', '(fail) a unit test [5ms]', ...filler]
+  const shown = failure_lines(unit)
+  expect(shown).toContain('error: expected 1')
+  expect(shown).toContain('(fail) a unit test [5ms]')
+  expect(shown.length).toBeLessThanOrEqual(31 + 1 + 15)
+
+  const heading = '  1) [webkit] › tests/a.e2e.ts:1:1 › a journey'
+  const journey = [...filler, heading, 'Error: no', ...filler]
+  expect(failure_lines(journey)).toContain('Error: no')
+  // A log of failures without end is cut at six.
+  const many = Array.from({ length: 50 }, (_, index) => `(fail) test ${index}`)
+  expect(failure_lines(many).filter((line) => line === '').length).toBe(6)
 })

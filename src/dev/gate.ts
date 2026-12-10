@@ -8,14 +8,13 @@
 // else runs there, at once, without slowing it.
 
 import { spawnSync } from 'node:child_process'
-import { gate_report, type GateRun } from './gate_report'
+import { failure_lines, gate_report, type GateRun } from './gate_report'
 
 const workflow = 'gate.yml'
 const run_fields = 'databaseId,status,conclusion,url,headSha,headBranch,jobs'
 const run_appears_ms_max = 90_000
 const run_ends_ms_max = 60 * 60_000
 const poll_ms = 10_000
-const failed_log_lines_max = 60
 
 function command(name: string, args: string[]): { ok: boolean; out: string } {
   const done = spawnSync(name, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -54,18 +53,19 @@ function run_find(filter: string[]): GateRun | null {
   return newest === undefined ? null : run_view(newest.databaseId)
 }
 
-// The end of what each failed job printed: usually the failing tests and their errors.
 function failed_logs_print(run: GateRun): void {
   for (const job of run.jobs) {
     if (job.conclusion !== 'failure') continue
     const path = `repos/{owner}/{repo}/actions/jobs/${job.databaseId}/logs`
     const done = command('gh', ['api', path])
-    const lines = done.out.split('\n').filter((line) => !line.includes('[command]'))
+    const lines = done.out
+      .split('\n')
+      .filter((line) => !line.includes('[command]'))
+      .map((line) => line.replace(/^\S+Z /, ''))
     const failed_at = lines.map((line) => line.includes('##[error]')).lastIndexOf(true)
-    const end = failed_at === -1 ? lines.length : failed_at + 1
-    console.log(`\n--- ${job.name}: the last lines before it failed ---`)
-    for (const line of lines.slice(Math.max(0, end - failed_log_lines_max), end)) {
-      console.log(line.replace(/^\S+Z /, ''))
+    console.log(`\n--- ${job.name}: what failed ---`)
+    for (const line of failure_lines(lines.slice(0, failed_at + 1 || lines.length))) {
+      console.log(line)
     }
     console.log(`All of it: gh run view --job ${job.databaseId} --log`)
   }

@@ -51,3 +51,26 @@ export function gate_report(run: GateRun): GateReport {
   const text = `Gate FAILED for ${head}, ${failed_count} of ${run.jobs.length} jobs: ${run.url}`
   return { exit_code: 1, text: `${text}\n${lines.join('\n')}` }
 }
+
+const failures_shown_max = 6
+const failure_lines_max = 30
+const log_end_lines_max = 15
+
+// What a failed job printed about each failure: a unit test's error stands before its
+// "(fail)" line, a journey's after its numbered heading. Then the end of the log, for a job
+// that failed some other way.
+export function failure_lines(lines: string[]): string[] {
+  const shown: string[] = []
+  let failures_count = 0
+  for (let index = 0; index < lines.length && failures_count < failures_shown_max; index += 1) {
+    const line = lines[index] ?? ''
+    const unit = line.startsWith('(fail)')
+    const journey = /^\s+\d+\) \[/.test(line)
+    if (!unit && !journey) continue
+    failures_count += 1
+    const from = unit ? Math.max(0, index - failure_lines_max) : index
+    const to = unit ? index + 1 : Math.min(lines.length, index + failure_lines_max)
+    shown.push(...lines.slice(from, to), '')
+  }
+  return shown.concat(lines.slice(-log_end_lines_max))
+}
