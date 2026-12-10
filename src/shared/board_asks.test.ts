@@ -3,8 +3,13 @@
 
 import { expect, test } from 'bun:test'
 import {
+  ask_days_count,
+  ask_days_valid,
+  ask_kept,
+  ask_kept_valid,
   ask_state,
   ask_title,
+  asks_by_day,
   asks_max,
   asks_merge,
   asks_valid,
@@ -83,6 +88,7 @@ test('a board sends its open asks and those to check, and the rest of its week',
   const asks = board_asks(
     board,
     [done_old, to_check_old, done_week, between, working],
+    [],
     joined,
     now_ms,
     0,
@@ -96,12 +102,12 @@ test('a board sends its open asks and those to check, and the rest of its week',
 test('an answered ask carries its answer’s place and chat, for a tick to mark it read', () => {
   const claim = { id: initial_member.id, label: 'Fern' }
   const one = ended({ answer_seq: 3, claim })
-  const [ask] = board_asks(board, [one], [{ ...initial_member, label: 'Fern' }], now_ms, 0)
+  const [ask] = board_asks(board, [one], [], [{ ...initial_member, label: 'Fern' }], now_ms, 0)
   expect(ask).toMatchObject({ who: 'Fern', seq: 3, chat: initial_member.id, state: 'check' })
 })
 
 test('a page takes only asks it can show, each once, as many as are sent', () => {
-  const [ask] = board_asks(board, [ended({ answer_seq: 1 })], [initial_member], now_ms, 0)
+  const [ask] = board_asks(board, [ended({ answer_seq: 1 })], [], [initial_member], now_ms, 0)
   const sound = ask as Ask
   expect(asks_valid([sound])).toBe(true)
   expect(asks_valid([sound, sound])).toBe(false)
@@ -135,4 +141,50 @@ test('a page takes only asks it can show, each once, as many as are sent', () =>
   const kept = asks_merge([...done, old])
   expect(kept).toHaveLength(asks_max)
   expect(kept.at(-1)).toEqual(old)
+})
+
+test('an ask the board has let go of is told from what it kept', () => {
+  const held = ended({ answer_seq: 2, created_at_ms: now_ms - 50 })
+  const gone = ended({ created_at_ms: now_ms - 60, answered_at_ms: now_ms - 40 })
+  const gone_done = ended({ checked_at_ms: now_ms, created_at_ms: now_ms - 70 })
+  const gone_old = ended({ stopped: true, created_at_ms: 1, answered_at_ms: 2 })
+  const kept = [held, gone, gone_done, gone_old].map(ask_kept)
+  expect(kept.every(ask_kept_valid)).toBe(true)
+  const asks = board_asks(board, [held], kept, [initial_member], now_ms, 0)
+  expect(asks.map((ask) => ask.id)).toEqual([held.id, gone.id, gone_done.id])
+  expect(asks.map((ask) => ask.state)).toEqual(['check', 'check', 'done'])
+
+  // The request it still holds speaks for it: its answer's place comes with it.
+  expect(asks[0]).toMatchObject({ seq: 2 })
+  expect(asks[1]).toMatchObject({ seq: null, chat: null, ended_ms: now_ms - 40 })
+  expect(asks_valid(asks)).toBe(true)
+
+  for (const broken of [
+    { ...kept[0], closed: 'no' },
+    { ...kept[0], checked_at_ms: -1 },
+    { ...kept[0], ended_ms: null },
+    { ...kept[0], words: 'more' },
+  ]) {
+    expect(ask_kept_valid(broken)).toBe(false)
+  }
+})
+
+test('a board’s asks are counted by day for two weeks, each once', () => {
+  const starts = Array.from({ length: ask_days_count + 1 }, (_, i) => now_ms + (i - 13) * day_ms)
+  const today = event({ created_at_ms: now_ms + 5 })
+  const yesterday = ended({ created_at_ms: now_ms - 5 })
+  const kept_too = ask_kept(yesterday)
+  const gone = ask_kept(ended({ created_at_ms: now_ms - 3 * day_ms }))
+  const older = ask_kept(ended({ created_at_ms: starts[0]! - 1 }))
+  const between = event({ asked: { by: initial_member, to: initial_member } } as never)
+  const days = asks_by_day([today, yesterday, between], [kept_too, gone, older], starts)
+  expect(days).toHaveLength(ask_days_count)
+  expect(days.at(-1)).toBe(1)
+  expect(days.at(-2)).toBe(1)
+  expect(days.at(-4)).toBe(1)
+  expect(days.reduce((sum, n) => sum + n, 0)).toBe(3)
+  expect(ask_days_valid([{ board, days }])).toBe(true)
+  expect(ask_days_valid([{ board, days }, { board, days }])).toBe(false)
+  expect(ask_days_valid([{ board, days: days.slice(1) }])).toBe(false)
+  expect(ask_days_valid([{ board: 'b', days }])).toBe(false)
 })

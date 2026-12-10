@@ -19,7 +19,7 @@ import {
 } from './home_asks'
 import { use_latest } from './home_latest'
 import { opens } from './home_rows'
-import { AskCards, AskSquares, ColumnHead, Discs, lane_squares_max } from './home_work'
+import { AskCards, AskSquares, ColumnHead, DayBars, Discs, lane_squares_max } from './home_work'
 import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
@@ -42,6 +42,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const asks = ticked(asks_listed(latest?.asks ?? [], list)).filter((ask) => ids.has(ask.board))
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
   const working = asks_who(asks.filter((ask) => ask.state === 'working')).length
+  const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
   const rows = { list, onOpen: open_set, onTick: (ask: Ask) => tick(ask, true), onChoose }
   return (
     <>
@@ -81,7 +82,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
                   </span>
                 </div>
                 {busy.map((row) => (
-                  <Lane key={row.board.id} row={row} {...rows} />
+                  <Lane key={row.board.id} row={row} days={days.get(row.board.id)} {...rows} />
                 ))}
               </div>
             )}
@@ -104,21 +105,27 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
 
 type LaneProps = {
   row: BoardAsks
+
+  // Its asks on each of the last two weeks' days, when the computer tells them.
+  days: readonly number[] | undefined
   list: readonly BoardSession[]
   onOpen: (ask: Ask) => void
   onTick: (ask: Ask) => void
   onChoose: (id: string) => void
 }
 
-// One board: who works there and its name, which opens it; its asks at work and to check; a
-// square for each done this week, and how many.
-function Lane({ row, list, onOpen, onTick, onChoose }: LaneProps) {
+// One board: who works there and its name, which opens it, and its two weeks in bars; its asks
+// at work and to check; a square for each done this week, and how many.
+function Lane({ row, days, list, onOpen, onTick, onChoose }: LaneProps) {
   const { board, working, check, done } = row
   return (
     <div className="work__lane" role="row">
       <a className="work__board" role="rowheader" {...opens(board.id, onChoose)}>
-        <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
-        <span>{board_label(board)}</span>
+        <span className="work__board-name">
+          <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
+          <span>{board_label(board)}</span>
+        </span>
+        {days !== undefined && <DayBars days={days} />}
       </a>
       <div role="cell" data-label="Working">
         {working.length > 0 && (

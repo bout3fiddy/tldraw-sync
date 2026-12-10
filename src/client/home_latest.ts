@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
 import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
-import { asks_valid, type Ask } from '../shared/board_asks'
+import { ask_days_valid, asks_valid, type Ask, type AskDays } from '../shared/board_asks'
 import { initial_member } from '../shared/board_member'
 import {
   latest_valid,
@@ -72,6 +72,7 @@ async function latest_get(): Promise<string | null> {
 export type HomeNews = Latest & {
   readonly agents: readonly AgentNow[]
   readonly asks: readonly Ask[]
+  readonly days: readonly AskDays[]
 }
 
 export function latest_parse(text: string): HomeNews | null {
@@ -80,11 +81,12 @@ export function latest_parse(text: string): HomeNews | null {
 
     if (!latest_valid(value)) return null
 
-    const { agents, asks } = value as { agents?: unknown; asks?: unknown }
+    const { agents, asks, days } = value as { agents?: unknown; asks?: unknown; days?: unknown }
     return {
       ...value,
       agents: agents_now_valid(agents) ? agents : [],
       asks: asks_valid(asks) ? asks : [],
+      days: ask_days_valid(days) ? days : [],
     }
   } catch {
     return null

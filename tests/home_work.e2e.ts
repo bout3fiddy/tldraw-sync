@@ -98,12 +98,14 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Done', { timeout: navigation_ms })
     await shot(ipad, '5-done')
 
-    // The project opens its page: its board in a lane, the ask a square of the week.
+    // The project opens its page: its board in a lane, the ask a square of the week and on
+    // today's bar of two weeks.
     await row.click()
     await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
     const page = ipad.getByRole('main', { name: 'Coast' })
     const lane = page.getByRole('row').filter({ has: ipad.getByRole('img') })
-    await expect(lane.getByRole('img')).toHaveAccessibleName('1 Done')
+    await expect(lane.getByRole('img', { name: '1 Done' })).toBeVisible()
+    await expect(lane.getByRole('img', { name: '1 ask in two weeks, 1 today' })).toBeVisible()
     await expect(ipad).toHaveTitle('Coast · Board')
     await shot(ipad, '6-project')
     await page.getByRole('button', { name: 'Home' }).click()

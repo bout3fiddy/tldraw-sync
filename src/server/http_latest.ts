@@ -6,7 +6,14 @@ import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
 import { board_about } from '../shared/board_about'
 import { agents_now_merge, board_agents_now, type AgentNow } from '../shared/board_agents_now'
-import { asks_merge, board_asks, type Ask } from '../shared/board_asks'
+import {
+  ask_days_count,
+  asks_by_day,
+  asks_merge,
+  board_asks,
+  type Ask,
+  type AskDays,
+} from '../shared/board_asks'
 import {
   board_latest,
   board_touched,
@@ -48,7 +55,9 @@ export function latest_response(registry: BoardRegistry): Response {
   const about = boards_about(registry.list().map((one) => one.id))
   const agents: AgentNow[] = []
   const asks: Ask[] = []
+  const days: AskDays[] = []
   const now_ms = registry.now_ms()
+  const starts_ms = day_starts(now_ms)
   let opens = 0
   assert(registry.list().length <= board_sessions_count_max, 'sessions are bounded')
 
@@ -71,7 +80,12 @@ export function latest_response(registry: BoardRegistry): Response {
     entries.push(...said)
     const present = (member: string) => registry.listening(id, member)
     agents.push(...board_agents_now(id, members, present, events))
-    asks.push(...board_asks(id, events, members, now_ms))
+    const kept = board?.events.asks_kept() ?? []
+    asks.push(...board_asks(id, events, kept, members, now_ms))
+    const counted = asks_by_day(events, kept, starts_ms)
+
+    if (counted.some((n) => n > 0)) days.push({ board: id, days: counted })
+
     const told = board_about(about.get(id) ?? '', board?.page_names() ?? [])
     boards.push({ id, at_ms: board_touched(created_at_ms, persons, said), told })
   }
@@ -80,5 +94,18 @@ export function latest_response(registry: BoardRegistry): Response {
   assert(latest.boards.length === registry.list().length, 'every listed board has its place')
   assert(opens <= latest_opens_max, 'a request opens few boards')
   assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
-  return json_no_store({ ...latest, agents: agents_now_merge(agents), asks: asks_merge(asks) })
+  const work = { agents: agents_now_merge(agents), asks: asks_merge(asks), days }
+  return json_no_store({ ...latest, ...work })
+}
+
+// Where each of the last two weeks' days begins, and the next day, by this computer's clock,
+// which is the person's own.
+export function day_starts(now_ms: number): number[] {
+  assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'days are counted from now')
+  const today = new Date(now_ms)
+  const day = (back: number) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime()
+  const starts = Array.from({ length: ask_days_count + 1 }, (_, i) => day(ask_days_count - 1 - i))
+  assert(starts[ask_days_count - 1]! <= now_ms && now_ms < starts[ask_days_count]!, 'today is last')
+  return starts
 }

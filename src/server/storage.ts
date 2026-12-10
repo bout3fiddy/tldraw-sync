@@ -55,6 +55,7 @@ export const board_file_names = [
   'ideas.state',
   'events.state',
   'takes.state',
+  'asks.state',
   'interpretation.archive',
   'ideas.archive',
   'canvas.archive',
@@ -81,6 +82,7 @@ export type EnvelopeKind =
   | 'registry'
   | 'events'
   | 'takes'
+  | 'asks'
   | 'native'
   | 'devices'
   | 'wake'
@@ -103,8 +105,12 @@ const payload_size_bytes_max = 1024 * 1024 * 1024
 // plus the pictures still waiting for an agent (3 MiB: `crop_log_max`).
 export const event_journal_bytes_max = 9 * 1024 * 1024
 
+// 4,096 asks a board keeps once they have ended (board_asks_kept.ts), each about 300 bytes.
+export const asks_kept_bytes_max = 2 * 1024 * 1024
+
 const file_size_limits: Partial<Record<FileName, number>> = {
   'events.state': event_journal_bytes_max,
+  'asks.state': asks_kept_bytes_max,
   'native.generation': 36,
   'browser.pairings': 8192,
   'devices.registry': 8192,

@@ -209,6 +209,35 @@ export function AskSquares({ asks, max }: { asks: readonly Ask[]; max: number })
   )
 }
 
+// Two weeks of a board's asks, a bar a day, today last: a taller bar is a busier day, and a day
+// with none a dash.
+const bar_height_max = 34
+const bar_height_min = 8
+
+export function DayBars({ days }: { days: readonly number[] }) {
+  const most = Math.max(1, ...days)
+  const total = days.reduce((sum, n) => sum + n, 0)
+  const height = (n: number) =>
+    Math.max(bar_height_min, Math.round((n / most) * bar_height_max))
+  return (
+    <span
+      className="work__bars"
+      role="img"
+      aria-label={`${total} ${total === 1 ? 'ask' : 'asks'} in two weeks, ${days.at(-1)} today`}
+    >
+      {days.map((n, day) => (
+        <span
+          key={day}
+          className="work__bar"
+          data-today={day === days.length - 1 || undefined}
+          data-none={n === 0 || undefined}
+          style={n === 0 ? undefined : { height: height(n) }}
+        />
+      ))}
+    </span>
+  )
+}
+
 const legend: readonly AskState[] = ['done', 'check', 'attention', 'working']
 
 // What the squares' colours say.

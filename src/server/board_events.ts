@@ -35,6 +35,8 @@ import { agent_message_valid, agent_messages_max, type AgentMessage } from '../s
 import { answer_titled, title_valid } from '../shared/agent_marks'
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
+import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
+import { asks_kept_max, type AskKept } from '../shared/board_asks'
 
 import {
   crop_images_read,
@@ -196,13 +198,52 @@ export class BoardEvents {
     return journal
   }
 
+  // The person's asks whose requests the board has let go of (board_asks_kept.ts). Null when
+  // the file could not be read: Home then counts only what the requests hold, and the file is
+  // left as it is to be looked at, never written over.
+  private kept: readonly AskKept[] | null = []
+
+  asks_kept(): readonly AskKept[] {
+    assert(this.kept === null || this.kept.length <= asks_kept_max, 'the history is bounded')
+    assert(this.events.length <= events_count_max, 'the requests are bounded')
+    return this.kept ?? []
+  }
+
+  // A request of the person's is let go of: its ask is kept first, so a write that fails
+  // after leaves it in both places, never in neither.
+  private asks_keep(retired: BoardEvent): void {
+    assert(terminal(retired.state), 'only an ended request is let go of')
+
+    if (this.kept === null || retired.asked !== undefined) return
+
+    const next = asks_kept_add(this.kept, retired)
+    asks_kept_write(this.disk, next)
+    this.kept = next
+    assert(this.kept.some((one) => one.id === retired.id), 'the ask is kept')
+  }
+
+  private asks_load(): void {
+    try {
+      this.kept = asks_kept_read(this.disk)
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error
+
+      console.error(`${error.message} Home counts only the last requests; check the file.`)
+      this.kept = null
+    }
+
+    assert(this.kept === null || this.kept.length <= asks_kept_max, 'the history read is bounded')
+  }
+
   static read(disk: Disk, cut?: HandoffCut): BoardEvents {
     const bytes = disk.read(file)
 
     if (!bytes) {
       if (cut) throw new StorageError('Missing event journal after handoff.')
 
-      return new BoardEvents(disk, [], counts_empty())
+      const empty = new BoardEvents(disk, [], counts_empty())
+      empty.asks_load()
+      return empty
     }
 
     if (bytes.length > event_journal_bytes_max) {
@@ -243,6 +284,7 @@ export class BoardEvents {
     const images = crop_images_read((items as { crops?: unknown }).crops, events)
 
     const journal = new BoardEvents(disk, events, counts, log, images)
+    journal.asks_load()
 
     if (cut) journal.apply_handoff(cut)
 
@@ -699,6 +741,7 @@ export class BoardEvents {
 
       const [retired] = events.splice(index, 1)
       assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
+      this.asks_keep(retired)
 
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
     }
@@ -897,11 +940,13 @@ export class BoardEvents {
 
   // The person ticks an answer as checked, or takes the tick back: Home tracks the request as
   // done once it is. Only one of the person's own requests, and only once it has ended.
-  check(id: string, checked: boolean, now_ms: number): BoardEvent | 'missing' | 'open' {
+  check(id: string, checked: boolean, now_ms: number): BoardEvent | AskKept | 'missing' | 'open' {
     assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a tick happens at a time')
     const prior = this.events.find((event) => event.id === id)
 
-    if (!prior || prior.asked !== undefined) return 'missing'
+    if (!prior) return this.kept_check(id, checked, now_ms)
+
+    if (prior.asked !== undefined) return 'missing'
 
     if (!terminal(prior.state)) return 'open'
 
@@ -914,6 +959,24 @@ export class BoardEvents {
     assert(next.length === this.events.length, 'a tick never removes a request')
     this.commit(next)
     assert(this.events.includes(ticked), 'the tick is durable')
+    return ticked
+  }
+
+  // An ask the board has let go of is ticked where it is kept.
+  private kept_check(id: string, checked: boolean, now_ms: number): AskKept | 'missing' {
+    const prior = this.kept?.find((one) => one.id === id)
+
+    if (!prior) return 'missing'
+
+    if (checked === (prior.checked_at_ms !== null)) return prior
+
+    const ticked: AskKept = { ...prior, checked_at_ms: checked ? now_ms : null }
+    assert((ticked.checked_at_ms !== null) === checked, 'the tick is as asked')
+    const next = this.kept!.map((one) => (one === prior ? ticked : one))
+    assert(next.length === this.kept!.length, 'a tick never removes an ask')
+    asks_kept_write(this.disk, next)
+    this.kept = next
+    this.changed()
     return ticked
   }
 

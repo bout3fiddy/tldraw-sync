@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { about_valid } from '../shared/board_about'
 import { agents_now_valid } from '../shared/board_agents_now'
-import { asks_valid } from '../shared/board_asks'
+import { ask_days_valid, asks_valid } from '../shared/board_asks'
 import { latest_valid, path_latest, type Latest } from '../shared/board_latest'
 import { initial_member } from '../shared/board_member'
 import type { BoardNews } from '../shared/board_news'
@@ -354,9 +354,20 @@ test('what the person asked of every board is told of, newest first, by its titl
   const between = { by: sprocket, to: initial_member }
   notes!.events.ask(between, hash, now_ms + 40, crypto.randomUUID(), asking)
 
-  const { asks } = (await latest_response(registry).json()) as { asks: unknown }
+  const { asks, days } = (await latest_response(registry).json()) as {
+    asks: unknown
+    days: unknown
+  }
 
   if (!asks_valid(asks)) throw new Error('The route sent asks a page refuses.')
+
+  // Each board asked anything has two weeks of days, the person's asks counted on today's.
+  if (!ask_days_valid(days)) throw new Error('The route sent days a page refuses.')
+
+  expect(days.map(({ board, days }) => [board, days.at(-1)])).toEqual([
+    [plans!.session, 1],
+    [notes!.session, 1],
+  ])
 
   // Answered before asks could be ticked, the first is done; the second is still open.
   expect(asks.map(({ board, title, state, who }) => [board, title, state, who])).toEqual([

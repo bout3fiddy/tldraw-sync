@@ -1,13 +1,16 @@
 // What the person asked of each board, as Home tracks it: every request of theirs is an ask,
-// named in a few words, that moves from Working to To check to Done. Nothing here is stored:
-// an ask is read from the request as the board keeps it, so the tracker and the chat never
-// disagree. The person's own ticks are the one thing added (`BoardEvent.checked_at_ms`).
+// named in a few words, that moves from Working to To check to Done. An ask is read from the
+// request as the board keeps it, so the tracker and the chat never disagree. The person's own
+// ticks are the one thing added (`BoardEvent.checked_at_ms`). A board keeps only its last 64
+// requests, so each ask that ends is also kept as an `AskKept`, a line with no words or answer,
+// and Home counts weeks past them (asks.state, board_asks_kept.ts).
 
 import { assert } from './assert'
 import { title_length_max, title_valid } from './agent_marks'
 import { member_label_valid } from './board_member'
 import { answers_latest, type Joined } from './board_news'
 import { board_id_pattern } from './board_session'
+import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
 import { page_id_pattern } from './take'
 import { carried_message, event_state_terminal, type BoardEvent } from './whiteboard'
@@ -78,50 +81,128 @@ export function ask_state(event: BoardEvent, tracked_from_ms = asks_tracked_from
     return event.question === undefined ? 'working' : 'attention'
   }
 
-  const ended_ms = event.answered_at_ms ?? event.created_at_ms
-  const closed =
-    event.checked_at_ms !== undefined ||
-    event.stopped === true ||
-    event.interrupted === true ||
-    event.message === carried_message ||
-    ended_ms < tracked_from_ms
-  assert(event.question === undefined || closed, 'a question is asked only while it is open')
-  return closed ? 'done' : 'check'
+  const state = kept_state(ask_kept(event), tracked_from_ms)
+  assert(event.question === undefined || state === 'done', 'a question is asked while open')
+  return state
+}
+
+// An ask that has ended, as a board keeps it past its last 64 requests: its name, who had it,
+// where and when, and whether it is done without a tick (stopped, or carried on by the next).
+export type AskKept = {
+  readonly id: string
+  readonly title: string
+  readonly who: string | null
+  readonly page: string | null
+  readonly page_name: string | null
+  readonly at_ms: number
+  readonly ended_ms: number
+  readonly closed: boolean
+  readonly checked_at_ms: number | null
+}
+
+// A board keeps this many asks, the newest: years of a busy board's asks, in under 2 MiB.
+export const asks_kept_max = 4096
+
+export function ask_kept(event: BoardEvent): AskKept {
+  assert(event.asked === undefined, 'only the person asks')
+  assert(event_state_terminal(event.state), 'an ask is kept once it has ended')
+  const kept: AskKept = {
+    ...ask_named(event),
+    ended_ms: event.answered_at_ms ?? event.created_at_ms,
+    closed:
+      event.stopped === true || event.interrupted === true || event.message === carried_message,
+    checked_at_ms: event.checked_at_ms ?? null,
+  }
+  assert(ask_kept_valid(kept), 'what is kept is read back')
+  return kept
+}
+
+// An ask's name, who has it, where and since when, open or ended.
+const ask_named = (event: BoardEvent) => ({
+  id: event.id,
+  title: ask_title(event),
+  who: event.claim?.label ?? null,
+  page: event.page ?? null,
+  page_name: event.page === undefined ? null : (event.page_name ?? null),
+  at_ms: event.created_at_ms,
+})
+
+const kept_state = (kept: AskKept, tracked_from_ms: number): AskState =>
+  kept.closed || kept.checked_at_ms !== null || kept.ended_ms < tracked_from_ms ? 'done' : 'check'
+
+function kept_ask(board: string, kept: AskKept, tracked_from_ms: number): Ask {
+  assert(board_id_pattern.test(board), 'asks are of a board')
+  assert(ask_kept_valid(kept), 'a kept ask was checked when read')
+  const { closed: _, checked_at_ms: __, ...rest } = kept
+  return { board, ...rest, state: kept_state(kept, tracked_from_ms), seq: null, chat: null }
 }
 
 // One board's asks Home is told of: those open or waiting to be checked, and the rest of the
-// week's, newest first.
+// week's, newest first. A request the board still holds is read from it, and one it has let go
+// from what it kept.
 export function board_asks(
   board: string,
   events: readonly BoardEvent[],
+  kept: readonly AskKept[],
   joined: Joined,
   now_ms: number,
   tracked_from_ms = asks_tracked_from_ms,
 ): readonly Ask[] {
   assert(board_id_pattern.test(board), 'asks are of a board')
+  assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
   const persons = events.filter((event) => event.asked === undefined)
+  const held = new Set(persons.map((event) => event.id))
   const answers = new Map(answers_latest(persons, [], joined).map((one) => [one.request!.id, one]))
-  const asks = persons
-    .map((event): Ask => ({
-      board,
-      id: event.id,
-      title: ask_title(event),
-      state: ask_state(event, tracked_from_ms),
-      who: event.claim?.label ?? null,
-      page: event.page ?? null,
-      page_name: event.page_name ?? null,
-      at_ms: event.created_at_ms,
-      ended_ms: event_state_terminal(event.state)
-        ? (event.answered_at_ms ?? event.created_at_ms)
-        : null,
-      seq: answers.get(event.id)?.seq ?? null,
-      chat: answers.get(event.id)?.chat ?? null,
-    }))
+  const live = persons.map((event): Ask => {
+    const answer = answers.get(event.id)
+    const read = { seq: answer?.seq ?? null, chat: answer?.chat ?? null }
+
+    if (event_state_terminal(event.state)) {
+      return { ...kept_ask(board, ask_kept(event), tracked_from_ms), ...read }
+    }
+
+    const state = ask_state(event, tracked_from_ms)
+    return { board, ...ask_named(event), state, ended_ms: null, ...read }
+  })
+  const past = kept
+    .filter((one) => !held.has(one.id))
+    .map((one) => kept_ask(board, one, tracked_from_ms))
+  const asks = [...live, ...past]
     .filter((ask) => ask.state !== 'done' || now_ms - (ask.ended_ms ?? ask.at_ms) <= asks_week_ms)
     .sort((a, b) => b.at_ms - a.at_ms)
-  assert(asks.length <= events.length, 'every ask is a request')
+  assert(asks.length <= events.length + kept.length, 'every ask is a request')
   assert(asks.every(ask_valid), 'an ask made here is one a page accepts')
   return asks
+}
+
+// How many asks a board was given on each of the last two weeks' days, oldest first: Home draws
+// a bar for each. `starts_ms` are the days' starts as the person's clock has them, and the
+// next day's, ascending.
+export const ask_days_count = 14
+
+export function asks_by_day(
+  events: readonly BoardEvent[],
+  kept: readonly AskKept[],
+  starts_ms: readonly number[],
+): number[] {
+  assert(starts_ms.length === ask_days_count + 1, 'each day has its start and end')
+  assert(starts_ms.every((at, i) => i === 0 || at > starts_ms[i - 1]!), 'days follow each other')
+  const persons = events.filter((event) => event.asked === undefined)
+  const held = new Set(persons.map((event) => event.id))
+  const times = [
+    ...persons.map((event) => event.created_at_ms),
+    ...kept.filter((one) => !held.has(one.id)).map((one) => one.at_ms),
+  ]
+  const days = new Array<number>(ask_days_count).fill(0)
+
+  for (const at_ms of times) {
+    const day = starts_ms.findIndex((start, i) => i > 0 && at_ms < start) - 1
+
+    if (at_ms >= starts_ms[0]! && day >= 0) days[day]! += 1
+  }
+
+  assert(days.reduce((sum, n) => sum + n, 0) <= times.length, 'each ask is counted once')
+  return days
 }
 
 // Every board's asks together, newest first, as many as are sent: every one open or to check
@@ -164,6 +245,45 @@ export const ask_valid = (value: unknown): value is Ask => {
     (ask.seq === null || (count_valid(ask.seq) && ask.seq > 0 && ask.ended_ms !== null)) &&
     (ask.chat === null || (typeof ask.chat === 'string' && ask.chat.length > 0 && ask.seq !== null))
   )
+}
+
+export const ask_kept_valid = (value: unknown): value is AskKept => {
+  const kept = value as Partial<AskKept> | null
+  return (
+    !!kept &&
+    typeof kept === 'object' &&
+    Object.keys(kept).length === 9 &&
+    ask_valid({
+      ...kept,
+      board: 'default',
+      state: 'check',
+      seq: null,
+      chat: null,
+      closed: undefined,
+      checked_at_ms: undefined,
+    }) &&
+    time_valid(kept.ended_ms) &&
+    typeof kept.closed === 'boolean' &&
+    (kept.checked_at_ms === null || time_valid(kept.checked_at_ms))
+  )
+}
+
+// A board's asks of the last two weeks, a count for each day, sent for boards asked anything.
+export type AskDays = { readonly board: string; readonly days: readonly number[] }
+
+export function ask_days_valid(value: unknown): value is readonly AskDays[] {
+  if (!Array.isArray(value) || value.length > board_sessions_count_max) return false
+
+  const sound = value.every(
+    (one: Partial<AskDays> | null) =>
+      !!one &&
+      typeof one.board === 'string' &&
+      board_id_pattern.test(one.board) &&
+      Array.isArray(one.days) &&
+      one.days.length === ask_days_count &&
+      one.days.every(count_valid),
+  )
+  return sound && new Set(value.map((one: AskDays) => one.board)).size === value.length
 }
 
 // Read by the page from the network: checked whole before any of it is shown.

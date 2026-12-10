@@ -701,8 +701,8 @@ async function check_route(
 
   if (result === 'open') return json_error(409, 'not_ended', 'That request has not ended.')
 
-  assert((result.checked_at_ms !== undefined) === value.checked, 'the tick is as asked')
-  assert(result.state === 'updated' || result.state === 'failed', 'only an ended request is ticked')
+  assert(((result.checked_at_ms ?? null) !== null) === value.checked, 'the tick is as asked')
+  assert(!('state' in result) || event_state_terminal(result.state), 'only an ended ask is ticked')
   return json_no_store({ status: 'success', code: 'checked', id: result.id })
 }
 
