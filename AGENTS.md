@@ -8,16 +8,27 @@
 
 ## Test
 
+Agents share one computer, so the whole gate runs on GitHub, not here.
+
+- While you work, run only the tests of what you changed: `bun test <file>`,
+  `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
+- When the work is committed on a branch, `bun run gate` pushes it and waits while GitHub runs
+  everything at once on Linux and a Mac: unit, typecheck, simulation, the handshake server, every
+  journey. It prints what failed and exits 0 only when all passed. Merge to main only what passed.
+- After a push to main, `bun run gate main` says how main stands. Check it before you say you are
+  done, and tell the person when main is failing.
+- Do not run the whole unit suite, the 1000 seeds or every journey here. Browser runs on this
+  computer wait for one another (tests/browser_queue.ts), so a long one holds everyone up.
+
 ```
-bun test
+bun test <file>
 bun run typecheck
-bun run simulate
-bun run test:browser   # cold host: bunx playwright install chromium --only-shell
-bun run test:handshake      # the handshake server in Cloudflare's own runtime; needs wrangler
+bun run gate            # the whole gate, on GitHub
+bun run gate main       # how main stands
 ```
 
 Replay a simulation failure with `SEED=<seed> STEPS=<steps> bun test simulation`. Use temporary
-board data for tests.
+board data for tests. A cold host needs `bunx playwright install chromium --only-shell`.
 
 ## Release
 

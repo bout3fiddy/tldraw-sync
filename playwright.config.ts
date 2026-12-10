@@ -44,11 +44,14 @@ const webkit_journeys = [
   '**/home_settings.e2e.ts',
   '**/home_road.e2e.ts',
   '**/home_work.e2e.ts',
+  '**/pairing_long_name.e2e.ts',
 ]
 
 export default defineConfig({
   testDir: 'tests',
   testMatch: '**/*.e2e.ts',
+  // One run at a time on a shared computer: see tests/browser_queue.ts.
+  globalSetup: './tests/browser_queue.ts',
   timeout: 180_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

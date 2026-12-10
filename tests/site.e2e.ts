@@ -126,6 +126,59 @@ for (const [name, width, height] of [
   })
 }
 
+// The opening title's least size once fitted only the page's own font on a phone 390 wide: in
+// the wider font a Linux computer falls back to, and on any narrower phone, its ring ran past
+// the edge and widened the whole page. It is now set as small as keeps it on the screen.
+// Found beside it: the row of two buttons at the foot did the same on screens 641 to 779 wide.
+test.describe('on a small phone', () => {
+  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true })
+
+  test('the title is set smaller, and it and its ring keep to the screen', async ({ page }) => {
+    const server = await serve()
+    const errors: string[] = []
+
+    try {
+      await visit(page, server.origin, errors)
+      const fit = () =>
+        page.evaluate(() => {
+          const right = (selector: string) =>
+            Math.ceil(document.querySelector(selector)!.getBoundingClientRect().right)
+          const title = document.querySelector('.hello__title')!
+          return {
+            page: document.documentElement.scrollWidth,
+            view: innerWidth,
+            ring: right('.ring'),
+            words: Math.max(right('.ringed'), right('.hello__title > .word')),
+            size_px: parseFloat(getComputedStyle(title).fontSize),
+          }
+        })
+      const small = await fit()
+      expect(small.page).toBe(small.view)
+      expect(small.ring).toBeLessThanOrEqual(small.view)
+      expect(small.words).toBeLessThan(small.ring)
+      expect(small.size_px).toBeLessThan(52)
+      // No smaller than it need be: the ring reaches the edge, within a size's rounding.
+      expect(small.ring).toBeGreaterThan(small.view - 10)
+
+      // Turned on its side there is room again, and the title is its own size. The two buttons
+      // at the foot ran past the edge at this width, 780 across in one row: they take two.
+      await page.setViewportSize({ width: 700, height: 360 })
+      await expect.poll(async () => (await fit()).size_px).toBe(52)
+      const turned = await fit()
+      expect(turned.page).toBe(turned.view)
+      const buttons = await page.locator('.actions .button').evaluateAll((all) =>
+        all.map((one) => one.getBoundingClientRect()).map((box) => [box.top, box.right]),
+      )
+      expect(buttons).toHaveLength(2)
+      expect(buttons[1]![0]).toBeGreaterThan(buttons[0]![0])
+      expect(Math.max(buttons[0]![1], buttons[1]![1])).toBeLessThanOrEqual(turned.view)
+      expect(errors).toEqual([])
+    } finally {
+      await server.close()
+    }
+  })
+})
+
 test('every picture and recording the page names, and its link preview, is in site/', async ({ page }) => {
   const server = await serve()
   const errors: string[] = []

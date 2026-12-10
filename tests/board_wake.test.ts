@@ -230,27 +230,22 @@ async function serve_peer(receive: (socket: Socket, frame: any) => void, name = 
   fs.chmodSync(file, 0o600)
 }
 
-// Observe the durable registry, not a sleep guessed from the daemon's retry delay.
+// Observe the durable registry, not a sleep guessed from the daemon's retry delay. It is read
+// until it matches, since a watch of its folder cannot say when to read: for a file written
+// beside it and renamed into place, Bun 1.3.5 on Linux tells of the file beside as it is made,
+// before the rename, and of nothing after. The bound only limits a broken run.
 async function checkpoint(matches: (record: any) => boolean) {
-  const watcher = fs.promises
-    .watch(root, { signal: AbortSignal.timeout(8000) })
-    [Symbol.asyncIterator]()
+  for (let reads = 0; reads < 800; reads++) {
+    const saved = envelope_decode(fs.readFileSync(registry()), 'wake')
 
-  try {
-    for (let n = 0; n < 200; n++) {
-      const saved = envelope_decode(fs.readFileSync(registry()), 'wake')
+    if (!saved.ok) throw Error('invalid checkpoint')
 
-      if (!saved.ok) throw Error('invalid checkpoint')
+    if (matches(JSON.parse(Buffer.from(saved.envelope.payload).toString())[0])) return
 
-      if (matches(JSON.parse(Buffer.from(saved.envelope.payload).toString())[0])) return
-
-      await watcher.next()
-    }
-
-    throw Error('too many checkpoint changes')
-  } finally {
-    await watcher.return?.()
+    await Bun.sleep(10)
   }
+
+  throw Error('no such checkpoint')
 }
 
 test('production daemon restarts and the documented receiver answers once', async () => {

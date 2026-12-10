@@ -456,6 +456,66 @@ export async function expect_marks_clear(page: Page, count: number): Promise<Mar
   return marks(page)
 }
 
+// The screen's picture of the code, enlarged: each pixel `times` across and down, blended with
+// its neighbours when `soft`, as a lens does. Nothing is added to what the screen shows.
+function enlarged(data: Buffer, width: number, times: number, soft: boolean): Uint8ClampedArray {
+  const height = data.length / 4 / width
+  const wide = width * times
+  const large = new Uint8ClampedArray(data.length * times * times)
+  const at = (x: number, y: number, channel: number) => {
+    const column = Math.min(width - 1, Math.max(0, x))
+    const row = Math.min(height - 1, Math.max(0, y))
+    return data[(row * width + column) * 4 + channel]!
+  }
+
+  for (let index = 0; index < large.length; index += 1) {
+    const [channel, pixel] = [index % 4, Math.floor(index / 4)]
+    const x = ((pixel % wide) + 0.5) / times - 0.5
+    const y = (Math.floor(pixel / wide) + 0.5) / times - 0.5
+
+    if (!soft) {
+      large[index] = at(Math.round(x), Math.round(y), channel)
+      continue
+    }
+
+    const [left, top] = [Math.floor(x), Math.floor(y)]
+    const [fx, fy] = [x - left, y - top]
+    const above = at(left, top, channel) * (1 - fx) + at(left + 1, top, channel) * fx
+    const below = at(left, top + 1, channel) * (1 - fx) + at(left + 1, top + 1, channel) * fx
+    large[index] = above * (1 - fy) + below * fy
+  }
+
+  return large
+}
+
+// Reads the code in a picture of the screen, looking more than once as a camera does frame by
+// frame. One look at the screen's own pixels lost codes that were whole: a Mac whose name is
+// nearly as long as a name may be (a hosted one's, 62 letters) shows a code of 41 squares at
+// 3.5 pixels each, and this reader then missed about half of them, though each was read from
+// the same picture enlarged. Which enlargement reads differs from code to code.
+const looks = [
+  [1, false],
+  [2, true],
+  [2, false],
+  [3, true],
+  [4, true],
+  [3, false],
+  [4, false],
+] as const
+
+function code_read(data: Buffer, width: number, height: number): string | null {
+  expect(data.length).toBe(width * height * 4)
+
+  for (const [times, soft] of looks) {
+    const read = jsQR(enlarged(data, width, times, soft), width * times, height * times)
+
+    // A look that finds the code and cannot make it out gives no words.
+    if (read !== null && read.data.length > 0) return read.data
+  }
+
+  return null
+}
+
 export async function scan(stage: Page) {
   const pair = stage.getByRole('button', { name: 'Open on phone or iPad' })
   const qr = stage.locator('.guide__code')
@@ -476,18 +536,14 @@ export async function scan(stage: Page) {
     height: Math.ceil(box.height),
   }
   const { data, width, height } = await pixels_read(stage, action_ms, clip)
-  const decoded = jsQR(
-    new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
-    width,
-    height,
-  )
+  const decoded = code_read(data, width, height)
   await pair.press('Escape')
   await expect(qr).toHaveCount(0)
   await expect(pair).toBeFocused()
 
-  if (!decoded) throw Error('The stage QR is unreadable.')
+  if (decoded === null) throw Error('The stage QR is unreadable.')
 
-  return new URL(decoded.data)
+  return new URL(decoded)
 }
 
 // A board opens with nothing held, once it is on screen. Takes up the pen, as a person does

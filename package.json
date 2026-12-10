@@ -14,6 +14,7 @@
     "test": "bun test",
     "test:browser": "bun run build && playwright test",
     "test:handshake": "HANDSHAKE_E2E=1 bun test src/relay/handshake_e2e.test.ts",
+    "gate": "bun src/dev/gate.ts",
     "simulate": "NODE_ENV=test bun src/simulation/main.ts",
     "typecheck": "tsc --noEmit"
   },

@@ -41,6 +41,20 @@ function config_own(): { home: string; restore: () => void } {
   return { home, restore }
 }
 
+// A Mac's QR names it by its Bonjour name, which only a network that carries mDNS can look up:
+// a hosted Mac's cannot, and the page never loaded there. What the journey needs of the QR is
+// its port and its code, and to come from elsewhere than loopback, so the iPad comes to the
+// address this computer has on its network, which any computer on one can reach.
+function network_origin(scanned: URL): string {
+  const address = Object.values(os.networkInterfaces())
+    .flatMap((entries) => entries ?? [])
+    .find((entry) => entry.family === 'IPv4' && !entry.internal)
+
+  if (address === undefined) throw Error('This computer has no address but loopback.')
+
+  return `${scanned.protocol}//${address.address}:${scanned.port}`
+}
+
 test('Home shows the boards touched last, and Settings keeps the prompt, agents and devices', async ({
   browser,
 }) => {
@@ -51,7 +65,7 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       // The iPad comes by the Mac's QR, over the network: only from there is a page one of the
       // paired devices, and the code in the address pairs it.
       const scanned = await scan(stage)
-      const origin = scanned.origin
+      const origin = network_origin(scanned)
       expect(['localhost', '127.0.0.1']).not.toContain(scanned.hostname)
       cli('session-create', '--name', 'Tides')
       await ipad.setViewportSize(ipad_landscape)

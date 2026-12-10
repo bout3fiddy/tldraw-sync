@@ -111,6 +111,32 @@ function split_letters(title) {
 }
 split_letters($('.bye__title'))
 
+// The opening title keeps to the screen. Its words are never broken, and its least size is set
+// for the page's own font on a phone 390 wide: a narrower phone, or a wider font where the
+// page's own has not come, would carry the title and its ring past the edge and widen the whole
+// page. So it is measured, and set smaller by as much as it runs over. The ring, the widest
+// part, is sized in the title's own letters, so all of it scales with the one size.
+const hello = $('#hello-title')
+function hello_fit() {
+  hello.style.removeProperty('--title')
+  const size = parseFloat(getComputedStyle(hello).fontSize)
+  const left = hello.getBoundingClientRect().left
+  // The words are measured as laid out: they turn as they come in, the ring's box does not.
+  const lines = $$(':scope > .word', hello).map((word) => left + word.offsetWidth)
+  const right = Math.max($('.ring', hello).getBoundingClientRect().right, ...lines)
+  const room = document.documentElement.clientWidth - left
+  const wide = right - left
+  if (wide > room) hello.style.setProperty('--title', `${Math.floor(size * room / wide)}px`)
+}
+// Measured now, when the screen changes, and when the words do: as the styles and the page's
+// own font come, which in WebKit is after this runs. A fit leaves the words as it found them
+// or at the size it last set, so the watching settles; it waits a frame, since a browser calls
+// sizes changed while it reports them a loop, and an error.
+hello_fit()
+addEventListener('resize', hello_fit)
+const hello_words = new ResizeObserver(() => requestAnimationFrame(hello_fit))
+$$('.word', hello).forEach((word) => hello_words.observe(word))
+
 // Each part comes in as it reaches the screen.
 const seen = new IntersectionObserver((entries) => {
   for (const entry of entries) {

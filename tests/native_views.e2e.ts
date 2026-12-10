@@ -58,7 +58,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
   const ipad = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
   await ipad.addInitScript(pencil_owned)
   const asked: string[] = []
-  ipad.on('request', (request) => asked.push(request.url()))
+  ipad.on('request', (request) => asked.push(`${request.method()} ${request.url()}`))
 
   for (const page of [stage, ipad]) {
     page.setDefaultTimeout(action_ms)
@@ -101,7 +101,14 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
         await soon(ipad.context().setOffline(false))
       }
 
-      expect(asked).toHaveLength(asked_count)
+      // The page asks on its own clock how the board, the list and the chat stand, every second
+      // or two, and a slow computer's choosing ran into one such asking: 36 requests for 35. So
+      // what is counted is what the choice asked: anything the page was not asking, word for
+      // word, before it.
+      const standing = new Set(asked.slice(0, asked_count))
+      expect(standing).toContain(`GET ${origin}/api/status?session=${session}`)
+      expect([...standing].filter((one) => !one.startsWith('GET '))).toEqual([])
+      expect(asked.slice(asked_count).filter((one) => !standing.has(one))).toEqual([])
       await view_is(stage, summer)
       expect(hash()).toBe(before)
     })

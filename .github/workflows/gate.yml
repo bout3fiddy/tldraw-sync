@@ -1,0 +1,138 @@
+# The whole gate, away from the computer the agents share: every push of any branch runs every
+# test here, at once, on Linux and on a Mac. An agent runs only the tests of what it changed
+# where it works, then `bun run gate` pushes its branch and waits for this. `bun run gate main`
+# says how main stands.
+#
+# Nothing here holds a secret or may write: the token only reads the repository, and the
+# actions are pinned to the commits that were read.
+name: Gate
+
+on:
+  push:
+    # A branch named probe-… is for trying one thing on these machines with a workflow of its
+    # own, and is never merged: the gate leaves it alone.
+    branches-ignore: ['probe-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A branch pushed again lets go of the run of what it was. Main keeps every run, so each commit
+# of main has its own answer.
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  unit:
+    name: unit, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+
+  simulate:
+    name: simulation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+      - run: bun install --frozen-lockfile
+      - run: bun run simulate
+
+  handshake:
+    name: handshake server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: npm install --global wrangler@4
+      - run: bun run build --logLevel warn
+      - run: bun run test:handshake
+
+  # Every journey in Chromium, split by file over six machines. The pinned Playwright installs
+  # its browsers on Ubuntu 24.04, and not yet on a newer one.
+  browser:
+    name: browser ${{ matrix.shard }} of 6, Linux Chromium
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      # The video journeys make their films with ffmpeg. A slow package mirror is given 90
+      # seconds, then asked once more, so that it cannot hold a machine for minutes.
+      - name: ffmpeg
+        run: |
+          command -v ffmpeg && exit 0
+          install() { sudo timeout 90 apt-get install -y -q --no-install-recommends ffmpeg; }
+          install || { sudo timeout 90 apt-get update -q; install; }
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run build --logLevel warn
+      - run: bunx playwright test --project chromium --shard=${{ matrix.shard }}/6
+
+  # The iPad's journeys in a Mac's WebKit, the nearest there is to the iPad's own. Linux's
+  # WebKit is nobody's browser, so they do not run there.
+  browser_mac:
+    name: browser ${{ matrix.shard }} of 3, Mac WebKit
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: brew install --quiet ffmpeg
+      - run: bunx playwright install webkit
+      - run: bun run build --logLevel warn
+      - run: bunx playwright test --project webkit --shard=${{ matrix.shard }}/3

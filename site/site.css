@@ -268,7 +268,10 @@ a { color: inherit }
 .bye__title { margin: 0; font-size: clamp(64px, 7.4vw, 112px); font-weight: 900; letter-spacing: -.055em; line-height: .95 }
 .bye__title .ch { display: inline-block }
 .bye__title .whole { white-space: nowrap }
-.actions { display: flex; align-items: center; gap: 12px; padding-top: 14px }
+/* the two take a row each where one row would run past the edge, and widen the whole page: it
+   did on screens 641 to 779 wide, an iPad mini upright among them */
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 14px }
+.command { white-space: normal }
 .bye__how { margin: 0; color: var(--muted); font: 500 18px/1.4 Figtree, system-ui, sans-serif }
 
 /* buttons */
