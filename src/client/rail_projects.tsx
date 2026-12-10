@@ -6,6 +6,7 @@
 // project hands what it held to the project it was in, or leaves it at the top, in no project.
 
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { assert } from '../shared/assert'
 import { projects_removed, type BoardProject } from '../shared/board_project'
 import { board_name_clean } from '../shared/board_session'
 import { board_name_length_max, type Role } from '../shared/constants'
@@ -14,7 +15,7 @@ import { project_delete, project_rename, projects_with, type SessionsState } fro
 import { icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
 import { ConfirmDelete } from './confirm_delete'
 import { mark_words, RailMark } from './rail_mark'
-import { Fold } from './motion'
+import { Fold, open_into_view } from './motion'
 import { project_href } from './rail_stand'
 
 type SectionProps = {
@@ -74,15 +75,7 @@ export function ProjectSection(props: SectionProps) {
         data-project={project.id}
         data-target={target || undefined}
       >
-        <button
-          type="button"
-          className="rail__project-fold"
-          aria-label={`Fold ${project.name}`}
-          aria-expanded={open}
-          onClick={onToggle}
-        >
-          <span className="rail__project-caret">{icon_fold}</span>
-        </button>
+        <ProjectFold name={project.name} open={open} onToggle={onToggle} />
         {editing ? (
           <NameField initial={project.name} label="Project name" onDone={(n) => void rename(n)} />
         ) : (
@@ -111,6 +104,33 @@ export function ProjectSection(props: SectionProps) {
         )}
       </Fold>
     </section>
+  )
+}
+
+type FoldProps = { name: string; open: boolean; onToggle(): void }
+
+// The caret folds the project's boards away. Opened, it brings them into sight however low in
+// the list the project was.
+function ProjectFold({ name, open, onToggle }: FoldProps) {
+  const toggle = (caret: HTMLElement) => {
+    const section = caret.closest<HTMLElement>('.rail__project')
+    assert(section !== null, 'a caret is in its project')
+
+    if (!open) open_into_view(section)
+
+    onToggle()
+  }
+
+  return (
+    <button
+      type="button"
+      className="rail__project-fold"
+      aria-label={`Fold ${name}`}
+      aria-expanded={open}
+      onClick={(event) => toggle(event.currentTarget)}
+    >
+      <span className="rail__project-caret">{icon_fold}</span>
+    </button>
   )
 }
 

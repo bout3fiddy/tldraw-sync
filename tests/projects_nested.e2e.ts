@@ -226,3 +226,40 @@ test('the list stands under one line of name, whole or cut short', async ({ page
     })
   }
 })
+
+// On 2026-12-10 the person opened the project at the foot of a long list, and its boards opened
+// below the edge: they scrolled for them, and now and then folded it again by mistake.
+test('a project opened at the foot of the list brings its boards into sight', async ({ page }) => {
+  await page.setViewportSize(ipad)
+  const made = async (name: string) =>
+    (await post(page, '/api/projects', { name, parent: null })).project.id as string
+  const board = async (name: string, project: string) =>
+    (await post(page, '/api/sessions', { name, project })).session.id as string
+  // A project made later is listed higher: Branding goes in first to stand lowest.
+  const branding = await made('Branding')
+
+  for (const name of ['Logo', 'Promo', 'Landing page']) await board(name, branding)
+
+  // Bounded: enough folded projects above it to fill the list on an iPad and more.
+  for (let n = 2; n <= 16; n++) await board(`Board ${n}`, await made(`Project ${n}`))
+
+  const first = await board('Sketches', await made('Project 1'))
+  await page.goto(`http://127.0.0.1:${port}/s/${first}/draw`)
+  await page.getByRole('button', { name: 'Boards', exact: true }).click()
+  const list = rail(page)
+  await rail_rest(list)
+  const region = list.getByRole('region', { name: 'Branding' })
+  const fold = region.getByRole('button', { name: 'Fold Branding' })
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+
+  // Scrolled down to it, its name lies on the list's foot, as on the person's iPad.
+  await region.evaluate((section) => section.scrollIntoView({ block: 'end' }))
+  await expect(fold).toBeInViewport({ ratio: 1 })
+
+  await fold.click()
+  await rail_rest(list)
+  await expect(region.getByRole('link', { name: 'Landing page' })).toBeInViewport({ ratio: 1 })
+  await expect(fold).toBeInViewport({ ratio: 1 })
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await page.screenshot({ path: test.info().outputPath('foot-opened.png') })
+})

@@ -387,3 +387,43 @@ export function laid_top(node: HTMLElement, within: HTMLElement): number {
 
   return within.getBoundingClientRect().top + within.clientTop - within.scrollTop + top
 }
+
+// Keeps what opens in sight: while it grows, what scrolls it follows its foot into view, never so
+// far that its head goes out at the top. A project opened at the foot of the list of boards
+// opened its boards below the edge, and the person scrolled for them and folded it by mistake.
+export function open_into_view(node: HTMLElement): void {
+  const scroller = scroller_of(node)
+
+  // Bounded: a glide ends within its token's time, and the follow with it, or at most a second on.
+  const until = performance.now() + motion_ms('open') + 1000
+  const follow = () => {
+    if (!node.isConnected) return
+
+    const room = scroller?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
+    const box = node.getBoundingClientRect()
+    const by = Math.min(box.bottom - room.bottom, box.top - room.top)
+
+    if (by > 0) {
+      if (scroller === null) window.scrollBy(0, by)
+      else scroller.scrollTop += by
+    }
+
+    const growing = node.getAnimations({ subtree: true }).some((one) => one.id === 'height')
+
+    if (growing && performance.now() < until) requestAnimationFrame(follow)
+  }
+
+  // After the frame that lays it out open and starts its glide.
+  requestAnimationFrame(follow)
+}
+
+// The nearest box that scrolls `node`, or null for the page itself.
+function scroller_of(node: HTMLElement): HTMLElement | null {
+  for (let at = node.parentElement; at !== null; at = at.parentElement) {
+    if (at === document.body || at === document.documentElement) return null
+
+    if (/^(auto|scroll)$/.test(getComputedStyle(at).overflowY)) return at
+  }
+
+  return null
+}
