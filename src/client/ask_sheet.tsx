@@ -16,6 +16,11 @@ import { ask_after, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { AskCard, Disc } from './home_work'
 import { icon_close, icon_done, icon_microphone } from './icons'
+import { use_media } from './use_media'
+
+// From this width the sheet stands at the right, the whole height, and the page beside it makes
+// room for it (home_work.css).
+export const ask_side_query = '(min-width: 760px)'
 
 type Props = {
   // The ask open, or null when none is.
@@ -38,6 +43,7 @@ export function AskSheet(props: Props) {
 
   const shown = ask === null ? null : (asks.find((one) => same(one, ask)) ?? ask)
   const item = use_item(shown)
+  const side = use_media(ask_side_query)
   const one = shown ?? kept.current
 
   if (one === null) return null
@@ -53,6 +59,7 @@ export function AskSheet(props: Props) {
         line={<StateLine ask={one} />}
         close={() => onOpen(null)}
         foot={<Foot {...props} ask={one} />}
+        pull={!side}
       >
         {item !== null && <Said item={item} />}
         {item?.question !== undefined && (
@@ -67,8 +74,8 @@ export function AskSheet(props: Props) {
         {next !== null && (
           <>
             <h3 className="ask-sheet__head">Then you asked</h3>
-            <ul className="work__cards">
-              <AskCard ask={next} board={board} onOpen={onOpen} onTick={null} />
+            <ul className="work__cards" data-chips>
+              <AskCard ask={next} board={null} onOpen={onOpen} onTick={null} />
             </ul>
           </>
         )}
@@ -110,7 +117,7 @@ function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: 
   const where = place_words(board, ask.page_name) || 'A board'
   return (
     <div className="ask-sheet__by">
-      <Disc who={ask.who} small />
+      <Disc who={ask.who} />
       <span>{ask.who === null ? where : `${ask.who} in ${where}`}</span>
       <button type="button" className="ask-sheet__close" aria-label="Close" onClick={onClose}>
         {icon_close}

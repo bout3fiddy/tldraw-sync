@@ -475,9 +475,11 @@
   text-align: left;
 }
 
-/* In a sheet from the foot of the chat the rows follow its heading straight on. */
+/* In a sheet from the foot of the chat the rows follow its heading straight on, each as wide
+   as the sheet, never wider. */
 .bottom-sheet__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 

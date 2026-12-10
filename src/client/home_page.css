@@ -78,7 +78,7 @@
 
 .home__cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 20px;
   margin: 0;
   padding: 0;
@@ -116,7 +116,6 @@
 /* What the board is about: three lines at most, the rest is on the board. */
 .home__card-about {
   display: -webkit-box;
-  flex: 1;
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 82%, var(--sheet));
   font-size: 0.9375rem;
@@ -131,6 +130,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  margin-top: auto;
   color: var(--lead);
   font-size: 0.875rem;
 }
@@ -140,9 +140,13 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
+  white-space: nowrap;
+}
+
+.home__card-meta > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .home__card-meta[data-working] {

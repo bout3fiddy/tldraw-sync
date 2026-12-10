@@ -28,17 +28,21 @@ type Props = {
 
   // What stays at the sheet's foot however far its body is scrolled: its buttons.
   foot?: ReactNode
+
+  // Whether a finger on its head pulls it down: not when it stands at the side, the whole height.
+  pull?: boolean
 }
 
-export function BottomSheet({ open, title, line, lead, close, children, foot }: Props) {
+export function BottomSheet(props: Props) {
+  const { open, title, line, lead, close, children, foot, pull = true } = props
   use_escape(open, close)
-  const pull = use_pull_down(close)
+  const pulling = use_pull_down(close)
 
   return (
     <Presence show={open}>
       <div className="bottom-sheet__tint" aria-hidden="true" onClick={close} />
       <div className="bottom-sheet" role="group" aria-label={title}>
-        <div className="bottom-sheet__head" {...pull}>
+        <div className="bottom-sheet__head" {...(pull ? pulling : {})}>
           <span className="bottom-sheet__grabber" aria-hidden="true" />
           {lead}
           <p className="bottom-sheet__title">{title}</p>

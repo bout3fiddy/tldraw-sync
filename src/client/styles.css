@@ -3995,7 +3995,7 @@ button.chat__asked-head {
   margin-right: -12px;
 }
 
-/* The heading over the boards in no project, small and spaced, on the names' lane. */
+/* The heading over the boards in no project, small, in sentence case, on the names' lane. */
 .rail__loose {
   display: flex;
   align-items: flex-end;
@@ -4006,9 +4006,7 @@ button.chat__asked-head {
   color: var(--lead);
   font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
   line-height: 1.375;
-  text-transform: uppercase;
 }
 
 @media (prefers-reduced-motion: reduce) {

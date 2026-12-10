@@ -11,6 +11,7 @@ import {
   board_linked,
   chat_send,
   ipad_landscape,
+  ipad_portrait,
   navigation_ms,
 } from './whiteboard_board'
 
@@ -115,5 +116,101 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await ipad.setViewportSize({ width: 393, height: 852 })
     await expect(now).toBeVisible()
     await shot(ipad, '7-phone')
+  })
+})
+
+// Nothing is wider than its place, as the person found on the iPad on 2026-12-10: cards wider
+// than their column ran over the next and off the screen, and the page panned sideways; the
+// sheet's body scrolled sideways; the panel lay over the page. Long titles, more to check than
+// are shown, the rest opened, an ask opened at the side: on an iPad either way and a phone.
+async function overflows(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const wide: string[] = []
+    const main = document.querySelector('main.home')
+
+    if (main !== null && main.scrollWidth > main.clientWidth) wide.push('the page pans sideways')
+
+    for (const card of document.querySelectorAll('.work__card')) {
+      const cell = card.closest('.work__column, [role="cell"], .bottom-sheet__body')!
+      const [inner, outer] = [card.getBoundingClientRect(), cell.getBoundingClientRect()]
+
+      if (inner.right > outer.right + 0.5) wide.push(`a card runs past: ${card.textContent}`)
+    }
+
+    const body = document.querySelector('.ask-sheet .bottom-sheet__body')
+
+    if (body !== null && body.scrollWidth > body.clientWidth) wide.push('the sheet pans sideways')
+
+    const panel = document.querySelector('.ask-sheet .bottom-sheet')
+
+    if (main !== null && panel !== null && innerWidth >= 760) {
+      const beside = main.getBoundingClientRect().right <= panel.getBoundingClientRect().left + 0.5
+
+      if (!beside) wide.push('the panel lies over the page')
+    }
+
+    return wide
+  })
+}
+
+test('long asks fit their columns, and an ask opened at the side leaves the page in view', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound, cli, session, origin }) => {
+    const made = cli('project-create', '--name', 'Harbour')
+    expect(cli('session-move', '--session', session, '--project', made.project.id).status).toBe(
+      'success',
+    )
+    await ipad.setViewportSize(ipad_landscape)
+    const count = 7
+
+    for (let n = 0; n < count; n++) await chat_send(ipad, `Measure the harbour wall, part ${n}`)
+
+    const events = bound('poll').events as { id: string }[]
+    expect(events).toHaveLength(count)
+
+    // One still at work, the rest answered under titles as long as a title may be.
+    for (const [n, event] of events.entries()) {
+      const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
+      expect(told('--state', 'received')).toBe('success')
+
+      if (n === 0) continue
+
+      const title = `Title: The harbour wall measured end to end, part ${n} of it`
+      expect(told('--state', 'updated', '--message', `${title}\n\nMeasured.`)).toBe('success')
+    }
+
+    await ipad.goto(`${origin}/draw`)
+    const now = ipad.getByRole('region', { name: 'Now' })
+    await expect(now.getByRole('button', { name: '1 more' })).toBeVisible({
+      timeout: navigation_ms,
+    })
+    await now.getByRole('button', { name: '1 more' }).click()
+
+    for (const size of [ipad_landscape, ipad_portrait, { width: 393, height: 852 }]) {
+      await ipad.setViewportSize(size)
+      await expect.poll(() => overflows(ipad)).toEqual([])
+    }
+
+    // Opened at the side, the page narrows beside it; nothing scrolls sideways.
+    await ipad.setViewportSize(ipad_landscape)
+    await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+    const sheet = ipad.getByRole('group', { name: /part 6 of it/ })
+    await expect(sheet).toContainText('Measured.')
+    await expect.poll(() => overflows(ipad)).toEqual([])
+    await shot(ipad, 'beside')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+
+    // A project's page: a chip each, in its lane, at every size.
+    await ipad.goto(`${origin}/draw?at=project-${made.project.id}`)
+    await expect(ipad.getByRole('main', { name: 'Harbour' }).getByRole('row')).toHaveCount(2, {
+      timeout: navigation_ms,
+    })
+
+    for (const size of [ipad_landscape, ipad_portrait, { width: 393, height: 852 }]) {
+      await ipad.setViewportSize(size)
+      await expect.poll(() => overflows(ipad)).toEqual([])
+      await shot(ipad, `project-${size.width}`)
+    }
   })
 })

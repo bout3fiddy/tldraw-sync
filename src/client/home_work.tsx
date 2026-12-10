@@ -45,8 +45,8 @@ export function Discs({ names }: { names: readonly string[] }) {
 
   return (
     <span className="work__discs" aria-hidden="true">
-      {names.slice(0, 4).map((name) => (
-        <Disc key={name} who={name} small />
+      {names.slice(0, 3).map((name) => (
+        <Disc key={name} who={name} />
       ))}
     </span>
   )
@@ -54,7 +54,9 @@ export function Discs({ names }: { names: readonly string[] }) {
 
 type CardProps = {
   ask: Ask
-  board: BoardSession | undefined
+
+  // Where it was asked; null in a board's own lane, which names it.
+  board: BoardSession | undefined | null
   onOpen: (ask: Ask) => void
   onTick: ((ask: Ask) => void) | null
 }
@@ -65,11 +67,13 @@ export function AskCard({ ask, board, onOpen, onTick }: CardProps) {
     <li className="work__card" data-state={ask.state}>
       <button type="button" className="work__open" onClick={() => onOpen(ask)}>
         <span className="work__title">{ask.title}</span>
-        <span className="work__where">
-          <Disc who={ask.who} small />
-          <span>{board === undefined ? 'A board' : board_label(board)}</span>
-          {ask.state === 'attention' && <b>{state_words.attention}</b>}
-        </span>
+        {board !== null && (
+          <span className="work__where">
+            <Disc who={ask.who} small />
+            <span>{board === undefined ? 'A board' : board_label(board)}</span>
+            {ask.state === 'attention' && <b>{state_words.attention}</b>}
+          </span>
+        )}
       </button>
       {onTick !== null && ask.state === 'check' && (
         <button
@@ -92,32 +96,38 @@ type CardsProps = {
   none: string
   onOpen: (ask: Ask) => void
   onTick: ((ask: Ask) => void) | null
+
+  // In a board's lane: chips, a title each, as the lane names the board.
+  chips?: boolean
 }
 
 // Cards, a few, and the rest folded into one line that opens them.
-export function AskCards({ asks, list, none, onOpen, onTick }: CardsProps) {
+export function AskCards({ asks, list, none, onOpen, onTick, chips }: CardsProps) {
   const [open, open_set] = useState(false)
   const card = (ask: Ask) => (
     <AskCard
       key={`${ask.board} ${ask.id}`}
       ask={ask}
-      board={list.find((one) => one.id === ask.board)}
+      board={chips ? null : list.find((one) => one.id === ask.board)}
       onOpen={onOpen}
-      onTick={onTick}
+      onTick={chips ? null : onTick}
     />
   )
 
   if (asks.length === 0) return <p className="home__none">{none}</p>
 
   const more = asks.length - now_shown_max
+  const cards = (shown: readonly Ask[]) => (
+    <ul className="work__cards" data-chips={chips || undefined}>
+      {shown.map(card)}
+    </ul>
+  )
   return (
     <>
-      <ul className="work__cards">{asks.slice(0, now_shown_max).map(card)}</ul>
+      {cards(asks.slice(0, now_shown_max))}
       {more > 0 && (
         <>
-          <Fold open={open}>
-            <ul className="work__cards">{asks.slice(now_shown_max).map(card)}</ul>
-          </Fold>
+          <Fold open={open}>{cards(asks.slice(now_shown_max))}</Fold>
           <button
             type="button"
             className="work__more"

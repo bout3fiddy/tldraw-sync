@@ -43,7 +43,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
   const working = asks_who(asks.filter((ask) => ask.state === 'working')).length
   const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
-  const rows = { list, onOpen: open_set, onTick: (ask: Ask) => tick(ask, true), onChoose }
+  const rows = { list, onOpen: open_set, onChoose }
   return (
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
@@ -110,13 +110,12 @@ type LaneProps = {
   days: readonly number[] | undefined
   list: readonly BoardSession[]
   onOpen: (ask: Ask) => void
-  onTick: (ask: Ask) => void
   onChoose: (id: string) => void
 }
 
 // One board: who works there and its name, which opens it, and its two weeks in bars; its asks
 // at work and to check; a square for each done this week, and how many.
-function Lane({ row, days, list, onOpen, onTick, onChoose }: LaneProps) {
+function Lane({ row, days, list, onOpen, onChoose }: LaneProps) {
   const { board, working, check, done } = row
   return (
     <div className="work__lane" role="row">
@@ -129,12 +128,12 @@ function Lane({ row, days, list, onOpen, onTick, onChoose }: LaneProps) {
       </a>
       <div role="cell" data-label="Working">
         {working.length > 0 && (
-          <AskCards asks={working} list={list} none="" onOpen={onOpen} onTick={null} />
+          <AskCards asks={working} list={list} none="" onOpen={onOpen} onTick={null} chips />
         )}
       </div>
       <div role="cell" data-label="To check">
         {check.length > 0 && (
-          <AskCards asks={check} list={list} none="" onOpen={onOpen} onTick={onTick} />
+          <AskCards asks={check} list={list} none="" onOpen={onOpen} onTick={null} chips />
         )}
       </div>
       <div role="cell" className="work__done">

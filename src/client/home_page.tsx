@@ -146,7 +146,7 @@ function BoardCard({ board, told, at_work, finished, working, ago, onChoose }: C
             data-finished={done || undefined}
           >
             {done && icon_done}
-            {busy ? work_words(at_work) : done ? finished_words(finished) : ago}
+            <span>{busy ? work_words(at_work) : done ? finished_words(finished) : ago}</span>
           </span>
           <span className="home__card-pages">{pages_words(told.pages)}</span>
         </span>
