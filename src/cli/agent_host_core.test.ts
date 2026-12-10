@@ -114,7 +114,7 @@ test('a message mid-turn steers it: the turn answers the newest, and the first s
   const [second] = written(core.request({ id: id(2), state: 'queued', text: 'Only on the iPad' }))
   expect(core.claude(replay(second.uuid))).toEqual([{ kind: 'ack', id: id(2), state: 'working' }])
   expect(core.claude(tool('Read', { file_path: '/a/b/lanes.ts' }))).toEqual([
-    { kind: 'ack', id: id(2), state: 'working', message: 'Reading lanes.ts' },
+    { kind: 'ack', id: id(2), state: 'working', message: 'Reading `lanes.ts`' },
   ])
   expect(core.claude(result('Fixed, iPad only.'))).toEqual([
     { kind: 'ack', id: id(1), state: 'updated', message: carried_message },
@@ -212,10 +212,15 @@ test('a question before acting is the person’s to answer, and the answer goes 
 })
 
 test('steps and answers fit what the board takes', () => {
-  expect(step_text('Bash', { command: 'bun test\nmore' })).toBe('Running bun test')
+  expect(step_text('Bash', { command: 'bun test\nmore' })).toBe('Running `bun test`')
+  expect(step_text('Bash', { command: 'echo `date`' })).toBe("Running `echo 'date'`")
+  expect(step_text('Read', { file_path: '/a/b/foot.png' })).toBe('Reading `foot.png`')
   expect(step_text('TodoWrite', {})).toBeNull()
-  expect(step_text('mcp__paper__get_screenshot', {})).toBe('Using paper get_screenshot')
-  expect([...step_text('Grep', { pattern: 'x'.repeat(500) })!]).toHaveLength(280)
+  expect(step_text('mcp__paper__get_screenshot', {})).toBe('Using `paper get_screenshot`')
+  const long = step_text('Grep', { pattern: 'x'.repeat(500) })!
+  expect([...long]).toHaveLength(280)
+  expect(long.endsWith('…`')).toBe(true)
+  expect([...step_text('Bash', { command: 'go', description: 'y'.repeat(500) })!]).toHaveLength(280)
   expect(answer_text('', false)).toBe('Done.')
   expect(answer_text('a\x00b\r\nc', false)).toBe('ab\nc')
   expect([...answer_text('🌱'.repeat(5000), false)]).toHaveLength(4000)

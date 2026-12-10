@@ -48,6 +48,7 @@ import { ChatSwitch, ChatsSheet, room_name, room_when } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
+import { inline_parse } from './chat_markup'
 
 export type ChatProps = {
   role: Role
@@ -547,7 +548,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
   // While it waits on what it asked, the line says so, over its last step.
   const waiting = question !== undefined && question.chosen === undefined
-  const status = waiting ? 'Waiting for you' : answer.status
+  const status = waiting ? 'Waiting for you' : status_plain(answer.status)
 
   return (
     <li
@@ -609,3 +610,13 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
     </li>
   )
 }
+
+// The live line types its words plainly: a step's code is shown as words there, and as code
+// once the steps are opened.
+const status_plain = (status: string | undefined) =>
+  status === undefined
+    ? undefined
+    : inline_parse(status)
+        .flatMap((one) => ('children' in one ? one.children : [one]))
+        .map((leaf) => leaf.text)
+        .join('')

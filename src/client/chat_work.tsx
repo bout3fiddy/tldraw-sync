@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
+import { StepWords } from './chat_message'
 import { icon_done, icon_fold } from './icons'
 import { Grow } from './motion'
 
@@ -93,7 +94,9 @@ export function StepsList({ steps, time_of }: Pick<StepsProps, 'steps' | 'time_o
       {steps.map((step, index) => (
         <li key={`${step.at_ms}:${index}`}>
           <time>{time_of(step.at_ms)}</time>
-          <span>{step.text}</span>
+          <span>
+            <StepWords text={step.text} />
+          </span>
         </li>
       ))}
     </ol>

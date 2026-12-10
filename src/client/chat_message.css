@@ -115,6 +115,15 @@
   unicode-bidi: isolate;
 }
 
+/* Code reads as code at a glance: on a well of its own, its corners turned. */
+.chat-text__code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--blotter);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .chat-text__reference {
   color: var(--reference);
 }

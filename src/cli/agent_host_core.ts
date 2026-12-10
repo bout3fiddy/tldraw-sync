@@ -531,6 +531,10 @@ export function request_words(request: HostRequest): string {
 
 const basename = (file: unknown) => (typeof file === 'string' ? file.split('/').pop() : '')
 
+// A command, a file's name, a pattern or a tool, as code: the board shows it in the code's face
+// (chat_markup.ts). A backtick of its own would end the code early, so it is shown as a quote.
+const code = (value: unknown) => `\`${String(value ?? '').replace(/`/gu, "'")}\``
+
 // One line of what Claude is doing, from the tool it is using, or null when it says nothing.
 export function step_text(tool: string, input: Record<string, unknown>): string | null {
   const said = (() => {
@@ -538,17 +542,17 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
       case 'Bash':
         return typeof input.description === 'string' && input.description !== ''
           ? input.description
-          : `Running ${String(input.command ?? '').split('\n')[0]}`
+          : `Running ${code(String(input.command ?? '').split('\n')[0])}`
       case 'Read':
-        return `Reading ${basename(input.file_path)}`
+        return `Reading ${code(basename(input.file_path))}`
       case 'Edit':
       case 'MultiEdit':
       case 'Write':
       case 'NotebookEdit':
-        return `Editing ${basename(input.file_path ?? input.notebook_path)}`
+        return `Editing ${code(basename(input.file_path ?? input.notebook_path))}`
       case 'Grep':
       case 'Glob':
-        return `Searching for ${String(input.pattern ?? '')}`
+        return `Searching for ${code(input.pattern)}`
       case 'WebFetch':
         return `Reading ${
           String(input.url ?? '')
@@ -564,7 +568,7 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
       case 'ToolSearch':
         return null
       default:
-        return `Using ${tool.replace(/^mcp__/u, '').replace(/__/gu, ' ')}`
+        return `Using ${code(tool.replace(/^mcp__/u, '').replace(/__/gu, ' '))}`
     }
   })()
 
@@ -572,7 +576,13 @@ export function step_text(tool: string, input: Record<string, unknown>): string 
 
   const line = said.replace(/\s+/gu, ' ').trim()
   const points = [...line]
-  return points.length <= message_length_max ? line : `${points.slice(0, 279).join('')}…`
+
+  if (points.length <= message_length_max) return line
+
+  // Cut inside its code, the code is closed after the cut.
+  const cut = points.slice(0, message_length_max - 2).join('')
+  const open = (cut.match(/`/gu) ?? []).length % 2 === 1
+  return open ? `${cut}…\`` : `${cut}${points[message_length_max - 2]}…`
 }
 
 // The answer as the board takes it: no control characters, and at most its length.

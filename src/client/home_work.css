@@ -6,9 +6,6 @@
 
 .home {
   container: home / inline-size;
-  --sprout: #4f9a4a;
-  --sprout-pale: #9dc08f;
-  --amber: #d9a441;
 }
 
 .work__now {
@@ -623,7 +620,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ask-sheet__steps span {
+.ask-sheet__steps li > span {
   position: relative;
   padding-left: 24px;
 }
@@ -633,7 +630,7 @@
   font-weight: 600;
 }
 
-.ask-sheet__steps span::before {
+.ask-sheet__steps li > span::before {
   position: absolute;
   top: 5px;
   left: 0;
@@ -645,12 +642,12 @@
   content: '';
 }
 
-.ask-sheet__steps[data-ended] li:last-child span {
+.ask-sheet__steps[data-ended] li:last-child > span {
   color: var(--green);
   font-weight: 600;
 }
 
-.ask-sheet__steps[data-ended] li:last-child span::before {
+.ask-sheet__steps[data-ended] li:last-child > span::before {
   border: 1.75px solid var(--green);
   background: transparent;
 }

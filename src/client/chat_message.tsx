@@ -22,6 +22,7 @@ import { take_named } from '../shared/take'
 import { code_tokens } from './chat_code'
 import {
   address_shown,
+  inline_parse,
   markup_blocks,
   reference_pieces,
   slip_leaves,
@@ -73,6 +74,13 @@ export function SlipText({ text }: { text: string }) {
       ))}
     </p>
   )
+}
+
+// A step an agent took, as an answer's words are shown: its command in code, its files and
+// folders as names, its strong words strong.
+export function StepWords({ text }: { text: string }) {
+  const content = useMemo(() => inline_parse(text), [text])
+  return <InlineList content={content} />
 }
 
 // Comments pinned to shapes read as the numbered list they were on the canvas. The shapes'

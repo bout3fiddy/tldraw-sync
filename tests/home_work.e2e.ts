@@ -43,6 +43,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
     expect(told('--state', 'received')).toBe('success')
     expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
+    expect(told('--state', 'working', '--message', 'Running `bun tides.ts`')).toBe('success')
 
     // At work, the ask is a card under Working, named by the person's words until the agent
     // names it.
@@ -63,6 +64,10 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
     await expect(sheet).toContainText('Reading the tides')
+
+    // A command is shown as code, as an answer shows it.
+    await expect(sheet.locator('code', { hasText: 'bun tides.ts' })).toBeVisible()
+    await expect(sheet).not.toContainText('`')
     await expect(sheet).toContainText('Working')
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
     await shot(ipad, '2-ask-working')
