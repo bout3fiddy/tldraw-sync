@@ -31,6 +31,33 @@ function direct_noted(state: DirectState): void {
   if (state.at === 'blocked') root.dataset.boardLineWhy = state.why
   else delete root.dataset.boardLineWhy
   window.dispatchEvent(new CustomEvent('board-line', { detail: state }))
+  if (state.at === 'open') void media_mended()
+}
+
+const mended_kept = 'board-media-mended'
+const mend_wait_ms = 1500
+let mending = false
+
+// A page loaded past its worker (a reload that skips it) is given none for as long as it
+// lives, and away from home its pictures would then be asked of the handshake server, which
+// has none. Such a page, once its line is open, loads itself again the ordinary way: once, so
+// a browser that never gives it a worker is not sent round and round.
+async function media_mended(): Promise<void> {
+  const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
+  if (workers === undefined || workers.controller !== null || mending) return
+  mending = true
+  try {
+    await workers.ready
+    await new Promise<void>((done) => window.setTimeout(done, mend_wait_ms))
+    if (workers.controller !== null || direct?.now.at !== 'open') return
+    if (window.sessionStorage.getItem(mended_kept) !== null) return
+    window.sessionStorage.setItem(mended_kept, '1')
+    window.location.reload()
+  } catch {
+    // No worker to be had here, or nowhere to note the reload: the page stays as it is.
+  } finally {
+    mending = false
+  }
 }
 
 // On a page at an https address, once.

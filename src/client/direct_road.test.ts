@@ -428,3 +428,23 @@ test('where each side was found says why they could not meet', () => {
     expect(blocked_words(why)).not.toMatch(/[·—/]/)
   }
 })
+
+// Left open by a review: a video sent down the line was first read whole into memory, as part
+// of a request. A blob is handed to the line as it is, and cut from as it goes.
+test('a blob sent down the line goes as it is, with its kind and its length', async () => {
+  const { road, lines } = road_fixture()
+  const video = new Blob([new Uint8Array(300_000).fill(7)], { type: 'video/mp4' })
+  const told: number[] = []
+  const init = { method: 'POST', headers: { 'x-name': 'clip' }, body: video }
+  const answer = await road.fetch('/api/video?session=1', init, (bytes) => told.push(bytes))
+  expect(answer.status).toBe(200)
+
+  const sent = lines[0]!.seen[0]!
+  const headers = Object.fromEntries(sent.headers)
+  expect(headers['content-type']).toBe('video/mp4')
+  expect(headers['content-length']).toBe('300000')
+  expect(headers['x-name']).toBe('clip')
+  expect(Buffer.concat(sent.body).equals(Buffer.from(await video.arrayBuffer()))).toBe(true)
+  expect(told.at(-1)).toBe(300_000)
+  expect(told.length).toBeGreaterThan(1)
+})

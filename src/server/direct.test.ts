@@ -18,7 +18,13 @@ import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
-import { candidates_max, peers_max, peers_per_device_max } from './direct'
+import {
+  DirectPeers,
+  candidates_max,
+  peers_max,
+  peers_per_device_max,
+  place_allowed,
+} from './direct'
 import { DirectLine, line_head } from './direct_line'
 import { server_start } from './http'
 import { agents_serve } from './http_agents'
@@ -620,3 +626,62 @@ test('a clock put back neither stops the sweep nor makes a line silent', () => {
   expect(line.silent()).toBe(true)
   line.end()
 })
+
+// Left open by a review: each place a page names is one this computer sends a probe to, and
+// any address was taken. Those no page is ever at are refused; a home network's stay.
+test('a page may not say it is found at this computer itself, nor at no place', async () => {
+  const at = (address: string, port = 40_000) =>
+    `candidate:1 1 udp 2122260223 ${address} ${port} typ host`
+  const allowed = ['192.168.1.20', '10.0.0.5', '203.0.113.9', '2a02:8109::1', 'fd00::5']
+  for (const address of [...allowed, 'a1b2c3d4-0000.local']) {
+    expect(place_allowed(at(address))).toBe(true)
+  }
+  const refused = ['127.0.0.1', '127.9.9.9', '0.0.0.0', '169.254.10.1', '224.0.0.251']
+  for (const address of [...refused, '255.255.255.255', '::1', '::', 'fe80::1', 'ff02::fb']) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
+  for (const port of [0, 65_536, -1, 1.5]) expect(place_allowed(at('10.0.0.5', port))).toBe(false)
+  expect(place_allowed('candidate:1 1 udp 1 10.0.0.5')).toBe(false)
+
+  const board = await computer()
+  const token = paired()
+  const { offer } = await offering()
+  const here = { type: 'offer', sdp: `${offer.sdp}a=${at('127.0.0.1', 22)}\r\n` }
+  await refused_as(await meeting(board, asking(token), { offer: here }))
+  const met = (await (await meeting(board, asking(token), { offer })).json()) as { id: string }
+  const more = (address: string) =>
+    board.handshake('/api/direct/more', {
+      method: 'POST',
+      headers: asking(token),
+      body: JSON.stringify({ id: met.id, from: 0, candidates: [{ candidate: at(address) }] }),
+    })
+  expect((await more('127.0.0.1')).status).toBe(404)
+  expect((await more('fe80::1')).status).toBe(404)
+  expect((await more('192.168.1.20')).status).toBe(200)
+})
+
+const refused_as = (answer: Response) => refused(answer, 503, 'not_met')
+
+// Left open by a review: a server that should say where this computer is seen, and does not
+// answer, held every meeting up for the five seconds the library waits on it.
+test('a lookup server that does not answer holds up one meeting, not the next', async () => {
+  const peers = new DirectPeers({
+    now_ms: () => Date.now(),
+    log: () => undefined,
+    paired: () => true,
+    // An address set aside for examples: nothing answers there.
+    stun: ['stun:192.0.2.1:3478'],
+  })
+  closing.push(() => peers.stop())
+  const device = 'ab'.repeat(32)
+  const timed = async () => {
+    const { offer } = await offering()
+    const began = performance.now()
+    const met = await peers.meet(device, 'http://127.0.0.1:1', handshake, offer)
+    expect(met !== null && 'answer' in met).toBe(true)
+    return performance.now() - began
+  }
+  expect(await timed()).toBeGreaterThan(2000)
+  expect(await timed()).toBeLessThan(1500)
+  expect(await timed()).toBeLessThan(1500)
+}, 30_000)

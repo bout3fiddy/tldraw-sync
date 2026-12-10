@@ -142,12 +142,15 @@ export class PageLine {
   async fetch(
     request: Request,
     sent_told: ((bytes: number) => void) | null = null,
+    given: Blob | null = null,
   ): Promise<Response> {
     const url = new URL(request.url)
     const method = request.method.toUpperCase()
     const sends = method !== 'GET' && method !== 'HEAD'
-    // Read before anything is sent: a body is a blob the browser already holds, cut as it goes.
-    const body = sends ? await request.blob() : null
+    assert(given === null || sends, 'only a request that sends is given a body')
+    // A body the caller holds as a blob (`given`: a video, a file) is cut from as it goes, and
+    // never read whole. Any other is read before anything is sent.
+    const body = sends ? (given ?? (await request.blob())) : null
     const headers = this.headers(request.headers, body)
 
     // A full line is waited on, as a browser waits for a connection of its few to a server.

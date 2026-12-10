@@ -23,6 +23,10 @@ const sdp_chars_max = 16 * 1024
 const candidate_chars_max = 512
 export const candidates_max = 32
 const stun_default = ['stun:stun.cloudflare.com:3478']
+// A server that says where this computer is seen, and did not answer: it is not asked again
+// for this long, since each asking holds a meeting up until the library gives up on it.
+const stun_slow_ms = 2000
+const stun_rest_ms = 5 * 60_000
 
 // As much of werift as is used: a test may give another.
 type Channel = {
@@ -95,6 +99,8 @@ export class DirectPeers {
   private readonly sweeper: ReturnType<typeof setInterval>
   private rtc: Promise<Rtc> | null = null
   private stopped = false
+  // Until when the server that says where this computer is seen is left unasked.
+  private stun_rest_until_ms = 0
 
   constructor(private readonly deps: DirectDeps) {
     assert(typeof deps.paired === 'function', 'a line is only ever a paired device own')
@@ -154,7 +160,9 @@ export class DirectPeers {
     if (!this.room_make(device)) return full
     if (this.peers.size >= peers_max) return null
 
-    const connection = rtc.connect(this.deps.stun ?? stun_default)
+    const made_at_ms = this.deps.now_ms()
+    const asks = made_at_ms >= this.stun_rest_until_ms
+    const connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
     const peer: Peer = { id, device, connection, made_ms, found: [], told: 0, line: null }
@@ -173,6 +181,7 @@ export class DirectPeers {
     try {
       await connection.setRemoteDescription({ type: 'offer', sdp })
       await connection.setLocalDescription(await connection.createAnswer())
+      if (asks) this.stun_judge(peer, this.deps.now_ms() - made_at_ms)
       const answer = connection.localDescription
       assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
       if (!this.peers.has(id)) return null
@@ -182,6 +191,16 @@ export class DirectPeers {
       this.close(peer, `an offer not answered: ${(error as Error).message.slice(0, 120)}`)
       return null
     }
+  }
+
+  // A meeting held up with nothing learned from outside: the server asked did not answer. The
+  // next meetings go without it for a while, by the addresses this computer has of its own.
+  private stun_judge(peer: Peer, took_ms: number): void {
+    assert(took_ms >= 0 || Number.isFinite(took_ms), 'a meeting took some time')
+    const seen = peer.found.some((one) => / typ (srflx|prflx) /.test(`${one.candidate} `))
+    if (seen || took_ms < stun_slow_ms) return
+    this.stun_rest_until_ms = this.deps.now_ms() + stun_rest_ms
+    this.deps.log('direct: no answer from outside on where this computer is; not asked for a while')
   }
 
   // More of where the page can be found, and what this computer has found since `from`. Null
@@ -202,7 +221,7 @@ export class DirectPeers {
 
     for (const one of theirs) {
       const candidate = candidate_read(one)
-      if (candidate === null) return null
+      if (candidate === null || !place_allowed(candidate.candidate)) return null
       peer.told += 1
       // One the library cannot read is passed over: the others may still lead here.
       await peer.connection.addIceCandidate(candidate).catch(() => undefined)
@@ -320,10 +339,34 @@ function offer_read(value: unknown): string | null {
   if (type !== 'offer' || typeof sdp !== 'string') return null
   if (!sdp.startsWith('v=0') || sdp.length > sdp_chars_max) return null
   // A page is found at a few places: one that names many is sending this computer looking.
-  const places = sdp.split('\n').filter((line) => line.startsWith('a=candidate:')).length
-  if (places > candidates_max) return null
+  const places = sdp.split(/\r?\n/).filter((line) => line.startsWith('a=candidate:'))
+  if (places.length > candidates_max) return null
+  if (!places.every((line) => place_allowed(line.slice(2)))) return null
   assert(sdp.length <= sdp_chars_max, 'an offer is bounded')
   return sdp
+}
+
+// Whether a page may say it is found at this place. Each place named is one this computer
+// sends a probe to, so none is taken that no page is ever at: this computer itself, a link's
+// own addresses, an address for many, or none at all. A home network's addresses stay: a
+// device at home is found there.
+export function place_allowed(candidate: string): boolean {
+  assert(typeof candidate === 'string', 'a candidate is a line of text')
+  const words = candidate.trim().split(/\s+/)
+  if (words.length < 6) return false
+  const address = words[4]!.toLowerCase()
+  const port = Number(words[5])
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) return false
+
+  if (address.includes(':')) {
+    const none = /^[0:]+1?$/.test(address)
+    return !none && !address.startsWith('fe80:') && !address.startsWith('ff')
+  }
+  const parts = address.split('.').map(Number)
+  // A name, which a browser gives in place of an address it keeps to itself.
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part))) return true
+  const [a, b] = parts as [number, number, number, number]
+  return a !== 0 && a !== 127 && !(a === 169 && b === 254) && a < 224
 }
 
 export function candidate_read(value: unknown): Candidate | null {

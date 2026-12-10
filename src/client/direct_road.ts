@@ -215,10 +215,14 @@ export class DirectRoad {
     }
     if (line === null) throw new TypeError('This network does not reach your computer.')
 
-    const request = asked ?? new Request(this.deps.origin + path, init)
+    // A blob is handed to the line as it is: made part of a request, it would be read whole
+    // into memory before any of it was sent.
+    const blob = asked === null && init?.body instanceof Blob ? init.body : null
+    const bodiless = blob === null ? init : { ...init, body: undefined }
+    const request = asked ?? new Request(this.deps.origin + path, bodiless)
 
     try {
-      return await line.fetch(request.clone(), sent_told)
+      return await line.fetch(blob === null ? request.clone() : request, sent_told, blob)
     } catch (error) {
       // A line lost under a read: once more, on a new one. A write is the page's to send again.
       const reads = request.method === 'GET' || request.method === 'HEAD'
