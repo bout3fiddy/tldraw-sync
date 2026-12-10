@@ -117,6 +117,31 @@
   font-weight: 600;
 }
 
+/* An agent at work: its disc, its name and where, then what it is doing, a command as code. */
+.work__agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.work__agent > span:not(.home__disc) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work__agent > .work__agent-where {
+  flex: 1;
+  color: var(--lead);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.work__doing {
+  color: var(--ink);
+}
+
 /* In a board's lane an ask is a chip: its title on one line, as the lane names the board. */
 .work__cards[data-chips] .work__open,
 .work__cards[data-chips] .work__card[data-state='check'] .work__open {
@@ -209,6 +234,15 @@
   font: inherit;
   font-size: 0.875rem;
   cursor: pointer;
+}
+
+/* A fold's caret points the way its list goes: down for more, up for fewer. */
+.work__more .home__fold {
+  rotate: 90deg;
+}
+
+.work__more .home__fold[data-open] {
+  rotate: -90deg;
 }
 
 /* A project's row: its name, who works there, its squares, how many are done, the way in. */
@@ -676,9 +710,10 @@
   color: var(--sheet);
 }
 
-/* At the side the panel holds still: nothing pulls it, nothing dims, and the page beside it
-   narrows to the room left, so all of it stays in view, nothing under the panel. Its buttons
-   stand at its foot. As wide as ask_side_query in ask_sheet.tsx. */
+/* At the side the panel holds still: nothing pulls it, and its buttons stand at its foot. As
+   wide as ask_side_query in ask_sheet.tsx. Where the page keeps room for itself beside it, it
+   narrows to that room and nothing dims, so all of it stays in view; where it would not, as
+   beside the list of boards on an iPad held upright, the panel lies over the dimmed page. */
 @media (min-width: 760px) {
   .ask-sheet .bottom-sheet {
     top: 0;
@@ -696,7 +731,6 @@
     animation-name: ask-sheet-leave;
   }
 
-  .ask-sheet .bottom-sheet__tint,
   .ask-sheet .bottom-sheet__grabber {
     display: none;
   }
@@ -710,8 +744,25 @@
     flex: 1;
   }
 
-  .home:has(~ .ask-sheet .bottom-sheet) {
-    right: min(460px, 100%);
+}
+
+@media (min-width: 900px) {
+  .shell:not([data-rail='docked']) .home:has(~ .ask-sheet .bottom-sheet) {
+    right: 460px;
+  }
+
+  .shell:not([data-rail='docked']) .ask-sheet .bottom-sheet__tint {
+    display: none;
+  }
+}
+
+@media (min-width: 1180px) {
+  .shell[data-rail='docked'] .home:has(~ .ask-sheet .bottom-sheet) {
+    right: 460px;
+  }
+
+  .shell[data-rail='docked'] .ask-sheet .bottom-sheet__tint {
+    display: none;
   }
 }
 

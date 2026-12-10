@@ -3,7 +3,8 @@
 // has come is seen at a glance. Its pieces are those of a project's page and of an ask opened
 // too: a card, a square, the agents' discs.
 
-import { useState } from 'react'
+import { useState, type ReactElement } from 'react'
+import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask, AskState } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import {
@@ -17,6 +18,7 @@ import {
   type ProjectRow,
 } from './home_asks'
 import type { Place } from './home_place'
+import { StepWords } from './chat_message'
 import { goes, who_color } from './home_rows'
 import { Fold } from './motion'
 import { icon_done, icon_row_opens, icon_tick } from './icons'
@@ -103,7 +105,6 @@ type CardsProps = {
 
 // Cards, a few, and the rest folded into one line that opens them.
 export function AskCards({ asks, list, none, onOpen, onTick, chips }: CardsProps) {
-  const [open, open_set] = useState(false)
   const card = (ask: Ask) => (
     <AskCard
       key={`${ask.board} ${ask.id}`}
@@ -116,18 +117,87 @@ export function AskCards({ asks, list, none, onOpen, onTick, chips }: CardsProps
 
   if (asks.length === 0) return <p className="home__none">{none}</p>
 
-  const more = asks.length - now_shown_max
-  const cards = (shown: readonly Ask[]) => (
+  return <Folded cards={asks.map(card)} chips={chips} />
+}
+
+type AgentProps = {
+  agent: AgentNow
+
+  // Where it works; null in its board's own lane, which names it.
+  board: BoardSession | undefined | null
+  onOpen: (agent: AgentNow) => void
+}
+
+// An agent at work, as a card: who it is and where, and what it says it is doing, a command
+// as code. In a board's lane, a chip: its disc and what it is doing.
+export function AgentCard({ agent, board, onOpen }: AgentProps) {
+  const doing = <StepWords text={agent.text === '' ? 'Starting' : agent.text} />
+  return (
+    <li className="work__card" data-state="working">
+      <button type="button" className="work__open" onClick={() => onOpen(agent)}>
+        {board === null ? (
+          <span className="work__title work__agent">
+            <Disc who={agent.name} small />
+            <span>{doing}</span>
+          </span>
+        ) : (
+          <>
+            <span className="work__title work__agent">
+              <Disc who={agent.name} small />
+              <span>{agent.name}</span>
+              <span className="work__agent-where">
+                {board === undefined ? 'A board' : board_label(board)}
+              </span>
+            </span>
+            <span className="work__where work__doing">
+              <span>{doing}</span>
+            </span>
+          </>
+        )}
+      </button>
+    </li>
+  )
+}
+
+type AgentsProps = {
+  agents: readonly AgentNow[]
+  list: readonly BoardSession[]
+  none: string
+  onOpen: (agent: AgentNow) => void
+  chips?: boolean
+}
+
+// The agents at work, a card each, a few, and the rest folded, as asks are.
+export function AgentCards({ agents, list, none, onOpen, chips }: AgentsProps) {
+  const card = (agent: AgentNow) => (
+    <AgentCard
+      key={`${agent.board} ${agent.id}`}
+      agent={agent}
+      board={chips ? null : list.find((one) => one.id === agent.board)}
+      onOpen={onOpen}
+    />
+  )
+
+  if (agents.length === 0) return <p className="home__none">{none}</p>
+
+  return <Folded cards={agents.map(card)} chips={chips} />
+}
+
+// A few cards, and the rest folded into one line that opens them.
+function Folded({ cards, chips }: { cards: readonly ReactElement[]; chips?: boolean }) {
+  const [open, open_set] = useState(false)
+  const more = cards.length - now_shown_max
+  const shown = (some: readonly ReactElement[]) => (
     <ul className="work__cards" data-chips={chips || undefined}>
-      {shown.map(card)}
+      {some}
     </ul>
   )
   return (
     <>
-      {cards(asks.slice(0, now_shown_max))}
+      {shown(cards.slice(0, now_shown_max))}
       {more > 0 && (
         <>
-          <Fold open={open}>{cards(asks.slice(now_shown_max))}</Fold>
+          <Fold open={open}>{shown(cards.slice(now_shown_max))}</Fold>
           <button
             type="button"
             className="work__more"
@@ -158,28 +228,26 @@ export function ColumnHead({ tone, count }: { tone: 'working' | 'check'; count: 
 
 type NowProps = {
   asks: readonly Ask[]
+
+  // The agents at work now, on boards listed.
+  agents: readonly AgentNow[]
   list: readonly BoardSession[]
   onOpen: (ask: Ask) => void
+  onAgent: (agent: AgentNow) => void
   onTick: (ask: Ask) => void
 }
 
-// What is going on now, across every board: the asks at work, and those that wait on the
-// person, the ones that need their attention first.
-export function NowPart({ asks, list, onOpen, onTick }: NowProps) {
+// What is going on now, across every board: which agents are at work and on what, and the
+// asks that wait on the person, the ones that need their attention first.
+export function NowPart({ asks, agents, list, onOpen, onAgent, onTick }: NowProps) {
   const now = asks_now(asks)
   return (
     <section className="home__part" aria-label="Now">
       <h2 className="home__head">Now</h2>
       <div className="work__now">
         <div className="work__column">
-          <ColumnHead tone="working" count={now.working.length} />
-          <AskCards
-            asks={now.working}
-            list={list}
-            none="Nothing at work"
-            onOpen={onOpen}
-            onTick={null}
-          />
+          <ColumnHead tone="working" count={agents.length} />
+          <AgentCards agents={agents} list={list} none="Nobody at work" onOpen={onAgent} />
         </div>
         <div className="work__column">
           <ColumnHead tone="check" count={now.check.length} />

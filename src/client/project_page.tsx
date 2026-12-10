@@ -4,12 +4,14 @@
 // Any ask opens to how it went, as on Home.
 
 import { useState } from 'react'
+import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { AskSheet } from './ask_sheet'
 import type { SessionsState } from './board_sessions'
 import {
+  agent_ask,
   asks_listed,
   asks_who,
   boards_asks,
@@ -17,9 +19,17 @@ import {
   use_ticks,
   type BoardAsks,
 } from './home_asks'
-import { use_latest } from './home_latest'
+import { agents_shown, use_latest } from './home_latest'
 import { opens } from './home_rows'
-import { AskCards, AskSquares, ColumnHead, DayBars, Discs, lane_squares_max } from './home_work'
+import {
+  AgentCards,
+  AskCards,
+  AskSquares,
+  ColumnHead,
+  DayBars,
+  Discs,
+  lane_squares_max,
+} from './home_work'
 import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
@@ -41,9 +51,16 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const ids = new Set(boards.map((one) => one.id))
   const asks = ticked(asks_listed(latest?.asks ?? [], list)).filter((ask) => ids.has(ask.board))
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
-  const working = asks_who(asks.filter((ask) => ask.state === 'working')).length
+  const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
+    (agent) => ids.has(agent.board),
+  )
+  const working = agents.length
   const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
-  const rows = { list, onOpen: open_set, onChoose }
+  const onAgent = (agent: AgentNow) => {
+    const ask = agent_ask(agent, asks)
+    return ask === null ? onChoose(agent.board) : open_set(ask)
+  }
+  const rows = { list, onOpen: open_set, onAgent, onChoose }
   return (
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
@@ -68,23 +85,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
               {working > 0 && `, ${working} ${working === 1 ? 'agent' : 'agents'} working`}
             </p>
             {latest !== null && busy.length > 0 && (
-              <div className="work__lanes" role="table" aria-label="Boards and their asks">
-                <div className="work__lane work__lane-heads" role="row">
-                  <span role="columnheader" />
-                  <span role="columnheader">
-                    <ColumnHead tone="working" count={null} />
-                  </span>
-                  <span role="columnheader">
-                    <ColumnHead tone="check" count={null} />
-                  </span>
-                  <span role="columnheader" className="work__column-head">
-                    Done this week
-                  </span>
-                </div>
-                {busy.map((row) => (
-                  <Lane key={row.board.id} row={row} days={days.get(row.board.id)} {...rows} />
-                ))}
-              </div>
+              <Lanes busy={busy} days={days} agents={agents} rows={rows} />
             )}
             {quiet.length > 0 && <Quiet boards={quiet} onChoose={onChoose} />}
           </>
@@ -103,19 +104,60 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   )
 }
 
+type LanesProps = {
+  busy: readonly BoardAsks[]
+  days: ReadonlyMap<string, readonly number[]>
+  agents: readonly AgentNow[]
+  rows: Omit<LaneProps, 'row' | 'days' | 'agents'>
+}
+
+// The busy boards, a lane each, under the heads of the columns they share.
+function Lanes({ busy, days, agents, rows }: LanesProps) {
+  return (
+    <div className="work__lanes" role="table" aria-label="Boards and their asks">
+      <div className="work__lane work__lane-heads" role="row">
+        <span role="columnheader" />
+        <span role="columnheader">
+          <ColumnHead tone="working" count={null} />
+        </span>
+        <span role="columnheader">
+          <ColumnHead tone="check" count={null} />
+        </span>
+        <span role="columnheader" className="work__column-head">
+          Done this week
+        </span>
+      </div>
+      {busy.map((row) => (
+        <Lane
+          key={row.board.id}
+          row={row}
+          days={days.get(row.board.id)}
+          agents={agents.filter((agent) => agent.board === row.board.id)}
+          {...rows}
+        />
+      ))}
+    </div>
+  )
+}
+
 type LaneProps = {
   row: BoardAsks
 
   // Its asks on each of the last two weeks' days, when the computer tells them.
   days: readonly number[] | undefined
+
+  // Its agents at work now.
+  agents: readonly AgentNow[]
   list: readonly BoardSession[]
   onOpen: (ask: Ask) => void
+  onAgent: (agent: AgentNow) => void
   onChoose: (id: string) => void
 }
 
-// One board: who works there and its name, which opens it, and its two weeks in bars; its asks
-// at work and to check; a square for each done this week, and how many.
-function Lane({ row, days, list, onOpen, onChoose }: LaneProps) {
+// One board: who works there and its name, which opens it, and its two weeks in bars; which of
+// its agents are at work and on what, and its asks to check; a square for each done this week,
+// and how many.
+function Lane({ row, days, agents, list, onOpen, onAgent, onChoose }: LaneProps) {
   const { board, working, check, done } = row
   return (
     <div className="work__lane" role="row">
@@ -127,8 +169,8 @@ function Lane({ row, days, list, onOpen, onChoose }: LaneProps) {
         {days !== undefined && <DayBars days={days} />}
       </a>
       <div role="cell" data-label="Working">
-        {working.length > 0 && (
-          <AskCards asks={working} list={list} none="" onOpen={onOpen} onTick={null} chips />
+        {agents.length > 0 && (
+          <AgentCards agents={agents} list={list} none="" onOpen={onAgent} chips />
         )}
       </div>
       <div role="cell" data-label="To check">

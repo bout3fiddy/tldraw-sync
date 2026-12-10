@@ -12,7 +12,7 @@ import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { AskSheet } from './ask_sheet'
 import type { SessionsState } from './board_sessions'
-import { asks_listed, project_rows, use_ticks } from './home_asks'
+import { agent_ask, asks_listed, project_rows, use_ticks } from './home_asks'
 import {
   ago_words,
   agents_shown,
@@ -49,18 +49,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   return (
     <>
       <main className="home" aria-label="Home">
-        <header className="home__top">
-          <h1 className="home__title">Home</h1>
-          <button
-            type="button"
-            className="home__settings"
-            aria-label="Settings"
-            title="Settings"
-            onClick={() => onGo('settings')}
-          >
-            {icon_settings}
-          </button>
-        </header>
+        <HomeTop onGo={onGo} />
         {boards.length > 0 && (
           <section className="home__part" aria-label="Carry on">
             <h2 className="home__head">Carry on</h2>
@@ -81,7 +70,17 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
           </section>
         )}
         {latest !== null && (
-          <NowPart asks={asks} list={list} onOpen={open_set} onTick={(ask) => tick(ask, true)} />
+          <NowPart
+            asks={asks}
+            agents={agents.working}
+            list={list}
+            onOpen={open_set}
+            onAgent={(agent) => {
+              const ask = agent_ask(agent, asks)
+              return ask === null ? onChoose(agent.board) : open_set(ask)
+            }}
+            onTick={(ask) => tick(ask, true)}
+          />
         )}
         {latest !== null && (
           <ProjectsPart rows={rows} touched={touched} now_ms={now_ms} onGo={onGo} />
@@ -98,6 +97,23 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
         onChoose={onChoose}
       />
     </>
+  )
+}
+
+function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
+  return (
+    <header className="home__top">
+      <h1 className="home__title">Home</h1>
+      <button
+        type="button"
+        className="home__settings"
+        aria-label="Settings"
+        title="Settings"
+        onClick={() => onGo('settings')}
+      >
+        {icon_settings}
+      </button>
+    </header>
   )
 }
 

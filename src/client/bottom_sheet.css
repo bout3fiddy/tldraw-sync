@@ -75,6 +75,7 @@
    sheet's very top. */
 .bottom-sheet__head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: 4px;
   padding: 10px 4px 16px;

@@ -7,6 +7,8 @@
 // Run: bun run build && npx playwright test tests/home_work.e2e.ts
 
 import { expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import {
   board_linked,
   chat_send,
@@ -17,12 +19,33 @@ import {
 
 test.use({ trace: 'off' })
 
-// Taken once whatever moves has come to rest: a sheet slides in.
+// An agent's staying listener, there until it is stopped: Home tells only of agents that are.
+function listener(root: string, binding: string) {
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
+  const child = spawn(process.env.BUN ?? 'bun', args, {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  const closed = once(child, 'close')
+  return async () => {
+    child.kill('SIGTERM')
+    await closed
+  }
+}
+
+// Taken once whatever moves has come to rest, as a sheet sliding in; what moves for as long as
+// an agent works never rests.
 async function shot(page: Page, name: string) {
   await expect
     .poll(() =>
       page.evaluate(() =>
-        document.getAnimations().some((animation) => animation.playState === 'running'),
+        document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState === 'running' &&
+              animation.effect?.getTiming().iterations !== Infinity,
+          ),
       ),
     )
     .toBe(false)
@@ -32,7 +55,7 @@ async function shot(page: Page, name: string) {
 test('an ask is tracked from Working to To check, ticked Done, in its project too', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, cli, session, origin }) => {
+  await board_linked(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     const made = cli('project-create', '--name', 'Coast')
     expect(made.status).toBe('success')
     const project = String(made.project.id)
@@ -45,13 +68,18 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
     expect(told('--state', 'working', '--message', 'Running `bun tides.ts`')).toBe('success')
 
-    // At work, the ask is a card under Working, named by the person's words until the agent
-    // names it.
+    // Working tells which agents are at work and on what, as the person asked: an agent that
+    // is not there is not at work, whatever it said last.
     await ipad.goto(`${origin}/draw`)
     const home = ipad.getByRole('main', { name: 'Home' })
     const now = home.getByRole('region', { name: 'Now' })
-    const card = now.getByRole('button', { name: /Draw the tide table for the coast\./ })
-    await expect(card).toBeVisible({ timeout: navigation_ms })
+    await expect(now.getByText('Nobody at work')).toBeVisible({ timeout: navigation_ms })
+    const leave = listener(root, file)
+    const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
+    await expect.poll(there, { timeout: navigation_ms }).toBe(1)
+    const card = now.getByRole('button', { name: /^Agent/ })
+    await expect(card).toContainText('bun tides.ts', { timeout: navigation_ms })
+    await expect(card.locator('code')).toHaveText('bun tides.ts')
     await expect(now.getByText('Nothing to check')).toBeVisible()
     await expect(home.getByRole('region', { name: 'Latest' })).toHaveCount(0)
     await expect(home.getByRole('tab')).toHaveCount(0)
@@ -60,7 +88,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Working')
     await shot(ipad, '1-now-working')
 
-    // Opened, it tells how it went, step by step.
+    // Opened, the agent's card tells how its ask went, step by step.
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
     await expect(sheet).toContainText('Reading the tides')
@@ -81,7 +109,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     )
     const titled = now.getByRole('button', { name: /^Tide table/ })
     await expect(titled).toBeVisible({ timeout: navigation_ms })
-    await expect(now.getByText('Nothing at work')).toBeVisible()
+    await expect(now.getByText('Nobody at work')).toBeVisible()
     await expect(row.getByRole('img')).toHaveAccessibleName('1 To check')
     await shot(ipad, '3-now-to-check')
     await titled.click()
@@ -121,6 +149,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await ipad.setViewportSize({ width: 393, height: 852 })
     await expect(now).toBeVisible()
     await shot(ipad, '7-phone')
+    await leave()
   })
 })
 
@@ -148,7 +177,10 @@ async function overflows(page: Page): Promise<string[]> {
 
     const panel = document.querySelector('.ask-sheet .bottom-sheet')
 
-    if (main !== null && panel !== null && innerWidth >= 760) {
+    const tint = document.querySelector('.ask-sheet .bottom-sheet__tint')
+    const dims = tint !== null && getComputedStyle(tint).display !== 'none'
+
+    if (main !== null && panel !== null && innerWidth >= 760 && !dims) {
       const beside = main.getBoundingClientRect().right <= panel.getBoundingClientRect().left + 0.5
 
       if (!beside) wide.push('the panel lies over the page')
@@ -190,7 +222,15 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await expect(now.getByRole('button', { name: '1 more' })).toBeVisible({
       timeout: navigation_ms,
     })
+    // Its caret points the way the list goes: down for more, up for fewer.
+    const caret = (name: string) =>
+      now
+        .getByRole('button', { name })
+        .locator('.home__fold')
+        .evaluate((node) => getComputedStyle(node).rotate)
+    expect(await caret('1 more')).toBe('90deg')
     await now.getByRole('button', { name: '1 more' }).click()
+    await expect.poll(() => caret('Fewer')).toBe('-90deg')
 
     for (const size of [ipad_landscape, ipad_portrait, { width: 393, height: 852 }]) {
       await ipad.setViewportSize(size)
@@ -204,7 +244,13 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await expect(sheet).toContainText('Measured.')
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'beside')
+
+    // Upright, beside the list of boards, there is no room beside it: it lies over the page.
+    await ipad.setViewportSize(ipad_portrait)
+    await expect.poll(() => overflows(ipad)).toEqual([])
+    await shot(ipad, 'over')
     await sheet.getByRole('button', { name: 'Close' }).click()
+    await ipad.setViewportSize(ipad_landscape)
 
     // A project's page: a chip each, in its lane, at every size.
     await ipad.goto(`${origin}/draw?at=project-${made.project.id}`)

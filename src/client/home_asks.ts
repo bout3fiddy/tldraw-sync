@@ -4,6 +4,7 @@
 
 import { useCallback, useState } from 'react'
 import { assert } from '../shared/assert'
+import type { AgentNow } from '../shared/board_agents_now'
 import { asks_week_ms, type Ask, type AskState } from '../shared/board_asks'
 import {
   boards_loose,
@@ -234,4 +235,12 @@ export function use_ticks() {
   )
   const untickable = useCallback((ask: Ask) => ticks.get(ask_key(ask)) === true, [ticks])
   return { tick, ticked, untickable }
+}
+
+// The ask an agent at work has in hand: the one sent when it says, on its board (a request
+// read before requests named who took them has nobody's name), else its newest still open.
+export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
+  const open = asks.filter((ask) => ask.board === agent.board && ask.ended_ms === null)
+  const held = open.find((ask) => ask.at_ms === agent.since_ms)
+  return held ?? open.find((ask) => ask.who === agent.name) ?? null
 }
