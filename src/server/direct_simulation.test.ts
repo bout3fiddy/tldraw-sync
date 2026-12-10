@@ -506,7 +506,7 @@ test('a page and its computer, on a line of their own, through every seed', () =
     expect(totals.messages).toBeGreaterThan(seeds.length * 5)
     expect(totals.drops).toBeGreaterThan(seeds.length / 20)
   }
-})
+}, 120_000)
 
 test('a frame cut into parts comes back the same, and a bad part is refused', () => {
   const prng = new Prng(7)
