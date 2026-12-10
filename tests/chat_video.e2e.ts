@@ -152,6 +152,52 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
   })
 })
 
+// On 2026-12-10 a video on its way was let go as soon as the person opened Home or another
+// board: the board's chat ended, and its video with it. The page holds it now.
+test('a video on its way goes on while Home is open, and is held on return', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad, session }) => {
+    const film = film_made(root)
+    const sha256 = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
+    await chat_open(ipad)
+    const held = await videos_held(ipad)
+    const tile = ipad.getByRole('group', { name: 'Video' })
+    const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    const board = boards.locator(`[data-board="${session}"] .rail__link`)
+    const away = async () => {
+      await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+      await boards.getByRole('link', { name: 'Home' }).click()
+      await expect(tile).toHaveCount(0)
+    }
+    const back = async () => {
+      await board.click()
+      await chat_open(ipad)
+    }
+    await ipad.locator('input.attachment__file').setInputFiles(film)
+    await expect(tile).toHaveAttribute('data-state', 'arriving')
+
+    // Back while it is still on its way: it is shown going, and Send waits for it.
+    await away()
+    await back()
+    await expect(tile).toHaveAttribute('data-state', 'arriving')
+    await expect(send_ready(ipad)).toHaveCount(0)
+
+    // It arrives while Home is open: back on the board, it is held for the message.
+    await away()
+    const arrived = ipad.waitForResponse((answer) => answer.url().includes('/video?'))
+    held.release()
+    expect((await arrived).status()).toBe(200)
+    await back()
+    await expect(tile).toHaveAttribute('data-state', 'kept')
+    await field(ipad).fill('Held through Home')
+    await send_ready(ipad).click()
+    await expect(mine(ipad, 'Held through Home')).toBeVisible()
+    const event = await read_event(root, file)
+    expect(event.video).toMatchObject({ sha256 })
+  })
+})
+
 // The video pressed opens whole: the very bytes sent, played from this device.
 async function film_opened(page: Page, play: Locator, bytes: number) {
   await play.click()

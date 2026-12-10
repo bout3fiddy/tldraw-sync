@@ -154,8 +154,9 @@ function talk_send(talk: TalkDrafted, voice: Voice): void {
 }
 
 // On a board with several agents, a name finished in the field chooses that agent's
-// conversation: the name comes out of the words, and the chat turns to it. So an agent is
-// still chosen from the keyboard, with @ or the arrow keys, and the field holds only words.
+// conversation: the name comes out of the words, and the chat turns to it with the words after
+// the name. So an agent is still chosen from the keyboard, with @ or the arrow keys, and the
+// field holds only words.
 function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProps['composer'] {
   if (lane === null) return composer
 
@@ -164,8 +165,8 @@ function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProp
 
     if (name === null) return composer.change(text)
 
+    composer.carry(name, address_set(text, chat.agents, null))
     lane_set(name)
-    composer.change(address_set(text, chat.agents, null))
   }
   return { ...composer, change }
 }

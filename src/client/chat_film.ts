@@ -4,7 +4,7 @@
 // hash. One frame of it, drawn small, and its length are read here where the browser can play
 // it; neither is needed, since a browser may not read every kind of video it can send.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { preview_valid } from '../shared/chat_crop'
@@ -49,6 +49,7 @@ const poster_edge_max = 720
 const poster_quality = 0.85
 
 // Videos chosen this visit, kept until their message is sent; a second takes the first's place.
+// As many may be on their way at once, across the page's chats and boards.
 const films_max = 4
 
 const megabytes = video_bytes_max / (1024 * 1024)
@@ -221,83 +222,158 @@ async function poster_draw(video: HTMLVideoElement): Promise<KeptPicture | null>
 }
 
 // A video arrived, held for the message it goes with; the oldest held are let go.
-function film_remembered(films: Map<string, KeptFilm>, sha256: string, film: KeptFilm) {
+function film_remembered<T>(films: Map<string, T>, sha256: string, film: T) {
   films.set(sha256, film)
 
   for (const old of [...films.keys()].slice(0, -films_max)) films.delete(old)
 }
 
-// The video of the message being written: on its way, or kept by the board and named in the
-// draft (`video_set`). A second chosen takes the place of the first. Frames drawn this visit
-// are kept by hash, for the tile to show and the sent message to remember.
+// Frames drawn and videos arrived this visit, by hash, for the tile to show and the sent message
+// to remember. The page holds them, not a board: a message may wait in another chat or board.
+const frames = new Map<string, string>()
+const films = new Map<string, KeptFilm>()
+
+// A video on its way to the Mac, for the message of one chat of one board.
+type Flight = {
+  chat: string | undefined
+  arriving: Arriving
+  readonly abort: () => void
+}
+
+// The videos on their way, by board and chat. The page holds them, not the board's chat, so a
+// video goes on while the person turns to another chat or another board, and lands in its own
+// message when it arrives. A reload still ends them.
+const flights = new Map<string, Flight>()
+const flights_watching = new Set<() => void>()
+const flight_key = (session: string, chat: string | undefined) => `${session}\n${chat ?? ''}`
+
+function flights_changed() {
+  for (const watch of flights_watching) watch()
+}
+
+function flights_watch(watch: () => void) {
+  flights_watching.add(watch)
+  return () => void flights_watching.delete(watch)
+}
+
+function flight_drop(key: string) {
+  const flight = flights.get(key)
+
+  if (flight === undefined) return
+
+  flights.delete(key)
+  flight.abort()
+  flights_changed()
+}
+
+// The key a flight is held by now: a message written before its board had several chats is
+// given to the first chat shown (`carried`).
+function flight_key_of(flight: Flight): string | null {
+  for (const [key, one] of flights) if (one === flight) return key
+
+  return null
+}
+
+// A video that arrived, for the message of `chat` on `session`'s board.
+export type FilmLanded = (session: string, chat: string | undefined, video: VideoRef) => void
+
+// A video sent for the message of one chat, in place of any on its way for it, and held by the
+// page until it arrives, fails, or is let go.
+function flight_start(session: string, chat: string | undefined, file: File, landed: FilmLanded) {
+  const key = flight_key(session, chat)
+  flight_drop(key)
+  const send = video_send(session, file, (progress) => {
+    if (flight_key_of(flight) === null || flight.arriving.state !== 'arriving') return
+
+    flight.arriving = { ...flight.arriving, progress }
+    flights_changed()
+  })
+  const arriving: Arriving = { file, state: 'arriving', progress: 0, frame: null, message: '' }
+  const flight: Flight = { chat, arriving, abort: send.abort }
+  flights.set(key, flight)
+
+  // As many as a page keeps arrived: the oldest on its way is let go for the newest.
+  for (const old of [...flights.keys()].slice(0, -films_max)) flight_drop(old)
+
+  flights_changed()
+  const look = video_look(file)
+  void look.then(({ frame }) => {
+    if (flight_key_of(flight) === null) return
+
+    flight.arriving = { ...flight.arriving, frame }
+    flights_changed()
+  })
+  Promise.all([send.done, look]).then(
+    ([kept, { frame, poster, seconds }]) => {
+      const held = flight_key_of(flight)
+
+      if (held === null) return
+
+      flights.delete(held)
+      flights_changed()
+
+      if (frame !== null) film_remembered(frames, kept.sha256, frame)
+
+      film_remembered(films, kept.sha256, { blob: file, poster })
+      const video = { session, ...kept, ...(seconds !== undefined && { seconds }) }
+      landed(session, flight.chat, video)
+    },
+    (error: unknown) => {
+      if (flight_key_of(flight) === null) return
+
+      const message = error instanceof FilmError ? error.message : 'The video did not arrive.'
+      flight.arriving = { ...flight.arriving, state: 'failed', message }
+      flights_changed()
+    },
+  )
+}
+
+// The message written before the board had several chats is the first chat's now, and so is
+// its video on the way.
+function flight_carried(session: string, to: string) {
+  const flight = flights.get(flight_key(session, undefined))
+
+  if (flight === undefined) return
+
+  flights.delete(flight_key(session, undefined))
+  flight_drop(flight_key(session, to))
+  flight.chat = to
+  flights.set(flight_key(session, to), flight)
+  flights_changed()
+}
+
+// The video of the message being written in one chat: on its way, or kept by the board and
+// named in the draft (`video_set`). A second chosen takes the place of the first. One that
+// arrives after the person has turned away goes to `landed`, wherever its message is now.
 export function use_film(
   session: string,
+  chat: string | undefined,
   choosable: () => boolean,
   video_set: (video: VideoRef | undefined) => void,
+  landed: FilmLanded,
 ) {
-  const [arriving, arriving_set] = useState<Arriving | null>(null)
-  const flight = useRef<(() => void) | null>(null)
-  const frames = useRef(new Map<string, string>())
-  const films = useRef(new Map<string, KeptFilm>())
-  const drop = useCallback(() => {
-    flight.current?.()
-    flight.current = null
-    arriving_set(null)
-  }, [])
-  useEffect(() => drop, [drop])
-  const start = (file: File) => {
-    drop()
-    const send = video_send(session, file, (progress) => {
-      arriving_set((now) => (now?.file === file ? { ...now, progress } : now))
-    })
-    let gone = false
-    flight.current = () => {
-      gone = true
-      send.abort()
-    }
-    arriving_set({ file, state: 'arriving', progress: 0, frame: null, message: '' })
-    const look = video_look(file)
-    void look.then(({ frame }) => {
-      if (!gone) arriving_set((now) => (now?.file === file ? { ...now, frame } : now))
-    })
-    Promise.all([send.done, look]).then(
-      ([kept, { frame, poster, seconds }]) => {
-        if (gone) return
-
-        flight.current = null
-
-        if (frame !== null) frames.current.set(kept.sha256, frame)
-
-        film_remembered(films.current, kept.sha256, { blob: file, poster })
-
-        arriving_set(null)
-        video_set({ session, ...kept, ...(seconds !== undefined && { seconds }) })
-      },
-      (error: unknown) => {
-        if (gone) return
-
-        flight.current = null
-        const message = error instanceof FilmError ? error.message : 'The video did not arrive.'
-        arriving_set((now) => (now?.file === file ? { ...now, state: 'failed', message } : now))
-      },
-    )
-  }
+  const key = flight_key(session, chat)
+  const arriving = useSyncExternalStore(flights_watch, () => flights.get(key)?.arriving ?? null)
+  const drop = useCallback(() => flight_drop(key), [key])
   const choose = (file: File) => {
     if (!choosable()) return
 
     video_set(undefined)
-    start(file)
+    flight_start(session, chat, file, landed)
   }
   const retry = () => {
-    if (arriving?.state === 'failed' && choosable()) start(arriving.file)
+    if (arriving?.state !== 'failed' || !choosable()) return
+
+    flight_start(session, chat, arriving.file, landed)
   }
   const remove = () => {
     drop()
     video_set(undefined)
   }
-  const frame_of = (sha256: string) => frames.current.get(sha256)
-  const film_of = (sha256: string) => films.current.get(sha256) ?? null
-  return { arriving, choose, retry, remove, drop, frame_of, film_of }
+  const carried = (to: string) => flight_carried(session, to)
+  const frame_of = (sha256: string) => frames.get(sha256)
+  const film_of = (sha256: string) => films.get(sha256) ?? null
+  return { arriving, choose, retry, remove, drop, carried, frame_of, film_of }
 }
 
 export type Film = ReturnType<typeof use_film>

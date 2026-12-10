@@ -227,12 +227,18 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect.poll(() => texts(1)).toEqual(['@Second first', '@Second while busy'])
       expect(texts(0)).toEqual([])
 
-      // Another conversation, chosen from the list: the words already written go there, and
-      // what was said to Second is not in it.
+      // Each chat keeps its own field. Words written for Second stay in Second's chat, and the
+      // first agent's opens with its own words, here none. On 2026-12-10 one field served every
+      // chat of a board: words meant for one agent went to whichever chat was on screen.
+      await field.fill('for the second, unsent')
+      await choose('Agent')
+      await field_holds(field, '')
+      await expect(mine(ipad, 'first')).toHaveCount(0)
       await field.fill('for the first agent')
+      await choose('Second')
+      await field_holds(field, 'for the second, unsent')
       await choose('Agent')
       await field_holds(field, 'for the first agent')
-      await expect(mine(ipad, 'first')).toHaveCount(0)
       await field.press('Enter')
       await expect.poll(() => texts(0)).toEqual(['@Agent for the first agent'])
       await expect(mine(ipad, 'for the first agent')).toHaveCount(1)
@@ -280,11 +286,22 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
       expect(await answers(ipad, 'Done').evaluate(tint)).toBe(tints[1])
       await expect(mine(ipad, 'for the first agent')).toHaveCount(0)
+      await field_holds(field, 'for the second, unsent')
 
-      // The lane chosen is kept by this device.
+      // The lane chosen is kept by this device, and so are the words of each chat.
       await ipad.reload()
       await chat_open(ipad)
       await open('Second')
+      await field_holds(field, 'for the second, unsent')
+      await choose('Agent')
+      await field_holds(field, '')
+      await field.fill('kept for the first')
+      await ipad.reload()
+      await chat_open(ipad)
+      await open('Agent')
+      await field_holds(field, 'kept for the first')
+      await choose('Second')
+      await field_holds(field, 'for the second, unsent')
       await ipad.screenshot({ path: test.info().outputPath('colours.png') })
 
       // Second is ended from its chat. Its chat stays on screen, and among the earlier ones,
@@ -306,6 +323,11 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await chat_open(ipad)
       await open('Second')
       await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
+
+      // Its words are its chat's still: a chat is kept by its id, not its agent's name.
+      await field_holds(field, 'for the second, unsent')
+      await choose('Agent')
+      await field_holds(field, 'kept for the first')
     } finally {
       for (const reader of readers) reader.child.kill('SIGTERM')
 

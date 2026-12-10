@@ -5,8 +5,12 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import {
+  draft_empty,
+  draft_filmed,
   draft_key,
   draft_load,
+  draft_parked_load,
+  draft_parked_save,
   draft_save,
   send_prepare,
   SendError,
@@ -21,6 +25,7 @@ const stores: DraftStores = {
   local: {
     getItem: (name) => local.get(name) ?? null,
     setItem: (name, value) => void local.set(name, value),
+    removeItem: (name) => void local.delete(name),
   },
   tab: {
     getItem: (name) => tab.get(name) ?? null,
@@ -145,6 +150,7 @@ function storage_small(quota: number) {
     },
     key: (index: number) => [...held.keys()][index] ?? null,
     getItem: (name: string) => held.get(name) ?? null,
+    removeItem: (name: string) => void held.delete(name),
     setItem: (name: string, value: string) => {
       const before = held.get(name)
       held.set(name, value)
@@ -211,4 +217,49 @@ test('a request names the page it was sent from only as a page id', () => {
   expect(() =>
     send_prepare('Here', undefined, undefined, undefined, undefined, undefined, 'shape:b'),
   ).toThrow()
+})
+
+test('each chat of a board keeps its own message, put by while another is on screen', () => {
+  const chat = 'm-0123456789abcdef-1'
+  const other = 'm-0123456789abcdef-2'
+  const video = { session, type: 'video/webm' as const, bytes: 3, sha256: 'a'.repeat(64) }
+  expect(draft_parked_load(session, stores, chat)).toEqual({ ...draft_empty, chat })
+
+  // Put by with its words and its video, it is taken up as it was, for its chat alone.
+  const message = { ...draft_empty, text: 'For the first', video, chat }
+  draft_parked_save(session, stores, message)
+  expect(draft_parked_load(session, stores, chat)).toEqual(message)
+  expect(draft_parked_load(session, stores, other)).toEqual({ ...draft_empty, chat: other })
+  expect(draft_load(session, stores)).toEqual(draft_empty)
+
+  // The request in flight is the board's: it is never put by with a chat's message.
+  const pending = send_prepare('@Second on its way')
+  draft_parked_save(session, stores, { ...message, pending, aside: true })
+  expect(draft_parked_load(session, stores, chat)).toEqual(message)
+
+  // Nothing written leaves nothing behind.
+  draft_parked_save(session, stores, { ...draft_empty, chat })
+  expect([...local.keys()]).toEqual([])
+
+  // The board's draft says which chat its message is written in.
+  draft_save(session, stores, { ...message, pending })
+  expect(draft_load(session, stores)).toEqual({ ...message, pending })
+  local.set(draft_key(session), JSON.stringify({ ...message, chat: '' }))
+  expect(() => draft_load(session, stores)).toThrow()
+})
+
+test('a video that arrives takes the place of shapes, and waits while the field sends', () => {
+  const video = { session, type: 'video/webm' as const, bytes: 3, sha256: 'b'.repeat(64) }
+  const selection = { session, ids: ['shape:a'], hash: 'a'.repeat(16) }
+  const shaped = { ...draft_empty, text: 'Look', selection, preview: 'data:image/png;base64,AA' }
+  expect(draft_filmed(shaped, video)).toEqual({
+    ...draft_empty,
+    text: 'Look',
+    selection: undefined,
+    preview: undefined,
+    video,
+  })
+  const pending = send_prepare('Sending')
+  expect(draft_filmed({ ...draft_empty, pending }, video)).toBeNull()
+  expect(draft_filmed({ ...draft_empty, pending, aside: true }, video)).toMatchObject({ video })
 })

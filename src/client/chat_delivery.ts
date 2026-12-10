@@ -91,12 +91,17 @@ export type Draft = {
 
   // The pending request was made beside the field, which keeps its own words and attachment.
   aside?: true
+
+  // The chat the message is written in, by its id, on a board with several: each chat has its
+  // own (`draft_parked_load`). The request in flight is the board's, whichever chat is on screen.
+  chat?: string
 }
 
 // The parts of the browser's storage a draft uses: this device's, and the tab's own, where an
 // earlier page kept its note.
 export type DraftStores = {
-  local: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'length' | 'key'>>
+  local: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> &
+    Partial<Pick<Storage, 'length' | 'key'>>
   tab: Pick<Storage, 'getItem' | 'removeItem'>
 }
 
@@ -192,9 +197,10 @@ export function draft_load(session: string, stores: DraftStores): Draft {
 export function draft_save(session: string, stores: DraftStores, draft: Draft): void {
   assert(draft.text.length <= draft_length_max, 'a draft is bounded')
   assert(draft.pending === null || send_valid(draft.pending), 'a pending request is replayable')
-  const key = draft_key(session)
-  const json = JSON.stringify(draft)
+  draft_stored(stores, draft_key(session), JSON.stringify(draft))
+}
 
+function draft_stored(stores: DraftStores, key: string, json: string): void {
   try {
     stores.local.setItem(key, json)
   } catch (error) {
@@ -202,6 +208,50 @@ export function draft_save(session: string, stores: DraftStores, draft: Draft): 
 
     stores.local.setItem(key, json)
   }
+}
+
+// On a board with several chats, the field holds the message of the chat on screen, and the
+// message written in each other chat is put by under that chat, to be taken up again when the
+// person turns back to it. Only a message is put by: the request in flight is the board's.
+const draft_parked_key = (session: string, chat: string) => `${draft_key(session)}.to.${chat}`
+
+export function draft_parked_load(session: string, stores: DraftStores, chat: string): Draft {
+  assert(member_label_valid(chat), 'a chat is named by its id')
+  const raw = stores.local.getItem(draft_parked_key(session, chat))
+
+  if (raw === null) return { ...draft_empty, chat }
+
+  const draft = draft_parse(raw, false, session)
+
+  if (draft.pending !== null) throw Error('Cannot read this chat’s draft.')
+
+  return { ...draft, chat }
+}
+
+// A chat with nothing written in it keeps nothing.
+export function draft_parked_save(session: string, stores: DraftStores, draft: Draft): void {
+  const { chat, pending: _, aside: __, ...message } = draft
+  assert(chat !== undefined && member_label_valid(chat), 'a message is put by for its chat')
+  assert(message.text.length <= draft_length_max, 'a draft is bounded')
+  const key = draft_parked_key(session, chat)
+
+  if (!draft_written(draft)) return stores.local.removeItem(key)
+
+  draft_stored(stores, key, JSON.stringify({ ...message, chat, pending: null }))
+}
+
+// Whether a message has anything in it: words, shapes, pictures, a recording or a video.
+export function draft_written(draft: Draft): boolean {
+  const { text, selection, crop, voice, video } = draft
+  return text !== '' || !!selection || !!crop || !!voice || !!video
+}
+
+// A video that has arrived, put in the message it was chosen for: in place of shapes, beside
+// anything else. A message whose words are being sent from the field takes none.
+export function draft_filmed(draft: Draft, video: VideoRef | undefined): Draft | null {
+  if (draft.pending !== null && !draft.aside) return null
+
+  return { ...draft, selection: undefined, preview: undefined, video }
 }
 
 const draft_prefix = 'tldraw-sync.chat.'
@@ -264,6 +314,21 @@ function draft_carried(draft: Partial<Draft>, session: string, accompanied: bool
   }
 }
 
+// A selection's preview, and the chat the message is written in.
+function draft_marks(draft: Partial<Draft>): Pick<Draft, 'preview' | 'chat'> {
+  const { preview, chat } = draft
+
+  if (preview !== undefined && (!draft.selection || !preview_valid(preview))) {
+    throw Error('Cannot read the selection preview.')
+  }
+
+  if (chat !== undefined && !member_label_valid(chat)) {
+    throw Error('Cannot read this board’s draft.')
+  }
+
+  return { preview, chat }
+}
+
 function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   if (raw.length > draft_stored_length_max) {
     throw Error('This board’s saved draft exceeds its size limit.')
@@ -294,11 +359,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
   const { crop, crops, voice, video } = draft
   draft_carried(draft, session, selection !== undefined || include_sketch)
 
-  const preview = draft.preview
-
-  if (preview !== undefined && (!selection || !preview_valid(preview))) {
-    throw Error('Cannot read the selection preview.')
-  }
+  const { preview, chat } = draft_marks(draft)
 
   const fields = {
     text,
@@ -309,6 +370,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     ...(video && { video }),
     ...(preview && { preview }),
     ...(selection && { selection }),
+    ...(chat !== undefined && { chat }),
   }
   const pending = draft.pending ?? null
 

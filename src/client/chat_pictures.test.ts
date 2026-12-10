@@ -42,6 +42,7 @@ function stores_new(): DraftStores {
     local: {
       getItem: (name) => local.get(name) ?? null,
       setItem: (name, value) => void local.set(name, value),
+      removeItem: (name) => void local.delete(name),
     },
     tab: { getItem: () => null, removeItem: () => undefined },
   }

@@ -12,7 +12,10 @@ import {
   chat_fetch,
   draft_empty,
   draft_length_max,
+  draft_filmed,
   draft_load,
+  draft_parked_load,
+  draft_parked_save,
   draft_save,
   agent_end,
   agent_models,
@@ -52,6 +55,7 @@ import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
 import { media_forget, media_keep } from './media_kept'
 import { use_film, type Film } from './chat_film'
+import { member_label_valid } from '../shared/board_member'
 import type { VideoRef } from '../shared/chat_video'
 import type { Thinkers } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
@@ -426,6 +430,50 @@ const stores: DraftStores = {
 
 const thumbs_store = () => window.localStorage
 
+// The message of the board whose chat this page holds, by board: a video that arrives after the
+// person has turned to another chat or board goes into its own message, wherever it is now.
+type FilmTaker = (chat: string | undefined, video: VideoRef) => void
+const film_takers = new Map<string, FilmTaker>()
+
+function film_landed(session: string, chat: string | undefined, video: VideoRef): void {
+  const taker = film_takers.get(session)
+
+  if (taker !== undefined) return taker(chat, video)
+
+  film_landed_saved(session, chat, video)
+}
+
+// A video for a message not on screen: the board's draft when it is that chat's, else the
+// message put by for its chat. One that cannot be read or kept is left as it was, and the video
+// waits on the Mac unnamed, as a removed one does.
+function film_landed_saved(session: string, chat: string | undefined, video: VideoRef): void {
+  try {
+    const board = draft_load(session, stores)
+
+    if (chat === undefined || board.chat === undefined || board.chat === chat) {
+      const next = draft_filmed(board, video)
+
+      if (next !== null) draft_save(session, stores, next)
+
+      return
+    }
+
+    const parked = draft_filmed(draft_parked_load(session, stores, chat), video)
+
+    if (parked !== null) draft_parked_save(session, stores, parked)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+  }
+}
+
+// The chat the field writes in, by its id, on a board with several; else none.
+function composer_chat(lane: string | null, joined: Joined): string | undefined {
+  if (lane === null) return undefined
+
+  const chat = lane_chat(joined, lane)
+  return member_label_valid(chat) ? chat : undefined
+}
+
 type ComposerProps = {
   session: string
   online: boolean
@@ -564,13 +612,7 @@ export type Composer = ReturnType<typeof use_composer>
 function use_composer(props: ComposerProps) {
   const { session } = props
   const [initial] = useState(() => draft_initial(session))
-  const mounted = useRef(false)
-  useLayoutEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
+  const mounted = use_mounted()
   const draft = useRef<Draft>(initial.draft)
   const [shown, shown_set] = useState<Draft>(initial.draft)
   const [busy, busy_set] = useState(false)
@@ -610,7 +652,9 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
   }
   const carried = composer_carried(draft, editable, attached, () => film.drop())
-  const film = use_film(session, () => editable() && props.linked, carried.video_set)
+  const choosable = () => editable() && props.linked
+  const film = use_film(session, shown.chat, choosable, carried.video_set, film_landed)
+  use_film_taker(session, draft, keep)
   const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
   const flight = { props, draft, keep, locked, field_sent, thumbs_kept, film, ...sets }
   const send = () => void composer_send(flight)
@@ -622,13 +666,136 @@ function use_composer(props: ComposerProps) {
     refusal_set(null)
     keep({ ...draft.current, text })
   }
+  const turning = { props, draft, keep, change, film, locked, busy, stored_set, refusal_set }
+  const carry = use_chat_turns({ ...turning, readable: initial.readable })
   type Begun = (request_id: string) => void
   const aside = (text: string, selection: Selection | undefined, begun: Begun) =>
     initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
-  const acts = { send, send_led, retry, change, aside, returned_set, thumbs, ...carried }
+  const acts = { send, send_led, retry, change, carry, aside, returned_set, thumbs, ...carried }
   return { ...shown, readable, stored, busy, refusal, locals, returned, film, ...acts }
+}
+
+// Whether the component is still on the page: an answer that comes after it has gone changes
+// nothing.
+function use_mounted(): { readonly current: boolean } {
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  return mounted
+}
+
+type Turns = {
+  props: ComposerProps
+  draft: { current: Draft }
+  keep: (next: Draft) => void
+  change: (text: string) => void
+  film: Pick<Film, 'carried'>
+  locked: { current: boolean }
+  busy: boolean
+  readable: boolean
+  stored_set: (stored: boolean) => void
+  refusal_set: (refusal: string | null) => void
+}
+
+// On a board with several chats, the field holds the message of the chat on screen, and turns
+// with the chat, never while a request flies: until the Mac has it, its words are still the
+// field's. A name finished in the field turns the chat to its agent's, with the words after it.
+function use_chat_turns(turns: Turns) {
+  const { props, busy, readable } = turns
+  const on = composer_chat(props.lane, props.chat.members)
+  const heard = props.chat.items !== null
+  useEffect(() => {
+    if (on !== undefined && heard && !busy && readable) composer_turn(turns, on)
+  }, [on, heard, busy])
+
+  return (name: string, words: string) => {
+    if (turns.locked.current || words.length > draft_typing_length_max) return
+
+    const known = props.chat.members.some((who) => who.label === name)
+    const to = known ? composer_chat(name, props.chat.members) : undefined
+
+    if (to === undefined || !readable) return turns.change(words)
+
+    composer_turn(turns, to, words)
+  }
+}
+
+// Turned to another chat, the message written so far is put by for its own chat and that
+// chat's is taken up; the request in flight stays the board's. Words given are the field's new
+// words, taken to the chat turned to, after its own where there is room, else left where they
+// were typed.
+function composer_turn(turns: Turns, to: string, words?: string): void {
+  const { props, draft, keep, change } = turns
+  const { session } = props
+  const current = draft.current
+
+  if (current.chat === to) return words === undefined ? undefined : change(words)
+
+  // Written before the board had several chats, the message is the first chat's.
+  if (current.chat === undefined) {
+    turns.film.carried(to)
+    return keep({ ...current, text: words ?? current.text, chat: to })
+  }
+
+  let next: Draft
+
+  try {
+    next = draft_parked_load(session, stores, to)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    next = { ...draft_empty, chat: to }
+  }
+
+  let left = words === undefined ? current : { ...current, text: '' }
+
+  if (words !== undefined) {
+    const room = next.text.length + 2 + words.length <= draft_typing_length_max
+
+    if (room) next = { ...next, text: words_join(next.text, words) }
+    else left = { ...current, text: words }
+  }
+
+  try {
+    draft_parked_save(session, stores, left)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    // What cannot be put by stays in the field.
+    turns.stored_set(false)
+    return words === undefined ? undefined : change(words)
+  }
+
+  turns.refusal_set(null)
+  const { pending, aside } = current
+  keep({ ...next, pending, ...(aside && { aside }), chat: to })
+  draft_parked_save(session, stores, { ...draft_empty, chat: to })
+}
+
+// While the board's chat is on this page, a video that arrives for the message on screen goes
+// into the field's draft, and one for another chat's message into that message, put by.
+function use_film_taker(session: string, draft: { current: Draft }, keep: (next: Draft) => void) {
+  useEffect(() => {
+    const taker: FilmTaker = (chat, video) => {
+      if (chat !== undefined && draft.current.chat !== chat) {
+        return film_landed_saved(session, chat, video)
+      }
+
+      const next = draft_filmed(draft.current, video)
+
+      if (next !== null) keep(next)
+    }
+    film_takers.set(session, taker)
+    return () => {
+      if (film_takers.get(session) === taker) film_takers.delete(session)
+    }
+  }, [session, draft, keep])
 }
 
 // What is attached to the draft and how it changes. Nothing changes while a message is on
@@ -669,11 +836,9 @@ function composer_carried(
   // A video arrives while the field is free, or while a message made beside it is sent: that
   // one never takes what the field holds.
   const video_set = (video: VideoRef | undefined) => {
-    const { pending, aside } = draft.current
+    const next = draft_filmed(draft.current, video)
 
-    if (pending !== null && !aside) return
-
-    keep({ ...draft.current, selection: undefined, preview: undefined, video })
+    if (next !== null) keep(next)
   }
   return { attach, picture_add, picture_remove, voice_set, video_set }
 }
@@ -986,9 +1151,12 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
 
   const selection = from_field ? undefined : current.selection
 
+  // The message stays the chat's it was written in.
+  const chat = current.chat === undefined ? {} : { chat: current.chat }
+
   if (outcome.ok === true) {
     const text = sent_from_field ? '' : current.text
-    flight.keep({ text, selection, include_sketch: false, pending: null })
+    flight.keep({ text, selection, include_sketch: false, pending: null, ...chat })
     flight.sent_set({ send: request, receipt: outcome.receipt })
     flight.doubt_set('')
     flight.props.chat.refresh()
@@ -1002,6 +1170,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
     const back = from_field ? current.text : words_join(words, current.text)
     flight.keep({
       ...draft_empty,
+      ...chat,
       text: back,
       selection: request.selection,
       crop: request.crop,
