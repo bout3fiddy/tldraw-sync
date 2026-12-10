@@ -1,13 +1,17 @@
 // What an agent a host runs knows of the board before its first request: the commands it will
-// use, with its binding in them, the rules of working on a board, and the essentials of an
-// edit. It is made from the CLI's own directives and help each time an agent starts, so an
+// use, its binding named once for them, the rules of working on a board, and the essentials of
+// an edit. It is made from the CLI's own directives and help each time an agent starts, so an
 // agent always reads the CLI it runs, and nothing on disk has to be kept up to date.
 
 import { assert } from '../shared/assert'
 import { edit_essentials } from './help'
 import { directives, working_rules } from './whiteboard_directives'
 
+// The primer's own words are held to a budget, so that what an agent reads before its first
+// stroke does not grow back to the help it replaced. The binding is apart from it: its path is
+// as long as the Mac makes it, and is said once. Each command names it by this word.
 export const primer_chars_max = 9000
+export const binding_word = '<binding>'
 
 // The commands of the work itself, by what they do: joining, listening and acknowledging are
 // the host's.
@@ -30,7 +34,8 @@ const commands = [
 const capabilities_kept = ['pin comments to shapes', 'make and name pages', 'see what you drew']
 
 export function primer(binding_file: string): string {
-  const outcome = directives(binding_file)
+  assert(binding_file !== '' && !binding_file.includes('\n'), 'a binding is one path')
+  const outcome = directives(binding_word)
   assert(outcome.kind === 'success', 'the directives are made')
   const { argv, capabilities } = outcome.data as {
     argv: Record<string, string[]>
@@ -48,7 +53,8 @@ export function primer(binding_file: string): string {
     'drew and answer, so read no help for those. For a script, view controls, a take, or a',
     'refusal you cannot read, see `tldraw-sync <command> --help`.',
     '',
-    'Commands, with your binding (substitute whole arguments; run them without a shell):',
+    `Your binding is ${binding_file}: put it for ${binding_word} in the commands.`,
+    'Commands (substitute whole arguments; run them without a shell):',
     ...lines,
     '',
     working_rules.join(' '),
@@ -62,6 +68,6 @@ export function primer(binding_file: string): string {
     'edit from them, and read the scene again only to see what others changed. A render reports',
     "each shape's box, {id, type, x, y, w, h} in page units: check words and overlaps there.",
   ].join('\n')
-  assert(text.length <= primer_chars_max, 'the primer stays short')
+  assert(text.length - binding_file.length <= primer_chars_max, 'the primer stays short')
   return text
 }

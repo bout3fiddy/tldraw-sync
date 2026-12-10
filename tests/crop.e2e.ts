@@ -64,15 +64,20 @@ async function geometry(page: Page) {
       await field(page).fill(Array(n).fill('Door swing').join('\n'))
       const input = (await field(page).boundingBox())!
       const left = (await selection_button(page).boundingBox())!
-      const send = (await page.locator('.chat__send, .chat__voice').first().boundingBox())!
+      const send = (await page.locator('.chat__send').boundingBox())!
+      const mic = (await page.locator('.chat__voice').boundingBox())!
       expect(left.y).toBe(send.y)
+
+      // The microphone stays beside typed words (3d46c97): before Send and level with it.
+      expect(mic.y + mic.height / 2).toBe(send.y + send.height / 2)
+      expect(mic.x + mic.width).toBeLessThanOrEqual(send.x)
 
       // One line stands between the attachment and the controls. More take the whole width
       // above them, and past six they scroll.
       if (n === 1) {
         expect(input.height).toBe(44)
         expect(input.x).toBe(left.x + 44)
-        expect(input.x + input.width).toBe(send.x)
+        expect(input.x + input.width).toBe(mic.x)
       } else {
         expect(input.height).toBe(24 * Math.min(6, n))
         expect(input.x).toBe(left.x)

@@ -23,7 +23,9 @@ Signals that stop the listener do not end it.</p>
 <p>The board writes <code>brief.md</code>: every page by name with its words in reading order, the
 agents on it and the last chat. The first request carries it, and the first request from each page
 carries that page’s note. The system prompt carries a primer made from the CLI’s own help each time
-an agent starts, so it cannot go stale.</p>
+an agent starts, so it cannot go stale. It names the agent’s binding once, for every command, and
+its own words are held to 9,000 characters, so how long a computer’s folder path is never stops an
+agent starting.</p>
 <h2 id="map">The map of the board</h2>
 <p>Shapes whose boxes lie within 80 units of each other, and chains of them, form one <em>region</em>.
 The board computes regions from the records alone, with no screenshot and no read of the whole scene,
