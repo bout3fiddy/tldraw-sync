@@ -57,7 +57,7 @@ export function Discs({ names }: { names: readonly string[] }) {
 type CardProps = {
   ask: Ask
 
-  // Where it was asked; null in a board's own lane, which names it.
+  // Where it was asked; null where the board is named already, as under an ask opened.
   board: BoardSession | undefined | null
   onOpen: (ask: Ask) => void
   onTick: ((ask: Ask) => void) | null
@@ -98,62 +98,50 @@ type CardsProps = {
   none: string
   onOpen: (ask: Ask) => void
   onTick: ((ask: Ask) => void) | null
-
-  // In a board's lane: chips, a title each, as the lane names the board.
-  chips?: boolean
 }
 
 // Cards, a few, and the rest folded into one line that opens them.
-export function AskCards({ asks, list, none, onOpen, onTick, chips }: CardsProps) {
+export function AskCards({ asks, list, none, onOpen, onTick }: CardsProps) {
   const card = (ask: Ask) => (
     <AskCard
       key={`${ask.board} ${ask.id}`}
       ask={ask}
-      board={chips ? null : list.find((one) => one.id === ask.board)}
+      board={list.find((one) => one.id === ask.board)}
       onOpen={onOpen}
-      onTick={chips ? null : onTick}
+      onTick={onTick}
     />
   )
 
   if (asks.length === 0) return <p className="home__none">{none}</p>
 
-  return <Folded cards={asks.map(card)} chips={chips} />
+  return <Folded cards={asks.map(card)} />
 }
 
 type AgentProps = {
   agent: AgentNow
 
-  // Where it works; null in its board's own lane, which names it.
-  board: BoardSession | undefined | null
+  // Where it works; undefined when its board is not listed.
+  board: BoardSession | undefined
   onOpen: (agent: AgentNow) => void
 }
 
 // An agent at work, as a card: who it is and where, and what it says it is doing, a command
-// as code. In a board's lane, a chip: its disc and what it is doing.
+// as code.
 export function AgentCard({ agent, board, onOpen }: AgentProps) {
   const doing = <StepWords text={agent.text === '' ? 'Starting' : agent.text} />
   return (
     <li className="work__card" data-state="working">
       <button type="button" className="work__open" onClick={() => onOpen(agent)}>
-        {board === null ? (
-          <span className="work__title work__agent">
-            <Disc who={agent.name} small />
-            <span>{doing}</span>
+        <span className="work__title work__agent">
+          <Disc who={agent.name} small />
+          <span>{agent.name}</span>
+          <span className="work__agent-where">
+            {board === undefined ? 'A board' : board_label(board)}
           </span>
-        ) : (
-          <>
-            <span className="work__title work__agent">
-              <Disc who={agent.name} small />
-              <span>{agent.name}</span>
-              <span className="work__agent-where">
-                {board === undefined ? 'A board' : board_label(board)}
-              </span>
-            </span>
-            <span className="work__where work__doing">
-              <span>{doing}</span>
-            </span>
-          </>
-        )}
+        </span>
+        <span className="work__where work__doing">
+          <span>{doing}</span>
+        </span>
       </button>
     </li>
   )
@@ -164,34 +152,29 @@ type AgentsProps = {
   list: readonly BoardSession[]
   none: string
   onOpen: (agent: AgentNow) => void
-  chips?: boolean
 }
 
 // The agents at work, a card each, a few, and the rest folded, as asks are.
-export function AgentCards({ agents, list, none, onOpen, chips }: AgentsProps) {
+export function AgentCards({ agents, list, none, onOpen }: AgentsProps) {
   const card = (agent: AgentNow) => (
     <AgentCard
       key={`${agent.board} ${agent.id}`}
       agent={agent}
-      board={chips ? null : list.find((one) => one.id === agent.board)}
+      board={list.find((one) => one.id === agent.board)}
       onOpen={onOpen}
     />
   )
 
   if (agents.length === 0) return <p className="home__none">{none}</p>
 
-  return <Folded cards={agents.map(card)} chips={chips} />
+  return <Folded cards={agents.map(card)} />
 }
 
 // A few cards, and the rest folded into one line that opens them.
-function Folded({ cards, chips }: { cards: readonly ReactElement[]; chips?: boolean }) {
+function Folded({ cards }: { cards: readonly ReactElement[] }) {
   const [open, open_set] = useState(false)
   const more = cards.length - now_shown_max
-  const shown = (some: readonly ReactElement[]) => (
-    <ul className="work__cards" data-chips={chips || undefined}>
-      {some}
-    </ul>
-  )
+  const shown = (some: readonly ReactElement[]) => <ul className="work__cards">{some}</ul>
   return (
     <>
       {shown(cards.slice(0, now_shown_max))}
@@ -216,12 +199,12 @@ function Folded({ cards, chips }: { cards: readonly ReactElement[]; chips?: bool
 }
 
 // The head of a column: a dot for work going on, a tick for work to check, and how many.
-export function ColumnHead({ tone, count }: { tone: 'working' | 'check'; count: number | null }) {
+export function ColumnHead({ tone, count }: { tone: 'working' | 'check'; count: number }) {
   return (
     <h3 className="work__column-head" data-tone={tone}>
       {tone === 'working' ? <span className="work__dot" aria-hidden="true" /> : icon_done}
       {tone === 'working' ? state_words.working : state_words.check}
-      {count !== null && count > 0 && <span className="work__count">{count}</span>}
+      {count > 0 && <span className="work__count">{count}</span>}
     </h3>
   )
 }
@@ -264,12 +247,11 @@ export function NowPart({ asks, agents, list, onOpen, onAgent, onTick }: NowProp
   )
 }
 
-// A project's row holds a line of this many squares; a board's lane, fewer.
+// A project's row holds a line of this many squares.
 const project_squares_max = 24
-export const lane_squares_max = 10
 
 // A square for each ask, in the order a bar fills: done, to check, needs attention, working.
-export function AskSquares({ asks, max }: { asks: readonly Ask[]; max: number }) {
+function AskSquares({ asks, max }: { asks: readonly Ask[]; max: number }) {
   const squares = asks_squares(asks, max)
   const counts = (['done', 'check', 'attention', 'working'] as const)
     .map((state) => [state, asks.filter((ask) => ask.state === state).length] as const)

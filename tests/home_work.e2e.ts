@@ -130,14 +130,17 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Done', { timeout: navigation_ms })
     await shot(ipad, '5-done')
 
-    // The project opens its page: its board in a lane, the ask a square of the week and on
-    // today's bar of two weeks.
+    // The project opens its page, laid out as Home is: nothing to check, nobody at work, then
+    // its board a line, with its latest ask, today's bar of two weeks and one done.
     await row.click()
     await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
     const page = ipad.getByRole('main', { name: 'Coast' })
-    const lane = page.getByRole('row').filter({ has: ipad.getByRole('img') })
-    await expect(lane.getByRole('img', { name: '1 Done' })).toBeVisible()
-    await expect(lane.getByRole('img', { name: '1 ask in two weeks, 1 today' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'To check' })).toContainText('Nothing to check')
+    await expect(page.getByRole('region', { name: 'Working' })).toContainText('Nobody at work')
+    const line = page.getByRole('region', { name: 'Boards' }).getByRole('link')
+    await expect(line).toContainText('Tide table')
+    await expect(line.getByRole('img', { name: '1 ask in two weeks, 1 today' })).toBeVisible()
+    await expect(line).toContainText('1 done this week')
     await expect(ipad).toHaveTitle('Coast · Board')
     await shot(ipad, '6-project')
     await page.getByRole('button', { name: 'Home' }).click()
@@ -257,11 +260,16 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await sheet.getByRole('button', { name: 'Close' }).click()
     await ipad.setViewportSize(ipad_landscape)
 
-    // A project's page: a chip each, in its lane, at every size.
+    // A project's page, as Home is: To check and Working side by side, then its board a line,
+    // at every size.
     await ipad.goto(`${origin}/draw?at=project-${made.project.id}`)
-    await expect(ipad.getByRole('main', { name: 'Harbour' }).getByRole('row')).toHaveCount(2, {
-      timeout: navigation_ms,
-    })
+    const harbour = ipad.getByRole('main', { name: 'Harbour' })
+    const to_check = harbour.getByRole('region', { name: 'To check' })
+    const lines = harbour.getByRole('region', { name: 'Boards' }).getByRole('link')
+    await expect(lines).toHaveCount(1, { timeout: navigation_ms })
+    const working = (await harbour.getByRole('region', { name: 'Working' }).boundingBox())!
+    expect((await to_check.boundingBox())!).toMatchObject({ y: working.y })
+    await expect(lines.locator('.work__line-latest')).toBeVisible()
 
     for (const size of [ipad_landscape, ipad_portrait, { width: 393, height: 852 }]) {
       await ipad.setViewportSize(size)
@@ -269,13 +277,11 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
       await shot(ipad, `project-${size.width}`)
     }
 
-    // On a phone what waits on the person comes first, a tick each, then a line for the board,
-    // in place of the lanes and their squares (design E, 2026-12-10).
-    const harbour = ipad.getByRole('main', { name: 'Harbour' })
-    const to_check = harbour.getByRole('region', { name: 'To check' })
+    // On a phone what waits on the person comes first, a tick each, then a line for the board
+    // without its latest ask (design E, 2026-12-10).
     await expect(to_check.getByRole('button', { name: /^Checked: / }).first()).toBeVisible()
-    await expect(harbour.getByRole('region', { name: 'Boards' }).getByRole('link')).toHaveCount(1)
-    await expect(harbour.locator('.work__lanes')).toBeHidden()
+    await expect(lines).toHaveCount(1)
+    await expect(lines.locator('.work__line-latest')).toBeHidden()
 
     // On a phone it rises as the chat does: square, the page above it not dimmed. Its X stands
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when

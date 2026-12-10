@@ -219,6 +219,15 @@ export function boards_asks(
   return { busy, quiet }
 }
 
+// The newest ask on a board, if any.
+export function ask_latest(asks: readonly Ask[], board: string): Ask | null {
+  const newer = (newest: Ask | null, ask: Ask) =>
+    ask.board === board && (newest === null || ask.at_ms > newest.at_ms) ? ask : newest
+  const latest = asks.reduce<Ask | null>(newer, null)
+  assert(latest === null || latest.board === board, 'the newest ask is on the board')
+  return latest
+}
+
 // The ask the person sent on the same board after this one, if any.
 export function ask_after(ask: Ask, asks: readonly Ask[]): Ask | null {
   const later = asks.filter((one) => one.board === ask.board && one.at_ms > ask.at_ms)

@@ -142,7 +142,7 @@
   color: var(--ink);
 }
 
-/* In a board's lane an ask is a chip: its title on one line, as the lane names the board. */
+/* Under an ask opened, the next is a chip: its title on one line, as the sheet names the board. */
 .work__cards[data-chips] .work__open,
 .work__cards[data-chips] .work__card[data-state='check'] .work__open {
   padding: 10px 12px;
@@ -371,60 +371,81 @@
   gap: 6px;
 }
 
-/* A project's page: under its name how many boards and agents, then a lane for each board. */
+/* A project's page: under its name how many boards and agents; To check and Working as on Home;
+   then a line for each board, under heads: its name, its latest ask, its two weeks in bars and
+   how many it had done this week. */
 .work__sub {
   margin: -6px 0 24px;
   color: var(--lead);
   font-size: 0.9375rem;
 }
 
-.work__lanes {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 20px;
+.work__boards {
+  margin: 36px 0 20px;
 }
 
-.work__lane {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1fr) 150px;
-  align-items: start;
-  gap: 12px;
-  padding: 8px 0;
-}
-
-.work__lane-heads {
-  padding: 0;
-}
-
-.work__lane-heads .work__column-head {
-  margin: 0;
-}
-
-.work__lane-heads > span:last-child {
-  color: var(--lead);
-}
-
-.work__board {
+.work__line {
   -webkit-touch-callout: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 46px;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 164px 40px;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--rule);
   color: inherit;
   font-size: 1rem;
   font-weight: 600;
   text-decoration: none;
 }
 
+.work__line-heads {
+  align-items: end;
+  min-height: 0;
+  padding-bottom: 8px;
+  color: var(--lead);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.work__line-heads .work__column-head {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.work__line-latest {
+  overflow: hidden;
+  color: var(--lead);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work__line-heads .work__line-latest {
+  font-size: inherit;
+}
+
+.work__line-heads > span:last-child,
+.work__line-done {
+  text-align: right;
+}
+
+.work__line-done {
+  font-variant-numeric: tabular-nums;
+}
+
+.work__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .work__board-name {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 100%;
+  min-width: 0;
   min-height: 34px;
 }
 
@@ -438,15 +459,6 @@
   white-space: nowrap;
 }
 
-.work__done {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  color: var(--lead);
-  font-size: 0.875rem;
-}
-
 .work__quiet .work__projects {
   margin-top: 4px;
 }
@@ -456,7 +468,8 @@
 }
 
 /* On a narrow page the columns stand one under another, and a project's row wraps its squares
-   under its name: on a phone, an iPad held upright, or beside an ask opened. */
+   under its name: on a phone, an iPad held upright, or beside an ask opened. A board's line
+   leaves out its latest ask and draws its two weeks smaller. */
 @container home (max-width: 520px) {
   .work__now {
     grid-template-columns: minmax(0, 1fr);
@@ -480,84 +493,32 @@
   .work__quiet .work__project {
     grid-template-columns: minmax(0, 1fr) 20px;
   }
-}
 
-/* A project's page on a phone: To check across the project, Working, then a line a board: its
-   name, its two weeks in small bars and how many done this week, under heads for the two. */
-.work__narrow {
-  display: none;
-  flex-direction: column;
-  gap: 28px;
-  margin-bottom: 20px;
-}
+  .work__boards {
+    margin-top: 28px;
+  }
 
-.work__line {
-  -webkit-touch-callout: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px 36px;
-  align-items: center;
-  gap: 14px;
-  min-height: 52px;
-  border-bottom: 1px solid var(--rule);
-  color: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  text-decoration: none;
-}
+  .work__line {
+    grid-template-columns: minmax(0, 1fr) 96px 36px;
+    min-height: 52px;
+  }
 
-.work__line-heads {
-  min-height: 0;
-  padding-bottom: 8px;
-  color: var(--lead);
-  font-size: 0.75rem;
-  font-weight: 400;
-}
-
-.work__line-heads .work__column-head {
-  margin: 0;
-  color: var(--ink);
-  font-size: 1rem;
-}
-
-.work__line-heads > span:last-child,
-.work__line-done {
-  text-align: right;
-}
-
-.work__line-done {
-  color: var(--lead);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.work__lines {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.work__line .work__bars {
-  height: 24px;
-  gap: 3px;
-}
-
-.work__line .work__bar {
-  width: 4px;
-  border-radius: 2px;
-}
-
-.work__line .work__bar[data-none] {
-  height: 2px;
-}
-
-/* Below this width the phone's page stands in place of the lanes. */
-@container home (max-width: 720px) {
-  .work__lanes {
+  .work__line-latest {
     display: none;
   }
 
-  .work__narrow {
-    display: flex;
+  .work__line .work__bars {
+    height: 24px;
+    gap: 3px;
+  }
+
+  .work__line .work__bar {
+    width: 4px;
+    border-radius: 2px;
+  }
+
+  .work__line .work__bar[data-none] {
+    height: 2px;
   }
 }
 

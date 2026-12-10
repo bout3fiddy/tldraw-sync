@@ -4,6 +4,7 @@ import type { BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
 import {
   ask_after,
+  ask_latest,
   asks_now,
   asks_squares,
   squares_scaled,
@@ -116,6 +117,13 @@ test('the ask after one is the next the person sent on its board', () => {
   const asks = [ask(board_a, 'working', 30), ask(board_b, 'working', 15), ask(board_a, 'check', 20)]
   expect(ask_after(first, asks)?.at_ms).toBe(20)
   expect(ask_after(asks[0]!, asks)).toBeNull()
+})
+
+test('a board’s latest ask is its newest, wherever it stands', () => {
+  const asks = [ask(board_a, 'done', 30), ask(board_b, 'working', 45), ask(board_a, 'check', 20)]
+  expect(ask_latest(asks, board_a)?.at_ms).toBe(30)
+  expect(ask_latest(asks, board_b)?.at_ms).toBe(45)
+  expect(ask_latest(asks, 'elsewhere')).toBeNull()
 })
 
 test('times are said in few words', () => {

@@ -1,8 +1,9 @@
-// A project's page of work: a row for each of its boards, with the boards of the projects
-// inside it, and each board's asks by where they stand: at work, to check, and a square for
-// each done this week. The busiest boards come first; the quiet fold into one line at the foot.
-// On a narrow page, a phone's, what waits on the person comes first, across the project, then
-// who is at work, then a line for each board. Any ask opens as on Home.
+// A project's page of work, laid out as Home is: what waits on the person across the project
+// and who is at work there, side by side; then a line for each of its boards, with the boards of
+// the projects inside it: its latest ask, its two weeks in bars and how many it had done this
+// week. The busiest boards come first; the quiet fold into one line at the foot. On a phone the
+// columns stand one under the other and a line leaves out its latest ask. Any ask opens as on
+// Home.
 
 import { useState } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
@@ -13,6 +14,7 @@ import { AskSheet } from './ask_sheet'
 import type { SessionsState } from './board_sessions'
 import {
   agent_ask,
+  ask_latest,
   asks_listed,
   asks_now,
   asks_who,
@@ -23,15 +25,7 @@ import {
 } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { opens } from './home_rows'
-import {
-  AgentCards,
-  AskCards,
-  AskSquares,
-  ColumnHead,
-  DayBars,
-  Discs,
-  lane_squares_max,
-} from './home_work'
+import { AgentCards, AskCards, ColumnHead, DayBars, Discs } from './home_work'
 import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
@@ -53,6 +47,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const ids = new Set(boards.map((one) => one.id))
   const asks = ticked(asks_listed(latest?.asks ?? [], list)).filter((ask) => ids.has(ask.board))
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
+  const { check } = asks_now(asks)
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
     (agent) => ids.has(agent.board),
   )
@@ -62,7 +57,6 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
     const ask = agent_ask(agent, asks)
     return ask === null ? onChoose(agent.board) : open_set(ask)
   }
-  const rows = { list, onOpen: open_set, onAgent, onChoose }
   return (
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
@@ -86,14 +80,15 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
               {boards.length === 1 ? '1 board' : `${boards.length} boards`}
               {working > 0 && `, ${working} ${working === 1 ? 'agent' : 'agents'} working`}
             </p>
+            {latest !== null && (
+              <ProjectNow
+                {...{ check, agents, list, onAgent }}
+                onOpen={open_set}
+                onTick={(ask) => tick(ask, true)}
+              />
+            )}
             {latest !== null && busy.length > 0 && (
-              <>
-                <Lanes busy={busy} days={days} agents={agents} rows={rows} />
-                <Narrow
-                  {...{ busy, days, agents, asks, rows }}
-                  onTick={(ask) => tick(ask, true)}
-                />
-              </>
+              <Lines busy={busy} asks={asks} days={days} onChoose={onChoose} />
             )}
             {quiet.length > 0 && <Quiet boards={quiet} onChoose={onChoose} />}
           </>
@@ -112,139 +107,99 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   )
 }
 
-type LanesProps = {
-  busy: readonly BoardAsks[]
-  days: ReadonlyMap<string, readonly number[]>
-  agents: readonly AgentNow[]
-  rows: Omit<LaneProps, 'row' | 'days' | 'agents'>
-}
-
-// The busy boards, a lane each, under the heads of the columns they share.
-function Lanes({ busy, days, agents, rows }: LanesProps) {
-  return (
-    <div className="work__lanes" role="table" aria-label="Boards and their asks">
-      <div className="work__lane work__lane-heads" role="row">
-        <span role="columnheader" />
-        <span role="columnheader">
-          <ColumnHead tone="working" count={null} />
-        </span>
-        <span role="columnheader">
-          <ColumnHead tone="check" count={null} />
-        </span>
-        <span role="columnheader" className="work__column-head">
-          Done this week
-        </span>
-      </div>
-      {busy.map((row) => (
-        <Lane
-          key={row.board.id}
-          row={row}
-          days={days.get(row.board.id)}
-          agents={agents.filter((agent) => agent.board === row.board.id)}
-          {...rows}
-        />
-      ))}
-    </div>
-  )
-}
-
-type LaneProps = {
-  row: BoardAsks
-
-  // Its asks on each of the last two weeks' days, when the computer tells them.
-  days: readonly number[] | undefined
-
-  // Its agents at work now.
+type NowProps = {
+  check: readonly Ask[]
   agents: readonly AgentNow[]
   list: readonly BoardSession[]
   onOpen: (ask: Ask) => void
   onAgent: (agent: AgentNow) => void
-  onChoose: (id: string) => void
+  onTick: (ask: Ask) => void
 }
 
-// One board: who works there and its name, which opens it, and its two weeks in bars; which of
-// its agents are at work and on what, and its asks to check; a square for each done this week,
-// and how many.
-function Lane({ row, days, agents, list, onOpen, onAgent, onChoose }: LaneProps) {
-  const { board, working, check, done } = row
+// What waits on the person across the project, each with its tick, and who is at work there,
+// side by side as on Home; one under the other on a phone.
+function ProjectNow({ check, agents, list, onOpen, onAgent, onTick }: NowProps) {
   return (
-    <div className="work__lane" role="row">
-      <a className="work__board" role="rowheader" {...opens(board.id, onChoose)}>
-        <span className="work__board-name">
-          <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
-          <span>{board_label(board)}</span>
-        </span>
-        {days !== undefined && <DayBars days={days} />}
-      </a>
-      <div role="cell" data-label="Working">
-        {agents.length > 0 && (
-          <AgentCards agents={agents} list={list} none="" onOpen={onAgent} chips />
-        )}
-      </div>
-      <div role="cell" data-label="To check">
-        {check.length > 0 && (
-          <AskCards asks={check} list={list} none="" onOpen={onOpen} onTick={null} chips />
-        )}
-      </div>
-      <div role="cell" className="work__done">
-        {done.length > 0 && (
-          <>
-            <AskSquares asks={done} max={lane_squares_max} />
-            <span>{done.length}</span>
-          </>
-        )}
-      </div>
+    <div className="work__now">
+      <section className="work__column" aria-label="To check">
+        <ColumnHead tone="check" count={check.length} />
+        <AskCards
+          asks={check}
+          list={list}
+          none="Nothing to check"
+          onOpen={onOpen}
+          onTick={onTick}
+        />
+      </section>
+      <section className="work__column" aria-label="Working">
+        <ColumnHead tone="working" count={agents.length} />
+        <AgentCards agents={agents} list={list} none="Nobody at work" onOpen={onAgent} />
+      </section>
     </div>
   )
 }
 
-type NarrowProps = LanesProps & { asks: readonly Ask[]; onTick: (ask: Ask) => void }
+type LinesProps = {
+  busy: readonly BoardAsks[]
+  asks: readonly Ask[]
+  days: ReadonlyMap<string, readonly number[]>
+  onChoose: (id: string) => void
+}
 
-// The page on a phone, shown in place of the lanes when it is narrow: what waits on the person
-// across the project, each with a tick, then who is at work, then a line for each busy board
-// with its two weeks and how many it had done this week. No squares: the number says it.
-function Narrow({ busy, days, agents, asks, rows, onTick }: NarrowProps) {
-  const { list, onOpen, onAgent, onChoose } = rows
-  const { check } = asks_now(asks)
+// The busy boards, a line each under heads.
+function Lines({ busy, asks, days, onChoose }: LinesProps) {
   return (
-    <div className="work__narrow">
-      {check.length > 0 && (
-        <section className="work__column" aria-label="To check">
-          <ColumnHead tone="check" count={check.length} />
-          <AskCards asks={check} list={list} none="" onOpen={onOpen} onTick={onTick} />
-        </section>
-      )}
-      {agents.length > 0 && (
-        <section className="work__column" aria-label="Working">
-          <ColumnHead tone="working" count={agents.length} />
-          <AgentCards agents={agents} list={list} none="" onOpen={onAgent} />
-        </section>
-      )}
-      <section aria-label="Boards">
-        <div className="work__line work__line-heads">
-          <h3 className="work__column-head">Boards</h3>
-          <span aria-hidden="true">Two weeks</span>
-          <span aria-hidden="true">Done</span>
-        </div>
-        <ul className="work__lines">
-          {busy.map(({ board, working, check, done }) => (
-            <li key={board.id}>
-              <a className="work__line" {...opens(board.id, onChoose)}>
-                <span className="work__board-name">
-                  <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
-                  <span>{board_label(board)}</span>
-                </span>
-                <span>{days.has(board.id) && <DayBars days={days.get(board.id)!} />}</span>
-                <span className="work__line-done">
-                  {done.length}
-                  <span className="visually-hidden"> done this week</span>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    <section className="work__boards" aria-label="Boards">
+      <div className="work__line work__line-heads">
+        <h3 className="work__column-head">Boards</h3>
+        <span className="work__line-latest" aria-hidden="true">
+          Latest ask
+        </span>
+        <span aria-hidden="true">Two weeks</span>
+        <span aria-hidden="true">Done</span>
+      </div>
+      <ul className="work__lines">
+        {busy.map((row) => (
+          <li key={row.board.id}>
+            <Line
+              row={row}
+              latest={ask_latest(asks, row.board.id)}
+              days={days.get(row.board.id)}
+              onChoose={onChoose}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+type LineProps = {
+  row: BoardAsks
+  latest: Ask | null
+
+  // Its asks on each of the last two weeks' days, when the computer tells them.
+  days: readonly number[] | undefined
+  onChoose: (id: string) => void
+}
+
+// One board: who worked there and its name, which opens it; its latest ask, left out on a
+// phone; its two weeks in bars; how many it had done this week.
+function Line({ row, latest, days, onChoose }: LineProps) {
+  const { board, working, check, done } = row
+  return (
+    <a className="work__line" {...opens(board.id, onChoose)}>
+      <span className="work__board-name">
+        <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
+        <span>{board_label(board)}</span>
+      </span>
+      <span className="work__line-latest">{latest?.title}</span>
+      <span>{days !== undefined && <DayBars days={days} />}</span>
+      <span className="work__line-done">
+        {done.length}
+        <span className="visually-hidden"> done this week</span>
+      </span>
+    </a>
   )
 }
 
