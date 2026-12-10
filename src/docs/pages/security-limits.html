@@ -13,17 +13,18 @@ would use them.</p>
 <div><dt>Video</dt><dd>512 MiB each, 2 GiB a board, four uploads at once, type validated by magic bytes.</dd></div>
 <div><dt>Agent edits</dt><dd>1 MiB, 800 shapes, text of 2000 characters.</dd></div>
 <div><dt>Sync</dt><dd>Messages of 16 MiB; records of 256 KiB; 8192 on a canvas.</dd></div>
-<div><dt>Door</dt><dd>64 streams, a 16 KiB header block, 64 headers, 16 MiB messages.</dd></div>
+<div><dt>Handshake server</dt><dd>64 streams, a 16 KiB header block, 64 headers, 16 MiB messages. A direct connection keeps the same bounds.</dd></div>
+<div><dt>Direct connections</dt><dd>8 devices at once on your computer, 2 lines for each. A meeting not opened in 20 s is closed, and so is a line silent for 35 s. Frames are cut into parts of at most 16 KiB.</dd></div>
 </dl>
 <h2 id="tests">How it is tested</h2>
 <dl class="rows">
 <div><dt>Simulation</dt><dd>The real board and sync clients against a simulated network, disk and clock, with disconnects, failed writes and crashes drawn from a seed. A failing run replays exactly.</dd></div>
-<div><dt>The door’s simulation</dt><dd>The door and a computer’s client in one seeded world, with visitors who hold keys, revoked keys, codes, or nothing. It checks nothing reached the computer that should have been refused.</dd></div>
-<div><dt>The door in workerd</dt><dd>The real Worker, in Cloudflare’s own runtime, against a real board, and against a computer that answers with pages, scripts, SVGs and redirects, none of which may reach the visitor.</dd></div>
+<div><dt>The handshake server’s simulation</dt><dd>The handshake server and a computer’s client in one seeded world, with visitors who hold keys, revoked keys, codes, or nothing. It checks nothing reached the computer that should have been refused.</dd></div>
+<div><dt>The handshake server in workerd</dt><dd>The real Worker, in Cloudflare’s own runtime, against a real board, and against a computer that answers with pages, scripts, SVGs and redirects, none of which may reach the visitor.</dd></div>
 <div><dt>Browsers</dt><dd>Pairing from different networks, in a real browser.</dd></div>
 </dl>
 <h2 id="review">Review</h2>
-<p>Changes to the door and the server have been reviewed from several different attacker
+<p>Changes to the handshake server and the server have been reviewed from several different attacker
 perspectives, and every finding has a test that failed before its fix.</p>
 <p class="next"><a href="codebase.html">Codebase and tests →</a></p>
 </div></section>

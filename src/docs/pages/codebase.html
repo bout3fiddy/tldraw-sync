@@ -2,12 +2,12 @@
 <h1>Codebase and tests</h1>
 <p class="lede">TypeScript throughout, run by Bun or Node, with a React and tldraw client.</p>
 <dl class="rows">
-<div><dt><code>src/client/</code></dt><dd>Draw page and Mac stage.</dd></div>
-<div><dt><code>src/server/</code></dt><dd>Boards, sync, HTTP, pairing, HTTPS.</dd></div>
+<div><dt><code>src/client/</code></dt><dd>Draw page and Mac stage. The page’s end of the direct connection: <code>direct_meet.ts</code>, <code>direct_line.ts</code>, <code>direct_road.ts</code>, <code>roads.ts</code>.</dd></div>
+<div><dt><code>src/server/</code></dt><dd>Boards, sync, HTTP, pairing, HTTPS, and <code>handshake_keep.ts</code>. The computer’s end of the direct connection: <code>direct.ts</code>, <code>direct_line.ts</code>, <code>http_direct.ts</code>, <code>relay_carrier.ts</code>.</dd></div>
 <div><dt><code>src/cli/</code></dt><dd>Commands, listener, agent host.</dd></div>
-<div><dt><code>src/shared/</code></dt><dd>Types and limits both sides use.</dd></div>
+<div><dt><code>src/shared/</code></dt><dd>Types and limits both sides use, including <code>handshake_carries.ts</code> (what the handshake server carries), <code>line_parts.ts</code>, <code>relay_visitor.ts</code> and <code>direct_why.ts</code>.</dd></div>
 <div><dt><code>src/runtime/</code></dt><dd>What differs between Bun and Node.</dd></div>
-<div><dt><code>src/relay/</code></dt><dd>The door Worker.</dd></div>
+<div><dt><code>src/relay/</code></dt><dd>The handshake server Worker: <code>handshake_core.ts</code>, <code>handshake_app.ts</code>.</dd></div>
 <div><dt><code>src/names/</code></dt><dd>The HTTPS names Worker.</dd></div>
 <div><dt><code>src/simulation/</code></dt><dd>Deterministic whole-system tests.</dd></div>
 <div><dt><code>src/docs/</code></dt><dd>This documentation.</dd></div>
@@ -22,7 +22,7 @@ bun test
 bun run typecheck
 bun run simulate
 bun run test:browser
-bun run test:door   # needs wrangler
+bun run test:handshake   # needs wrangler
 
 # replay a simulation failure
 SEED=&lt;seed&gt; STEPS=&lt;steps&gt; bun test simulation

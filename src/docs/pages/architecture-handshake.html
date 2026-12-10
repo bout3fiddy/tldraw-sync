@@ -1,0 +1,67 @@
+<section class="part"><div>
+<h1>The handshake server</h1>
+<p class="lede">A Cloudflare Worker that serves the app and lets a device and your computer find each
+other. It carries nothing of a board.</p>
+</div></section>
+<diagram name="handshake"></diagram>
+<section class="part"><div>
+<h2 id="three">Three jobs</h2>
+<ol>
+<li>It serves the app’s files, from its own copy of the published build.</li>
+<li>It carries pairing: the device cookie is set at its address.</li>
+<li>It carries the handshake: the page sends a WebRTC offer to <code>/api/direct</code>, and once,
+for late candidates, to <code>/api/direct/more</code>. Your computer answers.</li>
+</ol>
+<p>A STUN server, <code>stun.cloudflare.com:3478</code>, tells each side its outside address. There is
+no TURN relay.</p>
+<h2 id="flow">Request flow</h2>
+<ol>
+<li>The Worker looks at the request. With neither a device cookie nor a live pairing code it is
+turned away, the same way every time, before anything wakes.</li>
+<li>One Durable Object for each computer checks the cookie against the digests your computer sent,
+or the code against the active pairing codes, and for a write, the origin.</li>
+<li>The request is framed over the one WebSocket your computer holds open, and the answer comes back
+the same way. Only the paths above are carried.</li>
+</ol>
+<h2 id="direct">Then a direct connection</h2>
+<p>Once the handshake is done, the page and your computer open a WebRTC data channel straight to each
+other, encrypted between the two with DTLS. Every board request, the live connection
+(<code>/sync</code>), pictures, recordings and video uploads go over it. Nothing of the board passes
+through Cloudflare. Your computer’s end uses the <code>werift</code> library.</p>
+<p>A computer that meets devices itself says so in its app frame (<code>direct</code>). The handshake
+server then answers 404 to board data, and carries only: a GET of a path that is not a board’s,
+<code>GET /api/road</code>, <code>POST /api/devices/pair</code>, <code>POST /api/devices/cookie</code>,
+<code>POST /api/direct</code> and <code>POST /api/direct/more</code>. A computer that does not say so
+is still carried as before, until it is updated.</p>
+<p>At home the page uses your computer’s own HTTPS name and tries it first.</p>
+<h2 id="blocked">When the two cannot meet</h2>
+<p>Some networks do not let the two find a way to each other. On a phone hotspot it worked over IPv6
+in about 0.6 s. When it cannot, the board says <em>Your computer cannot be reached from this
+network.</em> and then why:</p>
+<ul>
+<li>It lets nothing through but web pages.</li>
+<li>It has no IPv6 and gives every connection a different address, so the two cannot meet.</li>
+<li>A firewall, here or at home, turns the connection away.</li>
+<li>Your computer could not say where it is. It may be offline.</li>
+</ul>
+<p>Traffic is never carried through Cloudflare as a fallback. The page tries again on its own, after
+1, 3, 8, 20 and 60 seconds, and when it comes back into view or the network returns.</p>
+<h2 id="lines">Lines</h2>
+<p>Your computer keeps 8 devices connected this way at once, and 2 lines for each. A meeting that is
+not opened within 20 s is closed. A line is pinged every 10 s and closed after 35 s of silence. The
+frames are the relay’s frames, cut into parts of at most 16 KiB.</p>
+<h2 id="app">The app comes from the handshake server</h2>
+<p>The handshake server serves the page and its files from builds of its own. Your computer names the
+build it runs by an <em>app id</em>, a digest of the app’s files; every push to main publishes that
+app as a pack under its id. The handshake server fetches the pack, takes it only if its files match
+the id, and keeps it. A build that was never published gets a page saying so.</p>
+<h2 id="passes">What passes from an older computer</h2>
+<p>For a page request, only whether the device is authorized. For the board’s routes, only data: JSON,
+pictures, video, audio and plain bytes, with a single <code>Content-Type</code>, with <code>nosniff</code> and a
+<code>sandbox</code> that runs nothing if it is opened. No redirects, and no SVG or HTML.</p>
+<h2 id="bounds">Bounds</h2>
+<p>At most 64 streams at once, heads of 16 KiB, messages of 16 MiB, and a frame that breaks the rules
+cuts that computer off. The handshake server asks for new builds at most twenty times a minute.</p>
+<p class="next"><a href="security-handshake.html">What the handshake server means for security →</a>
+<a href="architecture-access.html">Pairing and access →</a></p>
+</div></section>

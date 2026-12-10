@@ -123,7 +123,7 @@ export const groups: Group[] = [
     name: 'Parts',
     pages: [
       page('architecture-agents', 'Agents and the host'),
-      page('architecture-door', 'The door'),
+      page('architecture-handshake', 'The handshake server'),
     ],
   },
   {
@@ -132,7 +132,7 @@ export const groups: Group[] = [
     pages: [
       page('security', 'Overview'),
       page('security-devices', 'Devices and pairing'),
-      page('security-door', 'The door and your name'),
+      page('security-handshake', 'The handshake server and your name'),
       page('security-agents', 'Agents and permissions'),
       page('security-scripts', 'Board scripts'),
       page('security-data', 'Your data'),

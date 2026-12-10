@@ -18,11 +18,11 @@ digests in constant time, and keeps up to 32 devices. When the list is full, no 
 trades it for the cookie.</p>
 <h2 id="origin">Writes and origins</h2>
 <p>Every write, and every WebSocket upgrade, must carry an <code>Origin</code> whose host is the
-board’s own, or exactly the door’s. A missing or foreign origin is refused. That, with
+board’s own, or exactly the handshake server’s. A missing or foreign origin is refused. That, with
 <code>SameSite=Lax</code>, prevents cross-site requests from writing to your board. Pages are
 sent with <code>X-Frame-Options: DENY</code>.</p>
 <h2 id="local">The computer itself</h2>
-<p>A request is treated as local only if all of these hold: no door is in use; the address is
+<p>A request is treated as local only if all of these hold: no handshake server is in use; the address is
 <code>127.0.0.1</code>, <code>localhost</code> or <code>[::1]</code>; none of the proxy headers
 (<code>Forwarded</code>, <code>X-Forwarded-*</code>, <code>Tailscale-*</code> and the like) is
 present; and the socket’s own peer is the loopback. A request forwarded by a proxy, or by a name that
@@ -41,5 +41,5 @@ programs on the computer can read it: keep secrets out of it.</p>
 <p><code>tldraw-sync unpair</code> wipes every digest and code, and closes every device’s open
 connections. Pair the ones you keep again.</p>
 <p class="next"><a href="pairing.html">Pair a device →</a>
-<a href="security-door.html">The door →</a></p>
+<a href="security-handshake.html">The handshake server →</a></p>
 </div></section>

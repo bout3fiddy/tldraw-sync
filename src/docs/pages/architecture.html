@@ -10,12 +10,12 @@ clients.</p>
 <div><dt>Board server</dt><dd>HTTP and WebSocket. A tldraw sync room, an edit journal and a chat for each board.</dd></div>
 <div><dt>Screens</dt><dd>The draw page on your devices syncs the canvas. The Mac’s stage view is read-only and renders pictures on request, even from a tab Chrome has hidden; a tab an agent opens for a picture is closed when it is done.</dd></div>
 <div><dt>Agent host</dt><dd>Starts Claude Code, Codex or Antigravity and relays between it and the board, through the same join, listen and ack any agent uses.</dd></div>
-<div><dt>Door and names</dt><dd>Two small Cloudflare Workers: reaching your computer from outside, and naming it for HTTPS.</dd></div>
+<div><dt>Handshake server and names</dt><dd>Two small Cloudflare Workers: one serves the app and lets a device and your computer find each other when you are away, and one names your computer for HTTPS. Board data goes straight between the two.</dd></div>
 </dl>
 <p class="next"><a href="architecture-requests.html">A request →</a>
 <a href="architecture-edits.html">Edits and sync →</a>
 <a href="architecture-storage.html">Storage →</a>
 <a href="architecture-agents.html">Agents and the host →</a>
-<a href="architecture-door.html">The door →</a>
+<a href="architecture-handshake.html">The handshake server →</a>
 <a href="security.html">Security →</a></p>
 </div></section>

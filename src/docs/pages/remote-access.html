@@ -4,16 +4,23 @@
 <code>tldraw-sync.com</code>. Voice and paste need HTTPS, and the name provides it.</p>
 <dl class="rows">
 <div><dt>On your network</dt><dd>The name points at your computer’s private address. It serves HTTPS on the board’s port plus 402, with a Let’s Encrypt certificate it renews itself.</dd></div>
-<div><dt>Away from home</dt><dd>A second address, the door, carries requests to your computer over a connection your computer opens. No port forwarding.</dd></div>
+<div><dt>Away from home</dt><dd>The page loads from the handshake server, a Cloudflare Worker. It helps the page and your computer open a direct connection, and then board data goes straight between them. No port forwarding.</dd></div>
 <div><dt>Tailscale</dt><dd>On macOS, <code>status</code> also shows the board’s tailnet address. Tailscale HTTPS needs a tldraw license key of your own.</dd></div>
 </dl>
-<div class="note"><p><strong>What the door can see.</strong> TLS ends at Cloudflare, so traffic
-through the door is not end-to-end encrypted. The pairing code the board shows uses the door
-address when there is one, so a device paired that way opens its page from the door.</p>
-<p><strong>At home the page skips the door.</strong> It asks your computer for its own address
-and tries it: when it answers, drawing, chat and voice go straight to your computer, and when
-it does not, by the door. The page itself, the pictures and recordings it shows, and a video
-being sent still go through the door.</p>
+<div class="note"><p><strong>What the handshake server can see.</strong> The app’s files, pairing, and the
+handshake, which includes the certificate fingerprints each side uses to recognise the other. Requests,
+live sync, pictures, recordings and video go over a WebRTC data channel between the page and your
+computer, encrypted between the two. Nothing of the board passes through Cloudflare. The pairing code
+the board shows uses the handshake server’s address when there is one, so a device paired that way
+opens its page from there.</p>
+<p><strong>At home the page skips it.</strong> It tries your computer’s own address first, and when it
+answers, everything goes there.</p>
+<p><strong>When the two cannot meet.</strong> On some networks the page and your computer cannot reach
+each other. The board then says <em>Your computer cannot be reached from this network.</em> and why.
+Traffic is never carried through Cloudflare instead. The page tries again on its own, and when it
+comes back into view or the network returns. A computer that has not been updated is still carried
+through the handshake server until it is.</p>
 <p>Plain HTTP stays open on your home network as well.</p></div>
-<p><a href="architecture-access.html">The diagram of both paths</a></p>
+<p><a href="architecture-access.html">The diagram of both paths</a>
+<a href="architecture-handshake.html">The handshake server</a></p>
 </div></section>

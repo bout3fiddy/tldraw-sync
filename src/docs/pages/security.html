@@ -8,8 +8,8 @@ what leaves the computer is listed on <a href="security-data.html">Your data</a>
 <section class="part"><div>
 <h2 id="layers">Layers</h2>
 <dl class="rows">
-<div><dt>The door</dt><dd>Admits only a paired cookie or a live pairing code. Anyone else gets 404, the same each time. <a href="security-door.html">The door</a></dd></div>
-<div><dt>The board server</dt><dd>Checks the device token and, for every write and WebSocket, the origin, whether the request came through the door or not. <a href="security-devices.html">Devices</a></dd></div>
+<div><dt>The handshake server</dt><dd>Admits only a paired cookie or a live pairing code. Anyone else gets 404, the same each time. It carries no board data. <a href="security-handshake.html">The handshake server</a></dd></div>
+<div><dt>The board server</dt><dd>Checks the device token and, for every write and WebSocket, the origin, whether the request came over a direct connection or not. <a href="security-devices.html">Devices</a></dd></div>
 <div><dt>Each agent’s key</dt><dd>Made for one board and one member, and revoked at once. <a href="security-agents.html">Agents</a></dd></div>
 <div><dt>Sandbox</dt><dd>A board’s script runs in a sandboxed frame with no network, storage or page access. <a href="security-scripts.html">Scripts</a></dd></div>
 </dl>
@@ -17,8 +17,11 @@ what leaves the computer is listed on <a href="security-data.html">Your data</a>
 <ul>
 <li><strong>A paired device has full access.</strong> It reads, draws, and starts, ends and allows
 agents. You can forget one device in Settings, or all of them with <code>unpair</code>.</li>
-<li><strong>The door is not end-to-end encrypted.</strong> TLS ends at Cloudflare, so what goes
-through it is decrypted there.</li>
+<li><strong>You still trust the handshake server for two things.</strong> Away from home, board data
+goes straight between the page and your computer, encrypted between the two, and Cloudflare does not
+carry it. But the handshake server serves the app’s code, and it carries the handshake, including the
+certificate fingerprints each side uses to recognise the other. A handshake server that misbehaved
+could still interfere.</li>
 <li><strong>Plain HTTP also works at home.</strong> On your own network the board answers over plain
 HTTP as well as HTTPS; use the HTTPS name when that matters.</li>
 <li><strong><code>never-ask</code> means never ask.</strong> The agent acts without your approval, and can

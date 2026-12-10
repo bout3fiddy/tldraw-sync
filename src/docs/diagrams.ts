@@ -55,8 +55,8 @@ const overview: Diagram = {
         'Turns speech into words: Whisper here, or a service you chose.'),
     ]),
     zone('Elsewhere', [760, 0, 200, 480], [
-      card('door', 'cloud', [772, 70, 176, 110], 'Door',
-        'A Cloudflare Worker that carries requests when you are away.'),
+      card('handshake', 'cloud', [772, 70, 176, 110], 'Handshake server',
+        'A Cloudflare Worker: app files, pairing, and the handshake when you are away.'),
       card('provider', 'agent', [772, 215, 176, 110], 'Model provider',
         'Anthropic or OpenAI receives what the agent reads.'),
     ]),
@@ -73,7 +73,7 @@ const overview: Diagram = {
     arrow('host', 'ear', 'transcribe', 'agent',
       [[720, 155], [735, 155], [735, 410], [720, 410]], [737, 370]),
     arrow('agent', 'provider', 'API', 'agent', [[720, 270], [772, 270]], [750, 257], true),
-    arrow('server', 'door', 'outbound wss', 'cloud',
+    arrow('server', 'handshake', 'handshake', 'cloud',
       [[372, 70], [372, 42], [860, 42], [860, 70]], [620, 42]),
   ],
   foot: 'Restart the board → screens reconnect, and each listener is sent its unfinished ' +
@@ -198,37 +198,39 @@ const storage: Diagram = {
 
 const access: Diagram = {
   title: 'Access / how a device reaches your computer',
-  sub: 'on your network by its own name, or from anywhere through its door',
+  sub: 'on your network by its own name, or from anywhere by a direct connection',
   height: 440,
   zones: [
     zone('Paired devices', [0, 0, 232, 440], [
       card('home', 'device', [12, 40, 208, 100], 'On your network',
         'Opens your computer’s own HTTPS name.'),
       card('away', 'device', [12, 290, 208, 100], 'Anywhere',
-        'Opens the door address, as the QR code does.'),
+        'Opens the handshake server address, as the QR code does.'),
     ]),
     zone('Cloudflare', [340, 0, 250, 440], [
       card('names', 'cloud', [354, 40, 222, 110], 'Names',
         'Points your name at a private address. Never receives your key.'),
-      card('door', 'cloud', [354, 280, 222, 120], 'Door',
-        'Serves the app from its own builds. Admits a paired cookie or a live code; else 404.'),
+      card('handshake', 'cloud', [354, 280, 222, 120], 'Handshake server',
+        'Serves the app from its own builds and carries the handshake. Else 404.'),
     ]),
     zone('Your computer', [716, 0, 244, 440], [
       card('board', 'board', [730, 165, 218, 110], 'Board server',
-        'Checks the device token and the origin of every write, door or not.'),
+        'Checks the device token and the origin of every write, direct or not.'),
     ]),
   ],
   arrows: [
     arrow('home', 'board', 'HTTPS, port + 402', 'device',
       [[220, 90], [290, 90], [290, 220], [730, 220]], [465, 220]),
-    arrow('away', 'door', 'HTTPS', 'device', [[220, 340], [354, 340]], [286, 327]),
+    arrow('away', 'handshake', 'HTTPS', 'device', [[220, 340], [354, 340]], [286, 327]),
     arrow('board', 'names', 'address, DNS-01', 'cloud',
       [[839, 165], [839, 95], [576, 95]], [700, 95]),
-    arrow('board', 'door', 'one outbound wss', 'cloud',
+    arrow('board', 'handshake', 'one outbound wss', 'cloud',
       [[839, 275], [839, 340], [576, 340]], [705, 340]),
+    arrow('away', 'board', 'WebRTC, direct', 'device',
+      [[116, 390], [116, 420], [900, 420], [900, 275]], [480, 420], true),
   ],
-  foot: 'The door is not end-to-end encrypted: TLS ends at Cloudflare. Computer offline → ' +
-    'paired devices get 503, strangers still 404.',
+  foot: 'Board data goes straight between the two, encrypted. Cloudflare never carries it. ' +
+    'Cannot meet → the board says so.',
 }
 
 const scripts: Diagram = {
@@ -274,14 +276,14 @@ const trust: Diagram = {
         'Holds a token of its own as an HttpOnly cookie.'),
     ]),
     zone('Cloudflare', [340, 0, 250, 430], [
-      card('door', 'cloud', [354, 40, 222, 120], 'Door',
-        'Admits a paired cookie or a live code. Serves the app from builds it checked.'),
+      card('handshake', 'cloud', [354, 40, 222, 120], 'Handshake server',
+        'Admits a paired cookie or a live code. Serves the app it checked. No board data.'),
       card('names', 'cloud', [354, 290, 222, 110], 'Names',
         'Holds your name’s private address. Never your key or certificate.'),
     ]),
     zone('Your computer', [716, 0, 244, 430], [
       card('server', 'board', [730, 40, 216, 120], 'Board server',
-        'Checks the device and the origin of every write, door or not.'),
+        'Checks the device and the origin of every write, direct or not.'),
       card('agent', 'agent', [730, 195, 216, 100], 'An agent',
         'Reaches one board with the key made for it.'),
       card('keys', 'store', [730, 325, 216, 90], 'Secrets',
@@ -289,15 +291,15 @@ const trust: Diagram = {
     ]),
   ],
   arrows: [
-    arrow('door', 'stranger', '404', 'cloud', [[354, 100], [220, 100]], [287, 87]),
-    arrow('paired', 'door', 'cookie', 'device',
+    arrow('handshake', 'stranger', '404', 'cloud', [[354, 100], [220, 100]], [287, 87]),
+    arrow('paired', 'handshake', 'cookie', 'device',
       [[220, 340], [290, 340], [290, 130], [354, 130]], [290, 235]),
-    arrow('server', 'door', 'one outbound wss', 'cloud', [[730, 100], [576, 100]], [655, 87]),
+    arrow('server', 'handshake', 'one outbound wss', 'cloud', [[730, 100], [576, 100]], [655, 87]),
     arrow('server', 'names', 'address, DNS-01', 'cloud',
       [[730, 140], [660, 140], [660, 345], [576, 345]], [660, 345]),
     arrow('agent', 'server', 'binding', 'agent', [[838, 195], [838, 160]], [875, 178]),
   ],
-  foot: 'The board checks every request again, including those that arrive through the door.',
+  foot: 'The board checks every request again, including those that arrive over a direct connection.',
 }
 
 const pairing: Diagram = {
@@ -333,9 +335,9 @@ const pairing: Diagram = {
     'close. One device can be forgotten in Settings.',
 }
 
-const door: Diagram = {
-  title: 'Door / what it admits, serves and passes on',
-  sub: 'the visitor never receives anything the computer served as a page',
+const handshake: Diagram = {
+  title: 'Handshake server / what it admits, serves and carries',
+  sub: 'it carries no board data, and the visitor never receives a page the computer served',
   height: 430,
   zones: [
     zone('Visitor', [0, 0, 176, 430], [
@@ -344,11 +346,11 @@ const door: Diagram = {
       card('stranger', 'device', [12, 270, 152, 100], 'A stranger',
         'Nothing here.'),
     ]),
-    zone('Door', [216, 0, 330, 430], [
+    zone('Handshake server', [216, 0, 330, 430], [
       card('worker', 'cloud', [230, 40, 302, 100], 'Worker',
-        'Turns away what has neither cookie nor code, before a door wakes.'),
-      card('doorobj', 'cloud', [230, 190, 302, 110], 'The door',
-        'One per computer. Checks cookie, code and origin; rewrites cookies; passes only data.'),
+        'Turns away what has neither cookie nor code, before anything wakes.'),
+      card('handshakeobj', 'cloud', [230, 190, 302, 110], 'The handshake server',
+        'One per computer. Checks cookie, code and origin; rewrites cookies; carries the handshake.'),
     ]),
     zone('Builds', [586, 0, 170, 430], [
       card('release', 'cloud', [598, 60, 146, 110], 'Release “app”',
@@ -358,22 +360,22 @@ const door: Diagram = {
     ]),
     zone('Your computer', [796, 0, 164, 430], [
       card('mac', 'board', [808, 190, 140, 110], 'Board server',
-        'Names its build. Answers with data only.'),
+        'Names its build. Answers the handshake.'),
     ]),
   ],
   arrows: [
     arrow('browser', 'worker', 'HTTPS', 'device', [[164, 90], [230, 90]], [197, 77]),
     arrow('worker', 'stranger', '404', 'cloud',
       [[230, 125], [196, 125], [196, 320], [164, 320]], [196, 230]),
-    arrow('worker', 'doorobj', 'admitted', 'cloud', [[381, 140], [381, 190]], [420, 165]),
-    arrow('doorobj', 'release', 'fetch', 'cloud',
+    arrow('worker', 'handshakeobj', 'admitted', 'cloud', [[381, 140], [381, 190]], [420, 165]),
+    arrow('handshakeobj', 'release', 'fetch', 'cloud',
       [[532, 205], [565, 205], [565, 115], [598, 115]], [565, 160]),
-    arrow('doorobj', 'keep', 'keep', 'cloud', [[532, 275], [598, 275]], [565, 262]),
-    arrow('mac', 'doorobj', 'one outbound wss', 'board',
+    arrow('handshakeobj', 'keep', 'keep', 'cloud', [[532, 275], [598, 275]], [565, 262]),
+    arrow('mac', 'handshakeobj', 'one outbound wss', 'board',
       [[878, 300], [878, 395], [381, 395], [381, 300]], [630, 395], true),
   ],
-  foot: 'Computer offline → paired devices get 503, strangers still 404. A page, script or ' +
-    'redirect the computer sends never reaches a visitor.',
+  foot: 'Computer offline → paired devices get 503, strangers still 404. Board data goes ' +
+    'straight between page and computer, never here.',
 }
 
 const agents: Diagram = {
@@ -423,6 +425,6 @@ export const diagrams: Record<string, Diagram> = {
   scripts,
   trust,
   pairing,
-  door,
+  handshake,
   agents,
 }
