@@ -49,6 +49,7 @@ import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
 import { inline_parse } from './chat_markup'
+import { keyboard_covered_px } from './screen_keyboard'
 
 export type ChatProps = {
   role: Role
@@ -379,7 +380,7 @@ function use_keyboard_inset() {
     if (!viewport || !element) return
 
     const update = () => {
-      const hidden_px = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height)
+      const hidden_px = keyboard_covered_px()
       element.style.setProperty('--keyboard-inset', `${Math.round(hidden_px)}px`)
       const cramped = hidden_px > 0 && chat_cramped(viewport.height)
       element.dataset.cramped = String(cramped)

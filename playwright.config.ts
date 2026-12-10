@@ -33,6 +33,7 @@ const webkit_journeys = [
   '**/projects_nested.e2e.ts',
   '**/chat_latency.e2e.ts',
   '**/chat_video.e2e.ts',
+  '**/chat_return.e2e.ts',
   '**/canvas_video.e2e.ts',
   '**/motion.e2e.ts',
   '**/render.e2e.ts',

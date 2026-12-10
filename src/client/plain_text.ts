@@ -5,6 +5,7 @@
 // edit is offered back to be kept, or refused and undone.
 
 import { useEffect, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
+import { keyboard_drawn } from './screen_keyboard'
 
 // The words a box shows. The browser ends a box's text with a line break of its own when the
 // last line is empty, so the caret has a line to stand on: that one is not a word. A line the
@@ -70,10 +71,14 @@ export function plain_text_focus(element: HTMLElement): void {
   caret_end(element, plain_text_read(element).length)
 }
 
-// Shift or Option and Return is a new line. The box breaks the line only when asked to: left
-// to itself, Option and Return begins a block and draws no new line.
+// Shift or Option and Return is a new line, and so is Return on a keyboard drawn on the screen,
+// as a phone's: there a message goes by Send, as in any app for messages. The box breaks the
+// line only when asked to: left to itself, Option and Return begins a block and draws no new
+// line.
 export function plain_text_line_break(event: KeyboardEvent, held: boolean): boolean {
-  if (event.key !== 'Enter' || !(event.shiftKey || event.altKey)) return false
+  const breaks = event.shiftKey || event.altKey || keyboard_drawn()
+
+  if (event.key !== 'Enter' || !breaks) return false
 
   event.preventDefault()
 
