@@ -144,6 +144,11 @@ test('a request is worked: its steps are shown, and its final words are the answ
       status: 'inProgress',
     }),
   )
+  // A command done says what it printed, for the desk's brief, as Claude's tool result does.
+  host.codex(
+    completed({ type: 'commandExecution', id: 'x', aggregatedOutput: 'a.txt\nb.txt\ndone\n' }),
+  )
+  expect(host.core.brief()).toContain("- Running `ls -la; echo 'done'` → b.txt; done")
   host.codex(
     started({
       type: 'fileChange',

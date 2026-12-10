@@ -153,6 +153,20 @@ type EarlierMessage = {
 
 const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const brief_steps_max = 12
+
+// A step the agent took, and what it came back with once it has, for the desk's brief: so the
+// desk says how a step went, not only that it ran. A command left running in the background
+// names the file it writes to, which is read when the brief is.
+type Step = {
+  use: string | null
+  tool: string
+  text: string
+  result: string | null
+  output: string | null
+}
+
+// Tools whose result is the file or the match itself, not how a step went: said only on failing.
+const results_unsaid = new Set(['Read', 'Grep', 'Glob', 'Write', 'Edit', 'MultiEdit', 'TodoWrite'])
 const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']
 
 export class HostCore {
@@ -171,7 +185,7 @@ export class HostCore {
 
   // What the person asked of each request held, and the latest steps taken: the desk's brief.
   private readonly wants = new Map<string, string>()
-  private steps: string[] = []
+  private steps: Step[] = []
   private naming = false
   private interrupting = false
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
@@ -276,6 +290,8 @@ export class HostCore {
 
     if (type === 'assistant') return this.stepped(message)
 
+    if (type === 'user') return this.came_back(message)
+
     if (type === 'result') return this.ended(message)
 
     if (type === 'control_request') return this.asked(message)
@@ -336,10 +352,11 @@ export class HostCore {
     return this.sent.size > 0 || this.turn.length > 0
   }
 
-  // What the agent is doing now, in a few lines: the requests in hand and the latest steps.
-  brief(): string {
+  // What the agent is doing now, in a few lines: the requests in hand and the latest steps, each
+  // with what it came back with. A command still running is read as it is now, by tail.
+  brief(tail: (file: string) => string | null = () => null): string {
     const asked = this.in_hand().map((id) => `- "${this.wants.get(id) ?? ''}"`)
-    const steps = this.steps.map((step) => `- ${step}`)
+    const steps = this.steps.map((step) => `- ${step.text}${step_came_back(step, tail)}`)
     return [
       asked.length > 0 ? `Working on:\n${asked.join('\n')}` : 'Not working on anything.',
       steps.length > 0 ? `Latest steps, oldest first:\n${steps.join('\n')}` : '',
@@ -380,14 +397,45 @@ export class HostCore {
 
       const step = step_text(String(block.name), (block.input ?? {}) as Record<string, unknown>)
 
-      if (step === null || step === this.said.get(id)) continue
+      if (step === null) continue
+
+      // The same step again is one line in the brief, with what the newest came back with.
+      const tool = String(block.name)
+      const kept: Step = { use: use_of(block), tool, text: step, result: null, output: null }
+      const again = this.steps.at(-1)?.text === step
+      this.steps = [...this.steps.slice(0, again ? -1 : undefined), kept].slice(-brief_steps_max)
+      assert(this.steps.length <= brief_steps_max, 'the brief stays short')
+
+      if (step === this.said.get(id)) continue
 
       this.said.set(id, step)
-      this.steps = [...this.steps, step].slice(-brief_steps_max)
       actions.push({ kind: 'ack', id, state: 'working', message: step })
     }
 
     return actions
+  }
+
+  // What a step came back with: its last lines, or the file a command left running writes to.
+  private came_back(message: Record<string, unknown>): HostAction[] {
+    const content = (message.message as { content?: unknown } | undefined)?.content
+
+    for (const block of Array.isArray(content) ? content : []) {
+      if (!block || typeof block !== 'object' || block.type !== 'tool_result') continue
+
+      const step = this.steps.find((kept) => kept.use !== null && kept.use === block.tool_use_id)
+
+      if (step === undefined) continue
+
+      const failed = block.is_error === true
+
+      if (!failed && results_unsaid.has(step.tool)) continue
+
+      const text = result_words(block.content)
+      step.output = output_file(text)
+      step.result = step.output === null ? outcome(text, failed) : null
+    }
+
+    return []
   }
 
   private ended(message: Record<string, unknown>): HostAction[] {
@@ -535,6 +583,62 @@ const basename = (file: unknown) => (typeof file === 'string' ? file.split('/').
 // (chat_markup.ts). A backtick of its own would end the code early, so it is shown as a quote.
 const code = (value: unknown) => `\`${String(value ?? '').replace(/`/gu, "'")}\``
 
+// The id a tool's use is answered by, when it has one.
+function use_of(block: Record<string, unknown>): string | null {
+  return typeof block.id === 'string' && block.id !== '' ? block.id : null
+}
+
+// The words of a tool's result: given as a string, or as blocks of which the text ones count.
+function result_words(content: unknown): string {
+  if (typeof content === 'string') return content
+
+  const blocks = Array.isArray(content) ? content : []
+  return blocks
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text as string)
+    .join('\n')
+}
+
+// Claude Code's words for a command it left running: they name the file its output goes to.
+const background_said =
+  /^Command running in background with ID: \S+\. Output is being written to: (\/\S+\.output)\./u
+
+export function output_file(words: string): string | null {
+  return background_said.exec(words)?.[1] ?? null
+}
+
+const outcome_chars_max = 240
+
+// How a step went, in a line: the last lines of what it printed, where a test run says its
+// count and a command its error. Colour codes and progress redrawn in place are left out.
+export function last_lines(text: string, lines: number): string {
+  assert(lines > 0, 'at least a line')
+  const plain = text.replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, '')
+  const kept = plain
+    .split(/[\r\n]+/u)
+    .map((line) => line.replace(/\s+/gu, ' ').trim())
+    .filter((line) => line !== '')
+    .slice(-lines)
+    .join('; ')
+  const chars = [...kept]
+  return chars.length <= outcome_chars_max ? kept : `…${chars.slice(-outcome_chars_max).join('')}`
+}
+
+function outcome(text: string, failed: boolean): string {
+  const said = last_lines(text, 2)
+  return `${failed ? 'failed: ' : ''}${said === '' ? 'nothing printed' : said}`
+}
+
+function step_came_back(step: Step, tail: (file: string) => string | null): string {
+  if (step.output !== null) {
+    const now = tail(step.output)
+    const said = now === null || now === '' ? 'nothing printed yet' : now
+    return ` → left running in the background; its output ends: ${said}`
+  }
+
+  return step.result === null ? '' : ` → ${step.result}`
+}
+
 // One line of what Claude is doing, from the tool it is using, or null when it says nothing.
 export function step_text(tool: string, input: Record<string, unknown>): string | null {
   const said = (() => {
@@ -629,19 +733,21 @@ const desk_answer = /^\s*ANSWER:\s*/u
 const desk_draw = /^\s*DRAW\b/u
 
 // The desk: a small fast model beside Claude, for while Claude is busy. It is handed each message
-// that comes then, with a brief of the work in hand, and either answers it at once, under the
-// same name, or passes it on to Claude, which reads it when its current step ends. One message
-// at a time; the rest wait in order.
+// that comes then, with a brief of the work in hand and how each step went, and either answers
+// it at once, under the same name and as I, looking up what it needs, or passes it on to Claude,
+// which reads it when its current step ends. One message at a time; the rest wait in order.
 // Beside an agent with a drawer the desk is its switchboard: it is handed every message of the
 // person's, busy or not, and may also send one that asks only for a simple drawing to the drawer.
 export class DeskCore {
   private readonly waiting: { request: HostRequest; brief: string }[] = []
   private current: HostRequest | null = null
 
+  // key mints the idempotency key the desk asks another agent with, one for each message.
   constructor(
     private readonly uuid: () => string,
     private readonly name: string,
     private readonly draws = false,
+    private readonly key: () => string = uuid,
   ) {}
 
   ask(request: HostRequest, brief: string): DeskAction[] {
@@ -688,16 +794,21 @@ export class DeskCore {
     this.current = first.request
     const words = first.request.transcript ?? first.request.text ?? ''
     const text = [
-      `The person says to ${this.name} on the board: ${words}`,
+      `The person says to you, ${this.name}, on the board: ${words}`,
       '',
-      `What ${this.name} is doing now:`,
+      'What you are doing now, each step with what it came back with:',
       first.brief,
       '',
-      'Answer it yourself only if it is a quick question you can answer well now: what',
-      `${this.name} is doing or how far along it is, where something is in the code (you may`,
-      'look), or a short fact. Then reply with ANSWER: and the answer, in a few plain sentences,',
-      `as the person will read it. Anything else, such as new work, a change to what ${this.name}`,
-      'is doing, or a question that needs more than a quick look, reply PASS alone.',
+      'Answer it yourself when you can find the answer now: how far along you are, how a step or',
+      'a test run went, whether work is committed or pushed, where something is in the code or on',
+      'the board, a short fact, or a word to another agent of the board. Look it up rather than',
+      'say you cannot see it: read files, and run commands that only read, such as git log.',
+      'Then reply ANSWER: and the answer, in a few plain sentences, as the person will read it.',
+      `You are ${this.name}: say I, as in "I'm running the browser tests",`,
+      `never "${this.name} is".`,
+      'Anything else, such as new work, a change to what you are doing, or a question that needs',
+      'thinking through, reply PASS alone.',
+      `If you ask another agent, give --idempotency-key ${this.key()}.`,
       ...(this.draws ? this.drawing_said() : []),
     ].join('\n')
     return [{ kind: 'write', line: user_line(this.uuid(), text) }]
@@ -710,11 +821,11 @@ export class DeskCore {
       'There is a third reply, DRAW alone: for a message that asks only for a plain drawing, or',
       'a plain change to one, of a few shapes, that needs nothing but drawing. Such as: add or',
       'change a card, a note, a label or an arrow, recolour, move or tidy shapes, or a few boxes',
-      `and arrows of things the message itself names. ${this.name}'s drawer draws it at once.`,
-      `Reply PASS, not DRAW, for a hard drawing, which is ${this.name}'s: music, a chart, a`,
-      'scale, a designed or many-part diagram, anything that takes working out; and when the',
-      `drawing needs what ${this.name} knows or is working out, the code, a file, the web, a`,
-      `decision, or changes what ${this.name} is doing now. When unsure, PASS.`,
+      'and arrows of things the message itself names. Your drawer draws it at once.',
+      "Reply PASS, not DRAW, for a hard drawing, which is the thinker's: music, a chart, a scale,",
+      'a designed or many-part diagram, anything that takes working out; and when the',
+      'drawing needs what you know or are working out, the code, a file, the web, a decision,',
+      'or changes what you are doing now. When unsure, PASS.',
     ]
   }
 }

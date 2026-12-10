@@ -19,6 +19,8 @@ import {
   claude_argv,
   codex_argv,
   codex_thread,
+  desk_argv,
+  desk_board_commands,
   drawer_argv,
   note_argv,
   type AgentConfig,
@@ -462,6 +464,26 @@ test("an agent may use its board's folder beside its own; desk notes run without
   expect(codex_thread({ ...claude!, start: 'codex' }, 'board', '/b/Tempo')).toMatchObject({
     cwd: '/b/Tempo',
   })
+})
+
+test('a desk looks with a shell that only reads, the board read by its own commands', () => {
+  const [claude] = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"') as AgentConfig[]
+  const argv = desk_argv({ ...claude!, permissions: 'never-ask' }, 'desk', ['/b/Mechanics'])
+  const after = (flag: string) => argv[argv.indexOf(flag) + 1]
+  expect(after('--model')).toBe('haiku')
+  expect(after('--tools')).toBe('Bash,Read,Grep,Glob')
+  // It asks as the default does, so with no one to ask a command that writes is refused,
+  // whatever the agent itself may do; a project's own allowed commands do not reach it.
+  expect(after('--permission-mode')).toBe('default')
+  expect(argv).not.toContain('--dangerously-skip-permissions')
+  expect(argv).not.toContain('--permission-prompt-tool')
+  expect(after('--setting-sources')).toBe('user')
+  const allowed = after('--allowedTools')!.split(',')
+  expect(allowed).toEqual(desk_board_commands.map((c) => `Bash(tldraw-sync ${c}:*)`))
+  const read_or_ask = /^Bash\(tldraw-sync whiteboard-(map|scene|render|ask):\*\)$/u
+  expect(allowed.every((rule) => read_or_ask.test(rule))).toBe(true)
+  expect(after('--add-dir')).toBe('/b/Mechanics')
+  expect(argv.at(-2)).toBe('--append-system-prompt')
 })
 
 test('a drawer is the agent\'s command on a small model, with the tools drawing takes', () => {

@@ -259,8 +259,20 @@ export function claude_models_argv(agent: AgentConfig): string[] {
   return argv
 }
 
+// The board's commands the desk may run without asking: those that read the board, and one that
+// asks another agent of it. Any other command runs only if Claude Code finds it only reads.
+export const desk_board_commands = [
+  'whiteboard-map',
+  'whiteboard-scene',
+  'whiteboard-render',
+  'whiteboard-ask',
+] as const
+
 // The desk: the same command on a small model, which may only look, with no tools of the
-// person's own (MCP servers) and no memory of its own between runs.
+// person's own (MCP servers) and no memory of its own between runs. It has a shell, asking in
+// the default way: with no one to ask, a command that would write is refused, as is a file
+// outside its folders, and git log, git status and the board's commands above run. A project's
+// own settings are not read, so a project's allowed commands (npm install) do not reach it.
 export function desk_argv(
   agent: AgentConfig,
   system: string,
@@ -275,8 +287,12 @@ export function desk_argv(
     agent.desk,
     ...folders.flatMap((folder) => ['--add-dir', folder]),
     '--tools',
-    'Read,Grep,Glob',
+    'Bash,Read,Grep,Glob',
+    '--allowedTools',
+    desk_board_commands.map((command) => `Bash(tldraw-sync ${command}:*)`).join(','),
     '--strict-mcp-config',
+    '--setting-sources',
+    'user',
     '--permission-mode',
     'default',
     '--no-session-persistence',

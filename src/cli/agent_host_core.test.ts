@@ -8,6 +8,8 @@ import {
   carried_message,
   HostCore,
   earlier_lines,
+  last_lines,
+  output_file,
   name_from,
   relisten_after,
   relisten_ms_first,
@@ -105,6 +107,67 @@ test('a request is taken, worked in steps and answered, each by its own id', () 
     { kind: 'ack', id: id(1), state: 'updated', message: 'All 12 pass.' },
   ])
   expect(core.holding()).toEqual([])
+})
+
+test("the desk's brief says how each step went, and reads a command left running as it is", () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Ship the lanes' }))
+  core.claude(replay(first.uuid))
+  const used = (use: string, name: string, input: object) => ({
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', id: use, name, input }] },
+  })
+  const came = (use: string, content: unknown, is_error = false) => ({
+    type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: use, content, is_error }] },
+  })
+  const output = '/private/tmp/claude-501/-w/0a/tasks/b8qh1ytwt.output'
+  const running = [
+    'Command running in background with ID: b8qh1ytwt. Output is being written to: ',
+    `${output}. You will be notified when it completes.`,
+  ].join('')
+
+  core.claude(used('t1', 'Read', { file_path: '/w/lanes.ts' }))
+  core.claude(came('t1', 'export const lanes = 4\n'))
+  core.claude(used('t2', 'Bash', { command: 'bun test' }))
+  core.claude(came('t2', [{ type: 'text', text: '\u001b[32m 233 pass\u001b[0m\n 0 fail\n' }]))
+  core.claude(used('t3', 'Edit', { file_path: '/w/lanes.ts' }))
+  core.claude(came('t3', 'String to replace not found in file.', true))
+  core.claude(used('t4', 'Bash', { command: 'bun run test:browser' }))
+  core.claude(came('t4', running))
+
+  const tails: string[] = []
+  const brief = core.brief((file) => (tails.push(file), '[180/233] lanes.e2e.ts'))
+  expect(tails).toEqual([output])
+  expect(brief.split('\n')).toEqual([
+    'Working on:',
+    '- "Ship the lanes"',
+    'Latest steps, oldest first:',
+    '- Reading `lanes.ts`',
+    '- Running `bun test` → 233 pass; 0 fail',
+    '- Editing `lanes.ts` → failed: String to replace not found in file.',
+    '- Running `bun run test:browser` → left running in the background; its output ends: ' +
+      '[180/233] lanes.e2e.ts',
+  ])
+  expect(core.brief()).toContain('its output ends: nothing printed yet')
+
+  // The same step again is one line, with what the newest came back with.
+  core.claude(used('t5', 'Bash', { command: 'bun run test:browser' }))
+  core.claude(came('t5', 'x\n'.repeat(500) + ' 233 passed (4.1m)'))
+  expect(core.brief().split('\n').slice(-1)).toEqual([
+    '- Running `bun run test:browser` → x; 233 passed (4.1m)',
+  ])
+})
+
+test('a step said in its last lines is cut from its start, to a line the brief can carry', () => {
+  expect(last_lines('a\r\n\r\n  b   c \rd\n', 2)).toBe('b c; d')
+  expect(last_lines('', 3)).toBe('')
+  const long = last_lines('y'.repeat(1000), 1)
+  expect(long.startsWith('…')).toBe(true)
+  expect([...long].length).toBe(241)
+  const said = 'Command running in background with ID: a1. Output is being written to: /t/a.output.'
+  expect(output_file(`${said} You will be notified.`)).toBe('/t/a.output')
+  expect(output_file('Output is being written to: /etc/passwd.')).toBeNull()
 })
 
 test('a message mid-turn steers it: the turn answers the newest, and the first says so', () => {

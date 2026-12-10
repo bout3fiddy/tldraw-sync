@@ -73,6 +73,7 @@ import {
   type HostAction,
   type HostRequest,
   type ListenerGone,
+  last_lines,
   relisten_after,
   request_words,
   user_line,
@@ -92,7 +93,7 @@ import {
 import { page_shapes_text } from './drawer_page'
 import { api_request, board_find } from './board_client'
 import { cli_entry, data_directory, repo_root } from './board_process'
-import type { Options } from './commands'
+import { output_directory, type Options } from './commands'
 import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
@@ -180,10 +181,26 @@ function agents_said(folder: string): string[] {
   return text === null ? [] : [`The board's AGENTS.md:\n${text}`]
 }
 
-const desk_system = (name: string) =>
-  `${entity_said(name)} You are the front desk, on a shared whiteboard: you answer quick ` +
-  'questions at once while the thinker works, and pass everything else on. You never do the ' +
-  'work yourself.'
+// The desk is told what it is, that it finds out rather than does, and the board's commands it
+// may run: those that read the board, and asking another agent of it.
+function desk_system(name: string, binding_file: string, folder: string | null): string {
+  const run = (command: string, rest: string) =>
+    `tldraw-sync ${command} --binding ${binding_file} ${rest} --json`
+  const area = '--area=<x,y,w,h> --page <page:id>'
+  const ask = '--to <agent> --message <question> --idempotency-key <key> --wait 60'
+  return [
+    `${entity_said(name)} You are the front desk, on a shared whiteboard: while the thinker`,
+    'works you answer at once what can be found out now, and pass on the rest. You look things',
+    'up and never change anything: read files, and run only commands that read, such as',
+    'git status, git log and the board commands below; commands that write are refused.',
+    ...(folder === null ? [] : [`The board now is in ${path.join(folder, 'brief.md')}.`]),
+    'The board, run without a shell:',
+    `  where words are: ${run('whiteboard-map', '--find <words>')}`,
+    `  one area's records, into a file it names: ${run('whiteboard-scene', area)}`,
+    `  a picture of one area: ${run('whiteboard-render', area)}`,
+    `  ask another agent: ${run('whiteboard-ask', ask)}`,
+  ].join('\n')
+}
 
 // The membership command's options, for the fields a join or a revoke reads.
 const membership_options = (fields: Record<string, string>): Options => ({
@@ -498,11 +515,16 @@ class AgentHost {
     if (agent.desk === undefined || agent_speaks(agent) === 'agy') return
 
     const codex = agent_speaks(agent) === 'codex'
-    const core = new DeskCore(() => crypto.randomUUID(), name, this.drawer !== null)
-    const also = this.board === null || this.board.folder === this.folder ? [] : [this.board.folder]
+    const core = new DeskCore(() => crypto.randomUUID(), name, this.drawer !== null, uuid_v7)
+    const own = this.board?.folder ?? this.folder
+    const board = own === this.folder ? [] : [own]
+    // Where the board's commands write the records and pictures they read, for the desk to open.
+    const read = path.join(output_directory(this.place.session), 'native')
+    fs.mkdirSync(read, { recursive: true, mode: 0o700 })
+    const system = desk_system(name, this.binding_file, this.board?.folder ?? null)
     const desk = engine_start({
-      argv: codex ? codex_argv(agent) : desk_argv(agent, desk_system(name), also),
-      thread: codex ? codex_desk_thread(agent, desk_system(name), this.folder) : null,
+      argv: codex ? codex_argv(agent) : desk_argv(agent, system, [...board, read]),
+      thread: codex ? codex_desk_thread(agent, system, this.folder) : null,
       agy: null,
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),
@@ -832,7 +854,8 @@ class AgentHost {
       this.ack_queue({ kind: 'ack', id: request.id, state: 'received' })
 
     this.desk_asked.set(request.id, Date.now())
-    this.desk_act(this.desk!.core.ask({ ...request, state: 'received' }, this.core.brief()))
+    const brief = this.core.brief(output_tail)
+    this.desk_act(this.desk!.core.ask({ ...request, state: 'received' }, brief))
   }
 
   private desk_act(actions: DeskAction[]) {
@@ -1113,6 +1136,31 @@ class AgentHost {
 
     fs.rmSync(this.binding_file, { force: true })
     setTimeout(() => process.exit(code), 300).unref()
+  }
+}
+
+// How a command left running in the background is going: the last lines its output file holds
+// now, read from its end only, or null when there is no such file.
+const output_tail_bytes = 4096
+
+function output_tail(file: string): string | null {
+  assert(path.isAbsolute(file), 'an output file is named in full')
+  let fd: number
+
+  try {
+    fd = fs.openSync(file, 'r')
+  } catch {
+    return null
+  }
+
+  try {
+    const size = fs.fstatSync(fd).size
+    const length = Math.min(size, output_tail_bytes)
+    const bytes = Buffer.alloc(length)
+    fs.readSync(fd, bytes, 0, length, size - length)
+    return last_lines(bytes.toString('utf8'), 3)
+  } finally {
+    fs.closeSync(fd)
   }
 }
 

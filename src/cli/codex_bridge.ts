@@ -199,6 +199,14 @@ export class CodexBridge {
       return []
     }
 
+    // A command done says what it printed, as Claude's tool result does, for the desk's brief.
+    if (method === 'item/completed' && item.type === 'commandExecution') {
+      const output = typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : ''
+      const failed = typeof item.exitCode === 'number' && item.exitCode !== 0
+      const came = { type: 'tool_result', tool_use_id: String(item.id), content: output }
+      return [{ type: 'user', message: { content: [{ ...came, is_error: failed }] } }]
+    }
+
     if (method !== 'item/started') return []
 
     if (item.type === 'userMessage') {
@@ -211,7 +219,7 @@ export class CodexBridge {
 
     if (item.type === 'fileChange') this.files.set(String(item.id), String(step.input.file_path))
 
-    const content = [{ type: 'tool_use', name: step.name, input: step.input }]
+    const content = [{ type: 'tool_use', id: String(item.id), name: step.name, input: step.input }]
     return [{ type: 'assistant', message: { content } }]
   }
 

@@ -116,7 +116,7 @@ test('a question before acting is asked, and answered to the drawer alone', () =
 })
 
 function desk(draws: boolean) {
-  const core = new DeskCore(() => 'uuid', 'Sprocket', draws)
+  const core = new DeskCore(() => 'uuid', 'Sprocket', draws, () => 'key-1')
   const request: HostRequest = { id: 'r1', state: 'received', text: 'add a card saying hello' }
   const asked = core.ask(request, 'Not working on anything.')
   const line = asked[0] as Extract<DeskAction, { kind: 'write' }>
@@ -143,6 +143,16 @@ test('a desk beside a drawer may send a simple drawing to it; one without never 
   expect(plain.core.result({ type: 'result', subtype: 'success', result: 'DRAW' })).toEqual([
     { kind: 'pass', request: plain.request },
   ])
+})
+
+test('the desk speaks as its agent, looks things up, and has a key to ask another agent', () => {
+  const { words } = desk(false)
+  expect(words).toContain('The person says to you, Sprocket, on the board: add a card')
+  expect(words).toContain('What you are doing now, each step with what it came back with:')
+  expect(words).toContain('You are Sprocket: say I')
+  expect(words.replace(/\s+/gu, ' ')).toContain('Look it up rather than say you cannot see it')
+  expect(words).toContain('--idempotency-key key-1')
+  expect(words).not.toMatch(/What Sprocket is doing|Sprocket's drawer/u)
 })
 
 test("a drawing of the person's takes the kept drawer when free, a spare when not", () => {
