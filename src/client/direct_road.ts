@@ -128,11 +128,14 @@ export class DirectRoad {
     if (this.again !== null) return
     const wait_ms = retry_ms[Math.min(this.failures, retry_ms.length) - 1] ?? retry_ms[0]!
     assert(wait_ms >= 1000, 'a meeting is not asked for in a hurry')
-    this.again = this.deps.wait(wait_ms).then(() => {
+    const again = this.deps.wait(wait_ms).then(() => {
+      // A wait the page cut short (`look`) is not this one's to end.
+      if (this.again !== again) return
       this.again = null
       // Only a network in the way is tried on its own: a meeting not had waits to be wanted.
       if (!this.open && this.wanted && this.state.at === 'blocked') void this.ready()
     })
+    this.again = again
   }
 
   // Whether anything has asked for the line since the page was last told to rest it.
