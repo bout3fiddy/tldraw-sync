@@ -242,9 +242,9 @@
 
 .work__squares {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .work__square {

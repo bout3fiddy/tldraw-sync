@@ -60,10 +60,15 @@ const square_order: Readonly<Record<AskState, number>> = {
   working: 3,
 }
 
-// One square for each ask of the week and each still open, in the order a bar fills.
-export function asks_squares(asks: readonly Ask[]): Ask[] {
+// A square for each ask, in the order a bar fills, as many as one line holds: every one that
+// waits on the person first, then the newest done. How many in all is said beside them.
+export function asks_squares(asks: readonly Ask[], max: number): Ask[] {
+  assert(Number.isSafeInteger(max) && max > 0, 'a line holds some squares')
+  const waiting = asks.filter((ask) => ask.state !== 'done')
+  const done = [...asks.filter((ask) => ask.state === 'done')].sort((a, b) => b.at_ms - a.at_ms)
   const order = (a: Ask, b: Ask) => square_order[a.state] - square_order[b.state]
-  return [...asks].sort((a, b) => order(a, b) || a.at_ms - b.at_ms)
+  const shown = [...waiting, ...done].slice(0, max)
+  return shown.sort((a, b) => order(a, b) || a.at_ms - b.at_ms)
 }
 
 // Who worked on these asks, by name, the one who worked latest first.
@@ -141,7 +146,7 @@ export function day_words(at_ms: number, now_ms: number): string {
 
 // How long an ask took, in as few words as say it.
 export function took_words(from_ms: number, to_ms: number): string {
-  const minutes = Math.max(0, Math.round((to_ms - from_ms) / 60_000))
+  const minutes = Math.max(0, Math.floor((to_ms - from_ms) / 60_000))
 
   if (minutes < 1) return 'in under a minute'
   if (minutes < 60) return `in ${minutes} min`

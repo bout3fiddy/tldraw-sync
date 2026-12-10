@@ -19,7 +19,7 @@ import {
 } from './home_asks'
 import { use_latest } from './home_latest'
 import { opens } from './home_rows'
-import { AskCards, AskSquares, ColumnHead, Discs } from './home_work'
+import { AskCards, AskSquares, ColumnHead, Discs, lane_squares_max } from './home_work'
 import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
@@ -133,7 +133,7 @@ function Lane({ row, list, onOpen, onTick, onChoose }: LaneProps) {
       <div role="cell" className="work__done">
         {done.length > 0 && (
           <>
-            <AskSquares asks={done} />
+            <AskSquares asks={done} max={lane_squares_max} />
             <span>{done.length}</span>
           </>
         )}

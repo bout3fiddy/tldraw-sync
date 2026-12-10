@@ -186,11 +186,15 @@ export function NowPart({ asks, list, onOpen, onTick }: NowProps) {
   )
 }
 
+// A project's row holds a line of this many squares; a board's lane, fewer.
+const project_squares_max = 24
+export const lane_squares_max = 10
+
 // A square for each ask, in the order a bar fills: done, to check, needs attention, working.
-export function AskSquares({ asks }: { asks: readonly Ask[] }) {
-  const squares = asks_squares(asks)
+export function AskSquares({ asks, max }: { asks: readonly Ask[]; max: number }) {
+  const squares = asks_squares(asks, max)
   const counts = (['done', 'check', 'attention', 'working'] as const)
-    .map((state) => [state, squares.filter((ask) => ask.state === state).length] as const)
+    .map((state) => [state, asks.filter((ask) => ask.state === state).length] as const)
     .filter(([, count]) => count > 0)
   return (
     <span
@@ -244,7 +248,7 @@ export function ProjectsPart({ rows, touched, now_ms, onGo }: ProjectsProps) {
             <>
               <span className="work__project-name">{row.project?.name ?? 'In no project'}</span>
               <Discs names={asks_who(row.asks)} />
-              <AskSquares asks={row.asks} />
+              <AskSquares asks={row.asks} max={project_squares_max} />
               <span className="work__week">
                 {row.asks.length > 0 ? (
                   <>
