@@ -44,6 +44,9 @@ jobs:
           node-version: 22
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      # Built here, not by the first test that starts a board: on the Mac the build took 17 to
+      # 20 s of that test's 30 s, and it passed with as little as half a second to spare.
+      - run: bun run build --logLevel warn
       - run: bun test
 
   simulate:
