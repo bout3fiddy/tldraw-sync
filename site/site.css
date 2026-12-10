@@ -81,7 +81,7 @@ a { color: inherit }
 
 /* the cast: a plant sketches and talks, the agent's green draws back, and everyone loves it */
 .cast { --loop: 10s; width: min(100%, 440px); height: auto; overflow: visible; pointer-events: none }
-.cast__who { pointer-events: auto; cursor: pointer; transform-box: fill-box; transform-origin: 50% 100% }
+.cast__who { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; transform-box: fill-box; transform-origin: 50% 100% }
 .cast__hit { fill: transparent }
 .cast__who:focus { outline: none }
 .cast__who:focus-visible .cast__hit { stroke: var(--leaf); stroke-width: 3; stroke-dasharray: 8 7 }

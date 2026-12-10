@@ -30,6 +30,14 @@ const sound = {
   ready() {
     return this.on && this.context && this.context.state === 'running'
   },
+  // Plays a voice for a press. On the iPad the sound wakes only on a press and not at once, so the
+  // voice waits for it, and is dropped if it comes too late to belong to the press.
+  say(voice) {
+    if (!this.on || !this.context) return
+    if (this.context.state === 'running') { voice(); return }
+    const asked = performance.now()
+    this.context.resume().then(() => { if (this.ready() && performance.now() - asked < 600) voice() }).catch(() => {})
+  },
   set(on) {
     this.on = on
     if (this.out) this.out.gain.setTargetAtTime(on ? 0.6 : 0, this.context.currentTime, 0.04)
@@ -74,7 +82,7 @@ const voices = {
   bloops: (at = 0) => { voices.pop(520, at); voices.pop(780, at + 0.13) },
 }
 
-for (const name of ['pointerdown', 'pointerup']) addEventListener(name, () => sound.wake())
+for (const name of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(name, () => sound.wake(), { passive: true })
 
 // The closing title comes in a letter at a time; each word is kept whole, so a narrow screen
 // breaks it between words, or after a hyphen.
@@ -321,7 +329,8 @@ function poke(who) {
   void who.getBoundingClientRect()
   who.classList.add('poke')
   sound.wake(true)
-  if (sound.ready()) cast_voices[who.dataset.voice]?.()
+  const voice = cast_voices[who.dataset.voice]
+  if (voice) sound.say(voice)
 }
 $$('.cast__who', cast).forEach((who) => {
   who.addEventListener('pointerdown', () => poke(who))
@@ -345,7 +354,7 @@ $$('[data-copy]').forEach((button) => button.addEventListener('click', async () 
   button.classList.add('done')
   clearTimeout(button.done_timer)
   button.done_timer = setTimeout(() => button.classList.remove('done'), 1300)
-  if (sound.ready()) voices.bloops()
+  sound.say(voices.bloops)
 }))
 const mute = $('#mute')
 mute.addEventListener('click', () => {
@@ -353,5 +362,5 @@ mute.addEventListener('click', () => {
   sound.wake(on)
   sound.set(on)
   mute.setAttribute('aria-pressed', String(on))
-  if (on && sound.ready()) voices.pop(880)
+  if (on) sound.say(() => voices.pop(880))
 })

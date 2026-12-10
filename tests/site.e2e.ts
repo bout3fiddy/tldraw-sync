@@ -203,3 +203,43 @@ test.describe('on a phone, a tile', () => {
     }
   })
 })
+
+// A tap on one of the cast once made no sound on the iPad, whose sound wakes only on a press and
+// not at once, and showed a grey box where the tap landed. Here the sound wakes late, as there.
+test.describe('on the iPad, the cast', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true })
+
+  test('answers a first tap with its voice, and no box where the tap lands', async ({ page }) => {
+    const server = await serve()
+    const errors: string[] = []
+
+    try {
+      await page.addInitScript(() => {
+        const Real = window.AudioContext
+        const started: number[] = []
+        ;(window as unknown as { started: number[] }).started = started
+        window.AudioContext = class extends Real {
+          constructor() {
+            super()
+            void super.suspend()
+          }
+          resume() {
+            return new Promise<void>((done) => setTimeout(() => void super.resume().then(done), 80))
+          }
+          createOscillator() {
+            started.push(performance.now())
+            return super.createOscillator()
+          }
+        } as typeof AudioContext
+      })
+      await visit(page, server.origin, errors)
+      const cat = page.getByRole('button', { name: 'Poke the cat' })
+      expect(await cat.evaluate((element) => getComputedStyle(element).webkitTapHighlightColor)).toBe('rgba(0, 0, 0, 0)')
+      await cat.tap()
+      await page.waitForFunction(() => (window as unknown as { started: number[] }).started.length > 0)
+      expect(errors).toEqual([])
+    } finally {
+      await server.close()
+    }
+  })
+})
