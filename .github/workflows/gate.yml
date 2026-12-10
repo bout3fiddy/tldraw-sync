@@ -100,13 +100,25 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      # The video journeys make their films with ffmpeg. A slow package mirror is given 90
-      # seconds, then asked once more, so that it cannot hold a machine for minutes.
+      # The video journeys make their films with ffmpeg, whose 87 packages took two to three
+      # minutes from Ubuntu's mirror. They are kept from one run to the next, and only a machine
+      # image that no longer fits them asks the mirror again.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/ffmpeg-debs
+          key: ffmpeg-debs-ubuntu-24.04-v1
       - name: ffmpeg
         run: |
-          command -v ffmpeg && exit 0
-          install() { sudo timeout 90 apt-get install -y -q --no-install-recommends ffmpeg; }
-          install || { sudo timeout 90 apt-get update -q; install; }
+          if ! ls ~/ffmpeg-debs/*.deb >/dev/null 2>&1; then
+            mkdir -p ~/ffmpeg-debs
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends --download-only \
+              -o Dir::Cache::archives="$HOME/ffmpeg-debs" ffmpeg
+            sudo chown -R "$(id -u)" ~/ffmpeg-debs
+          fi
+          sudo dpkg -i ~/ffmpeg-debs/*.deb ||
+            { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
+          ffmpeg -version | head -1
       - run: bunx playwright install --with-deps chromium
       - run: bun run build --logLevel warn
       - run: bunx playwright test --project chromium --shard=${{ matrix.shard }}/6
