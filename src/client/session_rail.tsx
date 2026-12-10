@@ -66,7 +66,13 @@ import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
 import { Fold, use_presence } from './motion'
 import { pull_listen } from './pull'
-import { path_home, path_settings, RailSlotContext, type Screen } from './home_place'
+import {
+  path_home,
+  path_settings,
+  RailSlotContext,
+  type Place as HomePlace,
+  type Screen,
+} from './home_place'
 import { use_media } from './use_media'
 
 type ShellProps = {
@@ -84,9 +90,10 @@ type ShellProps = {
   onStand: (id: string | null) => void
   onChoose: (id: string) => void
 
-  // What fills the screen: a board, or the pen's Home or Settings, and going to those two.
+  // What fills the screen: a board, or the pen's Home, Settings or a project's page, and going
+  // to one of those.
   screen: Screen
-  onScreen: (screen: 'home' | 'settings') => void
+  onScreen: (to: HomePlace) => void
   children: ReactNode
 }
 
@@ -183,7 +190,7 @@ function use_shell_moves(
     [onChoose, open_set],
   )
   const go = useCallback(
-    (to: 'home' | 'settings') => {
+    (to: HomePlace) => {
       onScreen(to)
       open_set(false)
     },
@@ -249,15 +256,14 @@ type RailProps = {
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
-  onScreen: (screen: 'home' | 'settings') => void
+  onScreen: (to: HomePlace) => void
   onPin: () => void
   onClose: () => void
 }
 
 function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
-  const { screen, inline, onScreen } = props
-  const rail = props.node
+  const { screen, inline, onScreen, node: rail } = props
   const making = use_making(sessions, stand, onChoose)
   const { creating, naming, naming_set, problem, problem_set, create, name_project } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
@@ -314,6 +320,7 @@ function Rail(props: RailProps) {
         naming={naming}
         onNamed={(name) => void name_project(name)}
         onStand={onStand}
+        onProject={role === 'draw' ? (id) => onScreen(`project-${id}`) : null}
         onMenu={onMenu}
         onChoose={onChoose}
         onCreate={(project) => void create(project)}
@@ -598,6 +605,9 @@ type ListProps = {
   naming: boolean
   onNamed: (name: string | null) => void
   onStand: (id: string | null) => void
+
+  // A project's name touched opens its page, on the pen; the stage has no such pages.
+  onProject: ((id: string) => void) | null
   onMenu: () => void
   onChoose: (id: string) => void
   onCreate: (project: string) => void
@@ -780,7 +790,10 @@ function rail_section(parts: SectionParts) {
         menu_open={menu.open(own)}
         onMenuOpen={(shown) => menu.open_set(own, shown)}
         onToggle={() => fold(project.id, !open)}
-        onStand={() => props.onStand(project.id)}
+        onStand={() => {
+          props.onStand(project.id)
+          props.onProject?.(project.id)
+        }}
         onCreate={() => props.onCreate(project.id)}
         onProblem={props.onProblem}
       >

@@ -1,6 +1,7 @@
 // A project in the list of boards: a heading over its projects and boards. The heading is not a
 // board, so it is never the chosen row. Its caret folds what it holds away; its name is the
-// project's own link, and touched, the list stands in the project; held, it is moved by hand,
+// project's own link, and touched, the list stands in the project and the pen opens the
+// project's page, as the person asked on 2026-12-10; held, it is moved by hand,
 // and held and let go, it brings its menu (see rail_drag). Open, it makes a new board among its
 // boards; folded, it says how many it holds. It is renamed or deleted from its menu. Deleting a
 // project hands what it held to the project it was in, or leaves it at the top, in no project.

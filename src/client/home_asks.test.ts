@@ -6,6 +6,7 @@ import {
   ask_after,
   asks_now,
   asks_squares,
+  squares_scaled,
   boards_asks,
   day_words,
   project_rows,
@@ -55,12 +56,31 @@ test('now holds the asks at work, and those to check with the ones needing atten
   expect(now.check.map((one) => one.state)).toEqual(['attention', 'check'])
 })
 
-test('a line of squares fills as a bar, keeping every ask that waits and the newest done', () => {
-  const done = Array.from({ length: 30 }, (_, at) => ask(board_a, 'done', at))
-  const waiting = [ask(board_a, 'working', 1), ask(board_a, 'check', 0)]
-  const squares = asks_squares([...done, ...waiting], 10)
-  expect(squares.map((one) => one.state)).toEqual([...Array(8).fill('done'), 'check', 'working'])
-  expect(squares.slice(0, 8).map((one) => one.at_ms)).toEqual([22, 23, 24, 25, 26, 27, 28, 29])
+test('a line of squares fills as a bar, a square an ask while they fit', () => {
+  const asks = [ask(board_a, 'working', 3), ask(board_a, 'done', 2), ask(board_a, 'check', 1)]
+  expect(asks_squares(asks, 10)).toEqual(['done', 'check', 'working'])
+})
+
+// As the person asked on 2026-12-10: 147 done beside 13 to check read as mostly waiting, when
+// every waiting ask had its square and the done ones only what was left of the line.
+test('more asks than a line holds are drawn to scale, each state there kept', () => {
+  const many = (state: AskState, count: number) =>
+    Array.from({ length: count }, (_, at) => ask(board_a, state, at))
+  const asks = [...many('done', 147), ...many('check', 13), ...many('working', 3)]
+  const squares = asks_squares(asks, 24)
+  expect(squares).toHaveLength(24)
+  expect(squares.filter((state) => state === 'done')).toHaveLength(21)
+  expect(squares.filter((state) => state === 'check')).toHaveLength(2)
+  expect(squares.at(-1)).toBe('working')
+  expect(squares_scaled([30, 1, 0, 1], 10)).toEqual([8, 1, 0, 1])
+  expect(squares_scaled([5, 5, 5, 5], 4)).toEqual([1, 1, 1, 1])
+
+  for (let seed = 1; seed < 200; seed++) {
+    const counts = [seed % 7, (seed * 13) % 50, seed % 3, (seed * 7) % 90]
+    const shares = squares_scaled(counts, 24)
+    const total = counts.reduce((sum, n) => sum + n, 0)
+    expect(shares.reduce((sum, n) => sum + n, 0)).toBe(Math.min(total, 24))
+  }
 })
 
 test('a row for each project at the top holds the boards within it; the rest are apart', () => {

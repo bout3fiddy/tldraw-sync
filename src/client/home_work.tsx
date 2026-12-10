@@ -280,8 +280,8 @@ export function AskSquares({ asks, max }: { asks: readonly Ask[]; max: number })
       role="img"
       aria-label={counts.map(([state, count]) => `${count} ${state_words[state]}`).join(', ')}
     >
-      {squares.map((ask) => (
-        <span key={`${ask.board} ${ask.id}`} className="work__square" data-state={ask.state} />
+      {squares.map((state, at) => (
+        <span key={at} className="work__square" data-state={state} />
       ))}
     </span>
   )

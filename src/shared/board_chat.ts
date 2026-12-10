@@ -85,6 +85,9 @@ export type ChatItem = {
   // The person stopped it: it ended as asked, not in trouble.
   readonly stopped?: true
 
+  // The person ticked its answer checked, on any device: it is read on every one.
+  readonly checked?: true
+
   // What the agent asks the person before it goes on, while the request is open.
   readonly question?: Question
 
@@ -209,6 +212,7 @@ export function chat_item(event: BoardEvent, read: ChatsRead = (member) => membe
     created_at_ms: event.created_at_ms,
     state: event.state,
     ...(event.stopped && { stopped: true }),
+    ...(event.checked_at_ms !== undefined && { checked: true }),
     ...(!terminal && event.question && { question: event.question }),
     status: event.interrupted
       ? 'Interrupted by handoff'
@@ -337,6 +341,8 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     count_valid(0)(item.created_at_ms) &&
     event_states.includes(item.state as EventState) &&
     (item.stopped === undefined || (item.stopped === true && item.state === 'failed')) &&
+    (item.checked === undefined ||
+      (item.checked === true && event_state_terminal(item.state as EventState))) &&
     (item.question === undefined ||
       (!event_state_terminal(item.state as EventState) && question_valid(item.question))) &&
     (status === null || (typeof status === 'string' && status.length <= message_length_max)) &&

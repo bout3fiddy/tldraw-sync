@@ -1,8 +1,8 @@
-// Home: where the pen opens, on no board. The boards touched last, each with what it is about,
-// to carry on with; then Now, what is at work and what waits on the person across every board;
-// then each project, a square for each ask of the week. Any ask opens to how it went. Beside
-// the list of boards on a wide screen; on a narrow one the list follows under it, so Home and
-// the boards are one page.
+// Home: where the pen opens, on no board. Now, what is at work and what waits on the person
+// across every board; then the boards touched last, each with what it is about, to carry on
+// with; then each project, its week drawn as squares to scale. Any ask opens to where it stands.
+// Beside the list of boards on a wide screen; on a narrow one the list follows under it, so Home
+// and the boards are one page.
 
 import { useContext, useState } from 'react'
 import { assert } from '../shared/assert'
@@ -50,6 +50,19 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
     <>
       <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
+        {latest !== null && (
+          <NowPart
+            asks={asks}
+            agents={agents.working}
+            list={list}
+            onOpen={open_set}
+            onAgent={(agent) => {
+              const ask = agent_ask(agent, asks)
+              return ask === null ? onChoose(agent.board) : open_set(ask)
+            }}
+            onTick={(ask) => tick(ask, true)}
+          />
+        )}
         {boards.length > 0 && (
           <section className="home__part" aria-label="Carry on">
             <h2 className="home__head">Carry on</h2>
@@ -68,19 +81,6 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
               ))}
             </ul>
           </section>
-        )}
-        {latest !== null && (
-          <NowPart
-            asks={asks}
-            agents={agents.working}
-            list={list}
-            onOpen={open_set}
-            onAgent={(agent) => {
-              const ask = agent_ask(agent, asks)
-              return ask === null ? onChoose(agent.board) : open_set(ask)
-            }}
-            onTick={(ask) => tick(ask, true)}
-          />
         )}
         {latest !== null && (
           <ProjectsPart rows={rows} touched={touched} now_ms={now_ms} onGo={onGo} />

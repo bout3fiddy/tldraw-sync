@@ -83,6 +83,9 @@ export type AnswerAsked = {
   readonly answer_seq?: number
   readonly claim?: Who
   readonly text?: string
+
+  // Ticked checked by the person, on any device: read on every one, so never news.
+  readonly checked_at_ms?: number
 }
 export type AnswerSaid = { readonly answer_seq: number; readonly author?: Who }
 
@@ -132,12 +135,15 @@ export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
 }
 
 // Those answers as the list of boards sends them: each one's place and chat, never its words.
+// An answer the person ticked checked is read, wherever they ticked it.
 export function board_news(
   events: readonly AnswerAsked[],
   messages: readonly AnswerSaid[],
   joined: Joined,
 ): BoardNews {
-  const news = answers_latest(events, messages, joined).map(({ seq, chat }) => [seq, chat] as const)
+  const news = answers_latest(events, messages, joined)
+    .filter(({ request }) => request?.checked_at_ms === undefined)
+    .map(({ seq, chat }) => [seq, chat] as const)
   assert(news.length <= news_answers_max, 'only the latest answers are sent')
   assert(news.every(([seq]) => seq > 0), 'an answer has a place among the answers')
   assert(news.every(([, chat]) => chat === null || chat.length > 0), 'a chat is named')

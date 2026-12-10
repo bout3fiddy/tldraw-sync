@@ -5,7 +5,7 @@
 // the thread as a page would and read it chat by chat.
 
 import { expect, test } from 'bun:test'
-import type { AskedItem, ChatItem } from '../shared/board_chat'
+import { chat_item_valid, type AskedItem, type ChatItem } from '../shared/board_chat'
 import { chats_by_id } from '../shared/board_member'
 import { board_news, news_answers_max, news_valid } from '../shared/board_news'
 import {
@@ -377,13 +377,28 @@ test('words go to the open lane unless they name an agent, and are read without 
 })
 
 // The board's own record of a request, as far as its news reads it.
-const event = ({ kind, state, reply, answer_seq, claim, text }: ChatItem) => ({
+const event = ({ kind, state, reply, answer_seq, claim, text, checked }: ChatItem) => ({
   kind,
   state,
   ...(reply !== null && { message: reply }),
   ...(answer_seq !== null && { answer_seq }),
   ...(claim && { claim }),
   ...(text !== null && { text }),
+  ...(checked && { checked_at_ms: 1 }),
+})
+
+// The person ticked an answer checked on Home, as they asked on 2026-12-10: it is read on every
+// device, in the board's chat and in the list of boards alike, wherever they ticked it.
+test('an answer ticked checked is read on every device', () => {
+  const tick = (one: ChatItem): ChatItem => (one.answer_seq === 4 ? { ...one, checked: true } : one)
+  const ticked = braid.map(tick)
+  expect(ticked.every((one) => chat_item_valid(one))).toBe(true)
+  const all = thread_entries(ticked, [], 0, [], joined)
+  const news = board_news(ticked.map(event), [], joined)
+  expect(news.map(([seq]) => seq)).toEqual([3, 2, 1])
+  expect(unread_total(all, reads_by_lane(seen(0), joined))).toBe(3)
+  expect(news_unread(news, seen(0))).toBe(3)
+  expect(chat_item_valid({ ...item(5), checked: true })).toBe(false)
 })
 
 test('the list of boards counts the same unread answers as the chat of the board', () => {

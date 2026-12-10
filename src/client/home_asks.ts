@@ -61,15 +61,48 @@ const square_order: Readonly<Record<AskState, number>> = {
   working: 3,
 }
 
-// A square for each ask, in the order a bar fills, as many as one line holds: every one that
-// waits on the person first, then the newest done. How many in all is said beside them.
-export function asks_squares(asks: readonly Ask[], max: number): Ask[] {
-  assert(Number.isSafeInteger(max) && max > 0, 'a line holds some squares')
-  const waiting = asks.filter((ask) => ask.state !== 'done')
-  const done = [...asks.filter((ask) => ask.state === 'done')].sort((a, b) => b.at_ms - a.at_ms)
-  const order = (a: Ask, b: Ask) => square_order[a.state] - square_order[b.state]
-  const shown = [...waiting, ...done].slice(0, max)
-  return shown.sort((a, b) => order(a, b) || a.at_ms - b.at_ms)
+// A square for each ask, in the order a bar fills: those done first, those at work last. More
+// than one line holds are drawn to scale, each state its share of the line, and a state with
+// any asks keeps a square. How many in all is said beside them.
+export function asks_squares(asks: readonly Ask[], max: number): AskState[] {
+  assert(Number.isSafeInteger(max) && max >= squares_states.length, 'a line holds every state')
+  const counts = squares_states.map((state) => asks.filter((ask) => ask.state === state).length)
+  const shares = squares_scaled(counts, max)
+  const squares = squares_states.flatMap((state, at) => Array<AskState>(shares[at]!).fill(state))
+  assert(squares.length === Math.min(asks.length, max), 'a line holds as many as it can')
+  return squares
+}
+
+const squares_states = (Object.keys(square_order) as AskState[]).sort(
+  (a, b) => square_order[a] - square_order[b],
+)
+
+// Counts drawn to scale on a line of max squares, when they are more than it holds: each its
+// share, the line made up by the largest remainders, and a count of any at least one square.
+export function squares_scaled(counts: readonly number[], max: number): number[] {
+  const total = counts.reduce((sum, n) => sum + n, 0)
+
+  if (total <= max) return [...counts]
+
+  const quotas = counts.map((n) => (n / total) * max)
+  const shares = quotas.map((quota, at) => (counts[at]! > 0 ? Math.max(1, Math.floor(quota)) : 0))
+  const sum = () => shares.reduce((all, n) => all + n, 0)
+  const most = (pick: (at: number) => number, can: (at: number) => boolean) =>
+    shares.reduce((best, _, at) => (can(at) && (best < 0 || pick(at) > pick(best)) ? at : best), -1)
+
+  // Each count kept at one square may run the line over: the share furthest past its due
+  // gives one back. Each floor lost under one square: the share furthest short takes one.
+  for (let step = 0; step < counts.length && sum() > max; step++) {
+    shares[most((at) => shares[at]! - quotas[at]!, (at) => shares[at]! > 1)]! -= 1
+  }
+
+  for (let step = 0; step < counts.length && sum() < max; step++) {
+    shares[most((at) => quotas[at]! - shares[at]!, (at) => counts[at]! > 0)]! += 1
+  }
+
+  assert(sum() === max, 'the line is full')
+  assert(shares.every((n, at) => (n > 0) === (counts[at]! > 0)), 'every state there is shown')
+  return shares
 }
 
 // Who worked on these asks, by name, the one who worked latest first.

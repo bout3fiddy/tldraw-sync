@@ -88,6 +88,10 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Working')
     await shot(ipad, '1-now-working')
 
+    // Now comes first, above Carry on, as the design has it.
+    const top = async (name: string) => (await home.getByRole('region', { name }).boundingBox())!.y
+    expect(await top('Now')).toBeLessThan(await top('Carry on'))
+
     // Opened, the agent's card shows its ask and where it stands, without its steps: the
     // person found them not needed there.
     await card.click()
@@ -136,6 +140,13 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(lane.getByRole('img', { name: '1 ask in two weeks, 1 today' })).toBeVisible()
     await expect(ipad).toHaveTitle('Coast · Board')
     await shot(ipad, '6-project')
+    await page.getByRole('button', { name: 'Home' }).click()
+    await expect(home).toBeVisible()
+
+    // The project's name in the list of boards opens its page too; its caret only folds it.
+    const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    await boards.getByRole('link', { name: /^Coast/ }).click()
+    await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
     await page.getByRole('button', { name: 'Home' }).click()
     await expect(home).toBeVisible()
 

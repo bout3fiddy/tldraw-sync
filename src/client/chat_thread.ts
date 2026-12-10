@@ -354,7 +354,7 @@ function answer_of(
     at_ms: item.answered_at_ms ?? item.created_at_ms,
     failed: item.state === "failed",
     canvas_revision: item.canvas_revision,
-    unread: seq !== null && read_seq !== null && seq > read_seq,
+    unread: !item.checked && seq !== null && read_seq !== null && seq > read_seq,
   };
 }
 
