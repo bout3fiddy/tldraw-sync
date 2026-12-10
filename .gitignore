@@ -62,6 +62,9 @@ data/
 .pi/
 *.tgz
 
+# Promo video and marketing assets stay local
+promo/
+
 # Certificates and private keys never go to GitHub: the Mac keeps its own in data/.
 *.crt
 *.key
