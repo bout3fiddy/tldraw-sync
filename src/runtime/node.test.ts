@@ -150,3 +150,27 @@ function node_version(program: string): number {
   const result = Bun.spawnSync([program, '--version'])
   return Number(/^v(\d+)\./.exec(result.stdout.toString())?.[1] ?? 0)
 }
+
+// A release meets its devices itself (server/direct.ts), with a library that reaches for the
+// runtime's own sockets and ciphers: built into one file, it must still open a channel and
+// carry a request, on Node as on Bun.
+on_node_22('one built file meets a device and carries a request, on Node and on Bun', async () => {
+  const built = await Bun.build({
+    entrypoints: [path.join(repo_root, 'src', 'runtime', 'direct_meet_fixture.ts')],
+    target: 'node',
+    format: 'esm',
+    outdir: path.join(work, 'meet'),
+    naming: 'meet.mjs',
+  })
+  expect(built.success).toBe(true)
+  const file = path.join(work, 'meet', 'meet.mjs')
+  const origin = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
+
+  for (const runtime of [node!, process.execPath]) {
+    const ran = Bun.spawnSync([runtime, file], { cwd: work, stdout: 'pipe', stderr: 'pipe' })
+    const said = ran.stdout.toString().trim()
+    expect(`${ran.exitCode} ${ran.stderr.toString()}`).toStartWith('0 ')
+    // The request arrived at the board as from a page of the door, and its answer came back.
+    expect(said).toBe(`met 200 GET /api/thing?x=1 ${origin}`)
+  }
+}, 60_000)
