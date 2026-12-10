@@ -264,10 +264,14 @@ export class Devices {
   }
 
   // Told whenever the devices or the codes change: the door keeps the same list (relay_client).
-  on_change(listener: () => void): void {
+  // What it returns ends the hearing, so the one that listened may stop and another begin.
+  on_change(listener: () => void): () => void {
     assert(this.listener === null, 'one listener hears the devices')
     this.listener = listener
     assert(this.listener === listener, 'the listener is kept')
+    return () => {
+      if (this.listener === listener) this.listener = null
+    }
   }
 
   // The digests of the devices' tokens, and of the codes still good: whom the door may let in.

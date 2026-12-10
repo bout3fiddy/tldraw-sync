@@ -47,6 +47,8 @@ export class RelayClient {
   private retry: ReturnType<typeof setTimeout> | null = null
   private stopped = false
   private readonly pinger: ReturnType<typeof setInterval>
+  // Ends this client's hearing of the devices, when it stops.
+  private readonly unheard: () => void
   private told_up = false
 
   constructor(private readonly options: RelayOptions) {
@@ -61,7 +63,7 @@ export class RelayClient {
       },
       left: (reason) => this.left(reason),
     })
-    options.devices.on_change(() => this.keys_send())
+    this.unheard = options.devices.on_change(() => this.keys_send())
     this.pinger = setInterval(() => this.ping(), ping_ms)
     this.pinger.unref?.()
     this.call()
@@ -74,6 +76,7 @@ export class RelayClient {
 
   stop(): void {
     this.stopped = true
+    this.unheard()
     clearInterval(this.pinger)
     if (this.retry !== null) clearTimeout(this.retry)
     this.dropped(this.socket)

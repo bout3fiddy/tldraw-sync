@@ -13,12 +13,15 @@ import { deflateSync } from 'node:zlib'
 import tls from 'node:tls'
 import { Database } from 'bun:sqlite'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { RTCPeerConnection } from 'werift'
+import { PageLine } from '../client/direct_line'
 import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from '../server/board_registry'
 import { Devices } from '../server/devices'
 import { server_start } from '../server/http'
+import { direct_peers, direct_peers_forget } from '../server/http_direct'
 import { agents_serve } from '../server/http_agents'
 import { pairing_create } from '../server/pairing'
 import { RelayClient } from '../server/relay_client'
@@ -191,8 +194,14 @@ async function board_open() {
 }
 
 // The Mac's connection, as the board makes it, to the door on loopback.
-function mac_connect(shown: string, own = devices, log = (_: string) => {}): RelayClient {
+function mac_connect(
+  shown: string,
+  own = devices,
+  log = (_: string) => {},
+  direct = false,
+): RelayClient {
   return new RelayClient({
+    direct,
     door_url: `wss://127.0.0.1:${door_port}/.relay/mac`,
     secret: shown,
     local: `http://127.0.0.1:${board.port}`,
@@ -593,3 +602,80 @@ test.skipIf(!run)('a build never published, or none named, is shown no page', as
   expect(older.asked).toEqual([])
   older.close()
 })
+
+// Last, since the Mac's connection is made again: a Mac that meets its devices itself says so
+// with its build, and from then on its door carries the app, the pairing and the meeting, and
+// nothing of the board. The board is asked on the line the meeting opened.
+test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', async () => {
+  const token = await device_paired()
+  const status = `/api/status?session=${board.id}`
+  const carried = await visit(status, { cookie: token })
+  expect(carried.status).toBe(200)
+
+  direct_peers_forget()
+  direct_peers({ stun: [] })
+  client!.stop()
+  client = mac_connect(secret, devices, undefined, true)
+  await until(() => client!.up)
+  await until_refused(status, token)
+
+  // Nothing of the board: not its data, not a write, not its live connection.
+  const write = { method: 'POST', cookie: token, headers: { origin }, body: '{}' }
+  expect((await visit(`/api/picture?session=${board.id}`, write)).status).toBe(404)
+  expect((await visit(`/api/latest`, { cookie: token })).status).toBe(404)
+  expect(await live_outcome(live(`/sync?session=${board.id}`, token))).toBe('refused')
+  // The app and a new pairing still come by the door.
+  expect(await (await visit('/assets/app.js', { cookie: token })).text()).toBe(script_ours)
+  expect((await visit('/api/road', { cookie: token })).status).not.toBe(404)
+  const other = await device_paired()
+  expect(other).not.toBe(token)
+
+  // The meeting crosses the door; the channel it opens does not.
+  const page = new RTCPeerConnection({ iceServers: [] })
+  const channel = page.createDataChannel('board')
+  await page.setLocalDescription(await page.createOffer())
+  const offer = { type: 'offer', sdp: page.localDescription!.sdp }
+  const asked = { origin, 'content-type': 'application/json' }
+  const stranger = await visit('/api/direct', {
+    method: 'POST',
+    headers: asked,
+    body: JSON.stringify({ offer }),
+  })
+  expect(stranger.status).toBe(404)
+  const meeting = await visit('/api/direct', {
+    method: 'POST',
+    cookie: token,
+    headers: asked,
+    body: JSON.stringify({ offer }),
+  })
+  expect(meeting.status).toBe(200)
+  const met = (await meeting.json()) as { id: string; answer: { type: 'answer'; sdp: string } }
+  await page.setRemoteDescription(met.answer)
+  await until(() => channel.readyState === 'open')
+
+  const line = new PageLine({
+    send: (part) => channel.send(Buffer.from(part)),
+    drop: () => undefined,
+    now_ms: () => Date.now(),
+  })
+  channel.onMessage.subscribe((data) => line.heard(new Uint8Array(data as Buffer)))
+  const direct = await line.fetch(new Request(`${origin}${status}`))
+  expect(direct.status).toBe(200)
+  expect(await direct.json()).toEqual(await carried.json())
+
+  line.end()
+  await page.close()
+  direct_peers_forget()
+}, 60_000)
+
+// The door has heard what the Mac said of itself once it refuses the board.
+async function until_refused(route: string, token: string): Promise<void> {
+  for (const end = Date.now() + 10_000; Date.now() < end; await Bun.sleep(50)) {
+    const answer = await visit(route, { cookie: token })
+    if (answer.status === 404) {
+      expect(await answer.text()).toContain('carries nothing of a board')
+      return
+    }
+  }
+  throw new Error('the door went on carrying the board')
+}
