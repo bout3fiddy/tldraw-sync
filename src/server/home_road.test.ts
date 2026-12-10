@@ -167,6 +167,9 @@ test("the handshake server's page reads and writes at home with its ticket", asy
     const read = await board.home(status, { headers: from_handshake(ticket) })
     expect(read.status).toBe(200)
     expect(read.headers.get('access-control-allow-origin')).toBe(handshake)
+    const exposed = (read.headers.get('access-control-expose-headers') ?? '').toLowerCase()
+    expect(exposed).toContain('content-range')
+    expect(exposed).toContain('accept-ranges')
     expect(read.headers.get('vary')).toContain('origin')
     expect(read.headers.get('set-cookie')).toBeNull()
     expect(((await read.json()) as { session?: string }).session).toBeDefined()
@@ -465,6 +468,9 @@ test('the road at home outlasts the link to the handshake server', async () => {
     const read = await board.home(status, { headers: from_handshake(ticket) })
     expect(read.status).toBe(200)
     expect(read.headers.get('access-control-allow-origin')).toBe(handshake)
+    const exposed = (read.headers.get('access-control-expose-headers') ?? '').toLowerCase()
+    expect(exposed).toContain('content-range')
+    expect(exposed).toContain('accept-ranges')
   } finally {
     board.close()
   }

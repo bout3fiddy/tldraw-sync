@@ -189,8 +189,18 @@ function video_play(film: Fullscreen): void {
   film.controls = true
   film.muted = false
 
-  // Played the first time from its start, whichever frame it showed while still.
-  if (film.dataset.played === undefined) film.currentTime = 0
+  // Played the first time from its start, whichever frame it showed while still. Safari throws
+  // InvalidStateError if currentTime is set before metadata arrives, so wait for it when needed.
+  if (film.dataset.played === undefined) {
+    const rewind = () => {
+      try {
+        film.currentTime = 0
+      } catch {}
+    }
+
+    if (film.readyState >= 1) rewind()
+    else film.addEventListener('loadedmetadata', rewind, { once: true })
+  }
 
   film.dataset.played = 'yes'
   const stopped = () => {

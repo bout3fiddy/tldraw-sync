@@ -21,7 +21,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
 
   if (url.origin !== self.location.origin || request.method !== 'GET') return
-  if (!url.pathname.startsWith('/api/') || request.destination === '') return
+  if (!url.pathname.startsWith('/api/') || request.headers.has('x-board-sw')) return
+  const video_range = url.pathname === '/api/video' && request.headers.has('range')
+  if (request.destination === '' && !video_range) return
 
   event.respondWith(kept_or_asked(event))
 })
@@ -51,9 +53,25 @@ function keepable(answer) {
   return Number.isFinite(length) && length > 0 && length <= kept_bytes_max
 }
 
+// Safari's media player on iPadOS can issue video range requests without a clientId: fall back
+// to an open controlled window so the request still rides the page's road instead of hitting
+// the handshake server.
+async function client_for(event) {
+  if (event.clientId) {
+    const direct = await self.clients.get(event.clientId)
+    if (direct) return direct
+  }
+  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: false })
+  return (
+    open.find((one) => one.focused) ||
+    open.find((one) => one.visibilityState === 'visible') ||
+    open[0]
+  )
+}
+
 async function by_page(event) {
   const request = event.request
-  const client = event.clientId ? await self.clients.get(event.clientId) : undefined
+  const client = await client_for(event)
 
   if (!client) return fetch(request)
 

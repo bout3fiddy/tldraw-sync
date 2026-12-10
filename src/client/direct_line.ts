@@ -204,7 +204,8 @@ export class PageLine {
   private headers(sent: Headers, body: Blob | null): Header[] {
     const named: [string, string][] = []
     sent.forEach((value, name) => {
-      if (name.toLowerCase() !== 'content-length') named.push([name, value])
+      const lower = name.toLowerCase()
+      if (lower !== 'content-length' && lower !== 'x-board-sw') named.push([name, value])
     })
     if (body !== null) {
       if (body.type !== '' && !sent.has('content-type')) named.push(['content-type', body.type])

@@ -174,7 +174,22 @@ export function road_answer(response: Response, handshake: string): Response {
   assert(handshake.startsWith('https://'), 'a handshake server is https')
   const headers = new Headers(response.headers)
   headers.set('access-control-allow-origin', handshake)
-  headers.set('access-control-expose-headers', '*')
+  // Name the headers explicitly as well as `*`: WebKit/Safari can hide Content-Range and
+  // Accept-Ranges behind a bare wildcard on cross-origin 206 video responses.
+  const exposed = new Set([
+    'content-type',
+    'content-length',
+    'content-range',
+    'accept-ranges',
+    'cache-control',
+    'etag',
+    'x-document-hash',
+  ])
+  for (const name of response.headers.keys()) {
+    const lower = name.toLowerCase()
+    if (lower !== 'set-cookie' && !lower.startsWith('access-control-')) exposed.add(lower)
+  }
+  headers.set('access-control-expose-headers', [...exposed].join(', '))
   headers.append('vary', 'origin')
   headers.delete('set-cookie')
   const { status, statusText } = response

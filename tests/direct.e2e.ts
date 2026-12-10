@@ -11,7 +11,7 @@ import readline from 'node:readline'
 // when told to trust it, as it trusts the page.
 test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
 
-type Ready = { handshake: string; session: string; code: string }
+type Ready = { handshake: string; session: string; code: string; video_hash: string }
 type Carried = { method: string; path: string }
 type Handshake = { carried: Carried[]; refused: Carried[]; lines: number }
 
@@ -50,7 +50,7 @@ test('away, the page meets its computer and the handshake server carries nothing
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
 
   try {
-    const { handshake, session, code } = (await board.said()) as Ready
+    const { handshake, session, code, video_hash } = (await board.said()) as Ready
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))
@@ -119,6 +119,36 @@ test('away, the page meets its computer and the handshake server carries nothing
       )
       .toBe(1)
 
+    // A video on the board loads and plays by its address over the line, with Range requests
+    // carried by the worker and none hitting the handshake server.
+    const played = await page.evaluate(
+      async ({ id, hash }) => {
+        const video = document.createElement('video')
+        video.preload = 'metadata'
+        video.playsInline = true
+        video.muted = true
+        video.src = `/api/video?session=${id}&hash=${hash}#t=0.1`
+        document.body.append(video)
+        const ready = await new Promise<boolean>((done) => {
+          const timer = setTimeout(() => done(false), 10_000)
+          video.onloadeddata = () => {
+            clearTimeout(timer)
+            done(true)
+          }
+          video.onerror = () => {
+            clearTimeout(timer)
+            done(false)
+          }
+        })
+        if (!ready) return { ready, w: 0, paused: true }
+        video.currentTime = 0
+        await video.play()
+        return { ready, w: video.videoWidth, paused: video.paused }
+      },
+      { id: session, hash: video_hash },
+    )
+    expect(played).toEqual({ ready: true, w: 160, paused: false })
+
     // The handshake server carried the app, the pairing and the meeting, and was asked for nothing else.
     const first = await board.ask('handshake')
     expect(first.refused).toEqual([])
@@ -172,7 +202,7 @@ test('on a network that keeps the two apart, the page says why and the handshake
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
 
   try {
-    const { handshake, session, code } = (await board.said()) as Ready
+    const { handshake, session, code, video_hash } = (await board.said()) as Ready
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))

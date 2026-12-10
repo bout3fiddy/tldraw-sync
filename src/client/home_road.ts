@@ -192,6 +192,7 @@ export class HomeRoad {
     // server.
     const headers = new Headers(init?.headers)
     headers.delete(device_header)
+    headers.delete('x-board-sw')
     headers.set(road_header, known.ticket)
     const method = (init?.method ?? 'GET').toUpperCase()
     const reads = method === 'GET' || method === 'HEAD'

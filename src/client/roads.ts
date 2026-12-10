@@ -214,7 +214,9 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
     if (typeof asked.path !== 'string' || !asked.path.startsWith('/api/')) throw new Error('path')
     // At the computer's own address the browser fetches it as well as the page would.
     if (direct?.now.at === 'off') return port.postMessage({ pass: true })
-    const answer = await window.fetch(asked.path, { headers: asked.headers, signal: gone.signal })
+    const asked_headers = new Headers(asked.headers)
+    asked_headers.set('x-board-sw', '1')
+    const answer = await window.fetch(asked.path, { headers: asked_headers, signal: gone.signal })
     const headers: [string, string][] = []
     answer.headers.forEach((value, name) => headers.push([name, value]))
     port.postMessage({ head: { status: answer.status, headers } })
