@@ -11,7 +11,7 @@
 
 import { assert } from '../shared/assert'
 import type { Why } from '../shared/direct_why'
-import type { DirectSocket, PageLine } from './direct_line'
+import { socket_unmade, type DirectSocket, type PageLine } from './direct_line'
 import { direct_path, type Met } from './direct_meet'
 
 // Through the door for good: pairing sets the device's cookie at the door's own address, the
@@ -197,10 +197,11 @@ export class DirectRoad {
   // for any other, which the browser makes.
   live(href: string, protocols?: string | string[]): DirectSocket | null {
     const url = url_read(href)
-    if (url === null || url.pathname !== sync_path || this.line === null || this.line.ended) {
-      return null
-    }
+    if (url === null || url.pathname !== sync_path) return null
     if (url.host !== new URL(this.deps.origin).host) return null
+    // A network in the way: the connection fails here, and the door is not asked in its place.
+    if (!this.open && this.state.at === 'blocked') return socket_unmade(href)
+    if (this.line === null || this.line.ended) return null
     assert(url.protocol === 'wss:' || url.protocol === 'https:', 'the board is at a safe address')
     return this.line.socket(href, protocols)
   }

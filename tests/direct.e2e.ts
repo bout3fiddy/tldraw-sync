@@ -37,6 +37,9 @@ async function status_read(page: Page, session: string) {
   }, session)
 }
 
+// All the door may carry of a board: the words a meeting takes.
+const handshake = ['/api/direct', '/api/direct/more', '/api/road', '/api/devices/pair']
+
 const board_paths = (door: Door) =>
   door.carried.filter(({ path }) => path.startsWith('/api/') || path === '/sync')
 
@@ -111,8 +114,7 @@ test('away, the page meets its computer and the door carries nothing of the boar
     expect(board_paths(first).map(({ path }) => path).sort()).toEqual(
       expect.arrayContaining(['/api/direct', '/api/road']),
     )
-    const allowed = ['/api/direct', '/api/direct/more', '/api/road', '/api/devices/pair']
-    expect(board_paths(first).filter(({ path }) => !allowed.includes(path))).toEqual([])
+    expect(board_paths(first).filter(({ path }) => !handshake.includes(path))).toEqual([])
 
     // The computer drops the line, as one that slept does: the page meets it again by itself,
     // and what it asks then is answered on the new line.
@@ -124,7 +126,74 @@ test('away, the page meets its computer and the door carries nothing of the boar
     const last = await board.ask('door')
     expect(last.refused).toEqual([])
     expect(sockets).toEqual([])
-    expect(board_paths(last).filter(({ path }) => !allowed.includes(path))).toEqual([])
+    expect(board_paths(last).filter(({ path }) => !handshake.includes(path))).toEqual([])
+  } finally {
+    await context.close()
+    board.stop()
+  }
+})
+
+test('on a network that keeps the two apart, the page says why and the door carries nothing', async ({
+  browser,
+}) => {
+  const board = computer()
+  const context = await browser.newContext({ ignoreHTTPSErrors: true })
+
+  try {
+    const { door, session, code } = (await board.said()) as Ready
+    const page = await context.newPage()
+    const sockets: string[] = []
+    page.on('websocket', (socket) => sockets.push(socket.url()))
+    const root = page.locator('html')
+
+    // A network that lets nothing through but web pages: the page finds no way out of it but
+    // by a relay, and it has none. The meeting is had, and the two never find each other.
+    await page.addInitScript(() => {
+      const Peer = window.RTCPeerConnection
+      const shut = window as unknown as { network_shut: boolean }
+      shut.network_shut = true
+      window.RTCPeerConnection = class extends Peer {
+        constructor(config?: RTCConfiguration) {
+          super(shut.network_shut ? { ...config, iceTransportPolicy: 'relay' } : config)
+        }
+      }
+    })
+    await page.goto(`${door}/s/${session}/draw?device=${code}`)
+
+    await expect(root).toHaveAttribute('data-board-line', 'blocked', { timeout: 40_000 })
+    await expect(root).toHaveAttribute('data-board-line-why', 'web_only')
+    const notice = page.getByRole('status').filter({ hasText: 'cannot be reached from this network' })
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText('It lets nothing through but web pages.')
+
+    // What the page asks of its board now fails, as it does with no network: it is not sent
+    // by the door instead, and neither is its live connection.
+    const failed = await page.evaluate(async (id) => {
+      try {
+        return (await fetch(`/api/status?session=${id}`, { cache: 'no-store' })).status
+      } catch (error) {
+        return (error as Error).name
+      }
+    }, session)
+    expect(failed).toBe('TypeError')
+    const shut = await board.ask('door')
+    expect(shut.lines).toBe(0)
+    expect(shut.refused).toEqual([])
+    expect(sockets).toEqual([])
+    expect(board_paths(shut).every(({ path }) => handshake.includes(path))).toBe(true)
+
+    // Another network, and the page told of it: the two meet, and the notice goes.
+    await page.evaluate(() => {
+      ;(window as unknown as { network_shut: boolean }).network_shut = false
+      window.dispatchEvent(new Event('online'))
+    })
+    await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
+    await expect(notice).toHaveCount(0)
+    await expect.poll(async () => (await board.ask('door')).lines).toBe(1)
+    const met = await page.evaluate(async (id) => {
+      return (await fetch(`/api/status?session=${id}`, { cache: 'no-store' })).status
+    }, session)
+    expect(met).toBe(200)
   } finally {
     await context.close()
     board.stop()

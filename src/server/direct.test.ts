@@ -30,7 +30,9 @@ const closing: (() => void)[] = []
 
 beforeEach(() => {
   devices = Devices.open(new SimulatedDisk())
-  agents_serve(devices)
+  // The agents a board offers are one module's state: this file's boards offer none, and
+  // leave none for another file's.
+  agents_serve(devices, undefined, () => [])
   direct_peers_forget()
   // No one else's server is asked where this machine is: the two ends are on it.
   direct_peers({ stun: [] })

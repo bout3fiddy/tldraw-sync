@@ -335,6 +335,15 @@ export class PageLine {
   }
 }
 
+// A live connection that cannot be made, as a WebSocket that could not connect: it closes
+// once its maker has listened, and nothing was sent anywhere.
+export function socket_unmade(href: string): DirectSocket {
+  const socket = new DirectSocket(href, { say: () => undefined, close: () => false })
+  queueMicrotask(() => socket.shut(1006, ''))
+  assert(socket.readyState === socket.CONNECTING, 'it fails after it is handed over')
+  return socket
+}
+
 function failure(signal: AbortSignal): Error {
   if (signal.aborted) return new DOMException('The request was given up.', 'AbortError')
   return new TypeError('The line is gone.')
