@@ -1,6 +1,7 @@
 // Exercise the deployed process interface against private temporary storage and a harmless opener.
 import { afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { whiteboard_protocol } from '../shared/whiteboard'
@@ -155,6 +156,30 @@ test('a stale process file permits startup and a busy port is never selected', a
   await cli(dir, 'stop', '--json')
   expect(await port_free(port)).toBe(true)
 }, 30_000)
+
+// A page left open keeps trying its board's port while the board restarts. One that connected
+// in the moment the port was tried, and waited, held that check open for good: `serve` never
+// started, on GitHub's Mac once in sixty starts.
+test('a port is found free while a caller keeps trying it', async () => {
+  const port = await port_any()
+  const held: net.Socket[] = []
+  let trying = true
+  const knock = () => {
+    if (!trying) return
+    const caller = net.connect({ host: '127.0.0.1', port })
+    caller.once('connect', () => held.push(caller))
+    caller.once('close', () => setImmediate(knock))
+    caller.once('error', () => {})
+  }
+  for (let callers = 0; callers < 4; callers++) knock()
+
+  try {
+    for (let checks = 0; checks < 20; checks++) expect(await port_free(port)).toBe(true)
+  } finally {
+    trying = false
+    for (const caller of held) caller.destroy()
+  }
+})
 
 // The system's own choice of port could be one of its last, with no room for the https port
 // above it, and the board failed as it started there.

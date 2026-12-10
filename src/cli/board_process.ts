@@ -110,9 +110,12 @@ function port_answers(host: string, port: number): Promise<boolean> {
 }
 
 // Listens on all interfaces and lets go at once: the port it had, or null when it could not.
+// A caller already trying the port, as a page does while its board restarts, can connect in
+// that moment. It is let go of too: a listener closes only once its connections have, and one
+// held open, waiting for an answer that never comes, kept the board from ever starting.
 function port_listen(port: number): Promise<number | null> {
   return new Promise((resolve) => {
-    const listener = net.createServer()
+    const listener = net.createServer((caller) => caller.destroy())
     listener.once('error', () => resolve(null))
     listener.listen(port, '0.0.0.0', () => {
       const address = listener.address() as net.AddressInfo

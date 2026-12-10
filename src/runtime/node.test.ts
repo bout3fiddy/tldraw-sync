@@ -49,7 +49,7 @@ const on_node_22 = test.skipIf(node_major < 22)
 on_node_22('Node serves the board live, and Bun opens what it saved', async () => {
   const port = await port_any()
   const built = path.join(work, 'lib', 'tldraw-sync.mjs')
-  const on_node = await board_start([node!, built], port)
+  const on_node = await within('Node starting', board_start([node!, built], port), 30_000)
 
   // Deflate is agreed, as Bun agrees it: a large opening goes compressed.
   const connect = JSON.stringify({
@@ -69,11 +69,12 @@ on_node_22('Node serves the board live, and Bun opens what it saved', async () =
   stage.close()
   await within('Node stopping', board_stop(on_node))
 
-  const on_bun = await board_start([process.execPath, built], port)
+  const bun_started = board_start([process.execPath, built], port)
+  const on_bun = await within('Bun starting', bun_started, 30_000)
   const again = await within('a stage on Bun', client_connect(port, 'stage', 'default'))
   expect(again.store.has('shape:onnode' as never)).toBe(true)
   again.close()
-  await board_stop(on_bun)
+  await within('Bun stopping', board_stop(on_bun))
 }, 60_000)
 
 // Each found by reviewers playing a stranger on the network, each failing here first: a reset
