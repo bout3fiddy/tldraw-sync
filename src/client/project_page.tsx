@@ -1,7 +1,8 @@
 // A project's page of work: a row for each of its boards, with the boards of the projects
 // inside it, and each board's asks by where they stand: at work, to check, and a square for
 // each done this week. The busiest boards come first; the quiet fold into one line at the foot.
-// Any ask opens to how it went, as on Home.
+// On a narrow page, a phone's, what waits on the person comes first, across the project, then
+// who is at work, then a line for each board. Any ask opens as on Home.
 
 import { useState } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
@@ -13,6 +14,7 @@ import type { SessionsState } from './board_sessions'
 import {
   agent_ask,
   asks_listed,
+  asks_now,
   asks_who,
   boards_asks,
   boards_in,
@@ -85,7 +87,13 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
               {working > 0 && `, ${working} ${working === 1 ? 'agent' : 'agents'} working`}
             </p>
             {latest !== null && busy.length > 0 && (
-              <Lanes busy={busy} days={days} agents={agents} rows={rows} />
+              <>
+                <Lanes busy={busy} days={days} agents={agents} rows={rows} />
+                <Narrow
+                  {...{ busy, days, agents, asks, rows }}
+                  onTick={(ask) => tick(ask, true)}
+                />
+              </>
             )}
             {quiet.length > 0 && <Quiet boards={quiet} onChoose={onChoose} />}
           </>
@@ -186,6 +194,56 @@ function Lane({ row, days, agents, list, onOpen, onAgent, onChoose }: LaneProps)
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+type NarrowProps = LanesProps & { asks: readonly Ask[]; onTick: (ask: Ask) => void }
+
+// The page on a phone, shown in place of the lanes when it is narrow: what waits on the person
+// across the project, each with a tick, then who is at work, then a line for each busy board
+// with its two weeks and how many it had done this week. No squares: the number says it.
+function Narrow({ busy, days, agents, asks, rows, onTick }: NarrowProps) {
+  const { list, onOpen, onAgent, onChoose } = rows
+  const { check } = asks_now(asks)
+  return (
+    <div className="work__narrow">
+      {check.length > 0 && (
+        <section className="work__column" aria-label="To check">
+          <ColumnHead tone="check" count={check.length} />
+          <AskCards asks={check} list={list} none="" onOpen={onOpen} onTick={onTick} />
+        </section>
+      )}
+      {agents.length > 0 && (
+        <section className="work__column" aria-label="Working">
+          <ColumnHead tone="working" count={agents.length} />
+          <AgentCards agents={agents} list={list} none="" onOpen={onAgent} />
+        </section>
+      )}
+      <section aria-label="Boards">
+        <div className="work__line work__line-heads">
+          <h3 className="work__column-head">Boards</h3>
+          <span aria-hidden="true">Two weeks</span>
+          <span aria-hidden="true">Done</span>
+        </div>
+        <ul className="work__lines">
+          {busy.map(({ board, working, check, done }) => (
+            <li key={board.id}>
+              <a className="work__line" {...opens(board.id, onChoose)}>
+                <span className="work__board-name">
+                  <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
+                  <span>{board_label(board)}</span>
+                </span>
+                <span>{days.has(board.id) && <DayBars days={days.get(board.id)!} />}</span>
+                <span className="work__line-done">
+                  {done.length}
+                  <span className="visually-hidden"> done this week</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

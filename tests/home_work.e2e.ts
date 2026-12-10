@@ -269,6 +269,14 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
       await shot(ipad, `project-${size.width}`)
     }
 
+    // On a phone what waits on the person comes first, a tick each, then a line for the board,
+    // in place of the lanes and their squares (design E, 2026-12-10).
+    const harbour = ipad.getByRole('main', { name: 'Harbour' })
+    const to_check = harbour.getByRole('region', { name: 'To check' })
+    await expect(to_check.getByRole('button', { name: /^Checked: / }).first()).toBeVisible()
+    await expect(harbour.getByRole('region', { name: 'Boards' }).getByRole('link')).toHaveCount(1)
+    await expect(harbour.locator('.work__lanes')).toBeHidden()
+
     // On a phone it rises as the chat does: square, the page above it not dimmed. Its X stands
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
     // the chat came, and the X went up from under the finger (2026-12-10).

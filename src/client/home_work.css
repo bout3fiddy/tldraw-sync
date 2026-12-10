@@ -456,8 +456,7 @@
 }
 
 /* On a narrow page the columns stand one under another, and a project's row wraps its squares
-   under its name: on a phone, an iPad held upright, or beside an ask opened. A lane's cells are
-   named, as its heads are not shown. */
+   under its name: on a phone, an iPad held upright, or beside an ask opened. */
 @container home (max-width: 520px) {
   .work__now {
     grid-template-columns: minmax(0, 1fr);
@@ -483,32 +482,82 @@
   }
 }
 
+/* A project's page on a phone: To check across the project, Working, then a line a board: its
+   name, its two weeks in small bars and how many done this week, under heads for the two. */
+.work__narrow {
+  display: none;
+  flex-direction: column;
+  gap: 28px;
+  margin-bottom: 20px;
+}
+
+.work__line {
+  -webkit-touch-callout: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 36px;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--rule);
+  color: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.work__line-heads {
+  min-height: 0;
+  padding-bottom: 8px;
+  color: var(--lead);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.work__line-heads .work__column-head {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.work__line-heads > span:last-child,
+.work__line-done {
+  text-align: right;
+}
+
+.work__line-done {
+  color: var(--lead);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.work__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work__line .work__bars {
+  height: 24px;
+  gap: 3px;
+}
+
+.work__line .work__bar {
+  width: 4px;
+  border-radius: 2px;
+}
+
+.work__line .work__bar[data-none] {
+  height: 2px;
+}
+
+/* Below this width the phone's page stands in place of the lanes. */
 @container home (max-width: 720px) {
-  .work__lane {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 12px 0;
-  }
-
-  .work__lane-heads {
+  .work__lanes {
     display: none;
   }
 
-  .work__lane > [role='cell']:empty {
-    display: none;
-  }
-
-  .work__lane > [role='cell'][data-label]::before {
-    display: block;
-    margin-bottom: 6px;
-    color: var(--lead);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    content: attr(data-label);
-  }
-
-  .work__done {
-    min-height: 0;
+  .work__narrow {
+    display: flex;
   }
 }
 
