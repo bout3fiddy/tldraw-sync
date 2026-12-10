@@ -118,8 +118,8 @@ function lines_cut(locator: Locator) {
 }
 
 // The message field: one line between the attachment and the controls; more take the field's
-// whole width, with the attachment and Send in a row beneath, and past six lines they scroll
-// with no line cut. It is a box of plain words, not a form control, so Chrome on the iPhone
+// whole width, with the attachment, the microphone and Send in a row beneath, and past six
+// lines they scroll with no line cut. It is a box of plain words, not a form control, so Chrome on the iPhone
 // lays no bar of passwords and cards over the keyboard.
 async function message_field(page: Page) {
   await chat_open(page)
@@ -152,7 +152,14 @@ async function message_field(page: Page) {
   expect(send.y).toBe(clip.y)
   expect(clip.x).toBe(plate.x + 4)
   expect(send.x + send.width).toBe(plate.x + plate.width - 4)
-  await expect(voice).toHaveCount(0)
+  // The microphone stays with words typed first, long ones too: on the row beneath, before
+  // Send, and never over the words.
+  await expect(voice).toBeVisible()
+  const mic = await box(voice)
+  expect(mic.y).toBeGreaterThanOrEqual(words.y + words.height)
+  expect(mic.y + mic.height / 2).toBe(send.y + send.height / 2)
+  expect(mic.x + mic.width).toBeLessThanOrEqual(send.x)
+  expect(mic.x).toBeGreaterThanOrEqual(clip.x + clip.width)
   expect(await input.evaluate((one) => one.scrollHeight <= one.clientHeight)).toBe(true)
   expect(await lines_cut(input)).toBe(0)
   await page.screenshot({ path: test.info().outputPath('phone-field-five.png') })
