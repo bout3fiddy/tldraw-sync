@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'
-import { board_linked, chat_button, chat_open, ipad_narrow } from './whiteboard_board'
+import { board_linked, chat_button, chat_open, ipad_landscape, ipad_narrow } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -141,5 +141,20 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
 
     // Going somewhere wrote nothing: the board holds what it held.
     expect(await (await fetch(`${origin}/api/drawing.json?session=${session}`)).text()).toBe(held)
+
+    // A place on another page turns this screen to that page, and does not say it is gone.
+    await ipad.setViewportSize(ipad_landscape)
+    const editor = await canvas_editor(ipad)
+    const first = await editor.evaluate((editor) => editor.getCurrentPageId())
+    await editor.evaluate((editor) => {
+      editor.createPage({ name: 'Elsewhere' })
+      const other = editor.getPages().find((page) => page.name === 'Elsewhere')!
+      editor.setCurrentPage(other.id)
+    })
+    await chat_open(ipad)
+    await place(ipad, 'The few lines').click()
+    await expect.poll(() => editor.evaluate((editor) => editor.getCurrentPageId())).toBe(first)
+    await expect(place(ipad, 'The few lines')).not.toContainText('not on the board now')
+    await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
   })
 })

@@ -103,6 +103,16 @@ export function place_box(editor: Editor, place: Place): Box | null {
   return place_find(editor, place)?.view ?? null
 }
 
+// Whether a place can be gone to: its shapes on this page, or all on one other page, which going
+// turns to. A place on another page is no less there: the chat names places on every page.
+export function place_reachable(editor: Editor, place: Place): boolean {
+  const page = shapes_page(editor, place.ids)
+
+  if (page !== null && page !== editor.getCurrentPageId()) return true
+
+  return place_box(editor, place) !== null
+}
+
 // How a place is gone to: from a note in the chat, or as a script walks a drawing. A walk
 // fills the screen with the place, as a slide would, and leaves a whole place unwashed: the
 // person chose where to go, and only a line still needs showing.
@@ -158,7 +168,7 @@ export function use_place_go(
   }, [waiting, chat_open, editor])
   return useCallback(
     (place) => {
-      if (editor === null || place_box(editor, place) === null) return false
+      if (editor === null || !place_reachable(editor, place)) return false
 
       before?.()
 
