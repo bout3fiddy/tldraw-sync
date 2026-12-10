@@ -1,9 +1,9 @@
-// The door as it runs: the real Worker and Durable Object in Cloudflare's own runtime (workerd,
-// by `wrangler dev`), a real board listener behind it, and the Mac's real connection between
-// them. A visitor is a request to the door with the Host a browser sends. Slow to start, so it
-// runs with `bun run test:door` (DOOR_E2E=1), and needs wrangler. Builds of the app are
-// published on loopback, as release.yml publishes them; and a second door has a Mac of someone
-// else's, which answers with pages and scripts of its own.
+// The handshake server as it runs: the real Worker and Durable Object in Cloudflare's own runtime
+// (workerd, by `wrangler dev`), a real board listener behind it, and the Mac's real connection
+// between them. A visitor is a request to the handshake server with the Host a browser sends. Slow
+// to start, so it runs with `bun run test:handshake` (HANDSHAKE_E2E=1), and needs wrangler. Builds
+// of the app are published on loopback, as release.yml publishes them; and a second handshake
+// server has a Mac of someone else's, which answers with pages and scripts of its own.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -29,12 +29,12 @@ import { app_files, app_id, app_pack_encode } from '../shared/app_pack'
 import { license_ours } from '../shared/canvas_license_key'
 import { frame, frame_decode, frame_encode, type Frame } from '../shared/relay_frames'
 
-const run = process.env.DOOR_E2E === '1'
+const run = process.env.HANDSHAKE_E2E === '1'
 const label = 'a2b3c4d5e6f7g8h9j2k3m4n5p6'
 const host = `${label}.tldraw-sync.com`
 const origin = `https://${host}`
 const secret = 'c3'.repeat(32)
-// Someone else's door, and their Mac, and a device of theirs.
+// Someone else's handshake server, and their Mac, and a device of theirs.
 const label_theirs = 'z9y8x7w6v5u4t3s2r9q8p7n6m5'
 const host_theirs = `${label_theirs}.tldraw-sync.com`
 const secret_theirs = 'd5'.repeat(32)
@@ -44,13 +44,13 @@ const license = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
 const big = new Uint8Array(1_500_000).map((_, i) => (i * 7919) % 251)
 const insecure = { rejectUnauthorized: false }
 const index_source = fs.readFileSync(`${import.meta.dir}/../../index.html`, 'utf8')
-// The Mac's own files, which no visitor at its door is ever shown.
+// The Mac's own files, which no visitor at its handshake server is ever shown.
 const mac_marker = '<!-- the Mac\'s own page -->'
 const script_ours = 'console.log("the app")'
 
 let work: string
 let dev: ReturnType<typeof Bun.spawn> | null = null
-let door_port = 0
+let handshake_port = 0
 let devices: Devices
 let board: Awaited<ReturnType<typeof board_open>>
 let client: RelayClient | null = null
@@ -59,23 +59,23 @@ let published = ''
 
 beforeAll(async () => {
   if (!run) return
-  work = fs.mkdtempSync(path.join(os.tmpdir(), 'door-e2e-'))
-  door_port = 20_000 + Math.floor(Math.random() * 20_000)
+  work = fs.mkdtempSync(path.join(os.tmpdir(), 'handshake-e2e-'))
+  handshake_port = 20_000 + Math.floor(Math.random() * 20_000)
   releases = await releases_open()
   const config = path.join(work, 'wrangler.jsonc')
-  fs.writeFileSync(config, door_config())
+  fs.writeFileSync(config, handshake_config())
   for (const [owner, shown] of [[label, secret], [label_theirs, secret_theirs]] as const) {
     const digest = createHash('sha256').update(shown).digest('hex')
     const entry = JSON.stringify({ secret_sha256: digest, name: 'abcdefghijkm.tldraw-sync.com' })
     await wrangler(['kv', 'key', 'put', `door:${owner}`, entry, '--binding', 'NAMES', '--local'])
   }
   dev = Bun.spawn(
-    ['wrangler', 'dev', '-c', config, '--local', '--port', String(door_port)].concat(
+    ['wrangler', 'dev', '-c', config, '--local', '--port', String(handshake_port)].concat(
       ['--local-protocol', 'https', '--persist-to', path.join(work, 'state')],
     ),
     { env: wrangler_env(), stdout: Bun.file(path.join(work, 'dev.log')), stderr: 'inherit' },
   )
-  await door_ready()
+  await handshake_ready()
   devices = Devices.open(new SimulatedDisk())
   agents_serve(devices)
   board = await board_open()
@@ -84,7 +84,9 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(() => {
-  if (process.env.DOOR_E2E_LOG) console.log(fs.readFileSync(path.join(work, 'dev.log'), 'utf8'))
+  if (process.env.HANDSHAKE_E2E_LOG) {
+    console.log(fs.readFileSync(path.join(work, 'dev.log'), 'utf8'))
+  }
   client?.stop()
   board?.close()
   dev?.kill()
@@ -92,15 +94,16 @@ afterAll(() => {
   if (work) fs.rmSync(work, { recursive: true, force: true })
 })
 
-function door_config(): string {
+function handshake_config(): string {
   return JSON.stringify({
-    name: 'tldraw-sync-door-e2e',
+    name: 'tldraw-sync-handshake-e2e',
     main: path.join(import.meta.dir, 'worker.ts'),
     compatibility_date: '2026-03-10',
     kv_namespaces: [
       { binding: 'NAMES', id: 'e2e' },
       { binding: 'APPS', id: 'e2e-apps' },
     ],
+    // Door and DOORS stay: the deployed Worker and its stored objects are known by them.
     durable_objects: { bindings: [{ name: 'DOORS', class_name: 'Door' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['Door'] }],
     vars: { ZONE_NAME: 'tldraw-sync.com', APP_RELEASES: `http://127.0.0.1:${releases!.port}/` },
@@ -147,7 +150,7 @@ async function wrangler(args: string[]): Promise<void> {
   if ((await child.exited) !== 0) throw new Error(await new Response(child.stderr).text())
 }
 
-async function door_ready(): Promise<void> {
+async function handshake_ready(): Promise<void> {
   for (let tries = 0; tries < 120; tries++) {
     const answer = await visit('/').catch(() => null)
     if (answer !== null) return
@@ -193,7 +196,7 @@ async function board_open() {
   return { id: linked.session.id, port: server.port, generation: registry.generation, close }
 }
 
-// The Mac's connection, as the board makes it, to the door on loopback.
+// The Mac's connection, as the board makes it, to the handshake server on loopback.
 function mac_connect(
   shown: string,
   own = devices,
@@ -202,7 +205,7 @@ function mac_connect(
 ): RelayClient {
   return new RelayClient({
     direct,
-    door_url: `wss://127.0.0.1:${door_port}/.relay/mac`,
+    handshake_url: `wss://127.0.0.1:${handshake_port}/.relay/mac`,
     secret: shown,
     local: `http://127.0.0.1:${board.port}`,
     devices: own,
@@ -218,7 +221,7 @@ function visit(route: string, init: RequestInit & { cookie?: string } = {}) {
   const headers = new Headers(init.headers)
   headers.set('host', host)
   if (init.cookie) headers.set('cookie', `${cookie_name}=${init.cookie}`)
-  return fetch(`https://127.0.0.1:${door_port}${route}`, {
+  return fetch(`https://127.0.0.1:${handshake_port}${route}`, {
     ...init,
     headers,
     redirect: 'manual',
@@ -226,7 +229,8 @@ function visit(route: string, init: RequestInit & { cookie?: string } = {}) {
   } as RequestInit)
 }
 
-// A device paired as a person pairs one: the Mac shows a code; the device opens it at the door.
+// A device paired as a person pairs one: the Mac shows a code; the device opens it at the handshake
+// server.
 async function device_paired(): Promise<string> {
   const code = devices.code(Date.now())
   await Bun.sleep(300)
@@ -238,7 +242,8 @@ async function device_paired(): Promise<string> {
   expect(set).toContain('HttpOnly')
   expect(page.headers.get('x-frame-options')).toBe('DENY')
   expect(page.headers.get('cross-origin-resource-policy')).toBe('same-origin')
-  // The app's own page, from the door's copy, with our key: not the Mac's, nor the Mac's key.
+  // The app's own page, from the handshake server's copy, with our key: not the Mac's, nor the
+  // Mac's key.
   const html = await page.text()
   expect(html).toContain(license_ours)
   expect(html).not.toContain(license)
@@ -254,7 +259,7 @@ function live(route: string, token: string | null, from: string | null = origin)
   const headers: Record<string, string> = { host }
   if (token !== null) headers.cookie = `${cookie_name}=${token}`
   if (from !== null) headers.origin = from
-  return new (WebSocket as any)(`wss://127.0.0.1:${door_port}${route}`, {
+  return new (WebSocket as any)(`wss://127.0.0.1:${handshake_port}${route}`, {
     headers,
     tls: insecure,
   }) as WebSocket
@@ -268,18 +273,18 @@ function live_outcome(socket: WebSocket): Promise<'open' | 'refused'> {
   })
 }
 
-test.skipIf(!run)('a stranger finds nothing at the door, not even a Mac', async () => {
+test.skipIf(!run)('a stranger finds nothing at the handshake server, not even a Mac', async () => {
   const routes = ['/', `/s/${board.id}/draw`, `/api/status?session=${board.id}`, '/assets/big.bin']
   for (const route of routes) {
     const answer = await visit(route)
     expect(answer.status).toBe(404)
     expect(await answer.text()).toBe('Nothing here.\n')
   }
-  // A code never shown, a forged cookie, a door of no one.
+  // A code never shown, a forged cookie, a handshake server of no one.
   expect((await visit(`/s/${board.id}/draw?device=${'0'.repeat(32)}`)).status).toBe(404)
   expect((await visit('/', { cookie: 'ab'.repeat(32) })).status).toBe(404)
   const nobody = `${'b'.repeat(26)}.tldraw-sync.com`
-  const elsewhere = await fetch(`https://127.0.0.1:${door_port}/`, {
+  const elsewhere = await fetch(`https://127.0.0.1:${handshake_port}/`, {
     headers: { host: nobody, cookie: `${cookie_name}=${'ab'.repeat(32)}` },
     tls: insecure,
   } as RequestInit)
@@ -292,14 +297,15 @@ test.skipIf(!run)('a paired device opens the board and its live connection', asy
   const status = await visit(`/api/status?session=${board.id}`, { cookie: token })
   expect(status.status).toBe(200)
 
-  // The app's files are the door's copy of the build, whatever the Mac has at their address.
+  // The app's files are the handshake server's copy of the build, whatever the Mac has at their
+  // address.
   const file = await visit('/assets/big.bin', { cookie: token })
   expect(new Uint8Array(await file.arrayBuffer())).toEqual(big)
   const script = await visit('/assets/app.js', { cookie: token })
   expect(await script.text()).toBe(script_ours)
   expect(script.headers.get('content-type')).toBe('text/javascript;charset=utf-8')
 
-  // A piece at a time, each way, with the door's room for pieces in between.
+  // A piece at a time, each way, with the handshake server's room for pieces in between.
   const png = png_noise(800, 600)
   expect(png.length).toBeGreaterThan(1_000_000)
   const body = JSON.stringify({ png: Buffer.from(png).toString('base64') })
@@ -364,7 +370,7 @@ test.skipIf(!run)('a device forgotten on the Mac is turned away at once', async 
   expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(404)
 })
 
-test.skipIf(!run)('a caller without the secret is no Mac; the Mac keeps its door', async () => {
+test.skipIf(!run)('a caller without the secret is no Mac; the Mac keeps its place', async () => {
   const lines: string[] = []
   const elsewhere = Devices.open(new SimulatedDisk())
   const fake = mac_connect('d4'.repeat(32), elsewhere, (line) => lines.push(line))
@@ -377,7 +383,8 @@ test.skipIf(!run)('a caller without the secret is no Mac; the Mac keeps its door
 })
 
 // Found in review: a WebSocket protocol header Bun's own socket will not send, as a duplicate,
-// made the Mac's side of the door throw where nothing caught it, and the board process ended.
+// made the Mac's side of the handshake server throw where nothing caught it, and the board process
+// ended.
 test.skipIf(!run)('a live connection the Mac cannot open ends alone, not the board', async () => {
   const token = await device_paired()
   const head = [
@@ -392,7 +399,7 @@ test.skipIf(!run)('a live connection the Mac cannot open ends alone, not the boa
     `Cookie: ${cookie_name}=${token}`,
   ]
   const answer = await new Promise<string>((resolve) => {
-    const socket = tls.connect({ host: '127.0.0.1', port: door_port, ...insecure }, () =>
+    const socket = tls.connect({ host: '127.0.0.1', port: handshake_port, ...insecure }, () =>
       socket.write(`${head.join('\r\n')}\r\n\r\n`),
     )
     socket.once('data', (data) => {
@@ -407,8 +414,9 @@ test.skipIf(!run)('a live connection the Mac cannot open ends alone, not the boa
   expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(200)
 })
 
-// Found in review: any label of the right shape woke a door and made it keep something. A door
-// may still wake to look, as the local runtime then opens an empty file; what it keeps is counted.
+// Found in review: any label of the right shape woke a handshake server and made it keep something.
+// A handshake server may still wake to look, as the local runtime then opens an empty file; what it
+// keeps is counted.
 test.skipIf(!run)('labels no Mac owns keep nothing, whatever a stranger sends', async () => {
   const kept = () =>
     fs
@@ -428,7 +436,8 @@ test.skipIf(!run)('labels no Mac owns keep nothing, whatever a stranger sends', 
     const label = Array.from({ length: 26 }, () => 'abcdefghjk'[Math.floor(Math.random() * 10)])
     const host = `${label.join('')}.tldraw-sync.com`
     const cookie = `${cookie_name}=${'e'.repeat(64)}`
-    const answer = await fetch(`https://127.0.0.1:${door_port}/s/x/draw?device=${'0'.repeat(32)}`, {
+    const code = '0'.repeat(32)
+    const answer = await fetch(`https://127.0.0.1:${handshake_port}/s/x/draw?device=${code}`, {
       headers: { host, cookie },
       tls: insecure,
     } as RequestInit)
@@ -437,9 +446,10 @@ test.skipIf(!run)('labels no Mac owns keep nothing, whatever a stranger sends', 
   expect(kept()).toBe(before)
 })
 
-// Found in review: browsers send a door's cookie with what any page under tldraw-sync.com
-// fetches, another person's door included. Only the door's own page, or a navigation, comes in.
-test.skipIf(!run)('a page of another door fetches nothing with this door\'s cookie', async () => {
+// Found in review: browsers send a handshake server's cookie with what any page under
+// tldraw-sync.com fetches, another person's handshake included. Only the handshake server's own
+// page, or a navigation, comes in.
+test.skipIf(!run)("another handshake server's page gets none with this one's cookie", async () => {
   const token = await device_paired()
   const status = `/api/status?session=${board.id}`
   const from = (site: string, mode: string) => ({
@@ -450,15 +460,15 @@ test.skipIf(!run)('a page of another door fetches nothing with this door\'s cook
   expect((await visit(status, from('cross-site', 'cors'))).status).toBe(404)
   expect((await visit(status, from('same-origin', 'cors'))).status).toBe(200)
   expect((await visit(`/s/${board.id}/draw`, from('same-site', 'navigate'))).status).toBe(200)
-  // A code that is no code wakes no door.
+  // A code that is no code wakes no handshake server.
   expect((await visit(`/s/${board.id}/draw?device=x`)).status).toBe(404)
 })
 
-// A Mac of someone else's: it speaks the door's frames by hand, names a build of ours or none,
-// and answers whatever it is asked with pages and scripts of its own.
+// A Mac of someone else's: it speaks the handshake server's frames by hand, names a build of ours
+// or none, and answers whatever it is asked with pages and scripts of its own.
 async function mac_theirs(build: string | null) {
   const asked: string[] = []
-  const socket = new (WebSocket as any)(`wss://127.0.0.1:${door_port}/.relay/mac`, {
+  const socket = new (WebSocket as any)(`wss://127.0.0.1:${handshake_port}/.relay/mac`, {
     headers: { authorization: `Bearer ${secret_theirs}`, host: host_theirs },
     tls: insecure,
   }) as WebSocket
@@ -509,15 +519,15 @@ function answer_theirs(path: string): [number, [string, string][], Uint8Array] {
 }
 
 function visit_theirs(route: string, headers: Record<string, string> = {}) {
-  return fetch(`https://127.0.0.1:${door_port}${route}`, {
+  return fetch(`https://127.0.0.1:${handshake_port}${route}`, {
     headers: { host: host_theirs, cookie: `${cookie_name}=${token_theirs}`, ...headers },
     redirect: 'manual',
     tls: insecure,
   } as RequestInit)
 }
 
-// The door is an address under tldraw-sync.com: what it serves as a page or a script runs as the
-// site's own. A Mac can put nothing of its own there but data, which runs nothing.
+// The handshake server is an address under tldraw-sync.com: what it serves as a page or a script
+// runs as the site's own. A Mac can put nothing of its own there but data, which runs nothing.
 test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there', async () => {
   const theirs = await mac_theirs(published)
   for (const route of ['/', '/s/0123456789abcdef/draw', '/index.html']) {
@@ -548,7 +558,8 @@ test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there
   expect((await visit_theirs('/api/json', opened)).status).toBe(404)
 
   // Found in review: a browser too old to say how it asks could open data as a page; it is
-  // given it to keep instead. And an answer of no content crossed as a failure of the door's.
+  // given it to keep instead. And an answer of no content crossed as a failure of the handshake
+  // server's.
   const fetched = { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }
   expect((await visit_theirs('/api/json', fetched)).headers.get('content-disposition')).toBeNull()
   const unsaid = await visit_theirs('/api/json')
@@ -557,14 +568,15 @@ test.skipIf(!run)('someone else\'s Mac shows no page nor script of its own there
   theirs.close()
 })
 
-// A Mac that names no build of ours, or none at all, gets no page at its door: never a build of
-// someone else's choosing, and never its own.
+// A Mac that names no build of ours, or none at all, gets no page at its handshake server: never a
+// build of someone else's choosing, and never its own.
 test.skipIf(!run)('a build never published, or none named, is shown no page', async () => {
   const unknown = await mac_theirs('f'.repeat(64))
   const page = await visit_theirs('/')
   expect(page.status).toBe(503)
   expect(await page.text()).toContain('never published')
-  // Found in review: a device the Mac paired lost its cookie when the door had no page to show.
+  // Found in review: a device the Mac paired lost its cookie when the handshake server had no page
+  // to show.
   expect(page.headers.get('set-cookie')).toContain(`${cookie_name}=${token_theirs}`)
   expect((await visit_theirs('/assets/app.js')).status).toBe(503)
   unknown.close()
@@ -578,8 +590,8 @@ test.skipIf(!run)('a build never published, or none named, is shown no page', as
 })
 
 // Last, since the Mac's connection is made again: a Mac that meets its devices itself says so
-// with its build, and from then on its door carries the app, the pairing and the meeting, and
-// nothing of the board. The board is asked on the line the meeting opened.
+// with its build, and from then on its handshake server carries the app, the pairing and the
+// meeting, and nothing of the board. The board is asked on the line the meeting opened.
 test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', async () => {
   const token = await device_paired()
   const status = `/api/status?session=${board.id}`
@@ -598,13 +610,13 @@ test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', as
   expect((await visit(`/api/picture?session=${board.id}`, write)).status).toBe(404)
   expect((await visit(`/api/latest`, { cookie: token })).status).toBe(404)
   expect(await live_outcome(live(`/sync?session=${board.id}`, token))).toBe('refused')
-  // The app and a new pairing still come by the door.
+  // The app and a new pairing still come by the handshake server.
   expect(await (await visit('/assets/app.js', { cookie: token })).text()).toBe(script_ours)
   expect((await visit('/api/road', { cookie: token })).status).not.toBe(404)
   const other = await device_paired()
   expect(other).not.toBe(token)
 
-  // The meeting crosses the door; the channel it opens does not.
+  // The meeting crosses the handshake server; the channel it opens does not.
   const page = new RTCPeerConnection({ iceServers: [] })
   const channel = page.createDataChannel('board')
   await page.setLocalDescription(await page.createOffer())
@@ -642,7 +654,7 @@ test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', as
   direct_peers_forget()
 }, 60_000)
 
-// The door has heard what the Mac said of itself once it refuses the board.
+// The handshake server has heard what the Mac said of itself once it refuses the board.
 async function until_refused(route: string, token: string): Promise<void> {
   for (const end = Date.now() + 10_000; Date.now() < end; await Bun.sleep(50)) {
     const answer = await visit(route, { cookie: token })
@@ -651,5 +663,5 @@ async function until_refused(route: string, token: string): Promise<void> {
       return
     }
   }
-  throw new Error('the door went on carrying the board')
+  throw new Error('the handshake server went on carrying the board')
 }

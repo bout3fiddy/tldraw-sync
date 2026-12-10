@@ -7,7 +7,7 @@ import { line_silent_ms_max } from '../shared/line_parts'
 import { streams_max, window_pieces } from '../shared/relay_frames'
 import { line_fixture, tick } from './direct_line_fixture'
 
-const at = 'https://door.example'
+const at = 'https://handshake.example'
 // What reading an answer to its end failed with, if it failed.
 async function read_failure(answer: Response): Promise<unknown> {
   const reader = answer.body!.getReader()

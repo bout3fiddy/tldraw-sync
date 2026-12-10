@@ -1,15 +1,15 @@
-// The door and the Mac's side of it, run together in one simulated world: visitors with and
-// without keys, bodies of every size cut every way, live connections, a Mac that drops off and
+// The handshake server and the Mac's side of it, run together in one simulated world: visitors with
+// and without keys, bodies of every size cut every way, live connections, a Mac that drops off and
 // comes back, keys taken back, and every step in a random order chosen by one seed. After each
-// step: nothing reached the Mac that the door should have turned away, every answer reached the
-// visitor that asked for it whole, and neither side broke the rules of its frames. The app's
-// pages and files are the door's own: a page goes by the Mac only for its word on the device,
-// a file never does, and of the Mac's answers only data reaches anyone.
-// Replay a failure with `SEED=<seed> bun test relay_simulation`.
+// step: nothing reached the Mac that the handshake server should have turned away, every answer
+// reached the visitor that asked for it whole, and neither side broke the rules of its frames. The
+// app's pages and files are the handshake server's own: a page goes by the Mac only for its word on
+// the device, a file never does, and of the Mac's answers only data reaches anyone. Replay a
+// failure with `SEED=<seed> bun test relay_simulation`.
 
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
-import { DoorCore, type DoorAction, type Visit } from './door_core'
+import { HandshakeCore, type HandshakeAction, type Visit } from './handshake_core'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
 import { piece_bytes_max } from '../shared/relay_frames'
 
@@ -60,19 +60,20 @@ type Served = {
 
 const kinds: Kind[] = ['key', 'key', 'key', 'revoked', 'stranger', 'none', 'code', 'code_write']
 kinds.push('elsewhere')
-// Ten minutes, as the Mac gives a code: the door refuses one said to live longer.
+// Ten minutes, as the Mac gives a code: the handshake server refuses one said to live longer.
 const code_until_ms = 10 * 60_000
 
-// One seed's world: the door, the Mac's side, the visitors, and the frames between them.
+// One seed's world: the handshake server, the Mac's side, the visitors, and the frames between
+// them.
 class World {
   readonly prng: Prng
-  readonly door = new DoorCore(own)
+  readonly handshake = new HandshakeCore(own)
   readonly client = new RelayClientCore()
   readonly keys: string[]
   readonly code: string
   live_keys: string[]
-  door_keys: readonly string[] = [] // what the door has heard from the Mac, so far
-  readonly to_door: Uint8Array[] = []
+  handshake_keys: readonly string[] = [] // what the handshake server has heard from the Mac, so far
+  readonly to_handshake: Uint8Array[] = []
   readonly to_mac: Uint8Array[] = []
   linked = false
   readonly visitors = new Map<number, Visitor>() // by stream id
@@ -92,20 +93,20 @@ class World {
     return Array.from({ length: 64 }, () => '0123456789abcdef'[this.prng.below(16)]).join('')
   }
 
-  door_do(actions: DoorAction[]): void {
-    for (const a of actions) this.door_one(a)
+  handshake_do(actions: HandshakeAction[]): void {
+    for (const a of actions) this.handshake_one(a)
   }
 
-  door_one(a: DoorAction): void {
+  handshake_one(a: HandshakeAction): void {
     const v = 'id' in a ? this.visitors.get(a.id) : undefined
     switch (a.kind) {
       case 'mac':
         if (this.linked) this.to_mac.push(a.bytes)
         return
       case 'drop_mac':
-        throw new Error(`the door cut off an honest Mac: ${a.reason}`)
+        throw new Error(`the handshake server cut off an honest Mac: ${a.reason}`)
       case 'keys_keep':
-        this.door_keys = a.keys.devices
+        this.handshake_keys = a.keys.devices
         return
       case 'head':
         expect(v!.head).toBeNull()
@@ -127,7 +128,7 @@ class World {
         return
       case 'piece':
         v!.got.push(a.bytes)
-        this.tasks.push(() => this.door_do(this.door.visitor_took(a.id)))
+        this.tasks.push(() => this.handshake_do(this.handshake.visitor_took(a.id)))
         return
       case 'end':
         v!.done = 'ended'
@@ -162,11 +163,11 @@ class World {
 
   client_one(a: ClientAction): void {
     switch (a.kind) {
-      case 'door':
-        if (this.linked) this.to_door.push(a.bytes)
+      case 'handshake':
+        if (this.linked) this.to_handshake.push(a.bytes)
         return
       case 'leave':
-        throw new Error(`the Mac left an honest door: ${a.reason}`)
+        throw new Error(`the Mac left an honest handshake server: ${a.reason}`)
       case 'fetch':
       case 'ws_open':
         return this.board_sees(a.id, a.path, a.kind === 'ws_open')
@@ -194,12 +195,12 @@ class World {
     }
   }
 
-  // The Mac's board sees a request: it must be from a visitor the door should let in.
+  // The Mac's board sees a request: it must be from a visitor the handshake server should let in.
   board_sees(id: number, path: string, live: boolean): void {
     const visitor = this.visitors.get(id)
     expect(visitor).toBeDefined()
     expect(visitor!.may).toBe(true)
-    // No file of the app is asked of the Mac: the door has its own.
+    // No file of the app is asked of the Mac: the handshake server has its own.
     expect(visitor!.asked === 'file' && !visitor!.live).toBe(false)
     expect(path).toBe(visitor!.path)
     const served = { body: [], done: false, answer: null, at: 0, open: false, echo: [] }
@@ -244,12 +245,12 @@ class World {
 
   visitor_send(v: Visitor): void {
     if (v.id === null || v.done !== 'no') return
-    if (v.sent >= v.body.length) return this.door_do(this.door.visitor_done(v.id))
+    if (v.sent >= v.body.length) return this.handshake_do(this.handshake.visitor_done(v.id))
     const size = Math.min(this.prng.between(1, piece_bytes_max), v.body.length - v.sent)
     const piece = v.body.subarray(v.sent, v.sent + size)
     v.sent += size
-    this.door_do(this.door.visitor_piece(v.id, piece))
-    if (v.sent >= v.body.length) this.door_do(this.door.visitor_done(v.id))
+    this.handshake_do(this.handshake.visitor_piece(v.id, piece))
+    if (v.sent >= v.body.length) this.handshake_do(this.handshake.visitor_done(v.id))
   }
 
   visitor_make(n: number): Visitor {
@@ -271,7 +272,7 @@ class World {
     return { n, kind, live, method, path, body, done: 'no', may: false, ...shown, ...fresh }
   }
 
-  // What the visitor shows the door.
+  // What the visitor shows the handshake server.
   visit_shown(v: Visitor): Visit {
     const kind = v.kind
     const writes = v.method !== 'GET' || v.live
@@ -297,16 +298,17 @@ class World {
     }
   }
 
-  // What the visitor shows, judged by what the door has heard from the Mac so far.
+  // What the visitor shows, judged by what the handshake server has heard from the Mac so far.
   visitor_judged(v: Visitor): void {
     const kind = v.kind
-    const heard = (key: string) => this.door_keys.includes(key)
+    const heard = (key: string) => this.handshake_keys.includes(key)
     if (kind === 'key' && !heard(this.keys[0]!)) v.kind = 'none'
     if (kind === 'revoked' && heard(this.keys[1]!)) v.kind = 'key'
     if (kind === 'elsewhere' && !v.live && v.method === 'GET' && heard(this.keys[0]!)) {
       v.kind = 'key'
     }
-    if ((kind === 'code' || kind === 'code_write') && this.door_keys.length === 0) v.kind = 'none'
+    const coded = kind === 'code' || kind === 'code_write'
+    if (coded && this.handshake_keys.length === 0) v.kind = 'none'
     if (v.path.startsWith('/.relay')) v.kind = 'none'
   }
 
@@ -315,18 +317,18 @@ class World {
     this.all.push(v)
     const shown = this.visit_shown(v)
     this.visitor_judged(v)
-    v.may = may_enter(v, this.door.app_running !== null)
-    const result = this.door.visit(shown, 1_000 + n)
+    v.may = may_enter(v, this.handshake.app_running !== null)
+    const result = this.handshake.visit(shown, 1_000 + n)
     if ('refused' in result) {
       v.done = 'refused'
       this.stats.refused += 1
-      // A visitor the door should let in is turned away only when the Mac is not there.
-      if (v.may) expect(!this.door.mac_here || this.door.streams_open >= 64).toBe(true)
+      // A visitor the handshake server should let in is turned away only when the Mac is not there.
+      if (v.may) expect(!this.handshake.mac_here || this.handshake.streams_open >= 64).toBe(true)
       return
     }
     expect(v.may).toBe(true)
     if ('file' in result) {
-      // The app's own file, from the door's copy of the build the Mac runs.
+      // The app's own file, from the handshake server's copy of the build the Mac runs.
       expect(v.asked === 'file' && !v.live).toBe(true)
       expect(result.app.id).toBe(app)
       expect(result.file).toBe(v.path.split('?')[0]!)
@@ -338,7 +340,7 @@ class World {
     this.stats.admitted += 1
     v.id = result.id
     this.visitors.set(result.id, v)
-    this.door_do(result.actions)
+    this.handshake_do(result.actions)
     if (v.live) this.tasks.push(() => this.say(v))
   }
 
@@ -348,13 +350,13 @@ class World {
     const long = this.prng.chance(0.1) ? 70_000 : this.prng.below(40)
     const words = `${v.n}:${v.said.length}:${'w'.repeat(long)}`
     v.said.push(words)
-    this.door_do(this.door.visitor_live(v.id, words))
+    this.handshake_do(this.handshake.visitor_live(v.id, words))
     if (v.said.length < 4) this.tasks.push(() => this.say(v))
   }
 
   link(): void {
     this.linked = true
-    this.door_do(this.door.mac_open())
+    this.handshake_do(this.handshake.mac_open())
     this.client_do(this.client.app(app, null))
     this.client_do(this.client.keys(this.live_keys, [[this.code, code_until_ms]]))
   }
@@ -362,10 +364,10 @@ class World {
   cut(): void {
     this.stats.cuts += 1
     this.linked = false
-    this.to_door.length = 0
+    this.to_handshake.length = 0
     this.to_mac.length = 0
-    this.door_do(this.door.mac_closed())
-    this.client_do(this.client.door_closed())
+    this.handshake_do(this.handshake.mac_closed())
+    this.client_do(this.client.handshake_closed())
     this.served.clear()
   }
 
@@ -379,9 +381,9 @@ class World {
       this.client_do(this.client.keys(this.live_keys, [[this.code, code_until_ms]]))
     } else if (roll < 18) this.visitor_leaves()
     else if (roll < 50 && this.to_mac.length > 0) {
-      this.client_do(this.client.from_door(this.to_mac.shift()!))
-    } else if (roll < 80 && this.to_door.length > 0) {
-      this.door_do(this.door.from_mac(this.to_door.shift()!, this.all.length))
+      this.client_do(this.client.from_handshake(this.to_mac.shift()!))
+    } else if (roll < 80 && this.to_handshake.length > 0) {
+      this.handshake_do(this.handshake.from_mac(this.to_handshake.shift()!, this.all.length))
     } else if (this.tasks.length > 0) {
       this.tasks.splice(this.prng.below(this.tasks.length), 1)[0]!()
     }
@@ -391,16 +393,18 @@ class World {
     const going = this.all.filter((v) => v.id !== null && v.done === 'no')
     const v = going[this.prng.below(Math.max(1, going.length))]
     if (v === undefined) return
-    this.door_do(this.door.visitor_gone(v.id!))
+    this.handshake_do(this.handshake.visitor_gone(v.id!))
     v.done = 'failed'
   }
 
   // Let everything in flight finish, then check what each live visitor heard.
   settle(): void {
-    const busy = () => this.to_mac.length || this.to_door.length || this.tasks.length
+    const busy = () => this.to_mac.length || this.to_handshake.length || this.tasks.length
     for (let rest = 0; rest < 200_000 && busy(); rest++) {
-      if (this.to_mac.length) this.client_do(this.client.from_door(this.to_mac.shift()!))
-      else if (this.to_door.length) this.door_do(this.door.from_mac(this.to_door.shift()!, 0))
+      if (this.to_mac.length) this.client_do(this.client.from_handshake(this.to_mac.shift()!))
+      else if (this.to_handshake.length) {
+        this.handshake_do(this.handshake.from_mac(this.to_handshake.shift()!, 0))
+      }
       else this.tasks.shift()!()
     }
     for (const v of this.all) {
@@ -408,13 +412,14 @@ class World {
       expect(v.echoes).toEqual(v.said.slice(0, v.echoes.length).map((s) => `echo ${s}`))
     }
     this.cut()
-    expect(this.door.streams_open).toBe(0)
+    expect(this.handshake.streams_open).toBe(0)
     expect(this.client.streams_open).toBe(0)
   }
 }
 
-// Whether the door should let this visitor in, by what it shows and what it asks for: a page or
-// a file of the app only once the Mac has said its build, and nothing else of them but a look.
+// Whether the handshake server should let this visitor in, by what it shows and what it asks for: a
+// page or a file of the app only once the Mac has said its build, and nothing else of them but a
+// look.
 function may_enter(v: Visitor, app_said: boolean): boolean {
   const writes = v.live || v.method !== 'GET'
   if (!v.live && v.asked !== 'data' && (v.method !== 'GET' || !app_said)) return false
@@ -440,7 +445,7 @@ function run(seed: number) {
   return world.stats
 }
 
-test('the door lets in exactly whom it should; every answer reaches its asker whole', () => {
+test('the handshake server lets in exactly whom it should; each answer comes whole', () => {
   const total = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, pages: 0, files: 0 }
   for (const seed of seeds) {
     let stats

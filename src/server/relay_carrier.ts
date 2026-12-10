@@ -1,7 +1,7 @@
 // What one line carries, taken to this board's own relay listener on loopback (http.ts,
 // relay_origin): each stream RelayClientCore opens becomes a request, or a live connection,
 // there, and each answer goes back down the line as frames. The line is the connection to the
-// door (relay_client.ts), or a device's own channel straight to this computer (direct.ts): the
+// handshake (relay_client.ts), or a device's own channel straight to this computer (direct.ts): the
 // listener treats both as from elsewhere, and checks the device again.
 
 import { assert, AssertionError } from '../shared/assert'
@@ -55,31 +55,33 @@ export class RelayCarrier {
   heard(bytes: Uint8Array): void {
     assert(bytes instanceof Uint8Array, 'a frame is bytes')
     try {
-      this.act(this.core.from_door(bytes))
+      this.act(this.core.from_handshake(bytes))
     } catch (error) {
       if (error instanceof AssertionError) throw error
-      this.act(this.core.door_closed())
+      this.act(this.core.handshake_closed())
       this.options.left((error as Error).message.slice(0, 200))
     }
   }
 
   // The line is over, however it ended: what it carried ends with it.
   closed(): void {
-    this.act(this.core.door_closed())
+    this.act(this.core.handshake_closed())
     assert(this.core.streams_open === 0, 'nothing is carried without its line')
     assert(this.fetches.size === 0, 'no request outlives its line')
   }
 
   act(actions: ClientAction[]): void {
     assert(Array.isArray(actions), 'the core says what to do as a list')
-    assert(actions.length <= streams_max + 1 || actions.every((a) => a.kind === 'door'), 'few acts')
+    const only_handshake = actions.every((a) => a.kind === 'handshake')
+    assert(actions.length <= streams_max + 1 || only_handshake, 'few acts')
     for (const a of actions) this.one(a)
   }
 
   private one(a: ClientAction): void {
-    assert(a.kind === 'leave' || a.kind === 'door' || Number.isInteger(a.id), 'an act has a stream')
+    const streamed = a.kind === 'leave' || a.kind === 'handshake' || Number.isInteger(a.id)
+    assert(streamed, 'an act has a stream')
     switch (a.kind) {
-      case 'door':
+      case 'handshake':
         this.options.send(a.bytes)
         return
       case 'fetch':
@@ -128,8 +130,8 @@ export class RelayCarrier {
   }
 
   private async fetch(id: number, method: string, path: string, headers: Header[], sent: boolean) {
-    // A door woken from sleep counts its streams from one again: one of the same number that
-    // is still finishing here is over, as far as the door knows.
+    // A handshake server woken from sleep counts its streams from one again: one of the same number
+    // that is still finishing here is over, as far as the handshake server knows.
     this.fetch_forget(id)
     assert(!this.fetches.has(id), 'a stream is fetched once')
     assert(path.startsWith('/') && !path.startsWith('//'), 'a path stays at the listener')
@@ -213,8 +215,9 @@ export class RelayCarrier {
     assert(!this.lives.has(id), 'a forgotten live connection is gone')
   }
 
-  // The request's body, read from the door a piece at a time: each piece the board takes gives
-  // the door room for one more. It is as long as the visitor said, or it fails: never longer.
+  // The request's body, read from the handshake server a piece at a time: each piece the board
+  // takes gives the handshake server room for one more. It is as long as the visitor said, or it
+  // fails: never longer.
   private body_stream(id: number, f: Fetching, declared: number | null): ReadableStream {
     assert(declared === null || Number.isSafeInteger(declared), 'a length is whole')
     let read = 0
@@ -294,9 +297,10 @@ function length_declared(headers: readonly Header[]): number | null {
 }
 
 // The headers the board's listener is sent. A body reaches it in chunks, which lose its length,
-// so the length goes in a header of this connection's own; whatever the door sent by that name,
-// or any of its own, is left out first. Of the cookies only the door's device cookie goes on, as
-// the door already keeps: the plain one of the home network never pairs a device through the door.
+// so the length goes in a header of this connection's own; whatever the handshake server sent by
+// that name, or any of its own, is left out first. Of the cookies only the handshake server's
+// device cookie goes on, as the handshake server already keeps: the plain one of the home network
+// never pairs a device through the handshake server.
 export function headers_local(
   headers: readonly Header[],
   length: number | null,

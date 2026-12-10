@@ -131,7 +131,7 @@ test('the list is newest first, marks this device, and holds nothing to come in 
   expect(new Set(listed.map((device) => device.id)).size).toBe(3)
 
   // An id is a digest of the token's digest, cut short: no part of a token or of its digest,
-  // and nothing the Mac or the door lets in by.
+  // and nothing the Mac or the handshake server lets in by.
   const text = JSON.stringify(listed)
   for (const token of tokens) {
     const id = devices.id_of(token)!
@@ -265,9 +265,9 @@ test('the limits on codes and on devices are as they were', () => {
   expect(devices.pair(devices.code(101), 101)).not.toBeNull()
 })
 
-// The door lets in whoever shows a token whose digest the Mac listed (relay_client.ts): a device
-// forgotten is told to the door at once, and only digests are ever told.
-test('the door hears one device forgotten, and is sent only digests', () => {
+// The handshake server lets in whoever shows a token whose digest the Mac listed (relay_client.ts):
+// a device forgotten is told to the handshake server at once, and only digests are ever told.
+test('the handshake server hears one device forgotten, and is sent only digests', () => {
   const sent: Uint8Array[] = []
   const socket = {
     readyState: 0,
@@ -280,7 +280,7 @@ test('the door hears one device forgotten, and is sent only digests', () => {
   const kept = pair(devices, 1000, 'iPad')
   const gone = pair(devices, 2000, 'iPhone')
   const client = new RelayClient({
-    door_url: 'wss://door.example/.relay/mac',
+    handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
     devices,
@@ -305,7 +305,7 @@ test('the door hears one device forgotten, and is sent only digests', () => {
   const told = sent.map((bytes) => JSON.stringify(frame_decode(bytes))).join()
   expect(told.includes(kept) || told.includes(gone) || told.includes('iPad')).toBe(false)
 
-  // A name is the Mac's own: it changes nothing the door is told.
+  // A name is the Mac's own: it changes nothing the handshake server is told.
   expect(devices.name(kept, 'Kitchen iPad')).toBe(true)
   expect(sent.length).toBe(frames + 1)
   client.stop()

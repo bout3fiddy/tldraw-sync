@@ -10,10 +10,11 @@ import { private_read, private_write } from './own_https'
 export const names_service = 'https://names.tldraw-sync.com'
 export const https_name_file = 'https.name'
 export const https_account_file = 'https.account'
-export const door_file = 'https.door'
+// The file name stays: older installs read it from the data directory.
+export const handshake_file = 'https.door'
 
 const name_pattern = /^[a-z2-9]{12}\.tldraw-sync\.com$/
-const door_pattern = /^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/
+const handshake_pattern = /^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/
 const secret_pattern = /^[0-9a-f]{64}$/
 const identity_bytes_max = 1024
 
@@ -48,20 +49,20 @@ export type Names = {
   claim(): Promise<Identity>
   address(identity: Identity, address: string): Promise<void>
   challenge(identity: Identity, value: string | null): Promise<void>
-  door(identity: Identity): Promise<string>
+  handshake(identity: Identity): Promise<string>
 }
 
 export function names_client(base = names_service, request = fetch): Names {
   assert(/^https?:\/\//.test(base), 'the phone book is a web address')
   assert(typeof request === 'function', 'the phone book is reached by a request')
-  const post = async (door: string, body: object) => {
-    const response = await request(`${base}${door}`, {
+  const post = async (route: string, body: object) => {
+    const response = await request(`${base}${route}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     })
     const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
-    if (!response.ok) throw new Error(`names ${door}: ${response.status} ${answer.error ?? ''}`)
+    if (!response.ok) throw new Error(`names ${route}: ${response.status} ${answer.error ?? ''}`)
     return answer
   }
 
@@ -86,34 +87,38 @@ export function names_client(base = names_service, request = fetch): Names {
       assert(value === null || /^[A-Za-z0-9_-]{43}$/.test(value), 'a challenge is a digest')
       await post(value === null ? '/challenge/clear' : '/challenge', { ...identity, value })
     },
-    async door(identity) {
-      assert(name_pattern.test(identity.name), 'a door is asked for by our own name')
-      const door = String((await post('/door', identity)).door)
-      if (!door_pattern.test(door)) throw new Error('names /door: an answer that is not a door')
-      assert(door !== identity.name, 'the door is not the name')
-      return door
+    async handshake(identity) {
+      assert(name_pattern.test(identity.name), 'a handshake server is asked for by our own name')
+      // The phone book is asked at /door and answers in a door field: its deployed form.
+      const handshake = String((await post('/door', identity)).door)
+      if (!handshake_pattern.test(handshake)) {
+        throw new Error('names /door: an answer that is not a handshake name')
+      }
+      assert(handshake !== identity.name, 'the handshake server is not the name')
+      return handshake
     },
   }
 }
 
-// This Mac's door (src/relay/worker.ts), asked of the phone book once and kept beside the name.
-// Null until the Mac has a name, and while the phone book cannot be reached.
-export async function door_ensure(directory: string, names: Names): Promise<string | null> {
+// This Mac's handshake server (src/relay/worker.ts), asked of the phone book once and kept beside
+// the name. Null until the Mac has a name, and while the phone book cannot be reached.
+export async function handshake_ensure(directory: string, names: Names): Promise<string | null> {
   assert(path.isAbsolute(directory), 'the data directory is an absolute path')
-  const file = path.join(directory, door_file)
-  const read = private_read(file, door_file, identity_bytes_max)
+  const file = path.join(directory, handshake_file)
+  const read = private_read(file, handshake_file, identity_bytes_max)
 
-  if (read.kind === 'read' && door_pattern.test(read.text.trim())) return read.text.trim()
+  if (read.kind === 'read' && handshake_pattern.test(read.text.trim())) return read.text.trim()
 
   const identity = identity_read(directory)
   if (identity === null || 'refused' in identity) return null
 
-  const door = await names.door(identity)
-  assert(door !== identity.name, 'a door is never the name')
-  private_write(file, `${door}\n`)
-  assert(private_read(file, door_file, identity_bytes_max).kind === 'read', 'the door is kept')
-  assert(door_pattern.test(door), 'only a door of ours is kept')
-  return door
+  const handshake = await names.handshake(identity)
+  assert(handshake !== identity.name, 'a handshake server is never the name')
+  private_write(file, `${handshake}\n`)
+  const kept = private_read(file, handshake_file, identity_bytes_max).kind === 'read'
+  assert(kept, 'the handshake server is kept')
+  assert(handshake_pattern.test(handshake), 'only a handshake server of ours is kept')
+  return handshake
 }
 
 // This Mac's address on the home network: the first private IPv4 address of an interface that

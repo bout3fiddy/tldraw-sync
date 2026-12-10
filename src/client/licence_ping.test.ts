@@ -5,8 +5,8 @@ import { expect, test } from 'bun:test'
 import { licence_ping_install, ping_cleaned } from './licence_ping'
 
 const code = '0123456789abcdef0123456789abcdef'
-const door = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.tldraw-sync.com'
-const page = `${door}/s/0123456789abcdef/draw?device=${code}`
+const handshake = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.tldraw-sync.com'
+const page = `${handshake}/s/0123456789abcdef/draw?device=${code}`
 const track = 'https://cdn.tldraw.com/5.7.0/watermarks/watermark-track.svg'
 
 test('the licence report names the page, but never its pairing code', async () => {

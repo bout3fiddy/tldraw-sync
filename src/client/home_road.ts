@@ -1,15 +1,16 @@
 // The home road, from the page's side (the computer's side is src/server/home_road.ts). A page
-// opened from the door asks the computer, through the door, for its own address and a ticket;
-// then it tries that address. At home it answers, and the page talks to the computer straight:
-// its live connection and what it reads and writes. Away it does not, and all goes by the door,
-// as before. Nothing is chosen by the person, and nothing shown.
+// opened from the handshake server asks the computer, through the handshake server, for its own
+// address and a ticket; then it tries that address. At home it answers, and the page talks to the
+// computer straight: its live connection and what it reads and writes. Away it does not, and all
+// goes by the handshake server, as before. Nothing is chosen by the person, and nothing shown.
 //
 // The road is tried again whenever the page comes back into sight or the network returns, each
-// time the live connection is made, and now and then while the page is on the door. A request
-// that fails on the home road has the road tried at once: if the computer still answers, the
-// failure was the request's own; if not, the road is closed, a request that only reads is sent
-// again by the door, and so is any request the computer says it never took (`road_closed`).
-// Another write fails as a write away from home fails, and the page's own retry goes by the door.
+// time the live connection is made, and now and then while the page is on the handshake server. A
+// request that fails on the home road has the road tried at once: if the computer still answers,
+// the failure was the request's own; if not, the road is closed, a request that only reads is sent
+// again by the handshake server, and so is any request the computer says it never took
+// (`road_closed`). Another write fails as a write away from home fails, and the page's own retry
+// goes by the handshake server.
 
 import { assert } from '../shared/assert'
 
@@ -25,13 +26,15 @@ const ask_again_ms = 30_000
 const ticket_renew_ms = 6 * 3600 * 1000
 
 // How long a live connection waits to learn its road before it is made: at home the computer
-// answers well within it, and a page away is not kept from the door by a silent address.
+// answers well within it, and a page away is not kept from the handshake server by a silent
+// address.
 const socket_wait_ms = 300
 // How long a page's first requests wait to learn whether it is at home.
 const first_wait_ms = 600
 
-// Through the door for good: pairing sets the device's cookie at the door's own address.
-const door_only = ['/api/devices', road_path]
+// Through the handshake server for good: pairing sets the device's cookie at the handshake server's
+// own address.
+const handshake_only = ['/api/devices', road_path]
 
 type Known = { readonly home: string; readonly ticket: string; readonly asked_ms: number }
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -42,7 +45,7 @@ export type RoadDeps = {
   readonly now_ms: () => number
   readonly timeout: (ms: number) => AbortSignal
   readonly wait: (ms: number) => Promise<void>
-  readonly noted?: (road: 'home' | 'door') => void
+  readonly noted?: (road: 'home' | 'handshake') => void
   // Whether this page was last seen away from home: its first requests then wait for nothing.
   readonly last_away?: () => boolean
 }
@@ -57,16 +60,17 @@ export class HomeRoad {
   private checking: Promise<boolean> | null = null
 
   // The road the live connection was last sent by, and who to tell when it is no longer the
-  // road that is open: a connection made by the door stays on the door until it is made again.
-  private live: 'home' | 'door' | null = null
+  // road that is open: a connection made by the handshake server stays on the handshake server
+  // until it is made again.
+  private live: 'home' | 'handshake' | null = null
   private readonly turned = new Set<() => void>()
 
   constructor(private readonly deps: RoadDeps) {
     assert(deps.origin.startsWith('https://'), 'only a page at an https address takes the road')
   }
 
-  get road(): 'home' | 'door' {
-    return this.open ? 'home' : 'door'
+  get road(): 'home' | 'handshake' {
+    return this.open ? 'home' : 'handshake'
   }
 
   // Whether the computer answers at its own address now. One check runs at a time, and one
@@ -132,7 +136,7 @@ export class HomeRoad {
     this.set(false)
   }
 
-  // Through the door: where the computer is at home, and a ticket to show it there.
+  // Through the handshake server: where the computer is at home, and a ticket to show it there.
   private async ask(): Promise<void> {
     this.asked_ms = this.deps.now_ms()
 
@@ -140,13 +144,13 @@ export class HomeRoad {
       const signal = this.deps.timeout(ask_timeout_ms)
       const answer = await this.deps.fetch(road_path, { cache: 'no-store', signal })
 
-      // A door that answers with a fault says nothing of the road.
+      // A handshake server that answers with a fault says nothing of the road.
       if (!answer.ok) return
 
       const said = (await answer.json()) as Partial<Known> | null
       this.known = known_read(said, this.deps.origin, this.asked_ms)
     } catch {
-      // The door did not answer: what was known before stands.
+      // The handshake server did not answer: what was known before stands.
     }
   }
 
@@ -184,7 +188,8 @@ export class HomeRoad {
 
     if (path === null || known === null) return this.deps.fetch(input, init)
 
-    // The ticket is all the computer reads at home: the device's own token stays at the door.
+    // The ticket is all the computer reads at home: the device's own token stays at the handshake
+    // server.
     const headers = new Headers(init?.headers)
     headers.delete(device_header)
     headers.set(road_header, known.ticket)
@@ -200,7 +205,7 @@ export class HomeRoad {
       if (init?.signal?.aborted && error_named(error) === 'AbortError') throw error
 
       // A slow answer from a computer still at home is the request's own failure, not the
-      // road's. A read whose time is already spent has none left for the door.
+      // road's. A read whose time is already spent has none left for the handshake server.
       const reached = await this.check(true)
       if (reached || !reads || init?.signal?.aborted) throw error
 
@@ -209,8 +214,8 @@ export class HomeRoad {
 
     if (answer.status !== 403 || !again || !(await road_closed(answer.clone()))) return answer
 
-    // The computer took nothing of this request: it goes by the door, whatever it was. A
-    // ticket asked for since is not thrown away with the old one.
+    // The computer took nothing of this request: it goes by the handshake server, whatever it was.
+    // A ticket asked for since is not thrown away with the old one.
     if (this.known === known) {
       this.known = null
       this.shut()
@@ -232,8 +237,8 @@ export class HomeRoad {
   }
 
   // The address for the live connection, asked each time one is made.
-  // A page last seen away is not kept waiting: it takes the door, and the connection is made
-  // again if the computer turns out to be near.
+  // A page last seen away is not kept waiting: it takes the handshake server, and the connection is
+  // made again if the computer turns out to be near.
   async socket(href: string): Promise<string> {
     const away = Number.isFinite(this.probed_ms) && !this.open
     const checking = this.check().catch(() => false)
@@ -242,7 +247,7 @@ export class HomeRoad {
 
     const known = this.known
     const reached = this.open && known !== null
-    this.live = reached ? 'home' : 'door'
+    this.live = reached ? 'home' : 'handshake'
 
     if (!reached || known === null) return href
 
@@ -277,8 +282,9 @@ function error_named(error: unknown): string {
 
 // What the computer said of its home address, or null when it gave none worth trying: none at
 // all, this page's own, one that is not https at a name, or one that is no sibling of this
-// page's own name. A door and its computer are both names under one parent (tldraw-sync.com):
-// the page sends what the person says and draws to no address outside it, whatever it is told.
+// page's own name. A handshake server and its computer are both names under one parent
+// (tldraw-sync.com): the page sends what the person says and draws to no address outside it,
+// whatever it is told.
 function known_read(said: Partial<Known> | null, origin: string, asked_ms: number): Known | null {
   if (said === null || typeof said.home !== 'string' || typeof said.ticket !== 'string') return null
 
@@ -298,12 +304,12 @@ function sibling_names(one: string, other: string): boolean {
 }
 
 // The path of a request the home road carries: the page's own api, named by a path or by this
-// page's own address. Anything else, and what must stay at the door, is not.
+// page's own address. Anything else, and what must stay at the handshake server, is not.
 function road_bound(input: RequestInfo | URL): string | null {
   if (typeof input !== 'string' || !input.startsWith('/api/')) return null
   if (input.startsWith('//')) return null
 
   const path = input.split('?', 1)[0] ?? ''
-  const stays = door_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
+  const stays = handshake_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
   return stays ? null : input
 }

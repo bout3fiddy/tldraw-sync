@@ -44,13 +44,14 @@ test('a board carries a key of its own from the environment or the data director
 // Checked as the canvas checks it, on the addresses it is for. A key copied wrong, or one a newer
 // canvas no longer takes, blanks every board over https five seconds after it opens, and nothing
 // on loopback shows it.
-test('our key is good on a door, a name and the site, until it ends', async () => {
-  const doors = ['b'.repeat(26), 'k3f9q2mz7x4c', 'www'].map((name) => `${name}.tldraw-sync.com`)
+test('our key is good on a handshake server, a name and the site, until it ends', async () => {
+  const labels = ['b'.repeat(26), 'k3f9q2mz7x4c', 'www']
+  const handshake_hosts = labels.map((name) => `${name}.tldraw-sync.com`)
   expect(typeof LicenseManager).toBe('function')
   const window_before = Object.getOwnPropertyDescriptor(globalThis, 'window')
 
   try {
-    for (const host of [...doors, 'tldraw-sync.com', 'tldraw-sync.com.example.net']) {
+    for (const host of [...handshake_hosts, 'tldraw-sync.com', 'tldraw-sync.com.example.net']) {
       const origin = `https://${host}`
       const location = { href: `${origin}/`, origin, protocol: 'https:', hostname: host }
       Object.defineProperty(globalThis, 'window', { value: { location }, configurable: true })

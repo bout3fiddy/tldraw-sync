@@ -100,27 +100,28 @@ test('home and tailnet addresses are private; nothing else is', () => {
   }
 })
 
-test('a Mac gets one door, kept with its secret; no one else gets or finds it', async () => {
+test('a Mac gets one handshake server, kept with its secret; no one else finds it', async () => {
   const book = phone_book()
   const { name, secret } = (await book.post('/claim', {})).body
   const other = (await book.post('/claim', {})).body
 
   const asked = await book.post('/door', { name, secret })
   expect(asked.status).toBe(200)
-  const door: string = asked.body.door
-  expect(door).toMatch(/^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/)
-  expect((await book.post('/door', { name, secret })).body.door).toBe(door)
+  const handshake: string = asked.body.door
+  expect(handshake).toMatch(/^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/)
+  expect((await book.post('/door', { name, secret })).body.door).toBe(handshake)
 
-  // The door's entry holds the secret's digest, never the secret, and names no DNS record.
-  const label = door.split('.')[0]!
+  // The handshake server's entry holds the secret's digest, never the secret, and names no DNS
+  // record.
+  const label = handshake.split('.')[0]!
   const entry = JSON.parse(book.kv.get(`door:${label}`)!)
   expect(entry.secret_sha256).toMatch(/^[0-9a-f]{64}$/)
   expect([...book.kv.values()].join()).not.toContain(secret)
   expect(book.records).toEqual([])
 
   expect((await book.post('/door', { name, secret: other.secret })).status).toBe(403)
-  expect((await book.post('/door', { name: door, secret })).status).toBe(403)
+  expect((await book.post('/door', { name: handshake, secret })).status).toBe(403)
   expect((await book.post('/door', { name })).status).toBe(403)
   const theirs = (await book.post('/door', other)).body.door
-  expect(theirs).not.toBe(door)
+  expect(theirs).not.toBe(handshake)
 })

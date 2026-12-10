@@ -1,5 +1,5 @@
-// The app as the door knows it: one id for the same files however a build lists them, a pack
-// that reads back as exactly what was packed, and nothing else read as a pack.
+// The app as the handshake server knows it: one id for the same files however a build lists them, a
+// pack that reads back as exactly what was packed, and nothing else read as a pack.
 
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
@@ -81,7 +81,7 @@ test('nothing but a whole pack is read as one', () => {
   expect(app_pack_decode(with_index([['/a', 1]], bytes('x')))?.length).toBe(1)
 })
 
-test('the door names a file as the board does, and marks the page as the board does', () => {
+test('the handshake server names a file as the board does, and marks the page the same', () => {
   expect(app_type('/assets/index-a1.js')).toBe('text/javascript;charset=utf-8')
   expect(app_type('/fonts/x.WOFF2')).toBe('font/woff2')
   expect(app_type('/assets.d/noending')).toBe('application/octet-stream')

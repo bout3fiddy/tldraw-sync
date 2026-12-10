@@ -48,7 +48,7 @@ import { binding_directory, binding_install, binding_read } from './whiteboard_f
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { show_block } from './whiteboard_show'
 import { answer_stream } from './whiteboard_stream'
-import { door_ask, door_read, door_text_valid, door_wait_s_max } from './drawer_door'
+import { port_ask, port_read, port_text_valid, port_wait_s_max } from './drawer_port'
 import { sleep } from '../runtime/runtime'
 
 export type BoardFlags = Partial<
@@ -269,22 +269,22 @@ async function draw(asked: Options): Promise<Outcome> {
 
   const wait = options.wait === undefined ? null : Number(options.wait)
 
-  if (wait !== null && (!Number.isInteger(wait) || wait < 1 || wait > door_wait_s_max)) {
-    return usage('whiteboard-draw', `Give --wait whole seconds, at most ${door_wait_s_max}.`)
+  if (wait !== null && (!Number.isInteger(wait) || wait < 1 || wait > port_wait_s_max)) {
+    return usage('whiteboard-draw', `Give --wait whole seconds, at most ${port_wait_s_max}.`)
   }
 
-  if (!door_text_valid(options.message)) {
+  if (!port_text_valid(options.message)) {
     return usage('whiteboard-draw', 'Say what to draw, in 1 to 4000 characters.')
   }
 
-  const door = door_read(options.binding!)
+  const drawer = port_read(options.binding!)
 
-  if (door === null) {
+  if (drawer === null) {
     const next: NextAction = { action: 'ask_human', message: 'Draw it yourself.' }
     return failure('no_drawer', 'This agent has no drawer.', next, exit_codes.not_ready)
   }
 
-  const answer = await door_ask(door, options.message, wait)
+  const answer = await port_ask(drawer, options.message, wait)
 
   if (answer === null) {
     const next: NextAction = { action: 'ask_human', message: 'Look at the board, then decide.' }

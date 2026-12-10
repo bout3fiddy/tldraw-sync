@@ -258,7 +258,7 @@ class World {
 
   computer_one(a: ClientAction): void {
     switch (a.kind) {
-      case 'door':
+      case 'handshake':
         return void this.to_page.push(...parts_cut(a.bytes))
       case 'leave':
         throw new Error(`the computer left an honest page: ${a.reason}`)
@@ -396,7 +396,7 @@ class World {
     expect(part.length).toBeLessThanOrEqual(part_bytes_max)
     const whole = this.join_computer.take(part)
     expect(whole === null || whole instanceof Uint8Array).toBe(true)
-    if (whole instanceof Uint8Array) this.computer_do(this.computer.from_door(whole))
+    if (whole instanceof Uint8Array) this.computer_do(this.computer.from_handshake(whole))
   }
 
   deliver_to_page(): void {
@@ -415,7 +415,7 @@ class World {
     this.to_page = []
     this.tasks = []
     this.page_do(this.page.line_closed())
-    this.computer_do(this.computer.door_closed())
+    this.computer_do(this.computer.handshake_closed())
     expect(this.page.streams_open).toBe(0)
     expect(this.computer.streams_open).toBe(0)
     expect(this.asked.size).toBe(0)

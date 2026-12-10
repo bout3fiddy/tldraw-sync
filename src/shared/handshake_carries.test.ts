@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
-import { door_carries } from './door_carries'
+import { handshake_carries } from './handshake_carries'
 
-test('the door hands on the app, pairing, the home road and a meeting, and nothing else', () => {
+test('the handshake server hands on the app, pairing, the home road and a meeting only', () => {
   const carried: [string, string][] = [
     ['GET', '/'],
     ['HEAD', '/s/aaaaaaaaaa000001/draw'],
@@ -15,7 +15,7 @@ test('the door hands on the app, pairing, the home road and a meeting, and nothi
     ['POST', '/api/devices/cookie'],
   ]
   for (const [method, path] of carried) {
-    expect([method, path, door_carries(method, path)]).toEqual([method, path, true])
+    expect([method, path, handshake_carries(method, path)]).toEqual([method, path, true])
   }
 
   const refused: [string, string][] = [
@@ -40,6 +40,6 @@ test('the door hands on the app, pairing, the home road and a meeting, and nothi
     ['GET', '/api/picture?hash=/api/road'],
   ]
   for (const [method, path] of refused) {
-    expect([method, path, door_carries(method, path)]).toEqual([method, path, false])
+    expect([method, path, handshake_carries(method, path)]).toEqual([method, path, false])
   }
 })

@@ -1,9 +1,9 @@
 // The computer's end of one device's own line (direct.ts): a channel straight from a paired
-// device's page, with no door between. What the page sends is put together from its parts
-// (line_parts.ts) and carried to this board's relay listener like anything from elsewhere
+// device's page, with no handshake server between. What the page sends is put together from its
+// parts (line_parts.ts) and carried to this board's relay listener like anything from elsewhere
 // (relay_carrier.ts), as the device this line was opened for: the page names no device and no
-// origin of its own, and whichever it sends is left out. A page that breaks the rules of the
-// line, or says nothing for long, loses it.
+// origin of its own, and whichever it sends is left out. A page that breaks the rules of the line,
+// or says nothing for long, loses it.
 
 import { assert } from '../shared/assert'
 import {
@@ -35,7 +35,7 @@ const stamped = new Set(['cookie', 'origin', 'authorization', 'x-board-device', 
 
 export function line_head(headers: readonly Header[], device: string, origin: string): Header[] {
   assert(/^[0-9a-f]{64}$/.test(device), 'a line is opened for a device by its token')
-  assert(origin.startsWith('https://'), 'a line is opened from a page of the door')
+  assert(origin.startsWith('https://'), 'a line is opened from a page of the handshake server')
   // Nor what the browser says of a request, nor what the relay says to its own listener.
   const theirs = (name: string) => name.startsWith('sec-fetch-') || name.startsWith('x-relay-')
   const kept = headers.filter(([name]) => !stamped.has(name) && !theirs(name))

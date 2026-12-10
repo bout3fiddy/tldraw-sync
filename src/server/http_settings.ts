@@ -91,10 +91,10 @@ export function boards_about(ids: readonly string[]): ReadonlyMap<string, string
 }
 
 // What the routes need of the server: its boards, and the https address this Mac is reached at
-// from elsewhere, the door's first, as the QR picks it.
+// from elsewhere, the handshake server's first, as the QR picks it.
 export type SettingsOptions = {
   readonly registry: BoardRegistry
-  readonly door_origin?: () => string | null
+  readonly handshake_origin?: () => string | null
   readonly own_origin?: () => string | null
 
   // Whether the asker may change a setting, and whether a secret sent now is heard by no one
@@ -109,7 +109,7 @@ export type SettingsOptions = {
 
 export function settings_route(request: Request, url: URL, options: SettingsOptions) {
   assert(settings_paths.includes(url.pathname), 'only the settings routes come here')
-  const link = options.door_origin?.() ?? options.own_origin?.() ?? null
+  const link = options.handshake_origin?.() ?? options.own_origin?.() ?? null
   assert(link === null || link.startsWith('https://'), 'a link from elsewhere is https')
   return settings_answer(request, url, options, link).catch((error) => {
     if (error instanceof AssertionError) options.on_fatal(error)

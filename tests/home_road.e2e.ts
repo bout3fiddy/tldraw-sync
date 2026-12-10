@@ -1,14 +1,14 @@
-// The home road in a real browser: a page opened from the door talks straight to the computer
+// The home road in a real browser: a page opened from the handshake server talks straight to the computer
 // while it is at home with it, takes its own line (direct_road.ts) when the computer's own
-// address stops answering, and goes home again when it answers once more. The door is never
-// asked for anything of the board. The computer is home_road_board.ts: a stand-in for its door
+// address stops answering, and goes home again when it answers once more. The handshake server is never
+// asked for anything of the board. The computer is home_road_board.ts: a stand-in for its handshake server
 // and its own name, both on this machine, with no Cloudflare between.
 
 import { expect, test, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
 
-type Ready = { door: string; home: string; session: string; code: string }
+type Ready = { handshake: string; home: string; session: string; code: string }
 
 function computer() {
   const child = spawn('bun', ['tests/home_road_board.ts'], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -22,7 +22,7 @@ function computer() {
     child.stdin!.write(`${word}\n`)
     const answer = (await said()) as { at_home: boolean; refused: unknown[] }
     expect(answer.at_home).toBe(word === 'home')
-    // Whatever road the page is on, the door was asked for nothing of the board.
+    // Whatever road the page is on, the handshake server was asked for nothing of the board.
     expect(answer.refused).toEqual([])
   }
   return { said, tell, stop: () => child.kill('SIGKILL') }
@@ -50,11 +50,11 @@ test('at home the page talks straight to the computer, and away it takes its own
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
 
   try {
-    const { door, home, session, code } = (await board.said()) as Ready
+    const { handshake, home, session, code } = (await board.said()) as Ready
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))
-    // Each meeting the page asks the door for.
+    // Each meeting the page asks the handshake server for.
     const meetings: string[] = []
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === '/api/direct') meetings.push(request.url())
@@ -62,15 +62,15 @@ test('at home the page talks straight to the computer, and away it takes its own
     const root = page.locator('html')
     const by = (origin: string) => origin.replace('https', 'wss')
 
-    // Paired at the door, as the QR pairs a device: the page is the door's.
-    await page.goto(`${door}/s/${session}/draw?device=${code}`)
-    expect(new URL(page.url()).origin).toBe(door)
+    // Paired at the handshake server, as the QR pairs a device: the page is the handshake server's.
+    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
+    expect(new URL(page.url()).origin).toBe(handshake)
 
     // At home: the live connection and the page's reads go to the computer's own name.
     await expect(root).toHaveAttribute('data-board-road', 'home')
     await expect.poll(() => sockets.at(-1) ?? '').toContain(`${by(home)}/sync?`)
     expect(sockets.at(-1)).toContain('road=')
-    expect(sockets.filter((url) => url.startsWith(by(door)))).toEqual([])
+    expect(sockets.filter((url) => url.startsWith(by(handshake)))).toEqual([])
     const at_home = await status_read(page, session)
     expect(at_home.read).toEqual({ status: 200, session })
     expect(at_home.asked.every((url) => url.startsWith(home))).toBe(true)
@@ -80,15 +80,15 @@ test('at home the page talks straight to the computer, and away it takes its own
     expect(meetings).toEqual([])
     await expect(root).toHaveAttribute('data-board-line', 'idle')
 
-    // The door's cookie is the door's alone: the computer's own name was sent none.
+    // The handshake server's cookie is the handshake server's alone: the computer's own name was sent none.
     expect(await context.cookies(home)).toEqual([])
 
     // Away: the computer's own address is silent. The page meets its computer and takes its
-    // own line: no connection is made by the door, and a read still answers.
+    // own line: no connection is made by the handshake server, and a read still answers.
     await board.tell('away')
-    await expect(root).toHaveAttribute('data-board-road', 'door', { timeout: 60_000 })
+    await expect(root).toHaveAttribute('data-board-road', 'handshake', { timeout: 60_000 })
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 60_000 })
-    expect(sockets.filter((url) => url.startsWith(by(door)))).toEqual([])
+    expect(sockets.filter((url) => url.startsWith(by(handshake)))).toEqual([])
     const away = await status_read(page, session)
     expect(away.read).toEqual({ status: 200, session })
     expect(away.asked).toEqual([])

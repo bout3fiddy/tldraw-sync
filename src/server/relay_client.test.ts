@@ -8,7 +8,7 @@ import { closed_why, headers_local, RelayClient } from './relay_client'
 const token = 'ab'.repeat(32)
 const other = 'cd'.repeat(32)
 
-test('only the door device cookie reaches the board from the door', () => {
+test('only the handshake server device cookie reaches the board from the handshake server', () => {
   const sent = `${cookie_plain}=${other}; ${device_cookie}=${token}; theme=dark`
   const kept = headers_local([['cookie', sent], ['accept', '*/*']], null)
 
@@ -16,15 +16,15 @@ test('only the door device cookie reaches the board from the door', () => {
   expect(headers_local([['cookie', `${cookie_plain}=${other}`]], null)).toEqual([])
 })
 
-test('the length goes by its own name, whatever the door sent', () => {
+test('the length goes by its own name, whatever the handshake server sent', () => {
   const sent: [string, string][] = [['content-length', '9'], ['x-relay-length', '1']]
 
   expect(headers_local(sent, 13)).toEqual([['x-relay-length', '13']])
 })
 
-// The door serves the app's pages and files from its own copy of the build the Mac runs: the
-// Mac says which as soon as it is connected, before any visitor can come.
-test('a Mac names the build it runs as soon as it reaches its door', () => {
+// The handshake server serves the app's pages and files from its own copy of the build the Mac
+// runs: the Mac says which as soon as it is connected, before any visitor can come.
+test('a Mac names the build it runs as soon as it reaches its handshake server', () => {
   const sent: Uint8Array[] = []
   const socket = {
     readyState: 0,
@@ -35,7 +35,7 @@ test('a Mac names the build it runs as soon as it reaches its door', () => {
   }
   const app = { id: 'e'.repeat(64), generation: `n1-${'f'.repeat(32)}` }
   const client = new RelayClient({
-    door_url: 'wss://door.example/.relay/mac',
+    handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
     devices: Devices.open(new SimulatedDisk()),
@@ -54,9 +54,9 @@ test('a Mac names the build it runs as soon as it reaches its door', () => {
   client.stop()
 })
 
-// The door closes a Mac that breaks one of its rules and says which: the Mac's log keeps it, on
-// one line, whatever the door sent.
-test('a Mac logs why its door closed the call', () => {
+// The handshake server closes a Mac that breaks one of its rules and says which: the Mac's log
+// keeps it, on one line, whatever the handshake server sent.
+test('a Mac logs why its handshake server closed the call', () => {
   const logged: string[] = []
   const socket = {
     readyState: 0,
@@ -67,7 +67,7 @@ test('a Mac logs why its door closed the call', () => {
     onclose: null as null | ((event: { code: number; reason: string }) => void),
   }
   const client = new RelayClient({
-    door_url: 'wss://door.example/.relay/mac',
+    handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
     devices: Devices.open(new SimulatedDisk()),
@@ -81,6 +81,6 @@ test('a Mac logs why its door closed the call', () => {
   socket.onclose!({ code: 1008, reason: 'a second build\nforged line' })
   client.stop()
 
-  expect(logged.at(-1)).toBe('door: closed (1008: a second build forged line), calling again')
+  expect(logged.at(-1)).toBe('handshake: closed (1008: a second build forged line), calling again')
   expect(closed_why({ code: 1006, reason: '' })).toBe('1006')
 })

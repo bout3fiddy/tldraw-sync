@@ -30,7 +30,7 @@ import { https_port, own_https_read, own_origin, type OwnHttps } from './own_htt
 import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
 import { home_address, names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
-import { door_keep, type DoorKeep } from './door_keep'
+import { handshake_keep, type HandshakeKeep } from './handshake_keep'
 import { direct_peers, direct_peers_forget } from './http_direct'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
@@ -134,7 +134,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   const work = new HttpWork()
   // Set once the https port listens: until then, and without it, the QR stays plain http.
   const own: { origin: string | null } = { origin: null }
-  const door: { keep: DoorKeep | null } = { keep: null }
+  const handshake: { keep: HandshakeKeep | null } = { keep: null }
   const shared = {
     work,
     registry,
@@ -149,8 +149,8 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     secure_origin: secure_discovery(),
     canvas_license: license_read(options.data_directory),
     own_origin: () => own.origin,
-    door_origin: () => door.keep?.origin() ?? null,
-    door_name: () => door.keep?.name() ?? null,
+    handshake_origin: () => handshake.keep?.origin() ?? null,
+    handshake_name: () => handshake.keep?.name() ?? null,
     on_fatal,
   }
   let server
@@ -164,32 +164,32 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     return { kind: 'port_busy' }
   }
 
-  const https = await https_door(options, shared, own)
+  const https = await https_handshake(options, shared, own)
   https_keep(options, https, on_fatal)
-  door.keep = shared.canvas_license ? door_open(options, shared, devices) : null
-  const servers = () => [server, ...https.servers(), ...(door.keep?.servers() ?? [])]
+  handshake.keep = shared.canvas_license ? handshake_open(options, shared, devices) : null
+  const servers = () => [server, ...https.servers(), ...(handshake.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
 
-// The https port is the same board: a second door, not a second board. It opens with the
-// certificate on disk, and again with each new one the keeper brings. Without one, or with its
+// The https port is the same board: a second handshake server, not a second board. It opens with
+// the certificate on disk, and again with each new one the keeper brings. Without one, or with its
 // port taken, the board serves plain http alone, as it always has.
 type Server = Awaited<ReturnType<typeof server_start>>
 
-type HttpsDoor = {
+type HttpsHandshake = {
   readonly opened: string | null
   open(https: OwnHttps): void
   servers(): Server[]
 }
 
-async function https_door(
+async function https_handshake(
   options: ServerRunOptions,
   shared: Omit<ServerOptions, 'port' | 'tls'>,
   own: { origin: string | null },
-): Promise<HttpsDoor> {
-  assert(own.origin === null, 'the https door is made once')
+): Promise<HttpsHandshake> {
+  assert(own.origin === null, 'the https handshake is made once')
   const port = https_port(options.port)
   let server: Server | null = null
 
@@ -198,7 +198,7 @@ async function https_door(
       const opened = await server_start({ ...shared, port, tls: https })
       server = opened
       own.origin = own_origin(https, options.port)
-      assert(opened.port === port, 'the https door listens where its QR says')
+      assert(opened.port === port, 'the https handshake listens where its QR says')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
       console.error(`No https: port ${port} is in use. Serving plain http.`)
@@ -228,18 +228,19 @@ async function https_door(
   }
 }
 
-// The door, which reaches this Mac from any network, is opened only where the board has a
-// tldraw key: without one the canvas is blank on any https address, the door's as well.
-function door_open(
+// The handshake server, which reaches this Mac from any network, is opened only where the board has
+// a tldraw key: without one the canvas is blank on any https address, the handshake server's as
+// well.
+function handshake_open(
   options: ServerRunOptions,
   shared: Omit<ServerOptions, 'port' | 'tls'>,
   devices: Devices,
-): DoorKeep {
-  assert(Boolean(shared.canvas_license), 'a door opens only for a board with its key')
-  assert(path.isAbsolute(options.data_directory), 'the door is kept beside the boards')
+): HandshakeKeep {
+  assert(Boolean(shared.canvas_license), 'a handshake server opens only for a board with its key')
+  assert(path.isAbsolute(options.data_directory), 'the handshake server is kept beside the boards')
   const files = app_files(shared.static_files)
   const generation = shared.registry.generation
-  return door_keep({
+  return handshake_keep({
     directory: options.data_directory,
     names: names_client(),
     devices,
@@ -254,9 +255,14 @@ function door_open(
 
 // Once `tldraw-sync install` has given this Mac a name, keep it pointed here and its certificate
 // fresh. Without that name each look is one missing file and nothing more.
-function https_keep(options: ServerRunOptions, door: HttpsDoor, on_fatal: (error: Error) => void) {
+function https_keep(
+  options: ServerRunOptions,
+  handshake: HttpsHandshake,
+  on_fatal: (error: Error) => void,
+) {
   assert(path.isAbsolute(options.data_directory), 'the keeper works in the data directory')
-  assert(door.opened === null || door.opened.length > 0, 'an open door holds a certificate')
+  const certified = handshake.opened === null || handshake.opened.length > 0
+  assert(certified, 'an open handshake holds a certificate')
   const keeper = new HttpsKeeper(
     {
       directory: options.data_directory,
@@ -266,10 +272,10 @@ function https_keep(options: ServerRunOptions, door: HttpsDoor, on_fatal: (error
       seen: dns_seen,
       now_ms: () => Date.now(),
       wait: sleep,
-      open: door.open,
+      open: handshake.open,
       log: (line) => console.error(line),
     },
-    door.opened,
+    handshake.opened,
   )
   const look = () => void keeper.tick().catch(on_fatal)
   look()

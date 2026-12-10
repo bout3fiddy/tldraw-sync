@@ -1,7 +1,7 @@
-// The two requests a meeting takes (direct.ts), as the door's own listener answers them: a
-// paired device's page asks to be met, and may then say more of where it is and ask what this
-// computer has found. Asked anywhere but through the door there is no one to meet: at home a
-// page has the home road (home_road.ts), and on the Mac itself nothing is in the way.
+// The two requests a meeting takes (direct.ts), as the handshake server's own listener answers
+// them: a paired device's page asks to be met, and may then say more of where it is and ask what
+// this computer has found. Asked anywhere but through the handshake server there is no one to meet:
+// at home a page has the home road (home_road.ts), and on the Mac itself nothing is in the way.
 
 import { assert } from '../shared/assert'
 import { DirectPeers, direct_more_path, direct_path, type DirectDeps } from './direct'
@@ -50,7 +50,8 @@ export async function direct_route(
     return json_error(405, 'method_not_allowed', 'A meeting is asked for with POST.')
   }
   if (relay_origin === undefined) {
-    return json_error(404, 'no_meeting_here', 'A device is met only from away, through the door.')
+    const words = 'A device is met only from away, through the handshake server.'
+    return json_error(404, 'no_meeting_here', words)
   }
 
   const device = device_token(request, true, device_paired)

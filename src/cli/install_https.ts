@@ -2,9 +2,9 @@
 // the iPad is paired, so the code it scans leads to https and voice works from the first page.
 // The name is asked of the phone book once and kept beside the boards (https.name); the running
 // board then points it here and fetches its certificate by itself (own_https_keeper.ts), and
-// opens its door, which reaches it from any network (door_keep.ts). This waits for either, the
-// door first, and never fails the install: without a name, or without a tldraw key, the board
-// serves plain http as before, and says so.
+// opens its handshake server, which reaches it from any network (handshake_keep.ts). This waits for
+// either, the handshake server first, and never fails the install: without a name, or without a
+// tldraw key, the board serves plain http as before, and says so.
 import tls from 'node:tls'
 import { assert } from '../shared/assert'
 import { https_port } from '../server/own_https'
@@ -20,13 +20,13 @@ export type HttpsSetup = {
   readonly serving: (origin: string) => Promise<boolean>
   // The address the board's own QR leads to now.
   readonly shown: () => Promise<string | null>
-  // The door's address once the board is connected to it, which the QR then leads to.
-  readonly door: () => Promise<string | null>
+  // The handshake server's address once the board is connected to it, which the QR then leads to.
+  readonly handshake: () => Promise<string | null>
   readonly wait: (ms: number) => Promise<void>
   readonly say: (line: string) => void
 }
 
-export type HttpsOutcome = 'door' | 'https' | 'no_key' | 'later' | 'not_running' | 'no_name'
+export type HttpsOutcome = 'handshake' | 'https' | 'no_key' | 'later' | 'not_running' | 'no_name'
 
 const wait_ms = 2000
 const waits_max = 60
@@ -45,10 +45,10 @@ export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
   setup.say(`  … This ${machine_word()} is ${identity.name}: getting its certificate`)
 
   for (let tries = 0; tries < waits_max; tries++) {
-    // The door's certificate is Cloudflare's, so nothing waits on this name's own.
-    if (await setup.door().catch(() => null)) {
+    // The handshake server's certificate is Cloudflare's, so nothing waits on this name's own.
+    if (await setup.handshake().catch(() => null)) {
       setup.say('  ✓ Works away from home')
-      return 'door'
+      return 'handshake'
     }
 
     if (await setup.serving(origin).catch(() => false)) {

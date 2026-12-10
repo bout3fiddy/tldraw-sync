@@ -58,7 +58,7 @@ test('every board is inside the scope of an icon saved from any board', async ({
   }
 })
 
-// Through the door every request needs the device's cookie, and iOS fetches a Home Screen icon
+// Through the handshake server every request needs the device's cookie, and iOS fetches a Home Screen icon
 // without it: the icon came back refused and iOS drew the title's first letter, a "B". The icons
 // are in the page itself, so saving one asks for nothing; the manifest is fetched with the cookie.
 test('the icons a home screen saves are in the page, need no request, and say tldraw-sync', async ({ page }) => {

@@ -709,12 +709,14 @@ https address: voice and paste work
 there. The board keeps the address and the certificate up to date by itself.`,
   pair: `Usage: tldraw-sync pair
 Pair one of your devices with this computer. Only a paired device opens its boards from
-anywhere but this computer: from home, and from any network through its door, the address of
+anywhere but this computer: from home, and from any network through its handshake server, the
+address of
 its own under tldraw-sync.com. A paired device reads, draws, and starts, ends and allows agents.
 Prints a QR code and an address good for one device for ten minutes; scan it or open it there.
 Add the page it opens to the Home Screen and the icon is paired too. The stage's QR pairs too.`,
   unpair: `Usage: tldraw-sync unpair
-Forget every paired device. Each is turned away at once, at home and at the door, until it
+Forget every paired device. Each is turned away at once, at home and at the handshake server, until
+it
 pairs again. For a device lost, or one no longer yours.`,
   'whiteboard-next': `Usage: tldraw-sync whiteboard-next --spool <dir>
 Print the oldest request that whiteboard-listen --spool <dir> has kept, as its one JSON line,

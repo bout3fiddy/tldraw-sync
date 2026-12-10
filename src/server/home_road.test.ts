@@ -1,7 +1,7 @@
-// The home road, as an attacker and as the door's own page would take it: a real listener for
-// the door's side and one for the computer's own name, addressed over loopback with the Host a
-// device at home would send. A ticket must open the computer to the door's page at home, and to
-// nothing and no one else.
+// The home road, as an attacker and as the handshake server's own page would take it: a real
+// listener for the handshake server's side and one for the computer's own name, addressed over
+// loopback with the Host a device at home would send. A ticket must open the computer to the
+// handshake server's page at home, and to nothing and no one else.
 
 import fs from 'node:fs'
 import { beforeEach, expect, test } from 'bun:test'
@@ -16,7 +16,7 @@ import { agents_serve } from './http_agents'
 import { test_pair } from './own_https_fixture'
 import { pairing_create } from './pairing'
 
-const door = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
+const handshake = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
 const own = 'https://k7m2p4q6r8s2.tldraw-sync.com:50443'
 const own_host = new URL(own).host
 const entry_page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
@@ -29,9 +29,9 @@ beforeEach(() => {
   road_tickets_forget()
 })
 
-// One computer: its door's listener, the https listener a device at home reaches by name, and
-// its plain one. `linked` is whether its connection to the door is up.
-type Origins = { own?: string | null; door?: string | null; linked?: boolean }
+// One computer: its handshake server's listener, the https listener a device at home reaches by
+// name, and its plain one. `linked` is whether its connection to the handshake server is up.
+type Origins = { own?: string | null; handshake?: string | null; linked?: boolean }
 
 async function computer(origins: Origins = {}) {
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
@@ -48,14 +48,14 @@ async function computer(origins: Origins = {}) {
     machine_key: '01'.repeat(32),
     canvas_license: 'tldraw-2026-test/WyJrZXkiXQ.c2ln',
     own_origin: () => (origins.own === undefined ? own : origins.own),
-    door_origin: () => (origins.linked === false ? null : shared.door_name()),
-    door_name: () => (origins.door === undefined ? door : origins.door),
+    handshake_origin: () => (origins.linked === false ? null : shared.handshake_name()),
+    handshake_name: () => (origins.handshake === undefined ? handshake : origins.handshake),
     static_files: new Map([['/index.html', { bytes: entry_page, type: 'text/html' }]]),
     on_fatal: (error: Error) => {
       throw error
     },
   }
-  const by_door = await server_start({ ...shared, relay_origin: door })
+  const by_handshake = await server_start({ ...shared, relay_origin: handshake })
   const at_home = await server_start({ ...shared, tls })
   const plainly = await server_start(shared)
   const call = (at: string) => (route: string, init: RequestInit = {}) =>
@@ -63,11 +63,11 @@ async function computer(origins: Origins = {}) {
   return {
     id: linked.session.id,
     generation: registry.generation,
-    door: call(`http://127.0.0.1:${by_door.port}`),
+    handshake: call(`http://127.0.0.1:${by_handshake.port}`),
     home: call(`https://127.0.0.1:${at_home.port}`),
     plain: call(`http://127.0.0.1:${plainly.port}`),
     close() {
-      by_door.stop(true)
+      by_handshake.stop(true)
       at_home.stop(true)
       plainly.stop(true)
       registry.destroy()
@@ -82,10 +82,14 @@ function paired(): string {
 }
 
 const by_cookie = (token: string) => ({ cookie: `__Host-tldraw-sync-device=${token}` })
-const from_door = (ticket: string) => ({ host: own_host, origin: door, [road_header]: ticket })
+const from_handshake = (ticket: string) => ({
+  host: own_host,
+  origin: handshake,
+  [road_header]: ticket,
+})
 
 async function ticket_asked(board: Awaited<ReturnType<typeof computer>>, token: string) {
-  const answer = await board.door('/api/road', { headers: by_cookie(token) })
+  const answer = await board.handshake('/api/road', { headers: by_cookie(token) })
   expect(answer.status).toBe(200)
   expect(answer.headers.get('cache-control')).toBe('no-store')
   const said = (await answer.json()) as { home: string | null; ticket: string | null }
@@ -101,15 +105,16 @@ async function refused(response: Response, code: string) {
   expect(JSON.parse(await response.text()).code).toBe(code)
 }
 
-test('a paired device is given a ticket through the door, and no one else is', async () => {
+test('a paired device is given a ticket through the handshake server, no one else is', async () => {
   const board = await computer()
 
   try {
     const token = paired()
     await ticket_asked(board, token)
 
-    await refused(await board.door('/api/road'), 'unpaired')
-    await refused(await board.door('/api/road', { headers: by_cookie('0'.repeat(64)) }), 'unpaired')
+    await refused(await board.handshake('/api/road'), 'unpaired')
+    const unpaired = await board.handshake('/api/road', { headers: by_cookie('0'.repeat(64)) })
+    await refused(unpaired, 'unpaired')
 
     // At the computer's own address there is no road to give, paired or not.
     const here = await board.home('/api/road', {
@@ -118,9 +123,9 @@ test('a paired device is given a ticket through the door, and no one else is', a
     expect(await here.json()).toEqual({ home: null, ticket: null })
     await refused(await board.home('/api/road', { headers: { host: own_host } }), 'unpaired')
 
-    const written = await board.door('/api/road', {
+    const written = await board.handshake('/api/road', {
       method: 'POST',
-      headers: { ...by_cookie(token), origin: door },
+      headers: { ...by_cookie(token), origin: handshake },
     })
     expect(written.status).toBe(405)
   } finally {
@@ -128,13 +133,13 @@ test('a paired device is given a ticket through the door, and no one else is', a
   }
 })
 
-test('a computer with no name or no door gives no ticket', async () => {
-  for (const origins of [{ own: null }, { door: null }]) {
+test('a computer with no name or no handshake server gives no ticket', async () => {
+  for (const origins of [{ own: null }, { handshake: null }]) {
     const board = await computer(origins)
 
     try {
       const token = paired()
-      const answer = await board.door('/api/road', { headers: by_cookie(token) })
+      const answer = await board.handshake('/api/road', { headers: by_cookie(token) })
       const said = (await answer.json()) as { home: string | null; ticket: string | null }
 
       if (origins.own === null) expect(said).toEqual({ home: null, ticket: null })
@@ -142,7 +147,7 @@ test('a computer with no name or no door gives no ticket', async () => {
       // A ticket minted all the same opens nothing where the two addresses are not both known.
       const ticket = said.ticket ?? road_ticket_mint(token, Date.now())
       const read = await board.home(`/api/status?session=${board.id}`, {
-        headers: from_door(ticket),
+        headers: from_handshake(ticket),
       })
       await refused(read, 'unpaired')
       expect(read.headers.get('access-control-allow-origin')).toBeNull()
@@ -152,39 +157,40 @@ test('a computer with no name or no door gives no ticket', async () => {
   }
 })
 
-test("the door's page reads and writes at home with its ticket", async () => {
+test("the handshake server's page reads and writes at home with its ticket", async () => {
   const board = await computer()
 
   try {
     const ticket = await ticket_asked(board, paired())
 
-    const read = await board.home(`/api/status?session=${board.id}`, { headers: from_door(ticket) })
+    const status = `/api/status?session=${board.id}`
+    const read = await board.home(status, { headers: from_handshake(ticket) })
     expect(read.status).toBe(200)
-    expect(read.headers.get('access-control-allow-origin')).toBe(door)
+    expect(read.headers.get('access-control-allow-origin')).toBe(handshake)
     expect(read.headers.get('vary')).toContain('origin')
     expect(read.headers.get('set-cookie')).toBeNull()
     expect(((await read.json()) as { session?: string }).session).toBeDefined()
 
     // The check a page makes that the road is open: the same route, which mints nothing here.
-    const probe = await board.home('/api/road', { headers: from_door(ticket) })
+    const probe = await board.home('/api/road', { headers: from_handshake(ticket) })
     expect(probe.status).toBe(200)
     expect(await probe.json()).toEqual({ home: null, ticket: null })
 
-    // A write is let in as the door's page's own: whatever the route makes of an empty event,
-    // it is not turned away at the gate.
+    // A write is let in as the handshake server's page's own: whatever the route makes of an empty
+    // event, it is not turned away at the gate.
     const written = await board.home(`/api/whiteboard/event/v2?session=${board.id}`, {
       method: 'POST',
-      headers: { ...from_door(ticket), 'content-type': 'application/json' },
+      headers: { ...from_handshake(ticket), 'content-type': 'application/json' },
       body: '{}',
     })
     expect(written.status).not.toBe(403)
-    expect(written.headers.get('access-control-allow-origin')).toBe(door)
+    expect(written.headers.get('access-control-allow-origin')).toBe(handshake)
   } finally {
     board.close()
   }
 })
 
-test('the browser is told the door may ask, and no other page may', async () => {
+test('the browser is told the handshake server may ask, and no other page may', async () => {
   const board = await computer()
 
   try {
@@ -192,10 +198,15 @@ test('the browser is told the door may ask, and no other page may', async () => 
     const wanted = 'content-type,x-board-road,x-board-generation'
     const allowed = await board.home('/api/whiteboard/chat', {
       method: 'OPTIONS',
-      headers: { host: own_host, origin: door, ...asks, 'access-control-request-headers': wanted },
+      headers: {
+        host: own_host,
+        origin: handshake,
+        ...asks,
+        'access-control-request-headers': wanted,
+      },
     })
     expect(allowed.status).toBe(204)
-    expect(allowed.headers.get('access-control-allow-origin')).toBe(door)
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(handshake)
     expect(allowed.headers.get('access-control-allow-headers')).toBe(wanted)
     expect(allowed.headers.get('access-control-allow-methods')).toContain('POST')
     expect(allowed.headers.get('access-control-allow-private-network')).toBe('true')
@@ -203,17 +214,22 @@ test('the browser is told the door may ask, and no other page may', async () => 
 
     const strange = await board.home('/api/whiteboard/chat', {
       method: 'OPTIONS',
-      headers: { host: own_host, origin: door, ...asks, 'access-control-request-headers': 'a;b' },
+      headers: {
+        host: own_host,
+        origin: handshake,
+        ...asks,
+        'access-control-request-headers': 'a;b',
+      },
     })
     expect(strange.status).toBe(204)
     expect(strange.headers.get('access-control-allow-headers') ?? '').toBe('')
 
-    const other_door = door.replace('a2b3', 'z9z9')
+    const other_handshake = handshake.replace('a2b3', 'z9z9')
     for (const headers of [
-      { host: own_host, origin: other_door, ...asks },
+      { host: own_host, origin: other_handshake, ...asks },
       { host: own_host, origin: 'https://evil.example', ...asks },
       { host: own_host, origin: own.replace(':50443', ''), ...asks },
-      { host: '192.168.1.20:50443', origin: door, ...asks },
+      { host: '192.168.1.20:50443', origin: handshake, ...asks },
       { host: own_host, ...asks },
     ]) {
       const answer = await board.home('/api/whiteboard/chat', { method: 'OPTIONS', headers })
@@ -221,12 +237,12 @@ test('the browser is told the door may ask, and no other page may', async () => 
       expect(answer.headers.get('access-control-allow-origin')).toBeNull()
     }
 
-    // Asked at the door's own listener, it is no question for the home road.
-    const at_door = await board.door('/api/whiteboard/chat', {
+    // Asked at the handshake server's own listener, it is no question for the home road.
+    const at_handshake = await board.handshake('/api/whiteboard/chat', {
       method: 'OPTIONS',
-      headers: { origin: door, ...asks },
+      headers: { origin: handshake, ...asks },
     })
-    expect(at_door.headers.get('access-control-allow-origin')).toBeNull()
+    expect(at_handshake.headers.get('access-control-allow-origin')).toBeNull()
   } finally {
     board.close()
   }
@@ -239,32 +255,32 @@ test('a ticket opens nothing from another page, at another address, or misplaced
     const token = paired()
     const ticket = await ticket_asked(board, token)
     const status = `/api/status?session=${board.id}`
-    const good = from_door(ticket)
+    const good = from_handshake(ticket)
 
     for (const headers of [
       { ...good, origin: 'https://evil.example' },
-      { ...good, origin: door.replace('a2b3', 'z9z9') },
-      { ...good, origin: `${door}.evil.example` },
+      { ...good, origin: handshake.replace('a2b3', 'z9z9') },
+      { ...good, origin: `${handshake}.evil.example` },
       { ...good, host: '192.168.1.20:50443' },
       { ...good, host: new URL(own).hostname },
-      { host: own_host, origin: door },
+      { host: own_host, origin: handshake },
       { host: own_host, [road_header]: ticket },
     ] as Record<string, string>[]) {
       await refused(await board.home(status, { headers }), 'unpaired')
     }
 
-    // The door's own page with a ticket that opens nothing is told so, in words it may read,
-    // and takes the door instead.
+    // The handshake server's own page with a ticket that opens nothing is told so, in words it may
+    // read, and takes the handshake server instead.
     for (const shown of ['0'.repeat(64), token, `${ticket}0`, '']) {
       const closed = await board.home(status, { headers: { ...good, [road_header]: shown } })
       expect(closed.status).toBe(403)
-      expect(closed.headers.get('access-control-allow-origin')).toBe(door)
+      expect(closed.headers.get('access-control-allow-origin')).toBe(handshake)
       expect(JSON.parse(await closed.text()).code).toBe('road_closed')
     }
 
     // In an address a ticket is read only for a live connection.
     const in_address = await board.home(`${status}&road=${ticket}`, {
-      headers: { host: own_host, origin: door },
+      headers: { host: own_host, origin: handshake },
     })
     await refused(in_address, 'unpaired')
 
@@ -279,9 +295,10 @@ test('a ticket opens nothing from another page, at another address, or misplaced
     // The plain listener is no end of the road, whatever name the request gives it.
     await refused(await board.plain(status, { headers: good }), 'unpaired')
 
-    // At the door a ticket is no credential: the door's listener reads only its cookie.
+    // At the handshake server a ticket is no credential: the handshake server's listener reads only
+    // its cookie.
     await refused(
-      await board.door(status, { headers: { origin: door, [road_header]: ticket } }),
+      await board.handshake(status, { headers: { origin: handshake, [road_header]: ticket } }),
       'unpaired',
     )
   } finally {
@@ -296,7 +313,7 @@ test('a live connection at home shows its ticket in its address', async () => {
     const ticket = await ticket_asked(board, paired())
     const generation = board.generation === null ? '' : `&generation=${board.generation}`
     const sync = `/sync?session=${board.id}&role=draw&sessionId=abc${generation}`
-    const live = { host: own_host, origin: door, upgrade: 'websocket' }
+    const live = { host: own_host, origin: handshake, upgrade: 'websocket' }
 
     // Let in by the gate: only the handshake a fetch cannot make is missing.
     const opened = await board.home(`${sync}&road=${ticket}`, { headers: live })
@@ -345,22 +362,22 @@ test('a ticket dies with its device, and with time', async () => {
     const token = paired()
     const ticket = await ticket_asked(board, token)
     const status = `/api/status?session=${board.id}`
-    expect((await board.home(status, { headers: from_door(ticket) })).status).toBe(200)
+    expect((await board.home(status, { headers: from_handshake(ticket) })).status).toBe(200)
 
     devices.forget_all()
-    const closed = await board.home(status, { headers: from_door(ticket) })
+    const closed = await board.home(status, { headers: from_handshake(ticket) })
     expect(closed.status).toBe(403)
     expect(JSON.parse(await closed.text()).code).toBe('road_closed')
   } finally {
     board.close()
   }
 
-  const origins = { own, door }
+  const origins = { own, handshake }
   const url = new URL(`${own}/api/status`)
   const now = 1_000_000
   const token = 'ab'.repeat(32)
   const ticket = road_ticket_mint(token, now)
-  const asked = new Request(url, { headers: { origin: door, [road_header]: ticket } })
+  const asked = new Request(url, { headers: { origin: handshake, [road_header]: ticket } })
   const hours = 3600 * 1000
   expect(road_token(asked, url, origins, now + 11 * hours)).toBe(token)
   expect(road_token(asked, url, origins, now + 12 * hours)).toBeNull()
@@ -368,13 +385,13 @@ test('a ticket dies with its device, and with time', async () => {
 })
 
 test('the tickets kept are bounded, the oldest giving way', () => {
-  const origins = { own, door }
+  const origins = { own, handshake }
   const url = new URL(`${own}/api/status`)
   const device = (index: number) => index.toString(16).padStart(64, '0')
   const first = road_ticket_mint(device(0), 1)
   const minted = Array.from({ length: 256 }, (_, index) => road_ticket_mint(device(index + 1), 1))
   const asked = (ticket: string) =>
-    new Request(url, { headers: { origin: door, [road_header]: ticket } })
+    new Request(url, { headers: { origin: handshake, [road_header]: ticket } })
   const shown = (ticket: string) => road_token(asked(ticket), url, origins, 2)
 
   expect(new Set(minted).size).toBe(256)
@@ -389,7 +406,7 @@ test('a ticket is traded for nothing that outlasts it', async () => {
   try {
     const token = paired()
     const ticket = await ticket_asked(board, token)
-    const json = { ...from_door(ticket), 'content-type': 'application/json' }
+    const json = { ...from_handshake(ticket), 'content-type': 'application/json' }
 
     for (const [route, body] of [
       ['/api/devices/pair', '{}'],
@@ -408,14 +425,14 @@ test('a ticket is traded for nothing that outlasts it', async () => {
       expect(said).not.toMatch(/"code":"[0-9a-f]{32}"/)
     }
 
-    const listed = await board.home('/api/devices', { headers: from_door(ticket) })
+    const listed = await board.home('/api/devices', { headers: from_handshake(ticket) })
     expect(listed.status).toBe(403)
     expect(devices.paired(token)).toBe(true)
     expect(devices.list(null).length).toBe(1)
 
     // Nor is the page, or a file of the app, served along the road.
     for (const route of [`/s/${board.id}/draw`, '/index.html', '/']) {
-      const answer = await board.home(route, { headers: from_door(ticket) })
+      const answer = await board.home(route, { headers: from_handshake(ticket) })
       expect(answer.headers.get('access-control-allow-origin')).toBeNull()
     }
   } finally {
@@ -424,10 +441,10 @@ test('a ticket is traded for nothing that outlasts it', async () => {
 })
 
 test('a device asking for many tickets loses only its own oldest', async () => {
-  const origins = { own, door }
+  const origins = { own, handshake }
   const url = new URL(`${own}/api/status`)
   const asked = (ticket: string) =>
-    new Request(url, { headers: { origin: door, [road_header]: ticket } })
+    new Request(url, { headers: { origin: handshake, [road_header]: ticket } })
   const shown = (ticket: string) => road_token(asked(ticket), url, origins, 2)
   const [one, other] = ['11'.repeat(32), '22'.repeat(32)]
   const kept = road_ticket_mint(other, 1)
@@ -439,14 +456,15 @@ test('a device asking for many tickets loses only its own oldest', async () => {
   expect(shown(many[0]!)).toBeNull()
 })
 
-test('the road at home outlasts the link to the door', async () => {
+test('the road at home outlasts the link to the handshake server', async () => {
   const board = await computer({ linked: false })
 
   try {
     const ticket = road_ticket_mint(paired(), Date.now())
-    const read = await board.home(`/api/status?session=${board.id}`, { headers: from_door(ticket) })
+    const status = `/api/status?session=${board.id}`
+    const read = await board.home(status, { headers: from_handshake(ticket) })
     expect(read.status).toBe(200)
-    expect(read.headers.get('access-control-allow-origin')).toBe(door)
+    expect(read.headers.get('access-control-allow-origin')).toBe(handshake)
   } finally {
     board.close()
   }

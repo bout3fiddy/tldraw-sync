@@ -54,7 +54,7 @@ let registry: BoardRegistry
 let server: Awaited<ReturnType<typeof server_start>>
 let origin: string
 let checks: string[] = []
-let door: string | null = null
+let handshake: string | null = null
 
 beforeAll(() => {
   fs.mkdirSync(statics)
@@ -76,7 +76,7 @@ beforeEach(async () => {
   fs.mkdirSync(path.join(config, 'tldraw-sync'), { recursive: true })
   fs.writeFileSync(agents_config_path(), agents_text)
   checks = []
-  door = null
+  handshake = null
   settings_serve(home, async (hear, key) => {
     checks.push(hear)
     return key === key_good ? true : key === key_bad ? false : null
@@ -89,7 +89,7 @@ beforeEach(async () => {
     machine_key,
     static_files: static_files_load(statics),
     pairing: pairing_create('test.local', 5173),
-    door_origin: () => door,
+    handshake_origin: () => handshake,
     on_fatal: (error) => {
       throw error
     },
@@ -145,7 +145,7 @@ test('settings read back the prompt, the agents, the voice, the link and the ver
     link: null,
     version: package_json.version,
   })
-  door = 'https://abc.tldraw-sync.com'
+  handshake = 'https://abc.tldraw-sync.com'
   expect((await settings()).link).toBe('https://abc.tldraw-sync.com')
   expect((await fetch(`${origin}/api/settings`)).headers.get('cache-control')).toBe('no-store')
 })

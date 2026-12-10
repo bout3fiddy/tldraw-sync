@@ -1,7 +1,8 @@
 // The paired devices, as a paired device's own Settings shows them: the list, a name a device
 // gives itself, and one device removed. Who may call each is decided here, route by route, and
 // never left to the gate (http.ts), which a request over loopback does not pass:
-//   - a paired device, by the token it shows, from anywhere, the door too: the list, removing
+// - a paired device, by the token it shows, from anywhere, the handshake server too: the list,
+// removing
 //     any one device (itself among them), and its own name;
 //   - the Mac itself (`mac`: over loopback, with the machine's key): the list and removing one.
 //     It has no entry, so it names none.
@@ -25,7 +26,7 @@ export async function devices_settings_route(
   closed: (id: string) => void,
 ): Promise<Response> {
   assert(device_paths.includes(pathname), 'only the settings routes come here')
-  assert(!mac || !relay, 'nothing over the door is the Mac')
+  assert(!mac || !relay, 'nothing over the handshake server is the Mac')
   const serving = devices_serving()
   const token = device_token(request, relay, device_paired)
 

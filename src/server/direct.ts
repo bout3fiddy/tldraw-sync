@@ -1,11 +1,11 @@
-// A paired device's own way to this computer, with no door in it: the device's page asks,
-// through the door, to be met (POST /api/direct, an offer), and this computer answers with
-// where it can be found. The two then find each other across the internet and open a channel
-// between them, encrypted between the two, which carries everything the page asks from then on
-// (direct_line.ts). The door carries the meeting and nothing after it; it is still trusted for
-// the meeting itself, and for the app it serves, as it was. Only a paired device is
-// answered, only through the door's own listener, and what its line carries is judged again at
-// the relay listener, as anything from elsewhere is.
+// A paired device's own way to this computer, with no handshake server in it: the device's page
+// asks, through the handshake server, to be met (POST /api/direct, an offer), and this computer
+// answers with where it can be found. The two then find each other across the internet and open a
+// channel between them, encrypted between the two, which carries everything the page asks from then
+// on (direct_line.ts). The handshake server carries the meeting and nothing after it; it is still
+// trusted for the meeting itself, and for the app it serves, as it was. Only a paired device is
+// answered, only through the handshake server's own listener, and what its line carries is judged
+// again at the relay listener, as anything from elsewhere is.
 
 import { assert } from '../shared/assert'
 import { DirectLine } from './direct_line'
@@ -112,8 +112,9 @@ export class DirectPeers {
     return open
   }
 
-  // Whether this computer can meet a device at all: asked once, before the door is told that
-  // it carries nothing of this board. A computer that cannot keeps the door's carrying.
+  // Whether this computer can meet a device at all: asked once, before the handshake server is told
+  // that it carries nothing of this board. A computer that cannot keeps the handshake server's
+  // carrying.
   async able(): Promise<boolean> {
     assert(!this.stopped, 'a stopped computer is not asked')
     try {
@@ -129,8 +130,8 @@ export class DirectPeers {
     }
   }
 
-  // A device asks to be met. `local` is the relay listener and `origin` the door's address:
-  // what the line carries arrives there as from a page of that address.
+  // A device asks to be met. `local` is the relay listener and `origin` the handshake server's
+  // address: what the line carries arrives there as from a page of that address.
   async meet(
     device: string,
     local: string,
@@ -139,7 +140,7 @@ export class DirectPeers {
   ): Promise<Met | Full | null> {
     assert(/^[0-9a-f]{64}$/.test(device), 'only a device by its token is met')
     assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(local), 'a line ends at the relay listener')
-    assert(origin.startsWith('https://'), 'a device is met from a page of the door')
+    assert(origin.startsWith('https://'), 'a device is met from a page of the handshake server')
     const sdp = offer_read(offer)
 
     if (sdp === null || this.stopped || !this.deps.paired(device)) return null

@@ -1,7 +1,8 @@
-// Coming in from elsewhere, as an attacker would: from the home network, and over the door. Each
-// case is a request a stranger, another site's page, or a device not paired can make; each must
-// see nothing of a board. Method: a real listener, addressed over loopback with the Host a
-// visitor from elsewhere would send (or as the door's own listener, which is never the Mac).
+// Coming in from elsewhere, as an attacker would: from the home network, and over the handshake
+// server. Each case is a request a stranger, another site's page, or a device not paired can make;
+// each must see nothing of a board. Method: a real listener, addressed over loopback with the Host
+// a visitor from elsewhere would send (or as the handshake server's own listener, which is never
+// the Mac).
 
 import fs from 'node:fs'
 import net from 'node:net'
@@ -16,7 +17,7 @@ import { agents_serve } from './http_agents'
 import { pairing_create } from './pairing'
 
 const machine_key = '01'.repeat(32)
-const door = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
+const handshake = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
 const lan = '192.168.1.20:50041'
 const entry_page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
 const license = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
@@ -222,8 +223,8 @@ test('a paired device comes in by its cookie or header; another page cannot writ
   }
 })
 
-test('over the door nothing is the Mac, and only the secure cookie counts', async () => {
-  const board = await listener(door)
+test('over the handshake server nothing is the Mac; only the secure cookie counts', async () => {
+  const board = await listener(handshake)
   const token = paired()
   const chat = `/api/whiteboard/chat?session=${board.id}`
   const secure = { cookie: `__Host-tldraw-sync-device=${token}` }
@@ -243,12 +244,12 @@ test('over the door nothing is the Mac, and only the secure cookie counts', asyn
 
     const code = await board.call('/api/devices/code', {
       method: 'POST',
-      headers: { authorization: `Bearer ${machine_key}`, origin: door },
+      headers: { authorization: `Bearer ${machine_key}`, origin: handshake },
     })
     expect(code.status).toBe(403)
     const forget = await board.call('/api/devices/forget', {
       method: 'POST',
-      headers: { authorization: `Bearer ${machine_key}`, origin: door },
+      headers: { authorization: `Bearer ${machine_key}`, origin: handshake },
     })
     expect(forget.status).toBe(403)
     expect(devices.paired(token)).toBe(true)
@@ -257,9 +258,10 @@ test('over the door nothing is the Mac, and only the secure cookie counts', asyn
     const page = await board.call(`/s/${board.id}/draw`, { headers: secure })
     expect(await page.text()).toContain(`data-canvas-license="${license}"`)
 
-    // A write must come from the door's own address, exactly.
+    // A write must come from the handshake server's own address, exactly.
     const event = `/api/whiteboard/event/v2?session=${board.id}`
-    for (const origin of [`http://127.0.0.1:${board.port}`, door.replace('https', 'http'), null]) {
+    const plain = handshake.replace('https', 'http')
+    for (const origin of [`http://127.0.0.1:${board.port}`, plain, null]) {
       const sent = await board.call(event, {
         method: 'POST',
         headers: { ...secure, 'content-type': 'application/json', ...(origin ? { origin } : {}) },
@@ -268,10 +270,10 @@ test('over the door nothing is the Mac, and only the secure cookie counts', asyn
       await refused(sent, 'foreign_origin')
     }
 
-    // Found on the person's iPad: through the door the chat said "Not authorized for this
-    // board", as each route matched the page's address against the listener's own. From the
-    // door's address, a write reaches the chat, and the boards' own routes, as at home.
-    const own = { ...secure, 'content-type': 'application/json', origin: door }
+    // Found on the person's iPad: through the handshake server the chat said "Not authorized for
+    // this board", as each route matched the page's address against the listener's own. From the
+    // handshake server's address, a write reaches the chat, and the boards' own routes, as at home.
+    const own = { ...secure, 'content-type': 'application/json', origin: handshake }
     const said = await board.call(event, { method: 'POST', headers: own, body: '{}' })
     expect(await said.json()).toMatchObject({ code: 'invalid_request' })
     const deleting = { session: '0'.repeat(16) }
@@ -287,7 +289,7 @@ test('over the door nothing is the Mac, and only the secure cookie counts', asyn
 })
 
 test('a page opened with a good code pairs once per code, and keeps a secure cookie', async () => {
-  const board = await listener(door)
+  const board = await listener(handshake)
   const route = `/s/${board.id}/draw`
 
   try {

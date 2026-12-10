@@ -77,7 +77,7 @@ export class LineFixture {
     this.cross(() => {
       if (this.state.cut) return
       const whole = this.from_page.take(sent)
-      if (whole instanceof Uint8Array) this.act(this.computer.from_door(whole))
+      if (whole instanceof Uint8Array) this.act(this.computer.from_handshake(whole))
       else if (whole !== null) throw new Error(`the page broke the line: ${whole.refused}`)
     })
   }
@@ -95,7 +95,7 @@ export class LineFixture {
 
   private one(a: ClientAction): void {
     switch (a.kind) {
-      case 'door':
+      case 'handshake':
         return parts_cut(a.bytes).forEach((part) => this.to_page(part))
       case 'leave':
         throw new Error(`the computer left the page: ${a.reason}`)
@@ -185,7 +185,7 @@ export class LineFixture {
   // The channel closes under both.
   cut = (): void => {
     this.state.cut = true
-    this.act(this.computer.door_closed())
+    this.act(this.computer.handshake_closed())
     this.line.end()
   }
 }

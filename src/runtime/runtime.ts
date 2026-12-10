@@ -110,7 +110,7 @@ export function parent_reader(): { read: () => number; close: () => void } | nul
 }
 
 // The type of a file the page is built of, by its ending, as Bun names them: the app's own, as the
-// door names them too, and the compressed copies beside them.
+// handshake server names them too, and the compressed copies beside them.
 const types: Readonly<Record<string, string>> = {
   ...app_types,
   '.br': 'application/octet-stream',

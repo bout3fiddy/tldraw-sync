@@ -1,25 +1,27 @@
-// The words the door and a Mac say to each other over the one connection the Mac keeps open to
-// it. Each frame is one binary WebSocket message: a type, the stream it belongs to, and what it
-// carries. A stream is one visitor's request, or one visitor's live connection, opened by the
-// door. Everything read here is untrusted until it parses: a frame that does not is refused
-// whole, and the side that sent it is cut off.
+// The words the handshake server and a Mac say to each other over the one connection the Mac keeps
+// open to it. Each frame is one binary WebSocket message: a type, the stream it belongs to, and
+// what it carries. A stream is one visitor's request, or one visitor's live connection, opened by
+// the handshake server. Everything read here is untrusted until it parses: a frame that does not is
+// refused whole, and the side that sent it is cut off.
 
 import { assert } from './assert'
 import { generation_valid } from './generation'
 
 export const frame = {
-  request: 1, // door → Mac: method, path and headers of a visitor's request
+  request: 1, // handshake server → Mac: method, path and headers of a visitor's request
   body: 2, // both ways: a piece of a body
   end: 3, // both ways: the body is complete
   abort: 4, // both ways: the stream is over, unfinished
-  ws_open: 5, // door → Mac: a visitor opens a live connection
+  ws_open: 5, // handshake server → Mac: a visitor opens a live connection
   ws_data: 6, // both ways: a piece of one live message
   ws_close: 7, // both ways: a live connection closes
   credit: 8, // both ways: room for this many more body pieces
-  response: 9, // Mac → door: status and headers of the answer
-  ws_accept: 10, // Mac → door: the live connection is open
-  keys: 11, // Mac → door: which devices and pairing codes may come in
-  app: 12, // Mac → door: which build of the app this Mac runs, which the door serves for it
+  response: 9, // Mac → handshake server: status and headers of the answer
+  ws_accept: 10, // Mac → handshake server: the live connection is open
+  keys: 11, // Mac → handshake server: which devices and pairing codes may come in
+  // Mac → handshake server: which build of the app this Mac runs, which the handshake server
+  // serves for it
+  app: 12,
 } as const
 
 export type FrameType = (typeof frame)[keyof typeof frame]
@@ -51,7 +53,8 @@ export type Frame =
   | { type: typeof frame.response; id: number; status: number; headers: Header[] }
   | { type: typeof frame.ws_accept; id: number; protocol: string | null }
   | { type: typeof frame.keys; id: 0; devices: string[]; codes: [string, number][] }
-  // `direct`: this Mac meets its devices itself, so the door carries nothing of its board.
+  // `direct`: this Mac meets its devices itself, so the handshake server carries nothing of its
+  // board.
   | { type: typeof frame.app; id: 0; app: string; generation: string | null; direct?: boolean }
 
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
@@ -120,10 +123,11 @@ function json_bytes(value: unknown): Uint8Array {
   return bytes
 }
 
-// Whether a visitor's request can cross as one frame the Mac takes: the door asks before it
-// lets one in, by the very rules the Mac reads it with, so no visitor can make the Mac leave.
+// Whether a visitor's request can cross as one frame the Mac takes: the handshake server asks
+// before it lets one in, by the very rules the Mac reads it with, so no visitor can make the Mac
+// leave.
 export function request_head_fits(method: string, path: string, headers: Header[]): boolean {
-  assert(methods.some((m) => m === method), 'the door lets in only methods it knows')
+  assert(methods.some((m) => m === method), 'the handshake server lets in only methods it knows')
   if (path_read(path) === null || headers_read(headers) === null) return false
   const bytes = new TextEncoder().encode(JSON.stringify({ m: method, p: path, h: headers }))
   assert(bytes.length > 0, 'a head is never empty')
@@ -321,9 +325,9 @@ function keys_read(value: Record<string, unknown>): Frame | null {
   return { type: frame.keys, id: 0, devices: devices as string[], codes: until }
 }
 
-// What crosses the door with a request or an answer. Headers about the connection itself, the
-// door's own, and those naming where a visitor came from stay behind: the Mac sees a request
-// as a browser sent it, no more. Cookies cross only as the one the board sets.
+// What crosses the handshake server with a request or an answer. Headers about the connection
+// itself, the handshake server's own, and those naming where a visitor came from stay behind: the
+// Mac sees a request as a browser sent it, no more. Cookies cross only as the one the board sets.
 const hop = new Set([
   'connection',
   'keep-alive',
@@ -349,7 +353,7 @@ export const device_cookie = '__Host-tldraw-sync-device'
 
 // The length of a body, from the Mac's connection to its own listener (relay_client.ts): Bun
 // sends a body it streams in chunks, without its length. Never a visitor's: the x-relay- names
-// stay behind at the door and on the Mac.
+// stay behind at the handshake server and on the Mac.
 export const relay_length_header = 'x-relay-length'
 
 export function headers_crossing(headers: Iterable<readonly [string, string]>): Header[] {

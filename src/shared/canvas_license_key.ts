@@ -1,6 +1,6 @@
 // The canvas library's key as a page carries it: ours, which tldraw gave for any address under
 // tldraw-sync.com, and how a page is bound to a key. The board (src/server/canvas_license.ts)
-// and the door (src/relay/worker.ts) both bind pages so.
+// and the handshake server (src/relay/worker.ts) both bind pages so.
 import { assert } from './assert'
 
 const license_bytes_max = 4096

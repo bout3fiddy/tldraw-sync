@@ -37,17 +37,22 @@ is still carried as before, until it is updated.</p>
 <h2 id="blocked">When the two cannot meet</h2>
 <p>Some networks do not let the two find a way to each other. On a phone hotspot it worked over IPv6
 in about 0.6 s. When it cannot, the board says <em>Your computer cannot be reached from this
-network.</em> and then why:</p>
+network.</em> and then why. The last two reasons are not the network's, and the board says them
+alone:</p>
 <ul>
 <li>It lets nothing through but web pages.</li>
 <li>It has no IPv6 and gives every connection a different address, so the two cannot meet.</li>
 <li>A firewall, here or at home, turns the connection away.</li>
 <li>Your computer could not say where it is. It may be offline.</li>
+<li>This device has too many pages of the board open. Close one and this one connects.</li>
+<li>This browser cannot connect straight to your computer.</li>
 </ul>
 <p>Traffic is never carried through Cloudflare as a fallback. The page tries again on its own, after
 1, 3, 8, 20 and 60 seconds, and when it comes back into view or the network returns.</p>
 <h2 id="lines">Lines</h2>
-<p>Your computer keeps 8 devices connected this way at once, and 2 lines for each. A meeting that is
+<p>Your computer keeps 16 devices connected this way at once, and 4 lines for each: one line for each
+open page of that device. A page too many is told <em>This device has too many pages
+of the board open. Close one and this one connects.</em> A meeting that is
 not opened within 20 s is closed. A line is pinged every 10 s and closed after 35 s of silence. The
 frames are the relay’s frames, cut into parts of at most 16 KiB.</p>
 <h2 id="app">The app comes from the handshake server</h2>

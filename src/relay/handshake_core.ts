@@ -1,13 +1,13 @@
-// The door's judgement, with no clock, network or storage of its own: what a visitor may do,
-// and what each frame from the Mac means. Cloudflare's part (worker.ts) turns requests and
-// sockets into calls here, and does what comes back. A visitor gets in with a device key the
-// Mac gave out, or with a pairing code it is showing now, and nothing else; a stranger learns
-// nothing, not even whether a Mac is here. A Mac that breaks the rules of its frames is cut off.
-// Every door is an address under tldraw-sync.com, where a page or a script runs as the site's
-// own: so the door serves the app's pages and files itself, from the copy of the build the Mac
-// names (app_pack.ts), and of a Mac's answers lets through only data, which nothing runs.
+// The handshake server's judgement, with no clock, network or storage of its own: what a visitor
+// may do, and what each frame from the Mac means. Cloudflare's part (worker.ts) turns requests and
+// sockets into calls here, and does what comes back. A visitor gets in with a device key the Mac
+// gave out, or with a pairing code it is showing now, and nothing else; a stranger learns nothing,
+// not even whether a Mac is here. A Mac that breaks the rules of its frames is cut off. Every
+// handshake server is an address under tldraw-sync.com, where a page or a script runs as the site's
+// own: so the handshake server serves the app's pages and files itself, from the copy of the build
+// the Mac names (app_pack.ts), and of a Mac's answers lets through only data, which nothing runs.
 
-import { door_carries } from '../shared/door_carries'
+import { handshake_carries } from '../shared/handshake_carries'
 import type { App } from '../shared/app_pack'
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
@@ -53,7 +53,7 @@ export type Keys = {
 
 export type Refusal = { readonly status: 400 | 404 | 405 | 503; readonly words: string }
 
-export type DoorAction =
+export type HandshakeAction =
   | { kind: 'mac'; bytes: Uint8Array }
   | { kind: 'head'; id: number; status: number; headers: Header[] }
   | { kind: 'piece'; id: number; bytes: Uint8Array }
@@ -66,7 +66,8 @@ export type DoorAction =
   | { kind: 'drop_mac'; reason: string }
   | { kind: 'keys_keep'; keys: Keys }
   | { kind: 'app_keep'; app: App }
-  // The Mac answered a page: the door shows the app's own, with the device's cookie if it set one.
+  // The Mac answered a page: the handshake server shows the app's own, with the device's cookie if
+  // it set one.
   | { kind: 'page'; id: number; status: number; cookie: string | null }
 
 // What a visitor asks for: the app's page, one of its files, the board's data, or a live
@@ -79,8 +80,8 @@ type Http = {
   page: boolean
   answering: boolean
   uploading: boolean
-  send_credit: number // pieces the door may still send the Mac
-  recv_room: number // pieces the Mac may still send the door
+  send_credit: number // pieces the handshake server may still send the Mac
+  recv_room: number // pieces the Mac may still send the handshake server
 }
 
 type Live = {
@@ -94,11 +95,11 @@ type Live = {
 export const nothing_here: Refusal = { status: 404, words: 'Nothing here.' }
 export const not_carried: Refusal = {
   status: 404,
-  words: 'The door carries nothing of a board: its page asks the computer itself.',
+  words: 'The handshake server carries nothing of a board: its page asks the computer itself.',
 }
 export const mac_away: Refusal = {
   status: 503,
-  words: 'Your computer is not connected to the door right now. Is it on, and online?',
+  words: 'Your computer is not connected to the handshake server right now. Is it on, and online?',
 }
 const busy: Refusal = { status: 503, words: 'Busy. Try again in a moment.' }
 const unfit: Refusal = { status: 400, words: 'That request is too long or malformed.' }
@@ -106,20 +107,26 @@ const not_allowed: Refusal = { status: 405, words: 'Not allowed.' }
 export const mac_outdated: Refusal = {
   status: 503,
   words:
-    'Update tldraw-sync on your computer: its door now serves the app itself, ' +
+    'Update tldraw-sync on your computer: its handshake server now serves the app itself, ' +
     'and this computer runs a version from before.',
 }
 const code_life_ms_max = 11 * 60_000
-// How long the door remembers a code it has heard, and how many it remembers: a code said again
-// within a day lives no longer for it, and a door hears few codes in a day.
+// How long the handshake server remembers a code it has heard, and how many it remembers: a code
+// said again within a day lives no longer for it, and a handshake server hears few codes in a day.
 const code_heard_ms = 24 * 3600_000
 const codes_heard_max = 64
 
-// What a door holds of live messages its Mac has begun and not finished, over all of them: two
-// boards at their largest. Cloudflare may run other people's doors in the same memory.
+// What a handshake server holds of live messages its Mac has begun and not finished, over all of
+// them: two boards at their largest. Cloudflare may run other people's handshake servers in the
+// same memory.
 const live_held_bytes_max = 2 * live_message_bytes_max
 
-export class DoorCore {
+type VisitResult =
+  | { refused: Refusal }
+  | { file: string; app: App }
+  | { id: number; actions: HandshakeAction[] }
+
+export class HandshakeCore {
   private mac = false
   private app: App | null = null
   private devices = new Set<string>()
@@ -129,13 +136,14 @@ export class DoorCore {
   private next_id = 1
 
   constructor(private readonly own_origin: string) {
-    assert(/^https:\/\/[a-z0-9]+\.[a-z0-9.-]+$/.test(own_origin), 'the door has its own origin')
+    const https_origin = /^https:\/\/[a-z0-9]+\.[a-z0-9.-]+$/.test(own_origin)
+    assert(https_origin, 'the handshake server has its own origin')
   }
 
-  // After the door slept: the keys it kept, the live connections still open, and the build the
-  // Mac connected now said it runs.
+  // After the handshake server slept: the keys it kept, the live connections still open, and the
+  // build the Mac connected now said it runs.
   restore(keys: Keys | null, live: readonly number[], mac: boolean, app: App | null): void {
-    assert(this.streams.size === 0, 'a door is restored before it serves')
+    assert(this.streams.size === 0, 'a handshake server is restored before it serves')
     assert(mac || app === null, 'only a Mac connected runs a build')
     if (keys !== null) {
       this.devices = new Set(keys.devices)
@@ -165,7 +173,7 @@ export class DoorCore {
   }
 
   // A Mac came: any streams of one before it end, unanswered, and it says its build anew.
-  mac_open(): DoorAction[] {
+  mac_open(): HandshakeAction[] {
     const actions = this.all_failed()
     this.mac = true
     this.app = null
@@ -173,18 +181,16 @@ export class DoorCore {
     return actions
   }
 
-  mac_closed(): DoorAction[] {
+  mac_closed(): HandshakeAction[] {
     const actions = this.all_failed()
     this.mac = false
     this.app = null
     return actions
   }
 
-  // A visitor at the door: refused, given one of the app's files, or let in as a stream to the Mac.
-  visit(
-    v: Visit,
-    now_ms: number,
-  ): { refused: Refusal } | { file: string; app: App } | { id: number; actions: DoorAction[] } {
+  // A visitor at the handshake server: refused, given one of the app's files, or let in as a stream
+  // to the Mac.
+  visit(v: Visit, now_ms: number): VisitResult {
     assert(Number.isFinite(now_ms), 'a visit happens at a time')
     const key = v.key_digest !== null && this.devices.has(v.key_digest)
     const told = v.code_digest !== null && this.codes.has(v.code_digest)
@@ -196,7 +202,7 @@ export class DoorCore {
 
     if (v.path.startsWith('/.relay')) return { refused: nothing_here }
 
-    // A refusal is the same however often it is met: a door that counted would show it is real.
+    // A refusal is the same however often met: a counting handshake server would show it is real.
     if (!key && !pairing) return { refused: nothing_here }
 
     // A page elsewhere may not write here, nor open a live connection, with this device's key.
@@ -217,7 +223,7 @@ export class DoorCore {
 
     // A Mac that meets its devices itself is asked for its board by them, never through here.
     const board = route === 'data' || route === 'live'
-    if (board && app?.direct === true && (v.websocket || !door_carries(v.method, v.path))) {
+    if (board && app?.direct === true && (v.websocket || !handshake_carries(v.method, v.path))) {
       return { refused: not_carried }
     }
 
@@ -247,24 +253,24 @@ export class DoorCore {
     }
     this.streams.set(id, stream)
     const request = { type: frame.request, id, method: v.method, path: v.path, headers: v.headers }
-    const actions: DoorAction[] = [mac(request as Frame)]
+    const actions: HandshakeAction[] = [mac(request as Frame)]
     actions.push(v.body ? { kind: 'pull', id } : mac({ type: frame.end, id }))
     return { id, actions }
   }
 
   // A piece of a visitor's body, read after a pull.
-  visitor_piece(id: number, bytes: Uint8Array): DoorAction[] {
+  visitor_piece(id: number, bytes: Uint8Array): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http' || !stream.uploading) return []
     assert(bytes.length > 0 && bytes.length <= piece_bytes_max, 'the caller cuts pieces')
     assert(stream.send_credit > 0, 'a piece is read only when the Mac has room for it')
     stream.send_credit -= 1
-    const actions: DoorAction[] = [mac({ type: frame.body, id, bytes })]
+    const actions: HandshakeAction[] = [mac({ type: frame.body, id, bytes })]
     if (stream.send_credit > 0) actions.push({ kind: 'pull', id })
     return actions
   }
 
-  visitor_done(id: number): DoorAction[] {
+  visitor_done(id: number): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http' || !stream.uploading) return []
     stream.uploading = false
@@ -272,7 +278,7 @@ export class DoorCore {
   }
 
   // The visitor went away before the answer ended, or closed its live connection.
-  visitor_gone(id: number, code = 1001, reason = ''): DoorAction[] {
+  visitor_gone(id: number, code = 1001, reason = ''): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream === undefined) return []
     this.streams.delete(id)
@@ -283,7 +289,7 @@ export class DoorCore {
   }
 
   // The visitor has taken a piece of the answer: the Mac may send one more.
-  visitor_took(id: number): DoorAction[] {
+  visitor_took(id: number): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http') return []
     assert(stream.recv_room < window_pieces, 'only a piece sent is taken')
@@ -292,14 +298,14 @@ export class DoorCore {
   }
 
   // A live message from the visitor, cut into pieces for the Mac.
-  visitor_live(id: number, data: string | Uint8Array): DoorAction[] {
+  visitor_live(id: number, data: string | Uint8Array): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'live' || !stream.open) return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
     if (bytes.length > live_message_bytes_max) return this.visitor_gone(id, 1009, 'Too large.')
     const step = piece_bytes_max - 1
-    const actions: DoorAction[] = []
+    const actions: HandshakeAction[] = []
     for (let at = 0; at === 0 || at < bytes.length; at += step) {
       const piece = bytes.subarray(at, at + step)
       const more = at + step < bytes.length
@@ -309,7 +315,7 @@ export class DoorCore {
   }
 
   // A frame from the Mac, heard at this time.
-  from_mac(data: unknown, now_ms: number): DoorAction[] {
+  from_mac(data: unknown, now_ms: number): HandshakeAction[] {
     assert(Number.isFinite(now_ms), 'a frame is heard at a time')
     if (!this.mac) return []
     const f = frame_decode(data)
@@ -344,7 +350,7 @@ export class DoorCore {
     return this.live_frame(f, stream)
   }
 
-  private http_frame(f: Frame, stream: Http): DoorAction[] {
+  private http_frame(f: Frame, stream: Http): HandshakeAction[] {
     const id = f.id
     switch (f.type) {
       case frame.response: {
@@ -378,7 +384,7 @@ export class DoorCore {
     return this.violation('a frame not for a request')
   }
 
-  private live_frame(f: Frame, stream: Live): DoorAction[] {
+  private live_frame(f: Frame, stream: Live): HandshakeAction[] {
     const id = f.id
     switch (f.type) {
       case frame.ws_accept:
@@ -419,8 +425,9 @@ export class DoorCore {
   }
 
   // The Mac's word on a page is its status, and the device cookie if it paired one: what it
-  // would show is not shown, and not carried. The door shows the app's page in its place.
-  private page_answered(id: number, status: number, headers: readonly Header[]): DoorAction[] {
+  // would show is not shown, and not carried. The handshake server shows the app's page in its
+  // place.
+  private page_answered(id: number, status: number, headers: readonly Header[]): HandshakeAction[] {
     assert(this.streams.get(id)?.kind === 'http', 'a page is answered on its stream')
     this.streams.delete(id)
     const cookies = headers.flatMap(([name, value]) => {
@@ -431,9 +438,9 @@ export class DoorCore {
     return [{ kind: 'page', id, status, cookie }, mac({ type: frame.abort, id })]
   }
 
-  // A code the door has heard of keeps the life it was first given, for a day after it is let
-  // go as well: said again, even after a list without it, it lives no longer, so no one link
-  // stays a way in. A door that has heard its fill of codes in a day takes no new one.
+  // A code the handshake server has heard of keeps the life it was first given, for a day after it
+  // is let go as well: said again, even after a list without it, it lives no longer, so no one link
+  // stays a way in. A handshake server that has heard its fill of codes in a day takes no new one.
   private keys_set(keys: Keys, now_ms: number): void {
     assert(keys.devices.length <= 32 && keys.codes.length <= 4, 'the keys are few')
     this.devices = new Set(keys.devices)
@@ -445,23 +452,24 @@ export class DoorCore {
       this.heard.set(d, Math.min(until, first ?? until))
       this.codes.add(d)
     }
-    assert(this.codes.size <= keys.codes.length, 'the door keeps only codes it was told')
-    assert(this.heard.size <= codes_heard_max, 'the door remembers few codes')
+    const kept = this.codes.size <= keys.codes.length
+    assert(kept, 'the handshake server keeps only codes it was told')
+    assert(this.heard.size <= codes_heard_max, 'the handshake server remembers few codes')
   }
 
   private held_bytes(): number {
     let held = 0
     for (const s of this.streams.values()) if (s.kind === 'live') held += s.part_bytes
-    assert(held >= 0 && held <= live_held_bytes_max, 'a door holds a bounded amount')
+    assert(held >= 0 && held <= live_held_bytes_max, 'a handshake server holds a bounded amount')
     return held
   }
 
-  private violation(reason: string): DoorAction[] {
+  private violation(reason: string): HandshakeAction[] {
     return [...this.mac_closed(), { kind: 'drop_mac', reason }]
   }
 
-  private all_failed(): DoorAction[] {
-    const actions: DoorAction[] = []
+  private all_failed(): HandshakeAction[] {
+    const actions: HandshakeAction[] = []
     for (const [id, stream] of this.streams) {
       if (stream.kind === 'http') actions.push({ kind: 'fail', id })
       else actions.push({ kind: 'shut', id, code: 1012, reason: 'The computer went away.' })
@@ -471,7 +479,7 @@ export class DoorCore {
   }
 }
 
-const mac = (f: Frame): DoorAction => ({ kind: 'mac', bytes: frame_encode(f) })
+const mac = (f: Frame): HandshakeAction => ({ kind: 'mac', bytes: frame_encode(f) })
 
 // Which of the four a request is. Null for one that writes to anything but the board's data.
 export function route_of(method: string, path: string, websocket: boolean): Route | null {
@@ -523,10 +531,11 @@ const data_headers = new Set([
 ])
 
 // A Mac's answer to a request for data, as a visitor is given it: or null, for one that is not
-// data. No redirect leads elsewhere from a door; a type is one of the data types, said once and
-// never guessed at; and a page opened from it anyway runs nothing, in an origin of its own.
-// Every door shares tldraw-sync.com, so a cookie set for it would reach every other person's
-// door: a Mac may set only the device cookie, which its __Host- name keeps to this one address.
+// data. No redirect leads elsewhere from a handshake server; a type is one of the data types, said
+// once and never guessed at; and a page opened from it anyway runs nothing, in an origin of its
+// own. Every handshake server shares tldraw-sync.com, so a cookie set for it would reach every
+// other person's handshake server: a Mac may set only the device cookie, which its __Host- name
+// keeps to this one address.
 export function data_answer(status: number, headers: readonly Header[]): Header[] | null {
   assert(Number.isInteger(status) && status >= 200 && status <= 599, 'a status is an answer')
   if (status >= 300 && status < 400 && status !== 304) return null
@@ -550,10 +559,10 @@ export function data_answer(status: number, headers: readonly Header[]): Header[
   return kept
 }
 
-// A device cookie as the door writes it, from one the Mac set: its token, for this address alone,
-// sent only with what this address's own pages ask, for no longer than a browser keeps one. A
-// Domain would send it to every address under tldraw-sync.com, were it not for the browser's rule
-// for __Host- names: a cookie that names one is no device cookie.
+// A device cookie as the handshake server writes it, from one the Mac set: its token, for this
+// address alone, sent only with what this address's own pages ask, for no longer than a browser
+// keeps one. A Domain would send it to every address under tldraw-sync.com, were it not for the
+// browser's rule for __Host- names: a cookie that names one is no device cookie.
 const cookie_age_s_max = 400 * 24 * 3600
 
 function cookie_own(value: string): string | null {

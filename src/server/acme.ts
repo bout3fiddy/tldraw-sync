@@ -128,7 +128,7 @@ class AcmeSession {
 
   static async open(directory: string, key: CryptoKey): Promise<AcmeSession> {
     const urls = await (await fetch(directory)).json()
-    assert(typeof urls.newOrder === 'string', 'the directory names its doors')
+    assert(typeof urls.newOrder === 'string', 'the directory names its endpoints')
     const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', key)
     assert(kty === 'EC' && crv === 'P-256', 'the account key is P-256')
     assert(typeof x === 'string' && typeof y === 'string', 'a P-256 key has both coordinates')

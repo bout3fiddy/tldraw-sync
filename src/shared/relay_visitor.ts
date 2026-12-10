@@ -2,9 +2,10 @@
 // that holds the line itself: its channel straight to its own computer (client/direct_line.ts).
 // With no clock or network of its own. Each request the page makes, and each live connection it
 // opens, becomes a stream of frames (relay_frames.ts), and each frame from the computer becomes
-// what the page is to be told. It is the door's part in a visit (relay/door_core.ts) without the
-// door's judgement: nobody else comes in by a page's own line, and the computer judges every
-// stream again. A computer that breaks the rules of its frames is left.
+// what the page is to be told. It is the handshake server's part in a visit
+// (relay/handshake_core.ts) without the handshake server's judgement: nobody else comes in by a
+// page's own line, and the computer judges every stream again. A computer that breaks the rules of
+// its frames is left.
 
 import { assert } from './assert'
 import {

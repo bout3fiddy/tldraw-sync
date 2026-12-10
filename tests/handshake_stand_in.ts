@@ -1,16 +1,16 @@
-// A stand-in for the door in a browser journey, with no Cloudflare in it: an https listener at
-// a door's name on this machine that hands on to the computer's relay listener what the door
-// hands on (shared/door_carries.ts, the real door's own rule), and nothing else. The door serves the app and carries pairing, the asking for the
+// A stand-in for the handshake server in a browser journey, with no Cloudflare in it: an https listener at
+// a handshake server's name on this machine that hands on to the computer's relay listener what the handshake server
+// hands on (shared/handshake_carries.ts, the real handshake server's own rule), and nothing else. The handshake server serves the app and carries pairing, the asking for the
 // home road, and the meeting a device's own line begins with. Nothing of the board goes by it:
 // what a page asks of the board there is refused, and written down, so a journey can say that
 // the page never tried.
 
-import { door_carries } from '../src/shared/door_carries'
+import { handshake_carries } from '../src/shared/handshake_carries'
 import { headers_crossing } from '../src/shared/relay_frames'
 
 export type Carried = { readonly method: string; readonly path: string }
 
-export type DoorStandIn = {
+export type HandshakeStandIn = {
   readonly origin: string
   // What was handed on to the computer, and what was turned away, in order.
   readonly carried: Carried[]
@@ -18,12 +18,12 @@ export type DoorStandIn = {
   stop(): void
 }
 
-export function door_stand_in(
+export function handshake_stand_in(
   port: number,
   name: string,
   tls: { cert: string; key: string },
   relay_port: number,
-): DoorStandIn {
+): HandshakeStandIn {
   const carried: Carried[] = []
   const refused: Carried[] = []
   const server = Bun.serve({
@@ -34,7 +34,7 @@ export function door_stand_in(
       const url = new URL(request.url)
       const said = { method: request.method, path: url.pathname }
 
-      if (!door_carries(request.method, url.pathname)) {
+      if (!handshake_carries(request.method, url.pathname)) {
         refused.push(said)
         await request.arrayBuffer().catch(() => undefined)
         return new Response('Nothing here.\n', { status: 404 })

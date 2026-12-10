@@ -13,7 +13,7 @@ bun test
 bun run typecheck
 bun run simulate
 bun run test:browser   # cold host: bunx playwright install chromium --only-shell
-bun run test:door      # the door in Cloudflare's own runtime; needs wrangler
+bun run test:handshake      # the handshake server in Cloudflare's own runtime; needs wrangler
 ```
 
 Replay a simulation failure with `SEED=<seed> STEPS=<steps> bun test simulation`. Use temporary
@@ -22,5 +22,5 @@ board data for tests.
 ## Release
 
 Bump `version` in package.json on main, then `git tag v<version> && git push origin v<version>`.
-A door serves only builds of ours (release.yml publishes each push's); a Mac running a build of
-its own puts it in the door's store with `bun src/relay/app_publish.ts dist --store`.
+A handshake server serves only builds of ours (release.yml publishes each push's); a Mac running a build of
+its own puts it in the handshake server's store with `bun src/relay/app_publish.ts dist --store`.

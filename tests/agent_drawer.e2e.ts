@@ -1,7 +1,7 @@
 // An agent with a drawer, from the board: a message that asks only for a simple drawing goes by
 // the desk to the drawer and is answered under the person's request, in the agent's name;
 // anything else goes to the agent as before; what the drawer hands up the agent takes; and the
-// agent hands its drawer a drawing of its own with whiteboard-draw, through its host's door,
+// agent hands its drawer a drawing of its own with whiteboard-draw, through its host's port,
 // and goes on: the drawer says on the board what it drew. A quick drawing of the person's
 // never waits behind a long one: it gets a spare drawer, ended once it has drawn.
 // Claude here is a stand-in (fake_claude.ts): as a desk it replies DRAW to "draw:", as a drawer
@@ -82,7 +82,7 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
       timeout: joined_ms,
     })
 
-    // The agent hands its drawer a drawing of its own through the door beside its binding.
+    // The agent hands its drawer a drawing of its own through the port beside its binding.
     const held = fs.readdirSync(path.join(root, 'agents'))
     const binding = held.find((name) => name.endsWith('.binding'))
     expect(binding).toBeDefined()

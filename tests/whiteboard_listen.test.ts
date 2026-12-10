@@ -151,7 +151,7 @@ async function read(reader: ReturnType<typeof listener>) {
 
 // An answer piped in is shown as it grows and is the answer when the pipe closes.
 test('an answer piped to ack --stream is shown as written, then is the answer', async () => {
-  const asked = await send('how wide is the door?')
+  const asked = await send('how wide is the gate?')
   const reader = listener()
   expect((await read(reader)).id).toBe(asked.id)
   const file = path.join(root, 'stream-binding')
@@ -249,13 +249,13 @@ test('a listener with a transcriber delivers a recording as words', async () => 
     'hear',
     [
       `printf '%s %s' "$1" "$(wc -c < "$1" | tr -d ' ')" > ${seen}`,
-      String.raw`printf ' move the  door\nleft \n'`,
+      String.raw`printf ' move the  gate\nleft \n'`,
     ].join('\n'),
   )
   const spoken = await say()
   const reader = listener(binding, ['--jsonl', '--transcriber', hear])
   const line = await read(reader)
-  expect(line).toMatchObject({ id: spoken.id, state: 'received', transcript: 'move the door left' })
+  expect(line).toMatchObject({ id: spoken.id, state: 'received', transcript: 'move the gate left' })
   expect(line.voice).toEqual(spoken.voice)
   const [file, bytes] = fs.readFileSync(seen, 'utf8').split(' ')
   expect(Number(bytes)).toBe(said.length)
@@ -263,7 +263,7 @@ test('a listener with a transcriber delivers a recording as words', async () => 
   expect(fs.existsSync(path.dirname(file!))).toBe(false)
   const chat_url = `${origin}/api/whiteboard/chat?session=${binding.session}`
   const chat = await (await fetch(chat_url)).json()
-  expect(chat.items.at(-1)).toMatchObject({ heard: 'move the door left', status: null })
+  expect(chat.items.at(-1)).toMatchObject({ heard: 'move the gate left', status: null })
 
   // A transcriber that fails leaves the request whole: received, with its recording to fetch.
   reader.process.kill('SIGTERM')

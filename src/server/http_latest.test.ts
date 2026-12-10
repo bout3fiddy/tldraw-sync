@@ -1,6 +1,7 @@
 // The latest route on real boards of a registry: its answers beside the news of the list of
 // boards, what one agent asked another left out, pages carried, boards by when they were
-// touched, closed boards opened a few at a request, and the route behind the server's own door.
+// touched, closed boards opened a few at a request, and the route behind the server's own handshake
+// server.
 
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'

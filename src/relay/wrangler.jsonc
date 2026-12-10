@@ -1,9 +1,10 @@
-// The door (worker.ts): every <label>.tldraw-sync.com that is not a name of its own. It reads
-// the phone book's KV for a Mac's secret, and keeps one Durable Object per door. A proxied
+// The handshake server (worker.ts): every <label>.tldraw-sync.com that is not a name of its own. It reads
+// the phone book's KV for a Mac's secret, and keeps one Durable Object per handshake server. A proxied
 // wildcard DNS record, *.tldraw-sync.com, sends those names here; a name with a record of its
 // own (names., an older Mac's) is not touched. The app it serves is a build of ours, fetched
-// from the releases by id and kept in APPS (door_app.ts).
+// from the releases by id and kept in APPS (handshake_app.ts).
 // Deploy: wrangler deploy -c src/relay/wrangler.jsonc
+// The names below stay as they are: the deployed Worker and its stored objects are known by them.
 {
   "name": "tldraw-sync-door",
   "main": "worker.ts",

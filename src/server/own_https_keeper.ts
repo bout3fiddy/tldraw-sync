@@ -1,7 +1,7 @@
 // Keeps the Mac's own https working while the board runs, once `tldraw-sync install` has given
 // it a name: the name points at the Mac's address on the home network, moved when that changes,
 // and its certificate is renewed from Let's Encrypt three weeks before it ends. Each new
-// certificate reopens the board's https door. A certificate put in place by hand, with no name
+// certificate reopens the board's https handshake. A certificate put in place by hand, with no name
 // from the phone book beside it, is left alone.
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
@@ -115,8 +115,8 @@ export class HttpsKeeper {
   }
 
   private open(https: OwnHttps): void {
-    assert(https.cert.length > 0, 'a door opens with a certificate')
-    assert(https.key.length > 0, 'a door opens with its key')
+    assert(https.cert.length > 0, 'a handshake server opens with a certificate')
+    assert(https.key.length > 0, 'a handshake server opens with its key')
     if (this.opened === https.cert) return
 
     this.deps.open(https)

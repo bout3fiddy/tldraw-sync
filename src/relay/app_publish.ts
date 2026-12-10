@@ -1,10 +1,10 @@
-// Packs a built app (dist/) as the door fetches it: bun src/relay/app_publish.ts <dist> <out>
-// writes <out>/app-<id>.pack and prints id=<id>, which release.yml publishes. The files are read
-// as the board reads them (static_files_load), so the id is the one a Mac running them names.
+// Packs a built app (dist/) as the handshake server fetches it: bun src/relay/app_publish.ts <dist>
+// <out> writes <out>/app-<id>.pack and prints id=<id>, which release.yml publishes. The files are
+// read as the board reads them (static_files_load), so the id is the one a Mac running them names.
 //
 // A computer that builds the app itself, as the one this is made on does, runs a build no release
-// has. With the door's own Cloudflare credentials (TLDRAW_SYNC_WORKERS_TOKEN and
-// TLDRAW_SYNC_ACCOUNT_ID) it may put its build in the door's store directly:
+// has. With the handshake server's own Cloudflare credentials (TLDRAW_SYNC_WORKERS_TOKEN and
+// TLDRAW_SYNC_ACCOUNT_ID) it may put its build in the handshake server's store directly:
 // bun src/relay/app_publish.ts <dist> --store
 
 import fs from 'node:fs'
@@ -35,7 +35,9 @@ async function main(argv: string[]): Promise<number> {
   const token = process.env.TLDRAW_SYNC_WORKERS_TOKEN
   const account = process.env.TLDRAW_SYNC_ACCOUNT_ID
   if (!token || !account) {
-    console.error('The door\'s store needs TLDRAW_SYNC_WORKERS_TOKEN and TLDRAW_SYNC_ACCOUNT_ID.')
+    console.error(
+      "The handshake server's store needs TLDRAW_SYNC_WORKERS_TOKEN and TLDRAW_SYNC_ACCOUNT_ID.",
+    )
     return 2
   }
   const at = `https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces`
@@ -47,10 +49,10 @@ async function main(argv: string[]): Promise<number> {
     body: pack as Uint8Array<ArrayBuffer>,
   })
   if (!answer.ok) {
-    console.error(`The door's store answered ${answer.status}: ${await answer.text()}`)
+    console.error(`The handshake server's store answered ${answer.status}: ${await answer.text()}`)
     return 1
   }
-  console.log(`id=${id} kept in the door's store`)
+  console.log(`id=${id} kept in the handshake server's store`)
   return 0
 }
 

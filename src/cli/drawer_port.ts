@@ -1,7 +1,7 @@
-// The drawer's door, and what the drawer is told when it starts. An agent hands its drawer a
-// drawing with whiteboard-draw, which finds the door of its own host beside its binding: a port
+// The drawer's port, and what the drawer is told when it starts. An agent hands its drawer a
+// drawing with whiteboard-draw, which finds the port of its own host beside its binding: a port
 // on this Mac alone and a word only that file holds, so nothing else on the Mac hands the
-// drawer work. The door is the host's own, and the board is not asked: a drawing handed over
+// drawer work. The port is the host's own, and the board is not asked: a drawing handed over
 // is no request of the person's, and it shows on the board as the drawing itself.
 
 import fs from 'node:fs'
@@ -9,39 +9,41 @@ import type http from 'node:http'
 import { assert } from '../shared/assert'
 import { text_code_points_max } from '../shared/whiteboard'
 
-export type DoorAnswer = {
+export type PortAnswer = {
   code: 'drawn' | 'draw_failed' | 'handed_up' | 'handed'
   answer: string
 }
 
 // What a caller asks: what to draw, and whether it waits for the drawing or goes on at once.
-export type DoorAsk = { text: string; wait: boolean }
-type DoorRefusal = { status: number; body: { code: string; answer: string } }
+export type PortAsk = { text: string; wait: boolean }
+type PortRefusal = { status: number; body: { code: string; answer: string } }
 
 // What to draw is words, at most an answer's length, four bytes a character.
-export const door_bytes_max = text_code_points_max * 4
-export const door_wait_s_max = 600
+export const port_bytes_max = text_code_points_max * 4
+export const port_wait_s_max = 600
 
-export const door_file = (binding_file: string) => `${binding_file}.drawer`
+// The file name beside the binding and its JSON fields (port, token) are read by whiteboard-draw in
+// another process, so they keep their names.
+export const port_file = (binding_file: string) => `${binding_file}.drawer`
 
-export function door_text_valid(text: unknown): text is string {
+export function port_text_valid(text: unknown): text is string {
   return typeof text === 'string' && text.trim() !== '' && [...text].length <= text_code_points_max
 }
 
-const refusal = (status: number, code: string, answer: string): DoorRefusal => ({
+const refusal = (status: number, code: string, answer: string): PortRefusal => ({
   status,
   body: { code, answer },
 })
 
-// What a caller at the door asks to be drawn, or why it is turned away.
-export async function door_answer_read(
+// What a caller at the port asks to be drawn, or why it is turned away.
+export async function port_answer_read(
   request: http.IncomingMessage,
   token: string,
-): Promise<DoorAsk | DoorRefusal> {
-  assert(token !== '', 'the door has a word')
+): Promise<PortAsk | PortRefusal> {
+  assert(token !== '', 'the port has a word')
 
   if (request.method !== 'POST' || request.url !== '/draw') {
-    return refusal(404, 'not_found', 'The door takes a drawing at /draw.')
+    return refusal(404, 'not_found', 'The port takes a drawing at /draw.')
   }
 
   if (request.headers.authorization !== `Bearer ${token}`) {
@@ -54,14 +56,14 @@ export async function door_answer_read(
   for await (const chunk of request as AsyncIterable<Buffer>) {
     bytes += chunk.length
 
-    if (bytes > door_bytes_max) return refusal(413, 'too_long', 'What to draw is too long.')
+    if (bytes > port_bytes_max) return refusal(413, 'too_long', 'What to draw is too long.')
 
     chunks.push(chunk)
   }
 
   try {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
-    return door_text_valid(body.text)
+    return port_text_valid(body.text)
       ? { text: body.text, wait: body.wait === true }
       : refusal(400, 'invalid_request', 'Send {"text": what to draw}.')
   } catch {
@@ -69,53 +71,53 @@ export async function door_answer_read(
   }
 }
 
-export function door_write(response: http.ServerResponse, status: number, body: object): void {
+export function port_write(response: http.ServerResponse, status: number, body: object): void {
   if (response.writableEnded || response.destroyed) return
 
   response.writeHead(status, { 'content-type': 'application/json' })
   response.end(JSON.stringify(body))
 }
 
-// The door of the host that runs this binding's agent, or null when it has no drawer.
-export function door_read(binding_file: string): { port: number; token: string } | null {
+// The port of the host that runs this binding's agent, or null when it has no drawer.
+export function port_read(binding_file: string): { port: number; token: string } | null {
   try {
-    const door = JSON.parse(fs.readFileSync(door_file(binding_file), 'utf8')) as {
+    const kept = JSON.parse(fs.readFileSync(port_file(binding_file), 'utf8')) as {
       port?: unknown
       token?: unknown
     }
-    const port = door.port
+    const port = kept.port
     const known = typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536
-    return known && typeof door.token === 'string' && door.token !== ''
-      ? { port, token: door.token }
+    return known && typeof kept.token === 'string' && kept.token !== ''
+      ? { port, token: kept.token }
       : null
   } catch {
     return null
   }
 }
 
-// How long the door takes to say it has a drawing that is not waited on.
-const door_handed_s = 10
+// How long the port takes to say it has a drawing that is not waited on.
+const port_handed_s = 10
 
-// Hands the drawer what to draw. With no wait the door answers at once that it has it, and the
+// Hands the drawer what to draw. With no wait the port answers at once that it has it, and the
 // drawing is said on the board when it is done; with one, the drawer's answer is waited for.
-// Null when the door did not answer in time or at all.
-export async function door_ask(
-  door: { port: number; token: string },
+// Null when the port did not answer in time or at all.
+export async function port_ask(
+  drawer: { port: number; token: string },
   text: string,
   wait_s: number | null,
-): Promise<DoorAnswer | DoorRefusal['body'] | null> {
-  assert(wait_s === null || (wait_s > 0 && wait_s <= door_wait_s_max), 'waited on for a while')
+): Promise<PortAnswer | PortRefusal['body'] | null> {
+  assert(wait_s === null || (wait_s > 0 && wait_s <= port_wait_s_max), 'waited on for a while')
 
   try {
-    const response = await fetch(`http://127.0.0.1:${door.port}/draw`, {
+    const response = await fetch(`http://127.0.0.1:${drawer.port}/draw`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${door.token}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${drawer.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ text, wait: wait_s !== null }),
-      signal: AbortSignal.timeout((wait_s ?? door_handed_s) * 1000),
+      signal: AbortSignal.timeout((wait_s ?? port_handed_s) * 1000),
     })
     const body = (await response.json()) as { code?: unknown; answer?: unknown }
     return typeof body.code === 'string' && typeof body.answer === 'string'
-      ? (body as DoorAnswer)
+      ? (body as PortAnswer)
       : null
   } catch {
     return null

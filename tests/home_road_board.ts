@@ -1,10 +1,10 @@
 // One computer for the home road's journey (home_road.e2e.ts), with no Cloudflare in it: the
-// relay listener its door's connection reaches, a stand-in for the door in front of it
-// (door_stand_in.ts) that carries only what the door carries, and the listener of its own
+// relay listener its handshake server's connection reaches, a stand-in for the handshake server in front of it
+// (handshake_stand_in.ts) that carries only what the handshake server carries, and the listener of its own
 // https name. Both names are this machine's, with a certificate made for the test. It prints
 // one line of JSON when it is ready, and on a line of input closes (`away`) or opens (`home`)
 // the computer's own address, as leaving home and coming back do; each answer says what the
-// door has been asked for and refused so far.
+// handshake server has been asked for and refused so far.
 
 import net from 'node:net'
 import { time_real } from '../src/shared/time'
@@ -17,7 +17,7 @@ import { agents_serve } from '../src/server/http_agents'
 import { test_pair } from '../src/server/own_https_fixture'
 import { direct_peers } from '../src/server/http_direct'
 import { pairing_create } from '../src/server/pairing'
-import { door_stand_in } from './door_stand_in'
+import { handshake_stand_in } from './handshake_stand_in'
 
 async function port_free(): Promise<number> {
   const probe = net.createServer()
@@ -27,8 +27,8 @@ async function port_free(): Promise<number> {
   return port
 }
 
-const [door_port, home_port] = [await port_free(), await port_free()]
-const door = `https://door.localhost:${door_port}`
+const [handshake_port, home_port] = [await port_free(), await port_free()]
+const handshake = `https://handshake.localhost:${handshake_port}`
 const home = `https://home.localhost:${home_port}`
 const tls = test_pair('board.localhost')
 const devices = Devices.open(new SimulatedDisk())
@@ -48,18 +48,18 @@ const shared = {
   machine_key: '01'.repeat(32),
   canvas_license: null,
   own_origin: () => home,
-  door_origin: () => door,
+  handshake_origin: () => handshake,
   static_files: static_files_load(`${import.meta.dir}/../dist`),
   on_fatal: (error: Error) => {
     throw error
   },
 }
-const relay = await server_start({ ...shared, port: 0, relay_origin: door })
-const stand_in = door_stand_in(door_port, 'door.localhost', tls, relay.port)
+const relay = await server_start({ ...shared, port: 0, relay_origin: handshake })
+const stand_in = handshake_stand_in(handshake_port, 'handshake.localhost', tls, relay.port)
 const home_listen = () => server_start({ ...shared, tls, port: home_port })
 let at_home: Awaited<ReturnType<typeof server_start>> | null = await home_listen()
 const code = devices.code(Date.now())
-const ready = { door, home, session: linked.session.id, code }
+const ready = { handshake, home, session: linked.session.id, code }
 console.log(JSON.stringify(ready))
 
 for await (const line of console) {

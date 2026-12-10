@@ -1,7 +1,7 @@
 // One computer for the direct line's journey (direct.e2e.ts): its relay listener on loopback,
-// as the door's connection reaches it, and a stand-in for the door in front (door_stand_in.ts)
-// that carries only what the door carries. It prints one line of JSON when it is ready. On a
-// line of input it answers with what the door has carried and refused so far (`door`), or
+// as the handshake server's connection reaches it, and a stand-in for the handshake server in front (handshake_stand_in.ts)
+// that carries only what the handshake server carries. It prints one line of JSON when it is ready. On a
+// line of input it answers with what the handshake server has carried and refused so far (`handshake`), or
 // drops every line a device holds (`drop`), as a computer that slept and woke would.
 
 import net from 'node:net'
@@ -15,7 +15,7 @@ import { agents_serve } from '../src/server/http_agents'
 import { direct_peers, direct_peers_forget } from '../src/server/http_direct'
 import { test_pair } from '../src/server/own_https_fixture'
 import { pairing_create } from '../src/server/pairing'
-import { door_stand_in } from './door_stand_in'
+import { handshake_stand_in } from './handshake_stand_in'
 
 async function port_free(): Promise<number> {
   const probe = net.createServer()
@@ -25,8 +25,8 @@ async function port_free(): Promise<number> {
   return port
 }
 
-const door_port = await port_free()
-const door = `https://door.localhost:${door_port}`
+const handshake_port = await port_free()
+const handshake = `https://handshake.localhost:${handshake_port}`
 const devices = Devices.open(new SimulatedDisk())
 agents_serve(devices)
 // The two ends are on this machine: no one else's server is asked where it is.
@@ -45,16 +45,16 @@ const relay = await server_start({
   machine_key: '01'.repeat(32),
   canvas_license: null,
   own_origin: () => null,
-  door_origin: () => door,
-  door_name: () => door,
+  handshake_origin: () => handshake,
+  handshake_name: () => handshake,
   static_files: static_files_load(`${import.meta.dir}/../dist`),
-  relay_origin: door,
+  relay_origin: handshake,
   on_fatal: (error: Error) => {
     throw error
   },
 })
-const stand_in = door_stand_in(door_port, 'door.localhost', test_pair('board.localhost'), relay.port)
-const ready = { door, session: linked.session.id, code: devices.code(Date.now()) }
+const stand_in = handshake_stand_in(handshake_port, 'handshake.localhost', test_pair('board.localhost'), relay.port)
+const ready = { handshake, session: linked.session.id, code: devices.code(Date.now()) }
 console.log(JSON.stringify(ready))
 
 for await (const line of console) {

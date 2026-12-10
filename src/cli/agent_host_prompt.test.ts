@@ -15,7 +15,7 @@ import {
 } from '../server/agents_config'
 import { host_system } from './agent_host'
 import { AgyBridge } from './agy_bridge'
-import { drawer_system, entity_said } from './drawer_door'
+import { drawer_system, entity_said } from './drawer_port'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-prompt-'))
 const config_before = process.env.XDG_CONFIG_HOME

@@ -237,13 +237,13 @@ test("a recording is heard once, and its words stay under it", () => {
     0,
   );
   expect(taken).toMatchObject({ hearing: true });
-  const heard = { ...said, heard: "move the door" };
+  const heard = { ...said, heard: "move the gate" };
   const [listened] = thread_entries(
     [item(1, { ...heard, state: "received" })],
     [],
     0,
   );
-  expect(listened).toMatchObject({ heard: "move the door" });
+  expect(listened).toMatchObject({ heard: "move the gate" });
   expect((listened as { hearing?: true }).hearing).toBeUndefined();
   const [unheard] = thread_entries(
     [item(1, { ...said, state: "working" })],
@@ -258,7 +258,7 @@ test("a recording is heard once, and its words stay under it", () => {
     answer_seq: 1,
   });
   expect(thread_entries([done], [], 0)[0]).toMatchObject({
-    heard: "move the door",
+    heard: "move the gate",
   });
 });
 

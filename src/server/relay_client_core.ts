@@ -1,8 +1,8 @@
-// The Mac's side of the door, with no network of its own: each frame from the door becomes a
-// request or a live connection to this board's own relay listener, and each answer goes back
-// as frames. The door decides who may come in; the board decides again (http.ts), as for any
-// device. relay_client.ts does what comes back from here. A door that breaks the rules of its
-// frames is left, and called again.
+// The Mac's side of the handshake server, with no network of its own: each frame from the handshake
+// server becomes a request or a live connection to this board's own relay listener, and each answer
+// goes back as frames. The handshake server decides who may come in; the board decides again
+// (http.ts), as for any device. relay_client.ts does what comes back from here. A handshake server
+// that breaks the rules of its frames is left, and called again.
 
 import { assert } from '../shared/assert'
 import {
@@ -23,7 +23,7 @@ import {
 } from '../shared/relay_frames'
 
 export type ClientAction =
-  | { kind: 'door'; bytes: Uint8Array }
+  | { kind: 'handshake'; bytes: Uint8Array }
   | { kind: 'fetch'; id: number; method: string; path: string; headers: Header[]; body: boolean }
   | { kind: 'fetch_piece'; id: number; bytes: Uint8Array }
   | { kind: 'fetch_done'; id: number }
@@ -37,8 +37,8 @@ export type ClientAction =
 type Http = {
   kind: 'http'
   receiving: boolean
-  recv_room: number // pieces the door may still send here
-  send_credit: number // pieces this side may still send the door
+  recv_room: number // pieces the handshake server may still send here
+  send_credit: number // pieces this side may still send the handshake server
   answered: boolean
 }
 
@@ -64,19 +64,19 @@ export class RelayClientCore {
     return stream?.kind === 'http' && stream.answered && stream.send_credit > 0
   }
 
-  // The connection to the door ended: everything it carried ends here too.
-  door_closed(): ClientAction[] {
+  // The connection to the handshake server ended: everything it carried ends here too.
+  handshake_closed(): ClientAction[] {
     const actions: ClientAction[] = []
     for (const [id, stream] of this.streams) {
       actions.push(stream.kind === 'http' ? { kind: 'cancel', id } : ws_end(id, 1001, ''))
     }
     this.streams.clear()
-    assert(this.streams.size === 0, 'nothing is carried without the door')
+    assert(this.streams.size === 0, 'nothing is carried without the handshake server')
     assert(actions.length <= streams_max, 'the streams ended were few')
     return actions
   }
 
-  from_door(data: unknown): ClientAction[] {
+  from_handshake(data: unknown): ClientAction[] {
     const f = frame_decode(data)
     if ('refused' in f) return this.leave(f.refused)
 
@@ -105,7 +105,7 @@ export class RelayClientCore {
     }
 
     const stream = this.streams.get(f.id)
-    // A stream this side has finished: what the door sent before it heard is let fall.
+    // A stream this side has finished: what the handshake server sent before it heard is let fall.
     if (stream === undefined) return []
 
     return stream.kind === 'http' ? this.http_frame(f, stream) : this.live_frame(f, stream)
@@ -172,14 +172,14 @@ export class RelayClientCore {
     return this.leave('a frame not for a live connection')
   }
 
-  // The local fetch read a piece of the request body: the door may send one more.
+  // The local fetch read a piece of the request body: the handshake server may send one more.
   local_took(id: number): ClientAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http') return []
     assert(stream.recv_room < window_pieces, 'only a piece received is taken')
     stream.recv_room += 1
     assert(stream.recv_room <= window_pieces, 'room never grows past its window')
-    return [door({ type: frame.credit, id, pieces: 1 })]
+    return [handshake({ type: frame.credit, id, pieces: 1 })]
   }
 
   local_head(id: number, status: number, headers: Iterable<[string, string]>): ClientAction[] {
@@ -188,16 +188,16 @@ export class RelayClientCore {
     assert(Number.isInteger(status) && status >= 200 && status <= 599, 'an answer has a status')
     stream.answered = true
     assert(this.streams.get(id) === stream, 'the answer is for its own stream')
-    return [door({ type: frame.response, id, status, headers: headers_crossing(headers) })]
+    return [handshake({ type: frame.response, id, status, headers: headers_crossing(headers) })]
   }
 
   local_piece(id: number, bytes: Uint8Array): ClientAction[] {
     const stream = this.streams.get(id)
     if (stream?.kind !== 'http') return []
-    assert(this.can_send(id), 'a piece is sent only into room the door gave')
+    assert(this.can_send(id), 'a piece is sent only into room the handshake server gave')
     assert(bytes.length > 0 && bytes.length <= piece_bytes_max, 'the caller cuts pieces')
     stream.send_credit -= 1
-    return [door({ type: frame.body, id, bytes })]
+    return [handshake({ type: frame.body, id, bytes })]
   }
 
   local_end(id: number): ClientAction[] {
@@ -206,7 +206,7 @@ export class RelayClientCore {
     assert(!stream.receiving || stream.recv_room >= 0, 'an answer may end before its request')
     this.streams.delete(id)
     assert(!this.streams.has(id), 'an ended stream is gone')
-    return [door({ type: frame.end, id })]
+    return [handshake({ type: frame.end, id })]
   }
 
   local_failed(id: number): ClientAction[] {
@@ -215,7 +215,7 @@ export class RelayClientCore {
     this.streams.delete(id)
     assert(!this.streams.has(id), 'a failed stream is gone')
     assert(Number.isInteger(id) && id > 0, 'only a stream fails, never the keys')
-    return [door({ type: frame.abort, id })]
+    return [handshake({ type: frame.abort, id })]
   }
 
   ws_opened(id: number, protocol: string | null): ClientAction[] {
@@ -224,7 +224,7 @@ export class RelayClientCore {
     assert(protocol === null || protocol.length > 0, 'a protocol named is not empty')
     stream.open = true
     assert(stream.parts.length === 0, 'nothing is heard before it opens')
-    return [door({ type: frame.ws_accept, id, protocol })]
+    return [handshake({ type: frame.ws_accept, id, protocol })]
   }
 
   ws_message(id: number, data: string | Uint8Array): ClientAction[] {
@@ -232,19 +232,21 @@ export class RelayClientCore {
     if (stream?.kind !== 'live' || !stream.open) return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
-    // One the door would refuse ends the connection here, as the door would: never the board.
+    // One the handshake server would refuse ends the connection here, as the handshake server
+    // would: never the board.
     if (bytes.length > live_message_bytes_max) {
       this.streams.delete(id)
-      const reason = 'A message too large for the door.'
-      return [door({ type: frame.ws_close, id, code: 1009, reason }), ws_end(id, 1009, reason)]
+      const reason = 'A message too large for the handshake server.'
+      return [handshake({ type: frame.ws_close, id, code: 1009, reason }), ws_end(id, 1009, reason)]
     }
-    assert(bytes.length <= live_message_bytes_max, 'only a message the door takes crosses it')
+    const taken = bytes.length <= live_message_bytes_max
+    assert(taken, 'only a message the handshake server takes crosses it')
     const step = piece_bytes_max - 1
     const actions: ClientAction[] = []
     for (let at = 0; at === 0 || at < bytes.length; at += step) {
       const piece = bytes.subarray(at, at + step)
       const more = at + step < bytes.length
-      actions.push(door({ type: frame.ws_data, id, binary, more, bytes: piece }))
+      actions.push(handshake({ type: frame.ws_data, id, binary, more, bytes: piece }))
     }
     return actions
   }
@@ -254,36 +256,36 @@ export class RelayClientCore {
     if (stream?.kind !== 'live') return []
     this.streams.delete(id)
     assert(!this.streams.has(id), 'a closed connection is gone')
-    if (!stream.open) return [door({ type: frame.abort, id })]
+    if (!stream.open) return [handshake({ type: frame.abort, id })]
     const sent = close_code_ok(code) ? code : 1001
-    assert(close_code_ok(sent), 'the door is told a code it accepts')
-    return [door({ type: frame.ws_close, id, code: sent, reason: reason_cut(reason) })]
+    assert(close_code_ok(sent), 'the handshake server is told a code it accepts')
+    return [handshake({ type: frame.ws_close, id, code: sent, reason: reason_cut(reason) })]
   }
 
   keys(devices: readonly string[], codes: readonly [string, number][]): ClientAction[] {
     assert(devices.length <= devices_listed_max, 'the devices fit one keys frame')
     assert(codes.length <= codes_listed_max, 'the codes fit one keys frame')
-    return [door({ type: frame.keys, id: 0, devices: [...devices], codes: [...codes] })]
+    return [handshake({ type: frame.keys, id: 0, devices: [...devices], codes: [...codes] })]
   }
 
-  // The build of the app this Mac runs: the door serves the app's pages and files from its own
-  // copy of that build, and never takes them from the Mac.
+  // The build of the app this Mac runs: the handshake server serves the app's pages and files from
+  // its own copy of that build, and never takes them from the Mac.
   app(id: string, generation: string | null, direct = false): ClientAction[] {
     assert(/^[0-9a-f]{64}$/.test(id), 'a build is named by its digest')
     assert(generation === null || generation.startsWith('n1-'), 'a generation of the board')
     const said = { type: frame.app, id: 0, app: id, generation } as const
-    return [door(direct ? { ...said, direct } : said)]
+    return [handshake(direct ? { ...said, direct } : said)]
   }
 
   private leave(reason: string): ClientAction[] {
     assert(reason.length > 0, 'leaving says why')
-    const actions = this.door_closed()
-    assert(this.streams.size === 0, 'a door left carries nothing')
+    const actions = this.handshake_closed()
+    assert(this.streams.size === 0, 'a handshake server left carries nothing')
     return [...actions, { kind: 'leave', reason }]
   }
 }
 
-const door = (f: Frame): ClientAction => ({ kind: 'door', bytes: frame_encode(f) })
+const handshake = (f: Frame): ClientAction => ({ kind: 'handshake', bytes: frame_encode(f) })
 
 const ws_end = (id: number, code: number, reason: string): ClientAction => ({
   kind: 'ws_close',

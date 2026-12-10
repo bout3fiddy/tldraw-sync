@@ -1,7 +1,7 @@
 // The paired devices' own routes, reached as an attacker and as the person would reach them: the
 // list, a name, one device removed, and a code for another. Method as in http_gate.test.ts: a
 // real listener, addressed over loopback with the Host a visitor from elsewhere would send, or
-// as the door's own listener.
+// as the handshake server's own listener.
 
 import fs from 'node:fs'
 import { beforeEach, expect, test } from 'bun:test'
@@ -15,7 +15,7 @@ import { agents_serve } from './http_agents'
 import { pairing_create } from './pairing'
 
 const machine_key = '01'.repeat(32)
-const door = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
+const handshake = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
 const lan = '192.168.1.20:50041'
 const entry_page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
 const json = { 'content-type': 'application/json' }
@@ -310,24 +310,25 @@ test('a paired device mints a code, and a second device pairs with it', async ()
   }
 })
 
-test('over the door a paired device has the same, by its secure cookie only', async () => {
-  const board = await listener(door)
+test('over the handshake server a paired device has the same, by its secure cookie', async () => {
+  const board = await listener(handshake)
   const token = paired('iPad')
   const other = paired('iPhone')
-  const secure = { origin: door, cookie: `__Host-tldraw-sync-device=${token}` }
+  const secure = { origin: handshake, cookie: `__Host-tldraw-sync-device=${token}` }
   const id = devices.id_of(other)!
-  // The Mac's end of a live connection that came through the door (relay_client.ts opens it on
-  // this listener, with the visitor's secure cookie): closing it is what closes the visitor's.
+  // The Mac's end of a live connection that came through the handshake server (relay_client.ts
+  // opens it on this listener, with the visitor's secure cookie): closing it is what closes the
+  // visitor's.
   const through = (shown: string) =>
-    live(board, shown, { origin: door, cookie: `__Host-tldraw-sync-device=${shown}` })
+    live(board, shown, { origin: handshake, cookie: `__Host-tldraw-sync-device=${shown}` })
   const lives = [through(token), through(other)]
 
   try {
     await Promise.all(lives.map((one) => one.opened))
 
-    // Neither the machine key nor the cookie of plain http is anyone at the door.
+    // Neither the machine key nor the cookie of plain http is anyone at the handshake server.
     for (const shown of [mac, { cookie: `tldraw-sync-device=${token}` }, {}]) {
-      const headers = { origin: door, ...shown } as Record<string, string>
+      const headers = { origin: handshake, ...shown } as Record<string, string>
       await refused(await board.get('/api/devices', headers))
       await refused(await board.post('/api/devices/forget-one', headers, { id }))
       await refused(await board.post('/api/devices/name', headers, { name: 'Mine' }))

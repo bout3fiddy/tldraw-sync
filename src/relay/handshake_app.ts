@@ -1,7 +1,8 @@
-// The app a door serves: our own build, never a Mac's. Each build of ours is published as a pack
-// (app_pack.ts, release.yml) under its id; a door fetches the one its Mac names, checks that the
-// files are the ones the id names, and keeps the pack in Cloudflare's store, so it is fetched once.
-// An id no build of ours has is shown as that, and the Mac's own pages are never the answer.
+// The app a handshake server serves: our own build, never a Mac's. Each build of ours is published
+// as a pack (app_pack.ts, release.yml) under its id; a handshake server fetches the one its Mac
+// names, checks that the files are the ones the id names, and keeps the pack in Cloudflare's store,
+// so it is fetched once. An id no build of ours has is shown as that, and the Mac's own pages are
+// never the answer.
 
 import {
   app_bytes_max,
@@ -29,8 +30,8 @@ export type AppEnv = {
 
 export type Pack = ReadonlyMap<string, Uint8Array>
 
-// The headers every answer of the door's own carries, as it carries on the Mac's.
-export const door_headers: Readonly<Record<string, string>> = {
+// The headers every answer of the handshake server's own carries, as it carries on the Mac's.
+export const handshake_headers: Readonly<Record<string, string>> = {
   'strict-transport-security': 'max-age=31536000',
   'x-frame-options': 'DENY',
   'cross-origin-resource-policy': 'same-origin',
@@ -46,10 +47,11 @@ const missing_max = 256
 const fetches_max = 20
 const fetch_window_ms = 60_000
 
-// What this copy of the door holds, shared by every door it runs, each bounded whatever a Mac
-// names: the builds in use, the last used kept longest; the names of builds not found, each
-// asked for again a minute on, as it may have been published since, and never taking a build's
-// place; how many builds are loading; and how many times the releases were asked this minute.
+// What this copy of the handshake server holds, shared by every handshake server it runs, each
+// bounded whatever a Mac names: the builds in use, the last used kept longest; the names of builds
+// not found, each asked for again a minute on, as it may have been published since, and never
+// taking a build's place; how many builds are loading; and how many times the releases were asked
+// this minute.
 const held = new Map<string, Promise<Pack | null>>()
 const missing = new Map<string, number>()
 const counts = { loading: 0, fetched: 0, window_ms: 0 }
@@ -83,8 +85,9 @@ export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   entry.catch(() => held.get(id) === entry && held.delete(id))
   held.set(id, entry)
   while (held.size > held_max) held.delete(held.keys().next().value!)
-  assert(held.size <= held_max && missing.size <= missing_max, 'a door holds a bounded amount')
-  assert(counts.loading <= loads_max, 'a door loads few builds at once')
+  const bounded = held.size <= held_max && missing.size <= missing_max
+  assert(bounded, 'a handshake server holds a bounded amount')
+  assert(counts.loading <= loads_max, 'a handshake server loads few builds at once')
   return entry
 }
 
@@ -151,11 +154,11 @@ async function body_bounded(answer: Response, max: number): Promise<Uint8Array |
 // The board's page from the build: marked as the Mac marks it, with our key on it.
 export function app_page(pack: Pack, app: App, cookie: string | null, head: boolean): Response {
   const index = pack.get('/index.html')
-  if (index === undefined) return door_text(503, 'This build of tldraw-sync has no page.')
+  if (index === undefined) return handshake_text(503, 'This build of tldraw-sync has no page.')
   const html = page_native(new TextDecoder().decode(index), app.generation)
   const page = license_bind(html, license_ours)
   const headers = new Headers({
-    ...door_headers,
+    ...handshake_headers,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
   })
@@ -166,13 +169,13 @@ export function app_page(pack: Pack, app: App, cookie: string | null, head: bool
 // One of the build's files. Those in /assets/ carry their content's hash in their name.
 export function app_file(pack: Pack, path: string, head: boolean): Response {
   const bytes = pack.get(path)
-  if (bytes === undefined || path === '/index.html') return door_text(404, 'Nothing here.')
+  if (bytes === undefined || path === '/index.html') return handshake_text(404, 'Nothing here.')
   const cache = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-  const headers = { ...door_headers, 'content-type': app_type(path), 'cache-control': cache }
+  const headers = { ...handshake_headers, 'content-type': app_type(path), 'cache-control': cache }
   return new Response(head ? null : (bytes as Uint8Array<ArrayBuffer>), { headers })
 }
 
-// What a device not paired with the Mac sees at its door, in a board's place.
+// What a device not paired with the Mac sees at its handshake server, in a board's place.
 export function pair_first(): Response {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -189,7 +192,7 @@ export function pair_first(): Response {
 <b>Open on phone or iPad</b>. Then scan the code with this device.</p></main></body></html>
 `
   const headers = {
-    ...door_headers,
+    ...handshake_headers,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
@@ -198,16 +201,17 @@ export function pair_first(): Response {
 }
 
 export const build_unknown =
-  'This computer runs a build of tldraw-sync that was never published, so its door cannot ' +
-  'show it. Install a release on it, or publish the build first.'
+  'This computer runs a build of tldraw-sync that was never published, so its handshake ' +
+  'server cannot show it. Install a release on it, or publish the build first.'
 
-export function door_text(status: number, words: string): Response {
-  assert(status >= 400 && status <= 599, 'the door speaks for itself only to refuse')
+export function handshake_text(status: number, words: string): Response {
+  assert(status >= 400 && status <= 599, 'the handshake server speaks for itself only to refuse')
   const headers = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }
-  return new Response(`${words}\n`, { status, headers: { ...door_headers, ...headers } })
+  return new Response(`${words}\n`, { status, headers: { ...handshake_headers, ...headers } })
 }
 
-// The build the Mac's connection keeps, as the door kept it: one, or none when it cannot tell.
+// The build the Mac's connection keeps, as the handshake server kept it: one, or none when it
+// cannot tell.
 export function app_said(kept: unknown[]): App | null {
   const apps = kept.filter(
     (a): a is App =>

@@ -309,7 +309,7 @@ export function device_code_route(request: Request, mac: boolean, relay: boolean
 // another trades a code for a new one. Either way it keeps the token in a cookie as well.
 export async function device_pair_route(request: Request, secure: boolean, relay: boolean) {
   assert(request.method === 'POST', 'a device pairs by a POST')
-  assert(!relay || secure, 'the door is always https')
+  assert(!relay || secure, 'the handshake server is always https')
   const body = await body_read(request, 1024)
 
   if (!body.ok) return body.response

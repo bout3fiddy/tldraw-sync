@@ -21,7 +21,8 @@ import './styles.css'
 // Before tldraw's licence check can report this page's address with its pairing code in it.
 licence_ping_install(window)
 
-// A page opened from the door talks straight to the computer when it is at home with it.
+// A page opened from the handshake server talks straight to the computer when it is at home with
+// it.
 roads_install()
 
 const root = document.getElementById('root')

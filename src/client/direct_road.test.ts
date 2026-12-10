@@ -1,6 +1,6 @@
 // The page's road to its computer from away, with meetings a test decides and real lines
 // joined in memory (direct_line_fixture.ts): when a line is met for, what a request does while
-// there is none, and that a network in the way is never gone round by the door.
+// there is none, and that a network in the way is never gone round by the handshake server.
 
 import { expect, test } from 'bun:test'
 import { direct_why, found_in, found_read, why_words, blocked_words } from '../shared/direct_why'
@@ -8,13 +8,13 @@ import { line_fixture, tick } from './direct_line_fixture'
 import type { Met } from './direct_meet'
 import { DirectRoad, line_bound, type DirectState } from './direct_road'
 
-const origin = 'https://door.example'
+const origin = 'https://handshake.example'
 
 // A road whose meetings come out as the test says next, and whose waits end when it says.
 function road_fixture(first: 'line' | Met = 'line') {
   const lines: ReturnType<typeof line_fixture>[] = []
   const waits: { ms: number; end: () => void }[] = []
-  const door: string[] = []
+  const handshake: string[] = []
   const noted: DirectState[] = []
   // The clock runs on only when a test says: a line "lasts" by the test moving it.
   const state = { next: first as 'line' | Met | 'throws' | 'never', meetings: 0, now: 100_000 }
@@ -22,8 +22,8 @@ function road_fixture(first: 'line' | Met = 'line') {
   const road = new DirectRoad({
     origin,
     fetch: async (input) => {
-      door.push(String(input))
-      return new Response('door', { status: 200 })
+      handshake.push(String(input))
+      return new Response('handshake', { status: 200 })
     },
     meet: async (ended) => {
       state.meetings += 1
@@ -45,7 +45,7 @@ function road_fixture(first: 'line' | Met = 'line') {
     noted: (now) => noted.push(now),
   })
 
-  return { road, lines, waits, door, noted, state }
+  return { road, lines, waits, handshake, noted, state }
 }
 
 const blocked: Met = { why: 'no_way_between' }
@@ -71,7 +71,7 @@ test('only the board\'s own api goes down the line', () => {
     '/',
     'https://other.example/api/latest',
     '//other.example/api/latest',
-    'http://door.example/api/latest',
+    'http://handshake.example/api/latest',
     `${origin}/api/direct`,
     `${origin}/assets/app.js`,
     'not an address',
@@ -82,11 +82,11 @@ test('only the board\'s own api goes down the line', () => {
 })
 
 test('a request named by a URL or a Request goes down the line like any other', async () => {
-  const { road, lines, door } = road_fixture()
+  const { road, lines, handshake } = road_fixture()
   expect(await text(road.fetch(new URL(`${origin}/api/a?x=1`)))).toBe('/api/a?x=1')
   const request = new Request(`${origin}/api/b`, { method: 'POST', body: 'words' })
   expect(await text(road.fetch(request))).toBe('/api/b')
-  expect(door).toEqual([])
+  expect(handshake).toEqual([])
   const sent = lines[0]!.seen.find((one) => one.path === '/api/b')!
   expect(Buffer.concat(sent.body).toString()).toBe('words')
   expect(sent.method).toBe('POST')
@@ -107,7 +107,7 @@ test('a request given up while its line is met for fails then, not later', async
 })
 
 test('the first request meets for a line; those made meanwhile wait for the same', async () => {
-  const { road, lines, door, noted, state } = road_fixture()
+  const { road, lines, handshake, noted, state } = road_fixture()
   expect(road.now).toEqual({ at: 'idle' })
 
   const answers = await Promise.all([
@@ -118,25 +118,25 @@ test('the first request meets for a line; those made meanwhile wait for the same
   expect(answers).toEqual(['/api/a', '/api/b', '/api/c'])
   expect(state.meetings).toBe(1)
   expect(lines).toHaveLength(1)
-  expect(door).toEqual([])
+  expect(handshake).toEqual([])
   expect(noted).toEqual([{ at: 'meeting' }, { at: 'open' }])
   expect(road.open).toBe(true)
 
-  // What is not the board's goes by the door, line or no line.
-  expect(await text(road.fetch('/api/road'))).toBe('door')
-  expect(await text(road.fetch('https://elsewhere.example/x'))).toBe('door')
-  expect(door).toEqual(['/api/road', 'https://elsewhere.example/x'])
+  // What is not the board's goes by the handshake server, line or no line.
+  expect(await text(road.fetch('/api/road'))).toBe('handshake')
+  expect(await text(road.fetch('https://elsewhere.example/x'))).toBe('handshake')
+  expect(handshake).toEqual(['/api/road', 'https://elsewhere.example/x'])
   // A write's body is read before it is sent, so it may follow a read asked after it.
   expect(lines[0]!.seen.map((one) => one.path).sort()).toEqual(['/api/a', '/api/b', '/api/c'])
 })
 
-test('a network in the way fails the request and is never gone round by the door', async () => {
-  const { road, door, noted, waits, state } = road_fixture(blocked)
+test('a network in the way fails the request, and the handshake server is not asked', async () => {
+  const { road, handshake, noted, waits, state } = road_fixture(blocked)
 
   expect(await failed(road.fetch('/api/a'))).toBeInstanceOf(TypeError)
   const write = road.fetch('/api/b', { method: 'POST', body: 'x' })
   expect(await failed(write)).toBeInstanceOf(TypeError)
-  expect(door).toEqual([])
+  expect(handshake).toEqual([])
   expect(road.now).toEqual({ at: 'blocked', why: 'no_way_between' })
   // Asked twice, met for once: the next meeting waits its turn.
   expect(state.meetings).toBe(1)
@@ -149,7 +149,7 @@ test('a network in the way fails the request and is never gone round by the door
   socket.onclose = (event) => closes.push((event as CloseEvent).code)
   await tick()
   expect(closes).toEqual([1006])
-  expect(door).toEqual([])
+  expect(handshake).toEqual([])
   expect(noted.at(-1)).toEqual({ at: 'blocked', why: 'no_way_between' })
 })
 
@@ -203,15 +203,15 @@ test('the page in sight again tries at once, and the wait cut short ends nothing
   expect(state.meetings).toBe(3)
 })
 
-test('no meeting had: the door answers, and a request after the wait asks again', async () => {
+test('no meeting had: the handshake server answers, and a later request asks anew', async () => {
   for (const next of [{ unmet: 'now' } as Met, 'throws' as const]) {
-    const { road, door, waits, state } = road_fixture()
+    const { road, handshake, waits, state } = road_fixture()
     state.next = next
-    expect(await text(road.fetch('/api/a'))).toBe('door')
+    expect(await text(road.fetch('/api/a'))).toBe('handshake')
     expect(road.now).toEqual({ at: 'unmet' })
-    expect(await text(road.fetch('/api/b'))).toBe('door')
+    expect(await text(road.fetch('/api/b'))).toBe('handshake')
     expect(state.meetings).toBe(1)
-    expect(door).toEqual(['/api/a', '/api/b'])
+    expect(handshake).toEqual(['/api/a', '/api/b'])
     expect(road.live(`${origin}/sync`)).toBeNull()
 
     // The wait over, nothing is met for until something wants the line.
@@ -224,16 +224,16 @@ test('no meeting had: the door answers, and a request after the wait asks again'
   }
 })
 
-test('an address no line is made from is asked once; the door answers from then on', async () => {
-  const { road, door, waits, state } = road_fixture({ unmet: 'off' })
-  expect(await text(road.fetch('/api/a'))).toBe('door')
-  expect(await text(road.fetch('/api/b'))).toBe('door')
+test('an address no line is made from is asked once; the handshake server answers', async () => {
+  const { road, handshake, waits, state } = road_fixture({ unmet: 'off' })
+  expect(await text(road.fetch('/api/a'))).toBe('handshake')
+  expect(await text(road.fetch('/api/b'))).toBe('handshake')
   road.look()
   await tick()
   expect(state.meetings).toBe(1)
   expect(waits).toEqual([])
   expect(road.now).toEqual({ at: 'off' })
-  expect(door).toEqual(['/api/a', '/api/b'])
+  expect(handshake).toEqual(['/api/a', '/api/b'])
   expect(road.live(`${origin}/sync`)).toBeNull()
 })
 
@@ -279,13 +279,14 @@ test('a read given up is not made again, nor one whose new line cannot be had', 
 test('the live connection is made on the line, and only the board\'s own', async () => {
   const { road, lines } = road_fixture()
   expect(road.live(`${origin}/sync`)).toBeNull()
-  expect(await road.socket(`wss://door.example/sync?a=1`)).toBe('wss://door.example/sync?a=1')
+  const sync = 'wss://handshake.example/sync?a=1'
+  expect(await road.socket(sync)).toBe(sync)
 
   expect(road.live('wss://other.example/sync')).toBeNull()
-  expect(road.live('wss://door.example/other')).toBeNull()
+  expect(road.live('wss://handshake.example/other')).toBeNull()
   expect(road.live('not an address')).toBeNull()
 
-  const socket = road.live('wss://door.example/sync?a=1', ['p'])!
+  const socket = road.live('wss://handshake.example/sync?a=1', ['p'])!
   await tick()
   expect(socket.readyState).toBe(socket.OPEN)
   expect(lines[0]!.lives[0]!.path).toBe('/sync?a=1')
@@ -343,7 +344,7 @@ test('a line at rest closes once nothing is on it, and is not met for until want
 // Found in review: three pages of one device closed each other's lines in turn, each asking
 // again at once, some eighty meetings a page in a third of a second.
 test('a line that hardly lasted is met for after waits that grow, never at once', async () => {
-  const { road, lines, waits, state, door } = road_fixture()
+  const { road, lines, waits, state, handshake } = road_fixture()
   await text(road.fetch('/api/a'))
 
   for (const [n, expected] of [1000, 3000, 8000, 20_000, 60_000, 60_000].entries()) {
@@ -351,12 +352,12 @@ test('a line that hardly lasted is met for after waits that grow, never at once'
     lines.at(-1)!.cut()
     await tick()
     // Lost, and nothing met for yet. What is asked meanwhile waits for the next line: it is
-    // not sent by the door, which carries nothing of the board.
+    // not sent by the handshake server, which carries nothing of the board.
     expect(state.meetings).toBe(n + 1)
     expect(waits.at(-1)!.ms).toBe(expected)
     const meanwhile = text(road.fetch(`/api/meanwhile-${n}`))
     await tick()
-    expect(door).toEqual([])
+    expect(handshake).toEqual([])
     waits.at(-1)!.end()
     expect(await meanwhile).toBe(`/api/meanwhile-${n}`)
     expect(state.meetings).toBe(n + 2)

@@ -61,7 +61,7 @@ async function geometry(page: Page) {
 
     await expect(edge).toHaveAttribute('aria-valuenow', String(width))
     for (const n of [1, 2, 5, 9]) {
-      await field(page).fill(Array(n).fill('Door swing').join('\n'))
+      await field(page).fill(Array(n).fill('Gate swing').join('\n'))
       const input = (await field(page).boundingBox())!
       const left = (await selection_button(page).boundingBox())!
       const send = (await page.locator('.chat__send').boundingBox())!

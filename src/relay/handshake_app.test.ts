@@ -1,10 +1,11 @@
-// The door's copy of the app: fetched once for the build a Mac names, taken only if its files are
-// the ones the name says, kept, and served as the board serves it, with our key on the page.
+// The handshake server's copy of the app: fetched once for the build a Mac names, taken only if its
+// files are the ones the name says, kept, and served as the board serves it, with our key on the
+// page.
 
 import { afterEach, expect, test } from 'bun:test'
 import { app_files, app_id, app_pack_encode } from '../shared/app_pack'
 import { license_ours } from '../shared/canvas_license_key'
-import { app_file, app_pack, app_page, app_said, build_unknown, type AppEnv } from './door_app'
+import { app_file, app_pack, app_page, app_said, build_unknown, type AppEnv } from './handshake_app'
 
 const real_fetch = globalThis.fetch
 afterEach(() => {
@@ -13,7 +14,8 @@ afterEach(() => {
 
 let builds = 0
 
-// A build of its own for each test: the door holds builds by id across every door it runs.
+// A build of its own for each test: the handshake server holds builds by id across every handshake
+// server it runs.
 async function build() {
   builds += 1
   const files = app_files(
@@ -65,7 +67,7 @@ test('a build is fetched once, by the name it is published under, and kept', asy
   expect(asked.length).toBe(1)
 })
 
-test('a door that has not held a build reads the copy kept before fetching it', async () => {
+test('a handshake server that held no build reads the copy kept before fetching it', async () => {
   const { id, pack } = await build()
   const asked = published({})
   const env = env_with(new Map([[`app:${id}`, pack.slice().buffer]]))
@@ -131,9 +133,9 @@ test('the page is the build\'s own, marked as the board marks it, with our key',
   expect(build_unknown).toContain('never published')
 })
 
-// A door that slept reads the build its Mac named from the Mac's connection: only a build
-// plainly named, and only when the connections it has agree.
-test('a door woken from sleep knows the build its Mac named, or knows it does not', () => {
+// A handshake server that slept reads the build its Mac named from the Mac's connection: only a
+// build plainly named, and only when the connections it has agree.
+test('a handshake server woken from sleep knows the build its Mac named, or knows none', () => {
   const app = { id: 'a'.repeat(64), generation: `n1-${'b'.repeat(32)}` }
   expect(app_said([app])).toEqual(app)
   expect(app_said([app, null])).toEqual(app)
@@ -145,10 +147,10 @@ test('a door woken from sleep knows the build its Mac named, or knows it does no
   expect(app_said([])).toBeNull()
 })
 
-// Found in review: a door's Mac could name build after build, and the copy of the door that
-// serves many doors loaded each at once, fetched each it did not know, and let go of the builds
-// other doors were using to hold names of nothing.
-test('a door loads few builds at once, and asks little for names of nothing', async () => {
+// Found in review: a handshake server's Mac could name build after build, and the copy of the
+// handshake server that serves many handshake servers loaded each at once, fetched each it did not
+// know, and let go of the builds other handshake servers were using to hold names of nothing.
+test('a handshake server loads few builds at once, and asks little for names of none', async () => {
   const asked = published({})
   let reading = 0
   let reading_most = 0
@@ -178,7 +180,7 @@ test('a door loads few builds at once, and asks little for names of nothing', as
   expect(asked.length).toBeLessThanOrEqual(22)
 })
 
-test('names of nothing take no place from builds a door is using', async () => {
+test('names of nothing take no place from builds a handshake server is using', async () => {
   const ours = await build()
   const asked = published({ [`app-${ours.id}.pack`]: ours.pack })
   const kept = env_with()
@@ -198,8 +200,8 @@ test('names of nothing take no place from builds a door is using', async () => {
   expect(read.filter((key) => key === `app:${ours.id}`).length).toBe(reads)
 })
 
-// Found in review: the door checked a pack against its name when it fetched one, and not when it
-// read the copy it had kept.
+// Found in review: the handshake server checked a pack against its name when it fetched one, and
+// not when it read the copy it had kept.
 test('a kept copy whose files are not the ones its name says is not served', async () => {
   const ours = await build()
   const theirs = await build()

@@ -1,22 +1,22 @@
 // The page's way to its computer from away: its own line (direct_meet.ts, direct_line.ts). The
-// door carries nothing of the board: it serves the app and carries the meeting, and from then
-// on every request the page makes, and its live connection, go down the line, straight to the
-// computer. At home the page has a nearer road still (home_road.ts), which is asked first.
+// handshake server carries nothing of the board: it serves the app and carries the meeting, and
+// from then on every request the page makes, and its live connection, go down the line, straight to
+// the computer. At home the page has a nearer road still (home_road.ts), which is asked first.
 //
 // A line is met for when the page first needs one, and again whenever it is lost: when the page
 // comes back into sight, when the network returns, and after a wait that grows while nothing
 // answers. A request made while a meeting is under way waits for it. When the two cannot find
 // each other the request fails, and the page says why (`blocked`): it is never sent by the
-// door instead.
+// handshake server instead.
 
 import { assert } from '../shared/assert'
 import type { Why } from '../shared/direct_why'
 import { socket_unmade, type DirectSocket, type PageLine } from './direct_line'
 import { direct_path, type Met } from './direct_meet'
 
-// Through the door for good: pairing sets the device's cookie at the door's own address, the
-// home road is asked for there, and a meeting is how a line begins.
-const door_only = ['/api/devices/pair', '/api/devices/cookie', '/api/road', direct_path]
+// Through the handshake server for good: pairing sets the device's cookie at the handshake server's
+// own address, the home road is asked for there, and a meeting is how a line begins.
+const handshake_only = ['/api/devices/pair', '/api/devices/cookie', '/api/road', direct_path]
 const sync_path = '/sync'
 const retry_ms = [1000, 3000, 8000, 20_000, 60_000]
 // A line that lasted less than this was no line: the next is met for after a wait, as after a
@@ -30,7 +30,7 @@ const rest_look_ms = 2000
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export type DirectDeps = {
-  // Through the door.
+  // Through the handshake server.
   readonly fetch: Fetch
   readonly origin: string
   readonly meet: (ended: () => void) => Promise<Met>
@@ -40,8 +40,8 @@ export type DirectDeps = {
   readonly noted?: (state: DirectState) => void
 }
 
-// `unmet`: no meeting was had, so the door answers for the board as it can. `off`: this is no
-// address a line is made from, and none is tried again.
+// `unmet`: no meeting was had, so the handshake server answers for the board as it can. `off`: this
+// is no address a line is made from, and none is tried again.
 export type DirectState =
   | { readonly at: 'idle' | 'meeting' | 'open' | 'unmet' | 'off' }
   | { readonly at: 'blocked'; readonly why: Why }
@@ -56,7 +56,7 @@ export class DirectRoad {
   private resting = false
   private again: Promise<void> | null = null
   private readonly turned = new Set<() => void>()
-  // Whether the live connection was last made by the door, for want of a line.
+  // Whether the live connection was last made by the handshake server, for want of a line.
   private live_waits = false
 
   constructor(private readonly deps: DirectDeps) {
@@ -192,7 +192,8 @@ export class DirectRoad {
     if (!this.wanted && this.line !== null) this.close?.()
   }
 
-  // A request of the page's: down the line when it is the board's own, by the door otherwise.
+  // A request of the page's: down the line when it is the board's own, by the handshake server
+  // otherwise.
   async fetch(
     input: RequestInfo | URL,
     init?: RequestInit,
@@ -207,8 +208,8 @@ export class DirectRoad {
     const signal = asked?.signal ?? init?.signal ?? null
     const line = await given_up(this.ready(), signal)
 
-    // No meeting was had: the door answers, with the board's own refusal if it has one. Two
-    // that met and could not find each other are a network in the way: nothing goes round it.
+    // No meeting was had: the handshake server answers, with the board's own refusal if it has one.
+    // Two that met and could not find each other are a network in the way: nothing goes round it.
     if (line === null && this.state.at !== 'blocked') {
       return asked === null ? this.deps.fetch(input, init) : this.deps.fetch(asked)
     }
@@ -244,7 +245,8 @@ export class DirectRoad {
     const url = url_read(href)
     if (url === null || url.pathname !== sync_path) return null
     if (url.host !== new URL(this.deps.origin).host) return null
-    // A network in the way: the connection fails here, and the door is not asked in its place.
+    // A network in the way: the connection fails here, and the handshake server is not asked in its
+    // place.
     if (!this.open && this.state.at === 'blocked') return socket_unmade(href)
     if (this.line === null || this.line.ended) return null
     assert(url.protocol === 'wss:' || url.protocol === 'https:', 'the board is at a safe address')
@@ -281,7 +283,7 @@ function given_up<T>(waited: Promise<T>, signal: AbortSignal | null): Promise<T>
 
 // The path of a request the line carries: the board's own api, however the page names it (a
 // path, the page's own address in full, a URL or a Request). Anything else, and what must stay
-// at the door, is not.
+// at the handshake server, is not.
 export function line_bound(input: RequestInfo | URL, origin: string): string | null {
   assert(origin.startsWith('https://'), 'a page with a line is at an https address')
   const named = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -293,6 +295,6 @@ export function line_bound(input: RequestInfo | URL, origin: string): string | n
   if (!bound.startsWith('/api/')) return null
 
   const path = bound.split('?', 1)[0] ?? ''
-  const stays = door_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
+  const stays = handshake_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
   return stays ? null : bound
 }

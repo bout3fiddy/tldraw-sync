@@ -1,9 +1,9 @@
 // The canvas library draws on an https address other than localhost only with a licence key.
 // Every board carries ours, which tldraw gave for any address under tldraw-sync.com: each
-// computer's own name, its door and the landing page. A person may keep a key of their own beside
-// the saved boards, in a file that is never checked in, or in the environment (TLDRAW_LICENSE_KEY
-// or TLDRAW_LICENSE), and that one is used instead. A page carries the key on its root, where the
-// browsers that open the board read it.
+// computer's own name, its handshake server and the landing page. A person may keep a key of their
+// own beside the saved boards, in a file that is never checked in, or in the environment
+// (TLDRAW_LICENSE_KEY or TLDRAW_LICENSE), and that one is used instead. A page carries the key on
+// its root, where the browsers that open the board read it.
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'

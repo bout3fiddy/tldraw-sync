@@ -1,9 +1,9 @@
 // A device's own line to its computer, as its page would make it and as an attacker would try
-// it: a real listener for the door's side, a real meeting asked through it, and a real channel
-// between two peers on this machine, with the page's end of the line (client/direct_line.ts)
-// on one side and the computer's on the other. A paired device must get, over its line, what
-// it gets through the door, and nothing more; nobody else may be met; and a line must end with
-// its device.
+// it: a real listener for the handshake server's side, a real meeting asked through it, and a real
+// channel between two peers on this machine, with the page's end of the line
+// (client/direct_line.ts) on one side and the computer's on the other. A paired device must get,
+// over its line, what it gets through the handshake server, and nothing more; nobody else may be
+// met; and a line must end with its device.
 
 import fs from 'node:fs'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
@@ -25,7 +25,7 @@ import { agents_serve } from './http_agents'
 import { direct_peers, direct_peers_forget } from './http_direct'
 import { pairing_create } from './pairing'
 
-const door = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
+const handshake = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
 const entry_page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
 const machine_key = '01'.repeat(32)
 let devices = Devices.open(new SimulatedDisk())
@@ -60,28 +60,28 @@ async function computer() {
     pairing: pairing_create('mac.local', 50041),
     machine_key,
     canvas_license: 'tldraw-2026-test/WyJrZXkiXQ.c2ln',
-    door_origin: () => door,
-    door_name: () => door,
+    handshake_origin: () => handshake,
+    handshake_name: () => handshake,
     static_files: new Map([['/index.html', { bytes: entry_page, type: 'text/html' }]]),
     on_fatal: (error: Error) => {
       throw error
     },
   }
-  const by_door = await server_start({ ...shared, relay_origin: door })
+  const by_handshake = await server_start({ ...shared, relay_origin: handshake })
   const plainly = await server_start(shared)
   const call =
     (at: string) =>
     (route: string, init: RequestInit = {}) =>
       fetch(`${at}${route}`, init)
   closing.push(() => {
-    by_door.stop(true)
+    by_handshake.stop(true)
     plainly.stop(true)
     registry.destroy()
   })
   return {
     id: linked.session.id,
     generation: registry.generation,
-    door: call(`http://127.0.0.1:${by_door.port}`),
+    handshake: call(`http://127.0.0.1:${by_handshake.port}`),
     plain: call(`http://127.0.0.1:${plainly.port}`),
   }
 }
@@ -94,14 +94,14 @@ function paired(): string {
   return token
 }
 
-const asking = (token: string | null, origin: string | null = door) => ({
+const asking = (token: string | null, origin: string | null = handshake) => ({
   'content-type': 'application/json',
   ...(token === null ? {} : { cookie: `__Host-tldraw-sync-device=${token}` }),
   ...(origin === null ? {} : { origin }),
 })
 
 const meeting = (board: Board, headers: Record<string, string>, body: unknown) =>
-  board.door('/api/direct', { method: 'POST', headers, body: JSON.stringify(body) })
+  board.handshake('/api/direct', { method: 'POST', headers, body: JSON.stringify(body) })
 
 // A page's side of a meeting: an offer, with a channel named as the board's is.
 async function offering(label = 'board') {
@@ -150,7 +150,7 @@ async function lined(board: Board, token: string) {
   })
   closing.push(() => line.end())
   const ask = (route: string, init: RequestInit = {}) =>
-    line.fetch(new Request(`${door}${route}`, init))
+    line.fetch(new Request(`${handshake}${route}`, init))
   return { line, ask, channel, peer, id: met.id, dropped }
 }
 
@@ -165,19 +165,19 @@ async function refused(response: Response, status: number, code: string) {
   expect(JSON.parse(await response.text()).code).toBe(code)
 }
 
-test('a paired device is met, and its line answers as the door does', async () => {
+test('a paired device is met, and its line answers as the handshake server does', async () => {
   const board = await computer()
   const token = paired()
   const { ask, line } = await lined(board, token)
   const status = `/api/status?session=${board.id}`
 
-  const through = await board.door(status, { headers: asking(token) })
+  const through = await board.handshake(status, { headers: asking(token) })
   const direct = await ask(status)
   expect(direct.status).toBe(200)
   expect(direct.headers.get('content-type')).toBe(through.headers.get('content-type'))
   expect(await direct.json()).toEqual(await through.json())
 
-  // A write goes in as the door's page's own: not turned away at the gate.
+  // A write goes in as the handshake server's page's own: not turned away at the gate.
   const written = await ask(`/api/whiteboard/event/v2?session=${board.id}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -186,7 +186,7 @@ test('a paired device is met, and its line answers as the door does', async () =
   expect(written.status).not.toBe(403)
   expect(written.status).toBe(
     (
-      await board.door(`/api/whiteboard/event/v2?session=${board.id}`, {
+      await board.handshake(`/api/whiteboard/event/v2?session=${board.id}`, {
         method: 'POST',
         headers: asking(token),
         body: '{}',
@@ -194,13 +194,13 @@ test('a paired device is met, and its line answers as the door does', async () =
     ).status,
   )
 
-  // What the board refuses through the door it refuses here, in the same words.
+  // What the board refuses through the handshake server it refuses here, in the same words.
   const unknown = await ask('/api/status?session=ffffffffffffffff')
-  const unknown_door = await board.door('/api/status?session=ffffffffffffffff', {
+  const unknown_handshake = await board.handshake('/api/status?session=ffffffffffffffff', {
     headers: asking(token),
   })
-  expect(unknown.status).toBe(unknown_door.status)
-  expect(await unknown.text()).toBe(await unknown_door.text())
+  expect(unknown.status).toBe(unknown_handshake.status)
+  expect(await unknown.text()).toBe(await unknown_handshake.text())
   expect(line.streams_open).toBe(0)
   expect(direct_peers().lines()).toBe(1)
 })
@@ -210,7 +210,7 @@ test('a live connection opens on the line and hears the board', async () => {
   const { line } = await lined(board, paired())
   const generation = board.generation === null ? '' : `&generation=${board.generation}`
   const sync = `/sync?session=${board.id}&role=draw&sessionId=abc${generation}`
-  const socket = line.socket(`${door}${sync}`)
+  const socket = line.socket(`${handshake}${sync}`)
   const heard: unknown[] = []
   const closed: number[] = []
   socket.onmessage = (event) => heard.push((event as MessageEvent).data)
@@ -239,7 +239,7 @@ test('a live connection opens on the line and hears the board', async () => {
   expect(await until(() => line.streams_open === 0)).toBe(true)
 })
 
-test('no one but a paired device, asking from the door own page, is met', async () => {
+test('no one but a paired device, asking from the handshake server own page, is met', async () => {
   const board = await computer()
   const token = paired()
   const { offer } = await offering()
@@ -261,7 +261,7 @@ test('no one but a paired device, asking from the door own page, is met', async 
   })
   expect([403, 404]).toContain(here.status)
 
-  const read = await board.door('/api/direct', { headers: asking(token) })
+  const read = await board.handshake('/api/direct', { headers: asking(token) })
   expect(read.status).toBe(405)
 
   const bad_offers = [
@@ -286,7 +286,7 @@ test('a line says nothing of who its page is: the computer does', async () => {
   const { ask } = await lined(board, mine)
   const listed = async (answer: Response) =>
     ((await answer.json()) as { devices: { id: string; this: boolean }[] }).devices
-  const through = await listed(await board.door('/api/devices', { headers: asking(mine) }))
+  const through = await listed(await board.handshake('/api/devices', { headers: asking(mine) }))
   const me = through.find((device) => device.this)!.id
 
   // A cookie of another device, a forged origin, the Mac's own key: all left out.
@@ -307,12 +307,12 @@ test('a line says nothing of who its page is: the computer does', async () => {
     headers: { authorization: `Bearer ${machine_key}`, 'content-type': 'application/json' },
     body: '{}',
   })
-  const forgetting_door = await board.door('/api/devices/forget', {
+  const forgetting_handshake = await board.handshake('/api/devices/forget', {
     method: 'POST',
     headers: asking(mine),
     body: '{}',
   })
-  expect(forgetting.status).toBe(forgetting_door.status)
+  expect(forgetting.status).toBe(forgetting_handshake.status)
   expect(forgetting.status).toBeGreaterThanOrEqual(400)
   expect(devices.seen(other, Date.now())).toBe(true)
 })
@@ -326,7 +326,7 @@ test('a line ends with its device, and what it carried with it', async () => {
 
   const generation = board.generation === null ? '' : `&generation=${board.generation}`
   const sync = `/sync?session=${board.id}&role=draw&sessionId=abc${generation}`
-  const socket = line.socket(`${door}${sync}`)
+  const socket = line.socket(`${handshake}${sync}`)
   expect(await until(() => socket.readyState === socket.OPEN)).toBe(true)
 
   devices.forget_all()
@@ -375,7 +375,7 @@ test('a device has a line for each of its pages; an open one is never closed', a
 
   // A meeting is its own device's: another may add nothing to it, nor ask what it found.
   const more = (token: string, id: string) =>
-    board.door('/api/direct/more', {
+    board.handshake('/api/direct/more', {
       method: 'POST',
       headers: asking(token),
       body: JSON.stringify({ id, candidates: [], from: 0 }),
@@ -502,7 +502,7 @@ test('a page whose channel takes almost nothing loses its line, not the board', 
   })
   closing.push(() => line.end())
   const status = `/api/status?session=${board.id}`
-  const asked = line.fetch(new Request(`${door}${status}`)).then(
+  const asked = line.fetch(new Request(`${handshake}${status}`)).then(
     () => 'answered',
     () => 'failed',
   )
@@ -510,7 +510,7 @@ test('a page whose channel takes almost nothing loses its line, not the board', 
   // The line is closed by the computer, which is still there for everyone else.
   expect(await until(() => direct_peers().size === 0)).toBe(true)
   expect(await asked).toBe('failed')
-  expect((await board.door(status, { headers: asking(token) })).status).toBe(200)
+  expect((await board.handshake(status, { headers: asking(token) })).status).toBe(200)
   const { ask } = await lined(board, token)
   expect((await ask(status)).status).toBe(200)
 })
@@ -528,7 +528,7 @@ test('a page names few places it can be found at, in its offer and after', async
 
   const met = (await (await meeting(board, asking(token), { offer })).json()) as { id: string }
   const more = (count: number) =>
-    board.door('/api/direct/more', {
+    board.handshake('/api/direct/more', {
       method: 'POST',
       headers: asking(token),
       body: JSON.stringify({
@@ -555,12 +555,12 @@ test('a line passes on nothing that only the relay says to its own listener', ()
       ['cookie', 'mine=1'],
     ],
     device,
-    door,
+    handshake,
   )
   expect(head).toEqual([
     ['accept', 'a/b'],
     ['cookie', `__Host-tldraw-sync-device=${device}`],
-    ['origin', door],
+    ['origin', handshake],
   ])
 })
 
@@ -596,7 +596,7 @@ test('a narrow channel and a request that fails end the line, not the board', as
   process.off('uncaughtException', caught)
   expect(thrown).toEqual([])
   const status = `/api/status?session=${board.id}`
-  expect((await board.door(status, { headers: asking(token) })).status).toBe(200)
+  expect((await board.handshake(status, { headers: asking(token) })).status).toBe(200)
 })
 
 // Found in review: a clock put back (a correction, a machine waking) made a line "heard in the
@@ -605,7 +605,7 @@ test('a clock put back neither stops the sweep nor makes a line silent', () => {
   let now = 1_000_000
   const line = new DirectLine({
     local: 'http://127.0.0.1:1',
-    origin: door,
+    origin: handshake,
     device: 'ab'.repeat(32),
     send: () => undefined,
     drop: () => undefined,

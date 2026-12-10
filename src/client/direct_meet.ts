@@ -1,7 +1,7 @@
-// A page meets its computer: it asks through the door to be met (server/direct.ts), each side
-// says where it can be found, and a channel opens straight between the two. From then on the
-// door is not in it. What comes back is the page's end of the line (direct_line.ts) on that
-// channel, or why the two could not find each other (shared/direct_why.ts).
+// A page meets its computer: it asks through the handshake server to be met (server/direct.ts),
+// each side says where it can be found, and a channel opens straight between the two. From then on
+// the handshake server is not in it. What comes back is the page's end of the line (direct_line.ts)
+// on that channel, or why the two could not find each other (shared/direct_why.ts).
 
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
@@ -20,7 +20,7 @@ export const open_timeout_ms = 12_000
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export type MeetDeps = {
-  // Through the door, whatever road the page's other requests take.
+  // Through the handshake server, whatever road the page's other requests take.
   readonly fetch: Fetch
   readonly connect: (stun: readonly string[]) => RTCPeerConnection
   readonly now_ms: () => number
@@ -32,8 +32,9 @@ export type Met =
   | { readonly line: PageLine; readonly close: () => void; readonly took_ms: number }
   // The two were introduced, and could not find each other: the network is in the way.
   | { readonly why: Why }
-  // No meeting was had at all: there is none to be had at this address (`off`), or the door
-  // or the computer would not or could not take it now (`unmet`). The door says the rest.
+  // No meeting was had at all: there is none to be had at this address (`off`), or the handshake
+  // server or the computer would not or could not take it now (`unmet`). The handshake server says
+  // the rest.
   | { readonly unmet: 'off' | 'now' }
 
 type Answer = { id: string; answer: RTCSessionDescriptionInit }
@@ -165,8 +166,8 @@ function line_on(
   return { line, close, took_ms }
 }
 
-// What the computer answered, null when it or the door would not answer now, `off` when this
-// is no address a device is met at (the computer's own, where nothing is in the way), and
+// What the computer answered, null when it or the handshake server would not answer now, `off` when
+// this is no address a device is met at (the computer's own, where nothing is in the way), and
 // `full` when this device has a line for every page it may have.
 async function asked_json(deps: MeetDeps, path: string, body: object): Promise<unknown | null> {
   assert(path === direct_path || path === direct_more_path, 'only a meeting is asked for here')

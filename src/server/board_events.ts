@@ -724,7 +724,7 @@ export class BoardEvents {
     asked?: Asked,
   ) {
     assert(!this.events.some((item) => item.id === id), 'event ids are unique')
-    assert(event_request_complete(request), 'words alone were checked at the door')
+    assert(event_request_complete(request), 'words alone were checked at the handshake server')
     const replay = this.replay(kind, hash, request)
 
     if (replay !== null) return replay

@@ -170,7 +170,8 @@ on_node_22('one built file meets a device and carries a request, on Node and on 
     const ran = Bun.spawnSync([runtime, file], { cwd: work, stdout: 'pipe', stderr: 'pipe' })
     const said = ran.stdout.toString().trim()
     expect(`${ran.exitCode} ${ran.stderr.toString()}`).toStartWith('0 ')
-    // The request arrived at the board as from a page of the door, and its answer came back.
+    // The request arrived at the board as from a page of the handshake server, and its answer came
+    // back.
     expect(said).toBe(`met 200 GET /api/thing?x=1 ${origin}`)
   }
 }, 60_000)

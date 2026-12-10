@@ -30,7 +30,7 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
 type Device = { digest: string; name: string; paired_ms: number; seen_ms: number; kept_ms: number }
 
 // A device as the person is shown it. `id` is a digest of the token's digest, cut short: it
-// names an entry, and is no part of any token nor of what the door admits by.
+// names an entry, and is no part of any token nor of what the handshake server admits by.
 export type DeviceListed = {
   id: string
   name: string
@@ -197,7 +197,7 @@ export class Devices {
   }
 
   // One device is forgotten, named by its id: its token opens nothing from now on, here or at
-  // the door. Whether there was such a device.
+  // the handshake server. Whether there was such a device.
   forget_one(id: unknown): boolean {
     assert(this.devices.length <= devices_max, 'the devices kept are few')
 
@@ -263,8 +263,9 @@ export class Devices {
     return id
   }
 
-  // Told whenever the devices or the codes change: the door keeps the same list (relay_client).
-  // What it returns ends the hearing, so the one that listened may stop and another begin.
+  // Told whenever the devices or the codes change: the handshake server keeps the same list
+  // (relay_client). What it returns ends the hearing, so the one that listened may stop and another
+  // begin.
   on_change(listener: () => void): () => void {
     assert(this.listener === null, 'one listener hears the devices')
     this.listener = listener
@@ -274,8 +275,8 @@ export class Devices {
     }
   }
 
-  // The digests of the devices' tokens, and of the codes still good: whom the door may let in.
-  // Neither a token nor a code leaves this Mac; only their digests do.
+  // The digests of the devices' tokens, and of the codes still good: whom the handshake server may
+  // let in. Neither a token nor a code leaves this Mac; only their digests do.
   admitted(now_ms: number): { devices: string[]; codes: [string, number][] } {
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'admission is judged at a time')
     const codes: [string, number][] = []

@@ -79,16 +79,16 @@ import {
 } from './agent_host_core'
 import { DrawerCore, lane_pick, type DrawerAction } from './drawer_core'
 import {
-  door_answer_read,
-  door_file,
-  door_text_valid,
-  door_write,
+  port_answer_read,
+  port_file,
+  port_text_valid,
+  port_write,
   drawer_system,
   entity_said,
   style_file,
-  type DoorAnswer,
-  type DoorAsk,
-} from './drawer_door'
+  type PortAnswer,
+  type PortAsk,
+} from './drawer_port'
 import { page_shapes_text } from './drawer_page'
 import { api_request, board_find } from './board_client'
 import { cli_entry, data_directory, repo_root } from './board_process'
@@ -290,9 +290,9 @@ class AgentHost {
   // with it: none stays behind.
   private readonly spares: Lane[] = []
   private readonly drawn_for = new Map<string, HostRequest>()
-  private readonly drawn_waiting = new Map<string, (answer: DoorAnswer) => void>()
+  private readonly drawn_waiting = new Map<string, (answer: PortAnswer) => void>()
   private readonly drawn_loose = new Set<string>()
-  private door: http.Server | null = null
+  private port_server: http.Server | null = null
   private readonly desk_asked = new Map<string, number>()
   private readonly drawn_since = new Map<string, number>()
   private name = 'Your agent'
@@ -525,7 +525,7 @@ class AgentHost {
 
     this.name = name
     this.drawer = this.lane_start(false)
-    this.door_open()
+    this.port_open()
   }
 
   // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
@@ -730,33 +730,33 @@ class AgentHost {
     this.write(user_line(crypto.randomUUID(), text))
   }
 
-  // The door the agent's own drawings come in by: whiteboard-draw finds it beside the binding.
-  private door_open() {
+  // The port the agent's own drawings come in by: whiteboard-draw finds it beside the binding.
+  private port_open() {
     const token = crypto.randomUUID()
-    const door = http.createServer((request, response) => {
-      void door_answer_read(request, token).then((asked) => {
-        if ('status' in asked) return door_write(response, asked.status, asked.body)
+    const server = http.createServer((request, response) => {
+      void port_answer_read(request, token).then((asked) => {
+        if ('status' in asked) return port_write(response, asked.status, asked.body)
 
-        this.door_draw(asked, (answer) => door_write(response, 200, answer))
+        this.port_draw(asked, (answer) => port_write(response, 200, answer))
       })
     })
-    door.listen(0, '127.0.0.1', () => {
-      const address = door.address()
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
 
       if (address === null || typeof address === 'string') return
 
-      text_write(door_file(this.binding_file), JSON.stringify({ port: address.port, token }))
+      text_write(port_file(this.binding_file), JSON.stringify({ port: address.port, token }))
     })
-    door.on('error', (error) => this.log(`drawer door: ${String(error)}`))
-    this.door = door
+    server.on('error', (error) => this.log(`drawer port: ${String(error)}`))
+    this.port_server = server
   }
 
   // A drawing the agent waits on is answered to it. One it does not wait on is answered at
   // once, as handed over: the agent goes on, and the drawing is said on the board when done.
-  private door_draw({ text, wait }: DoorAsk, answer: (answer: DoorAnswer) => void) {
+  private port_draw({ text, wait }: PortAsk, answer: (answer: PortAnswer) => void) {
     const drawer = this.drawer
 
-    if (drawer === null || !door_text_valid(text)) {
+    if (drawer === null || !port_text_valid(text)) {
       return answer({ code: 'handed_up', answer: 'There is no drawer now: draw it yourself.' })
     }
 
@@ -1096,8 +1096,8 @@ class AgentHost {
     this.listener?.kill('SIGTERM')
     this.note?.stop()
 
-    this.door?.close()
-    fs.rmSync(door_file(this.binding_file), { force: true })
+    this.port_server?.close()
+    fs.rmSync(port_file(this.binding_file), { force: true })
 
     for (const lane of this.spares) if (lane.timer !== null) clearTimeout(lane.timer)
 

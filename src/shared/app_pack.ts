@@ -1,11 +1,12 @@
-// The app as the door serves it. A door is an address under tldraw-sync.com, and anything a
-// computer could serve there as a page or a script would run as tldraw-sync.com's own: so the
-// door serves the app itself, from a copy of ours, and a computer behind it answers only with data.
-// Which copy is named by the app's id: a digest of its files, the same for a build on a Mac as for
-// the release built from the same source, as the build is reproducible. Each build of ours is
-// published as a pack (release.yml) that the door fetches by that id, checks against it, and keeps.
-// The copies a build keeps compressed beside a file (.gz, .br) are not the app: the door's network
-// compresses for itself, and gzip's own differ from machine to machine.
+// The app as the handshake server serves it. A handshake server is an address under
+// tldraw-sync.com, and anything a computer could serve there as a page or a script would run as
+// tldraw-sync.com's own: so the handshake server serves the app itself, from a copy of ours, and a
+// computer behind it answers only with data. Which copy is named by the app's id: a digest of its
+// files, the same for a build on a Mac as for the release built from the same source, as the build
+// is reproducible. Each build of ours is published as a pack (release.yml) that the handshake
+// server fetches by that id, checks against it, and keeps. The copies a build keeps compressed
+// beside a file (.gz, .br) are not the app: the handshake server's network compresses for itself,
+// and gzip's own differ from machine to machine.
 
 import { assert } from './assert'
 import { generation_valid } from './generation'
@@ -13,7 +14,7 @@ import { generation_valid } from './generation'
 export type AppFile = { readonly path: string; readonly bytes: Uint8Array }
 // The build a Mac runs, by its id, and the generation its pages carry (generation.ts).
 // `direct`: the Mac running this build meets its devices itself (server/direct.ts), and its
-// door carries nothing of its board.
+// handshake server carries nothing of its board.
 export type App = {
   readonly id: string
   readonly generation: string | null
@@ -68,7 +69,7 @@ export function app_pack_encode(files: readonly AppFile[]): Uint8Array {
   const index = new TextEncoder().encode(JSON.stringify(files.map((f) => [f.path, f.bytes.length])))
   assert(index.length <= index_bytes_max, 'the index is small')
   const total = magic.length + 4 + index.length + files.reduce((n, f) => n + f.bytes.length, 0)
-  assert(total <= app_bytes_max, 'a pack fits where the door keeps it')
+  assert(total <= app_bytes_max, 'a pack fits where the handshake server keeps it')
   const bytes = new Uint8Array(total)
   bytes.set(magic, 0)
   new DataView(bytes.buffer).setUint32(magic.length, index.length)
@@ -128,7 +129,7 @@ function index_read(bytes: Uint8Array): [string, number][] | null {
   return index
 }
 
-// What the door says a file is, by its ending, as the board does (runtime.ts).
+// What the handshake server says a file is, by its ending, as the board does (runtime.ts).
 export const app_types: Readonly<Record<string, string>> = {
   '.css': 'text/css;charset=utf-8',
   '.html': 'text/html;charset=utf-8',
@@ -161,7 +162,8 @@ export function app_type(path: string): string {
 }
 
 // The built entry page as a board serves it: marked native, and fenced to the board's generation
-// so a page from before a restart writes nothing after it. The Mac and the door both make it so.
+// so a page from before a restart writes nothing after it. The Mac and the handshake server both
+// make it so.
 export function page_native(html: string, generation: string | null): string {
   assert(/<html[ >]/.test(html), 'the built page has a document element')
   assert(generation === null || generation_valid(generation), 'only a plain generation')

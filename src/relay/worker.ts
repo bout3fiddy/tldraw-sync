@@ -1,20 +1,24 @@
-// The door: <label>.tldraw-sync.com, one for each Mac, at a long random label listed nowhere.
-// A Mac keeps one connection open to its door; a visitor's requests and live connections cross
-// it as frames (relay_frames.ts). What may cross is decided in door_core.ts; this is only
-// Cloudflare's part: the Worker in front, and one Durable Object per door, which sleeps between
-// messages so an idle Mac costs nothing. Deploy: wrangler deploy -c src/relay/wrangler.jsonc
+// The handshake server: <label>.tldraw-sync.com, one for each Mac, at a long random label listed
+// nowhere. A Mac keeps one connection open to its handshake server; a visitor's requests and live
+// connections cross it as frames (relay_frames.ts). What may cross is decided in handshake_core.ts;
+// this is only Cloudflare's part: the Worker in front, and one Durable Object per handshake server,
+// which sleeps between messages so an idle Mac costs nothing. Deploy: wrangler deploy -c
+// src/relay/wrangler.jsonc
 
 import type { App } from '../shared/app_pack'
 import { cookie_read, device_cookie, headers_crossing } from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
-import { app_file, app_page, app_pack, app_said, build_unknown, door_headers } from './door_app'
-import { pair_first } from './door_app'
-import type { AppEnv } from './door_app'
-import { DoorCore, nothing_here, type DoorAction, type Keys, type Refusal } from './door_core'
+import { app_file, app_page, app_pack, app_said } from './handshake_app'
+import { build_unknown, handshake_headers } from './handshake_app'
+import { pair_first } from './handshake_app'
+import type { AppEnv } from './handshake_app'
+import { HandshakeCore, nothing_here } from './handshake_core'
+import type { HandshakeAction, Keys, Refusal } from './handshake_core'
 
-export const door_label_pattern = /^[a-km-np-z2-9]{26}$/
+export const handshake_label_pattern = /^[a-km-np-z2-9]{26}$/
 
 type Env = AppEnv & {
+  // DOORS and Door keep their names: the deployed Worker and its stored objects are known by them.
   readonly DOORS: DurableObjectNamespace
   readonly NAMES: { get(key: string): Promise<string | null> }
   readonly ZONE_NAME: string
@@ -27,9 +31,11 @@ export default {
       ? url.hostname.slice(0, -(env.ZONE_NAME.length + 1))
       : ''
 
-    if (!door_label_pattern.test(label) || url.protocol !== 'https:') return refusal(nothing_here)
+    if (!handshake_label_pattern.test(label) || url.protocol !== 'https:') {
+      return refusal(nothing_here)
+    }
 
-    const door = env.DOORS.get(env.DOORS.idFromName(label))
+    const handshake = env.DOORS.get(env.DOORS.idFromName(label))
     const origin = `https://${url.hostname}`
 
     if (url.pathname === '/.relay/mac') {
@@ -37,39 +43,42 @@ export default {
       const secret = /^Bearer ([0-9a-f]{64})$/.exec(authorization)?.[1]
       const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
 
-      if (secret === undefined || !websocket || !(await door_owned(env, label, secret))) {
+      if (secret === undefined || !websocket || !(await handshake_owned(env, label, secret))) {
         return refusal(nothing_here)
       }
 
-      return door.fetch('https://door.internal/mac', {
+      return handshake.fetch('https://handshake.internal/mac', {
         headers: { upgrade: 'websocket', 'x-relay-origin': origin },
       })
     }
 
-    // A visitor with neither a device's cookie nor a code is turned away here, as the door would
-    // turn it away, without waking any door: a flood of strangers costs no door anything.
+    // A visitor with neither a device's cookie nor a code is turned away here, as the handshake
+    // server would turn it away, without waking any handshake server: a flood of strangers costs no
+    // handshake server anything.
     const shown = cookie_read(request.headers.get('cookie'), device_cookie) !== null
     const code = /^[0-9a-f]{32}$/.test(url.searchParams.get('device') ?? '')
     if (!shown && !code) return refusal(nothing_here)
 
-    // Browsers count every address under tldraw-sync.com one site, so a page of another door
-    // sends this door's cookie with what it fetches. Only the door's own page, or a navigation
-    // to it, comes in. A browser too old to say where it was sent from is let in.
+    // Browsers count every address under tldraw-sync.com one site, so a page of another handshake
+    // server sends this handshake server's cookie with what it fetches. Only the handshake server's
+    // own page, or a navigation to it, comes in. A browser too old to say where it was sent from is
+    // let in.
     const site = request.headers.get('sec-fetch-site')
     const navigates = request.headers.get('sec-fetch-mode') === 'navigate'
     if ((site === 'same-site' || site === 'cross-site') && !navigates) return refusal(nothing_here)
 
-    // The door's own words go only from here to the Durable Object: never a visitor's.
+    // The handshake server's own words go only from here to the Durable Object: never a visitor's.
     const headers = new Headers(request.headers)
     for (const name of [...headers.keys()]) if (name.startsWith('x-relay-')) headers.delete(name)
     headers.set('x-relay-origin', origin)
     headers.set('x-relay-ip', request.headers.get('cf-connecting-ip') ?? 'unknown')
-    return door.fetch(new Request(request, { headers }))
+    return handshake.fetch(new Request(request, { headers }))
   },
 }
 
 // Whether this secret is the one the phone book gave out with the label. Only its digest is kept.
-async function door_owned(env: Env, label: string, secret: string): Promise<boolean> {
+async function handshake_owned(env: Env, label: string, secret: string): Promise<boolean> {
+  // The key keeps its old name: the phone book writes it, and the deployed Worker reads it.
   const stored = await env.NAMES.get(`door:${label}`)
   if (stored === null) return false
   const entry = JSON.parse(stored) as { secret_sha256?: unknown }
@@ -92,8 +101,9 @@ type Pending = {
 
 const accept_wait_ms = 15_000
 
+// Kept as Door: the deployed Worker and its stored objects are known by this name (wrangler.jsonc).
 export class Door {
-  private core: DoorCore | null = null
+  private core: HandshakeCore | null = null
   private keys: Keys | null = null
   private readonly pending = new Map<number, Pending>()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
@@ -103,8 +113,8 @@ export class Door {
     private readonly env: Env,
   ) {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
-    // What the door kept is read before anything else runs, so a door woken from sleep knows
-    // its keys and its open connections before it hears a word.
+    // What the handshake server kept is read before anything else runs, so a handshake server woken
+    // from sleep knows its keys and its open connections before it hears a word.
     void ctx.blockConcurrencyWhile(async () => {
       this.keys = (await ctx.storage.get<Keys>('keys')) ?? null
       const origin = await ctx.storage.get<string>('origin')
@@ -112,9 +122,9 @@ export class Door {
     })
   }
 
-  private core_make(origin: string): DoorCore {
+  private core_make(origin: string): HandshakeCore {
     if (this.core !== null) return this.core
-    const core = new DoorCore(origin)
+    const core = new HandshakeCore(origin)
     const macs = this.ctx.getWebSockets('mac')
     const said = app_said(macs.map((ws) => ws.deserializeAttachment()))
     const live = this.ctx
@@ -132,8 +142,9 @@ export class Door {
     if (origin === null) return refusal(nothing_here)
     const url = new URL(request.url)
 
-    // A door is kept only once its Mac has called it: a label no Mac owns keeps nothing.
-    if (url.hostname === 'door.internal' && url.pathname === '/mac') {
+    // A handshake server is kept only once its Mac has called it: a label no Mac owns keeps
+    // nothing.
+    if (url.hostname === 'handshake.internal' && url.pathname === '/mac') {
       if (this.core === null) await this.ctx.storage.put('origin', origin)
       return this.mac_came(this.core_make(origin))
     }
@@ -169,7 +180,7 @@ export class Door {
     return websocket ? this.live_came(result.id, result.actions) : this.http_came(request, result)
   }
 
-  // The build the Mac runs, as the door keeps it, or the answer to give without it.
+  // The build the Mac runs, as the handshake server keeps it, or the answer to give without it.
   private async pack(app: App) {
     const pack = await app_pack(this.env, app.id, Date.now()).catch(() => undefined)
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
@@ -190,7 +201,7 @@ export class Door {
     return pack
   }
 
-  private mac_came(core: DoorCore): Response {
+  private mac_came(core: HandshakeCore): Response {
     for (const old of this.ctx.getWebSockets('mac')) old.close(1012, 'Another connection came.')
     const [outside, inside] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(inside!, ['mac'])
@@ -198,7 +209,7 @@ export class Door {
     return new Response(null, { status: 101, webSocket: outside })
   }
 
-  private http_came(request: Request, admitted: { id: number; actions: DoorAction[] }) {
+  private http_came(request: Request, admitted: { id: number; actions: HandshakeAction[] }) {
     const id = admitted.id
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
     const answer = new Promise<Answer>((answered) => {
@@ -215,8 +226,9 @@ export class Door {
       if (head === null) return refusal({ status: 503, words: 'The computer could not answer.' })
       if ('page' in head) return this.page_shown(head.page, request.method === 'HEAD')
       const headers = new Headers(head.headers)
-      // Whatever the Mac says: no other address under tldraw-sync.com frames a door's pages.
-      for (const [name, value] of Object.entries(door_headers)) headers.set(name, value)
+      // Whatever the Mac says: no other address under tldraw-sync.com frames a handshake server's
+      // pages.
+      for (const [name, value] of Object.entries(handshake_headers)) headers.set(name, value)
       // A browser too old to say how it asks may be opening it as a page: it is given it to keep.
       if (!request.headers.has('sec-fetch-dest')) headers.set('content-disposition', 'attachment')
       const encoded = headers.has('content-encoding')
@@ -227,7 +239,7 @@ export class Door {
     })
   }
 
-  private async live_came(id: number, actions: DoorAction[]): Promise<Response> {
+  private async live_came(id: number, actions: HandshakeAction[]): Promise<Response> {
     const accepted = new Promise<string | null | undefined>((resolve) => {
       this.opening.set(id, resolve)
       setTimeout(() => resolve(undefined), accept_wait_ms)
@@ -250,7 +262,7 @@ export class Door {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const core = await this.core_ready()
-    if (core === null) return ws.close(1011, 'The door lost its place.')
+    if (core === null) return ws.close(1011, 'The handshake server lost its place.')
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
@@ -258,7 +270,7 @@ export class Door {
     }
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
-    if (typeof id !== 'number') return ws.close(1011, 'The door lost its place.')
+    if (typeof id !== 'number') return ws.close(1011, 'The handshake server lost its place.')
     const data = typeof message === 'string' ? message : new Uint8Array(message)
     this.act(core.visitor_live(id, data))
   }
@@ -281,24 +293,24 @@ export class Door {
     await this.webSocketClose(ws, 1006, '')
   }
 
-  private async core_ready(): Promise<DoorCore | null> {
+  private async core_ready(): Promise<HandshakeCore | null> {
     if (this.core !== null) return this.core
     const origin = await this.ctx.storage.get<string>('origin')
     return origin === undefined ? null : this.core_make(origin)
   }
 
-  private act(actions: DoorAction[]): void {
+  private act(actions: HandshakeAction[]): void {
     for (const a of actions) this.one(a)
   }
 
-  private one(a: DoorAction): void {
+  private one(a: HandshakeAction): void {
     const core = this.core!
     switch (a.kind) {
       case 'mac':
         for (const ws of this.ctx.getWebSockets('mac')) ws.send(a.bytes)
         return
       case 'drop_mac':
-        console.warn(`door: the Mac broke a rule: ${a.reason}`)
+        console.warn(`handshake: the Mac broke a rule: ${a.reason}`)
         for (const ws of this.ctx.getWebSockets('mac')) ws.close(1008, a.reason.slice(0, 60))
         return
       case 'app_keep':
@@ -358,7 +370,7 @@ export class Door {
     }
   }
 
-  // Kept with the Mac's connection, so a door woken from sleep knows the build it runs.
+  // Kept with the Mac's connection, so a handshake server woken from sleep knows the build it runs.
   private app_keep(app: App): void {
     for (const ws of this.ctx.getWebSockets('mac')) {
       try {
@@ -369,7 +381,7 @@ export class Door {
     }
   }
 
-  // The Mac's word on a page: the visitor's answer is the door's own (page_shown).
+  // The Mac's word on a page: the visitor's answer is the handshake server's own (page_shown).
   private page_one(id: number, page: { status: number; cookie: string | null }): void {
     const p = this.pending.get(id)
     this.pending.delete(id)
@@ -425,7 +437,7 @@ function refusal(r: Refusal): Response {
 }
 
 const page_failed = 'The computer could not open this page.'
-const fetch_failed = 'The door could not fetch the app. Try again in a moment.'
+const fetch_failed = 'The handshake server could not fetch the app. Try again in a moment.'
 
 // Whether the browser opens this as a page of its own, or in a frame, rather than fetching it for
 // a page. A browser too old to say is taken at its word as fetching.

@@ -209,10 +209,12 @@ async function https_install(): Promise<void> {
       const url = answer.kind === 'answer' ? answer.body.url : null
       return typeof url === 'string' ? url : null
     },
-    door: async () => {
+    handshake: async () => {
       const answer = await api_request(port!, `${path_status}?server=1`, null)
-      const door = answer.kind === 'answer' ? answer.body.door : null
-      return typeof door === 'string' ? door : null
+      // The status answer names the handshake server in a field called door, which older builds
+      // also read.
+      const handshake = answer.kind === 'answer' ? answer.body.door : null
+      return typeof handshake === 'string' ? handshake : null
     },
     wait: sleep,
     say,
@@ -230,8 +232,8 @@ function transcriber(): string | null {
   return fs.existsSync(program) ? program : null
 }
 
-// `tldraw-sync unpair`: every paired device forgotten, on every network at once. The door is
-// told by the running board (relay_client.ts), with nothing for this command to do.
+// `tldraw-sync unpair`: every paired device forgotten, on every network at once. The handshake
+// server is told by the running board (relay_client.ts), with nothing for this command to do.
 export async function unpair_main(): Promise<number> {
   const found = await board_find(data_directory())
 

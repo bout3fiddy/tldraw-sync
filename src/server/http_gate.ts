@@ -2,9 +2,9 @@
 // The built app's files are open, as they are the same for everyone and hold nothing of the
 // person's. A board's page, its drawing, chat, pictures, voice and agents need a paired device,
 // which shows its token in a cookie the board set when it paired, or in a header from the page.
-// Over the door (relay_client.ts) the door has checked the same already: this is the second look.
-// A page elsewhere may not write here nor open a live connection: a write must come from a page
-// of this same address.
+// Over the handshake server (relay_client.ts) the handshake server has checked the same already:
+// this is the second look. A page elsewhere may not write here nor open a live connection: a write
+// must come from a page of this same address.
 
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
@@ -17,8 +17,9 @@ const token_pattern = /^[0-9a-f]{64}$/
 const cookie_age_s = 400 * 24 * 3600
 
 // The token a request shows that is known here: a page's header, or a cookie. A page may still
-// hold the token of an earlier pairing beside a newer cookie, so each is tried. Over the door only
-// the secure cookie, which no other address could have set, is read; the door passes no other.
+// hold the token of an earlier pairing beside a newer cookie, so each is tried. Over the handshake
+// server only the secure cookie, which no other address could have set, is read; the handshake
+// server passes no other.
 export function device_token(
   request: Request,
   relay: boolean,
@@ -36,10 +37,10 @@ export function device_token(
   return found ?? null
 }
 
-// Whether the browser reached this page over https: the door, the board's own https port, or
-// Tailscale's front, which passes it on here as plain http.
+// Whether the browser reached this page over https: the handshake server, the board's own https
+// port, or Tailscale's front, which passes it on here as plain http.
 export function request_secure(url: URL, relay: boolean): boolean {
-  assert(typeof relay === 'boolean', 'a request came by the door or not')
+  assert(typeof relay === 'boolean', 'a request came by the handshake server or not')
   assert(url.protocol === 'http:' || url.protocol === 'https:', 'a request is web')
   return relay || url.protocol === 'https:' || url.hostname.endsWith('.ts.net')
 }
@@ -56,9 +57,10 @@ export function device_cookie_header(token: string, secure: boolean): string {
 }
 
 // Whether a write or a live connection was sent by a page of this address. A browser always
-// names the page it writes from. Over the door the address is the door's.
+// names the page it writes from. Over the handshake server the address is the handshake server's.
 export function origin_ours(request: Request, url: URL, relay_origin: string | null): boolean {
-  assert(relay_origin === null || relay_origin.startsWith('https://'), 'a door is https')
+  const secure = relay_origin === null || relay_origin.startsWith('https://')
+  assert(secure, 'a handshake server is https')
   assert(url.host.length > 0, 'a request names its host')
   const origin = request.headers.get('origin')
   if (origin === null) return false
@@ -146,16 +148,17 @@ export function pair_page(spent: boolean): Response {
   })
 }
 
-// A request on the door's listener as the board's routes expect it. It is at the door's address,
-// which its page names as its own: each route that matches the two finds them the same. A body
-// that came in chunks (relay_client.ts) gets back the length the visitor gave, and is held to
-// it, so each route bounds it as it bounds any other. A body with no length keeps none, and is
-// refused by them. A live connection is upgraded as it came, and judged by the door's address.
+// A request on the handshake server's listener as the board's routes expect it. It is at the
+// handshake server's address, which its page names as its own: each route that matches the two
+// finds them the same. A body that came in chunks (relay_client.ts) gets back the length the
+// visitor gave, and is held to it, so each route bounds it as it bounds any other. A body with no
+// length keeps none, and is refused by them. A live connection is upgraded as it came, and judged
+// by the handshake server's address.
 export function relay_request(request: Request, relay_origin: string): Request {
-  assert(relay_origin.startsWith('https://'), 'a door is https')
+  assert(relay_origin.startsWith('https://'), 'a handshake server is https')
   const url = new URL(request.url)
   const at = `${relay_origin}${url.pathname}${url.search}`
-  assert(new URL(at).origin === relay_origin, 'a path keeps the door its address')
+  assert(new URL(at).origin === relay_origin, 'a path keeps the handshake server its address')
 
   if (request.headers.get('upgrade') !== null) return request
 

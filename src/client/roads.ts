@@ -1,16 +1,16 @@
 // The roads from a page to its computer, tried nearest first, and put under the page so that
 // nothing else in it need know which is open. At home, the computer's own address
-// (home_road.ts). Away, the page's own line to it (direct_road.ts). The door carries the app
-// itself, pairing, and the meeting a line begins with: nothing of the board goes by it. The
-// page's requests are sent by `fetch` as ever and its live connection is made as a WebSocket
-// as ever: both are given the road that is open.
+// (home_road.ts). Away, the page's own line to it (direct_road.ts). The handshake server carries
+// the app itself, pairing, and the meeting a line begins with: nothing of the board goes by it. The
+// page's requests are sent by `fetch` as ever and its live connection is made as a WebSocket as
+// ever: both are given the road that is open.
 
 import { assert } from '../shared/assert'
 import { line_meet } from './direct_meet'
 import { DirectRoad, type DirectState } from './direct_road'
 import { HomeRoad } from './home_road'
 
-const door_look_ms = 60_000
+const handshake_look_ms = 60_000
 const road_header = 'x-board-road'
 // How long the page's first word to its computer waits for the worker that carries its
 // pictures (public/sw.js) to be in place: it is, within a moment, on every visit but the first.
@@ -53,13 +53,13 @@ export function roads_install(): void {
   })
   const road = new HomeRoad({
     // Whatever the home road does not carry now goes on to the line, and from there, if it is
-    // not the board's own, to the door.
+    // not the board's own, to the handshake server.
     fetch: (input, init) => line.fetch(input, init),
     origin: window.location.origin,
     now_ms,
     timeout,
     wait,
-    last_away: () => kept_read() === 'door',
+    last_away: () => kept_read() === 'handshake',
     noted: (now) => {
       document.documentElement.dataset.boardRoad = now
       kept_write(now)
@@ -71,7 +71,7 @@ export function roads_install(): void {
   home = road
   direct = line
   media = media_carried()
-  document.documentElement.dataset.boardRoad = 'door'
+  document.documentElement.dataset.boardRoad = 'handshake'
   document.documentElement.dataset.boardLine = 'idle'
   window.fetch = (async (input, init) => {
     // Whatever the board says may name a picture: none is asked for before it can be carried.
@@ -91,8 +91,8 @@ export function roads_install(): void {
 
   // Home again with the page in sight all the while: nothing else would say so.
   window.setInterval(() => {
-    if (road.road === 'door') look()
-  }, door_look_ms)
+    if (road.road === 'handshake') look()
+  }, handshake_look_ms)
   void road.check()
 }
 
@@ -104,7 +104,7 @@ function kept_read(): string | null {
   }
 }
 
-function kept_write(road: 'home' | 'door'): void {
+function kept_write(road: 'home' | 'handshake'): void {
   try {
     window.localStorage.setItem(road_kept, road)
   } catch {
@@ -239,8 +239,8 @@ export function road_send(
   const told = (bytes: number) => progress(body.size === 0 ? 1 : bytes / body.size)
   const init = { method: 'POST', headers, body, signal: gone.signal }
   const done = road.ready().then(async (line): Promise<Sent> => {
-    // No meeting was had (an older computer, carried by the door): sent as the browser sends
-    // one, which says how far it has gone. A network in the way fails it, below.
+    // No meeting was had (an older computer, carried by the handshake server): sent as the browser
+    // sends one, which says how far it has gone. A network in the way fails it, below.
     if (line === null && road.now.at !== 'blocked' && !gone.signal.aborted) {
       const sent = sent_plainly(path, headers, body, progress)
       plainly = sent

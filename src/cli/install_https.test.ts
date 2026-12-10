@@ -19,7 +19,7 @@ function setup(over: Partial<HttpsSetup> = {}) {
     },
     address: async () => {},
     challenge: async () => {},
-    door: async () => 'b'.repeat(26) + '.tldraw-sync.com',
+    handshake: async () => 'b'.repeat(26) + '.tldraw-sync.com',
   }
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-install-https-'))
   const base: HttpsSetup = {
@@ -28,7 +28,7 @@ function setup(over: Partial<HttpsSetup> = {}) {
     port: 50041,
     serving: async () => true,
     shown: async () => `${origin}/s/0123456789abcdef/draw`,
-    door: async () => null,
+    handshake: async () => null,
     wait: async () => {},
     say: (line) => void lines.push(line),
   }
@@ -46,17 +46,19 @@ test('install names the Mac once, waits for its https, and pairs there', async (
   expect(run.claims()).toBe(1)
 })
 
-// Asked by the install's agent: with the door up nothing waits on this name's own certificate.
-test('once the door is open, install says so and waits for no certificate', async () => {
-  let doors = 0
+// Asked by the install's agent: with the handshake server up nothing waits on this name's own
+// certificate.
+test('once the handshake server is open, install says so and waits on no certificate', async () => {
+  let handshakes = 0
   let served = 0
   const run = setup({
-    door: async () => (++doors < 3 ? null : 'https://' + 'b'.repeat(26) + '.tldraw-sync.com'),
+    handshake: async () =>
+      ++handshakes < 3 ? null : 'https://' + 'b'.repeat(26) + '.tldraw-sync.com',
     serving: async () => (served++, false),
   })
-  expect(await https_setup(run.options)).toBe('door')
+  expect(await https_setup(run.options)).toBe('handshake')
   expect(run.lines.at(-1)).toBe('  ✓ Works away from home')
-  expect([doors, served]).toEqual([3, 2])
+  expect([handshakes, served]).toEqual([3, 2])
 })
 
 test('without a key the QR stays http; a slow certificate or a stopped board is said', async () => {

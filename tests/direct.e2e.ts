@@ -1,19 +1,19 @@
-// A device's own line in a real browser: a page opened from the door meets its computer and
-// from then on asks the door for nothing of the board. Its reads, its writes and its live
-// connection go down the line; a line dropped is met for again; and the door, which here
-// carries only what the real one carries (door_stand_in.ts), is never asked for the rest.
+// A device's own line in a real browser: a page opened from the handshake server meets its computer and
+// from then on asks the handshake server for nothing of the board. Its reads, its writes and its live
+// connection go down the line; a line dropped is met for again; and the handshake server, which here
+// carries only what the real one carries (handshake_stand_in.ts), is never asked for the rest.
 
 import { expect, test, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
 
-// The test's door has a certificate of its own making: Chromium fetches a page's worker only
+// The test's handshake has a certificate of its own making: Chromium fetches a page's worker only
 // when told to trust it, as it trusts the page.
 test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
 
-type Ready = { door: string; session: string; code: string }
+type Ready = { handshake: string; session: string; code: string }
 type Carried = { method: string; path: string }
-type Door = { carried: Carried[]; refused: Carried[]; lines: number }
+type Handshake = { carried: Carried[]; refused: Carried[]; lines: number }
 
 function computer() {
   const child = spawn('bun', ['tests/direct_board.ts'], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -23,9 +23,9 @@ function computer() {
     if (line.done) throw new Error('The test computer stopped before it answered.')
     return JSON.parse(line.value) as unknown
   }
-  const ask = async (word: 'door' | 'drop') => {
+  const ask = async (word: 'handshake' | 'drop') => {
     child.stdin!.write(`${word}\n`)
-    return (await said()) as Door
+    return (await said()) as Handshake
   }
   return { said, ask, stop: () => child.kill('SIGKILL') }
 }
@@ -37,40 +37,40 @@ async function status_read(page: Page, session: string) {
   }, session)
 }
 
-// All the door may carry of a board: the words a meeting takes.
-const handshake = ['/api/direct', '/api/direct/more', '/api/road', '/api/devices/pair']
+// All the handshake server may carry of a board: the words a meeting takes.
+const meeting_paths = ['/api/direct', '/api/direct/more', '/api/road', '/api/devices/pair']
 
-const board_paths = (door: Door) =>
-  door.carried.filter(({ path }) => path.startsWith('/api/') || path === '/sync')
+const board_paths = (handshake: Handshake) =>
+  handshake.carried.filter(({ path }) => path.startsWith('/api/') || path === '/sync')
 
-test('away, the page meets its computer and the door carries nothing of the board', async ({
+test('away, the page meets its computer and the handshake server carries nothing of the board', async ({
   browser,
 }) => {
   const board = computer()
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
 
   try {
-    const { door, session, code } = (await board.said()) as Ready
+    const { handshake, session, code } = (await board.said()) as Ready
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))
     const root = page.locator('html')
 
-    // Paired at the door, as the QR pairs a device: the page is the door's.
-    await page.goto(`${door}/s/${session}/draw?device=${code}`)
-    expect(new URL(page.url()).origin).toBe(door)
+    // Paired at the handshake server, as the QR pairs a device: the page is the handshake server's.
+    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
+    expect(new URL(page.url()).origin).toBe(handshake)
 
     // No home road here: the page meets its computer, and its line opens.
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
-    await expect(root).toHaveAttribute('data-board-road', 'door')
+    await expect(root).toHaveAttribute('data-board-road', 'handshake')
     await expect(page.locator('.tl-canvas')).toBeVisible()
 
-    // The board is live on the line: the canvas is connected, and no socket went by the door.
-    await expect.poll(async () => (await board.ask('door')).lines).toBe(1)
+    // The board is live on the line: the canvas is connected, and no socket went by the handshake server.
+    await expect.poll(async () => (await board.ask('handshake')).lines).toBe(1)
     expect(sockets).toEqual([])
     expect(await status_read(page, session)).toEqual({ status: 200, session })
 
-    // A write goes down the line as well, and is the door's page's own: not turned away.
+    // A write goes down the line as well, and is the handshake server's page's own: not turned away.
     const written = await page.evaluate(async (id) => {
       const answer = await fetch(`/api/whiteboard/event/v2?session=${id}`, {
         method: 'POST',
@@ -119,40 +119,40 @@ test('away, the page meets its computer and the door carries nothing of the boar
       )
       .toBe(1)
 
-    // The door carried the app, the pairing and the meeting, and was asked for nothing else.
-    const first = await board.ask('door')
+    // The handshake server carried the app, the pairing and the meeting, and was asked for nothing else.
+    const first = await board.ask('handshake')
     expect(first.refused).toEqual([])
     expect(board_paths(first).map(({ path }) => path).sort()).toEqual(
       expect.arrayContaining(['/api/direct', '/api/road']),
     )
-    expect(board_paths(first).filter(({ path }) => !handshake.includes(path))).toEqual([])
+    expect(board_paths(first).filter(({ path }) => !meeting_paths.includes(path))).toEqual([])
 
     // The computer drops the line, as one that slept does: the page meets it again by itself,
     // and what it asks then is answered on the new line.
     await board.ask('drop')
-    await expect.poll(async () => (await board.ask('door')).lines, { timeout: 30_000 }).toBe(1)
+    await expect.poll(async () => (await board.ask('handshake')).lines, { timeout: 30_000 }).toBe(1)
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
     expect(await status_read(page, session)).toEqual({ status: 200, session })
 
-    const last = await board.ask('door')
+    const last = await board.ask('handshake')
     expect(last.refused).toEqual([])
     expect(sockets).toEqual([])
-    expect(board_paths(last).filter(({ path }) => !handshake.includes(path))).toEqual([])
+    expect(board_paths(last).filter(({ path }) => !meeting_paths.includes(path))).toEqual([])
 
     // Found in review: a third page of one device closed the first's line, which asked again
     // and closed the second's, without end. Each page keeps its own, and none asks again.
     const others = [await context.newPage(), await context.newPage()]
     for (const other of others) {
-      await other.goto(`${door}/s/${session}/draw`)
+      await other.goto(`${handshake}/s/${session}/draw`)
       await expect(other.locator('html')).toHaveAttribute('data-board-line', 'open', {
         timeout: 30_000,
       })
     }
-    await expect.poll(async () => (await board.ask('door')).lines).toBe(3)
-    const meetings = (door: Door) => door.carried.filter(({ path }) => path === '/api/direct')
-    const met = meetings(await board.ask('door')).length
+    await expect.poll(async () => (await board.ask('handshake')).lines).toBe(3)
+    const meetings = (handshake: Handshake) => handshake.carried.filter(({ path }) => path === '/api/direct')
+    const met = meetings(await board.ask('handshake')).length
     await page.waitForTimeout(6000)
-    const later = await board.ask('door')
+    const later = await board.ask('handshake')
     expect(meetings(later).length).toBe(met)
     expect(later.lines).toBe(3)
     for (const each of [page, ...others]) {
@@ -165,14 +165,14 @@ test('away, the page meets its computer and the door carries nothing of the boar
   }
 })
 
-test('on a network that keeps the two apart, the page says why and the door carries nothing', async ({
+test('on a network that keeps the two apart, the page says why and the handshake server carries nothing', async ({
   browser,
 }) => {
   const board = computer()
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
 
   try {
-    const { door, session, code } = (await board.said()) as Ready
+    const { handshake, session, code } = (await board.said()) as Ready
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))
@@ -190,7 +190,7 @@ test('on a network that keeps the two apart, the page says why and the door carr
         }
       }
     })
-    await page.goto(`${door}/s/${session}/draw?device=${code}`)
+    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
 
     await expect(root).toHaveAttribute('data-board-line', 'blocked', { timeout: 40_000 })
     await expect(root).toHaveAttribute('data-board-line-why', 'web_only')
@@ -199,7 +199,7 @@ test('on a network that keeps the two apart, the page says why and the door carr
     await expect(notice).toContainText('It lets nothing through but web pages.')
 
     // What the page asks of its board now fails, as it does with no network: it is not sent
-    // by the door instead, and neither is its live connection.
+    // by the handshake server instead, and neither is its live connection.
     const failed = await page.evaluate(async (id) => {
       try {
         return (await fetch(`/api/status?session=${id}`, { cache: 'no-store' })).status
@@ -210,7 +210,7 @@ test('on a network that keeps the two apart, the page says why and the door carr
     expect(failed).toBe('TypeError')
 
     // Found in review: a picture the page could not fetch was waited on for twenty seconds
-    // and then asked of the door. It fails at once, as the page's own request did.
+    // and then asked of the handshake server. It fails at once, as the page's own request did.
     const picture = await page.evaluate(async (id) => {
       const began = performance.now()
       const image = new Image()
@@ -223,11 +223,11 @@ test('on a network that keeps the two apart, the page says why and the door carr
       return { loaded: await loaded, quick: performance.now() - began < 5000, carried }
     }, session)
     expect(picture).toEqual({ loaded: false, quick: true, carried: true })
-    const shut = await board.ask('door')
+    const shut = await board.ask('handshake')
     expect(shut.lines).toBe(0)
     expect(shut.refused).toEqual([])
     expect(sockets).toEqual([])
-    expect(board_paths(shut).every(({ path }) => handshake.includes(path))).toBe(true)
+    expect(board_paths(shut).every(({ path }) => meeting_paths.includes(path))).toBe(true)
 
     // Another network, and the page told of it: the two meet, and the notice goes.
     await page.evaluate(() => {
@@ -236,7 +236,7 @@ test('on a network that keeps the two apart, the page says why and the door carr
     })
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
     await expect(notice).toHaveCount(0)
-    await expect.poll(async () => (await board.ask('door')).lines).toBe(1)
+    await expect.poll(async () => (await board.ask('handshake')).lines).toBe(1)
     const met = await page.evaluate(async (id) => {
       return (await fetch(`/api/status?session=${id}`, { cache: 'no-store' })).status
     }, session)
