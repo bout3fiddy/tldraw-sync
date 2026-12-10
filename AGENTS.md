@@ -4,6 +4,8 @@
 - When a bug escapes, add a regression test at the boundary that missed it. For visual bugs, look at
   the rendered board.
 - Keep the interface text-minimal; icon-only controls get accessible names.
+- Type: the font says who is speaking (`src/client/type.css`). Ask for a role, `font: var(--text-body)`;
+  never a typeface or a size. The serif is only for what waits on the person. `type.test.ts` holds it.
 - Keep this file and agent memory small.
 
 ## Test

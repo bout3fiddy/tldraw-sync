@@ -74,7 +74,7 @@
   transform: rotate(180deg);
 }
 
-/* Open, the pill becomes the list's title, in the book serif, and folds it away again. */
+/* Open, the pill becomes the list's title, and folds it away again. */
 .chat__agent.chat__switch[aria-expanded='true'] {
   gap: 6px;
   padding: 0 8px 0 0;
@@ -83,7 +83,7 @@
 }
 
 .chat__switch-title {
-  font: 400 1.75rem / 2.125rem var(--serif);
+  font: var(--text-title);
   letter-spacing: -0.01em;
 }
 
@@ -142,7 +142,8 @@
   margin: 0;
   padding: 0 12px 4px;
   color: var(--lead);
-  font: 600 13px / 18px var(--type);
+  font: var(--text-small);
+  font-weight: 600;
 }
 
 .chat__rooms-list {
@@ -237,7 +238,8 @@
 
 .chat__room-name {
   color: var(--ink);
-  font: 600 16px / 20px var(--type);
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 .chat__room[aria-current='true'] .chat__room-name {
@@ -247,8 +249,7 @@
 .chat__room-line {
   overflow: hidden;
   color: var(--lead);
-  font-size: 14px;
-  line-height: 20px;
+  font: var(--text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -260,9 +261,8 @@
   gap: 4px;
   min-width: 58px;
   color: var(--lead);
-  font-size: 13px;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
   text-align: end;
 }
 
@@ -282,7 +282,7 @@
   border-radius: var(--round);
   background: var(--green);
   color: var(--sheet);
-  font: 700 12px / 16px var(--type);
+  font: var(--text-count);
 }
 
 /* On a phone each chat is one line, 56pt tall: its creature, its name, cut only where it meets

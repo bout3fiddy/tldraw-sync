@@ -492,7 +492,7 @@ const glide = 'const glide = row.animate([{ translate: `0 ${from_px}px` }, { tra
 const pulled_up = [
   'The rows glide into place now.',
   '',
-  ...Array.from({ length: 6 }, (_, n) => `- **Row ${n + 1}:** the others make room for it.`),
+  ...Array.from({ length: 12 }, (_, n) => `- **Row ${n + 1}:** the others make room for it.`),
   '',
   'The change is in `src/client/rail_drag.ts`:',
   '',

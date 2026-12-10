@@ -12,7 +12,7 @@
     calc(env(safe-area-inset-bottom) + 40px) 40px;
   background: var(--vellum);
   color: var(--ink);
-  font-family: var(--type);
+  font-family: var(--face-app);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -36,8 +36,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 1.75rem;
-  font-weight: 600;
+  font: var(--text-title);
   letter-spacing: -0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -71,7 +70,7 @@
 .home__head,
 .settings__head {
   margin: 0 0 12px;
-  font-size: 1.0625rem;
+  font: var(--text-body);
   font-weight: 600;
   letter-spacing: -0.005em;
 }
@@ -106,23 +105,21 @@
 
 .home__card-name {
   overflow: hidden;
-  font-size: 1.1875rem;
+  font: var(--text-body);
   font-weight: 600;
-  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* What the board is about: three lines at most, the rest is on the board. */
+/* What the board is about, in the serif: two lines at most, the rest is on the board. */
 .home__card-about {
   display: -webkit-box;
   overflow: hidden;
   color: color-mix(in srgb, var(--ink) 82%, var(--sheet));
-  font-size: 0.9375rem;
-  line-height: 1.4;
+  font: var(--text-waits);
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .home__card-foot {
@@ -132,7 +129,7 @@
   gap: 10px;
   margin-top: auto;
   color: var(--lead);
-  font-size: 0.875rem;
+  font: var(--text-small);
 }
 
 .home__card-meta {
@@ -151,7 +148,7 @@
 
 .home__card-meta[data-working] {
   color: var(--green);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .home__card-meta[data-working]::before {
@@ -165,7 +162,7 @@
 
 .home__card-meta[data-finished] {
   color: var(--green);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .home__card-meta[data-finished] svg {
@@ -184,8 +181,7 @@
   height: 32px;
   border-radius: var(--round);
   color: var(--sheet);
-  font-size: 0.875rem;
-  font-weight: 600;
+  font: var(--text-label);
 }
 
 /* On a narrow screen Home and the boards are one page: the boards to carry on with pass
@@ -226,7 +222,8 @@
 }
 
 .shell[data-rail='inline'] .rail__title {
-  font-size: 1.0625rem;
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 .shell[data-rail='inline'] .rail__nav {
@@ -247,8 +244,7 @@
   padding: 0 var(--rail-inset);
   border-radius: var(--round);
   color: inherit;
-  font-size: 1rem;
-  line-height: 1.375;
+  font: var(--text-body);
   text-decoration: none;
 }
 
@@ -270,7 +266,7 @@
 .home__none {
   margin: 0;
   color: var(--lead);
-  font-size: 0.875rem;
+  font: var(--text-small);
 }
 
 .home__fold {

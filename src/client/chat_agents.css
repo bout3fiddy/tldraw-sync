@@ -28,7 +28,8 @@
   border-radius: var(--round);
   background: var(--green);
   color: var(--sheet);
-  font: 600 16px / 20px var(--type);
+  font: var(--text-body);
+  font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -46,8 +47,7 @@
 .chat__start-note {
   margin: 0;
   color: var(--lead);
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-body);
 }
 
 /* One starting: its chip, its ring turning, until it joins under the name it chose. */
@@ -119,8 +119,7 @@
   background: var(--sheet);
   box-shadow: var(--lift);
   color: var(--lead);
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-body);
 }
 
 .chat__sheet > p {
@@ -129,7 +128,7 @@
 
 .chat__sheet .chat__sheet-title {
   color: var(--ink);
-  font: 400 1.375rem / 1.75rem var(--serif);
+  font: var(--text-heading);
 }
 
 .chat__sheet-actions {
@@ -148,7 +147,7 @@
   padding: 0 20px;
   border: 0;
   border-radius: var(--round);
-  font: 600 15px / 20px var(--type);
+  font: var(--text-label);
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -194,7 +193,7 @@
   gap: 10px;
   margin: 0;
   color: var(--ink);
-  font-size: 16px;
+  font: var(--text-waits);
 }
 
 .chat__question-detail {
@@ -204,7 +203,7 @@
   border-radius: var(--radius);
   background: var(--blotter);
   color: var(--ink);
-  font: 400 0.9375rem / 1.375rem var(--type-mono);
+  font: var(--text-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -217,7 +216,7 @@
 .chat__question-chosen {
   margin: 0;
   color: var(--lead);
-  font-size: 14px;
+  font: var(--text-small);
 }
 
 .chat__shell-program {
@@ -328,13 +327,13 @@
 
 .chat__start-name {
   color: var(--ink);
-  font: 600 16px / 20px var(--type);
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 .chat__start-line {
   color: var(--lead);
-  font-size: 14px;
-  line-height: 20px;
+  font: var(--text-small);
 }
 
 /* The press of the model and of Start reach 44 points, past what is drawn. */
@@ -362,7 +361,7 @@
   border-radius: var(--round);
   background: var(--moss);
   color: var(--green);
-  font: 600 14px / 20px var(--type);
+  font: var(--text-label);
   cursor: pointer;
 }
 
@@ -460,13 +459,12 @@
 
 .chat__model-name {
   color: var(--ink);
-  font: 600 15px / 20px var(--type);
+  font: var(--text-label);
 }
 
 .chat__model-about {
   color: var(--lead);
-  font-size: 14px;
-  line-height: 19px;
+  font: var(--text-small);
 }
 
 /* With no agent yet, the same rows stand where the chat would be. */
@@ -508,8 +506,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 15px;
-  line-height: 20px;
+  font: var(--text-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -519,7 +516,8 @@
   gap: 8px;
   min-height: var(--control);
   padding: 0 18px 0 8px;
-  font-size: 15px;
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 .chat__carry .chat__disc {

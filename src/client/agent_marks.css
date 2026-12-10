@@ -8,7 +8,7 @@
   z-index: 340;
   overflow: hidden;
   pointer-events: none;
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .agent-marks__frame,
@@ -44,8 +44,7 @@
   background: var(--sheet);
   box-shadow: var(--lift-near);
   color: var(--ink);
-  font-size: 14px;
-  line-height: 20px;
+  font: var(--text-small);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -139,8 +138,7 @@
   background: var(--sheet);
   box-shadow: var(--lift-low);
   color: var(--agent);
-  font-size: 12px;
-  font-weight: 700;
+  font: var(--text-count);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -151,7 +149,7 @@
     0 0 0 5.5px var(--agent);
 }
 
-/* An open note: a card lifted off the paper, the agent's words in the book serif. */
+/* An open note: a card lifted off the paper, the agent's words in the agent's face. */
 .agent-marks__box {
   box-sizing: border-box;
   padding: 14px 14px 16px 18px;
@@ -174,8 +172,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
-  line-height: 20px;
+  font: var(--text-small);
 }
 
 .agent-marks__head .chat__disc {
@@ -196,7 +193,7 @@
 .agent-marks__box p {
   margin: 8px 0 0;
   padding-right: 6px;
-  font: 400 18px / 26px var(--serif);
+  font: var(--text-agent);
   overflow-wrap: anywhere;
 }
 

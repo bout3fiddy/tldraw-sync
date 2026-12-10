@@ -26,8 +26,7 @@
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--lead);
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-body);
   /* Taken down by a finger on its head, it follows it; let go short of away, it goes back. */
   translate: 0 var(--pull, 0px);
   transition: translate var(--standard) var(--ease);
@@ -97,7 +96,7 @@
 
 .bottom-sheet .bottom-sheet__title {
   color: var(--ink);
-  font: 400 1.625rem / 2rem var(--serif);
+  font: var(--text-title);
   letter-spacing: -0.01em;
 }
 

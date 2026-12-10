@@ -1,0 +1,53 @@
+/*
+  The type system. The font says who is speaking:
+
+    you          Figtree, on your green slip         --text-yours
+    an agent     Atkinson Hyperlegible Next          --text-agent
+    the app      Figtree                             every other role
+    the machine  the system's monospace              --text-code
+    waits on you Newsreader, in three places only    --text-waits
+
+  This is the only file that names a typeface or a size. Everything else asks for a role,
+  `font: var(--text-body)`, and may change only its weight (400, 600, 700) or its line height.
+  Sizes are in rem, so the reader's own text size scales them; at 16px to the rem they are
+  28/34, 20/26, 22/28, 17/26, 17/24, 16/24, 14/20, 13/18, 12/16 and 14/22.
+  The serif is for what waits on the person: the name of an answer to check, the question an
+  agent asks, and a board's About line; one or two lines, never body text. Nothing is italic
+  but a comment in code. src/client/type.test.ts reads every stylesheet and holds this.
+
+  Drawn on the Board UX board, page "Type system", and in Paper ("tldraw-sync — Home and
+  settings", page "Type system").
+*/
+
+@import '@fontsource-variable/figtree/wght.css';
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import '@fontsource-variable/newsreader/wght.css';
+
+:root {
+  --face-app: 'Figtree Variable', 'Avenir Next', system-ui, sans-serif;
+  --face-agent: 'Atkinson Hyperlegible Next Variable', 'Figtree Variable', system-ui, sans-serif;
+  --face-waits: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
+  --face-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* A page's name. */
+  --text-title: 700 1.75rem / 2.125rem var(--face-app);
+  /* A section, a sheet's title. */
+  --text-heading: 600 1.25rem / 1.625rem var(--face-app);
+  /* What waits on the person: an answer to check, an agent's question, a board's About line. */
+  --text-waits: 400 1.375rem / 1.75rem var(--face-waits);
+  /* Everything an agent writes. */
+  --text-agent: 400 1.0625rem / 1.625rem var(--face-agent);
+  /* The person's own words: messages, takes, what they type. */
+  --text-yours: 400 1.0625rem / 1.5rem var(--face-app);
+  /* Rows, lists, settings. */
+  --text-body: 400 1rem / 1.5rem var(--face-app);
+  /* Buttons, names, section labels. */
+  --text-label: 600 0.875rem / 1.25rem var(--face-app);
+  /* Times, counts, hints. */
+  --text-small: 400 0.8125rem / 1.125rem var(--face-app);
+  /* A number in a disc or a badge. */
+  --text-count: 700 0.75rem / 1rem var(--face-app);
+  /* Commands, files, hashes, code. */
+  --text-code: 400 0.875rem / 1.375rem var(--face-mono);
+}

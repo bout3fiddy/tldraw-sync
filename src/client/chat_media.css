@@ -92,7 +92,7 @@ button.media__tile:active {
   inset: 0;
   place-items: center;
   background: rgb(38 35 30 / 0.45);
-  font: 600 22px / 28px var(--type);
+  font: var(--text-heading);
 }
 
 /* A video: its play mark in a disc at the middle, its length at the foot. Both read over any
@@ -123,7 +123,8 @@ button.media__tile:active {
   padding: 3px 8px;
   border-radius: var(--round);
   background: rgb(38 35 30 / 0.65);
-  font: 600 13px / 18px var(--type);
+  font: var(--text-small);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -137,8 +138,7 @@ button.media__tile:active {
   border-radius: var(--round);
   background: var(--blotter);
   color: var(--lead);
-  font-size: 14px;
-  line-height: 18px;
+  font: var(--text-small);
 }
 
 .media__word svg {

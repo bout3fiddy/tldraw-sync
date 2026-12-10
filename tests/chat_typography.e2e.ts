@@ -179,8 +179,8 @@ async function read(page: Page, name: string) {
   expect(measured.code_inset_px.right, name).toBeGreaterThanOrEqual(16)
   expect(['none', 'normal'], name).toContain(measured.code_painted_over)
   expect(measured.clearance_px, name).toBeGreaterThanOrEqual(40)
-  expect(measured.body_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
-  expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.1875, 1)
+  expect(measured.body_px, name).toBeCloseTo(measured.root_px * 1.0625, 1)
+  expect(measured.lead_px, name).toBeCloseTo(measured.root_px * 1.0625, 1)
   expect(measured.gutter_aligned, name).toBe(true)
 }
 
@@ -269,7 +269,7 @@ async function colours(page: Page) {
       plain: pick('.chat-code__scroll', sheet),
     }
   })
-  expect(found.reference).toMatchObject({ color: 'rgb(142, 47, 31)', weight: '500', mono: true })
+  expect(found.reference).toMatchObject({ color: 'rgb(142, 47, 31)', weight: '400', mono: true })
   expect(found.link.color).toBe('rgb(148, 106, 30)')
   expect(found.keyword.color).toBe('rgb(154, 42, 94)')
   expect(found.string.color).toBe('rgb(138, 75, 0)')
@@ -279,7 +279,7 @@ async function colours(page: Page) {
 
   // An answer's words are set in one family, whatever block they are in.
   const [words, ...others] = found.families
-  expect(words).toMatch(/^"?Newsreader Variable/)
+  expect(words).toMatch(/^"?Atkinson Hyperlegible Next Variable/)
   expect(others).toEqual(others.map(() => words))
   const { families: _, ...painted } = found
 

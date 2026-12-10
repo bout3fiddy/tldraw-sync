@@ -20,9 +20,7 @@
   gap: 7px;
   margin: 0 0 10px;
   color: var(--green);
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.4;
+  font: var(--text-label);
 }
 
 .work__dot {
@@ -35,7 +33,7 @@
 
 .work__count {
   color: var(--lead);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .work__cards {
@@ -89,11 +87,16 @@
 
 .work__title {
   overflow: hidden;
-  font-size: 1rem;
+  font: var(--text-body);
   font-weight: 600;
-  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What waits on the person, an answer to check or an agent asking first, is named in the
+   serif: a line in it means read this and decide (type.css). */
+.work__card:is([data-state='check'], [data-state='attention']) .work__title {
+  font: var(--text-waits);
 }
 
 .work__where {
@@ -102,7 +105,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--lead);
-  font-size: 0.875rem;
+  font: var(--text-small);
   white-space: nowrap;
 }
 
@@ -134,8 +137,7 @@
 .work__agent > .work__agent-where {
   flex: 1;
   color: var(--lead);
-  font-size: 0.875rem;
-  font-weight: 400;
+  font: var(--text-small);
 }
 
 .work__doing {
@@ -150,8 +152,7 @@
 }
 
 .work__cards[data-chips] .work__title {
-  font-size: 0.875rem;
-  line-height: 19px;
+  font: var(--text-small);
 }
 
 /* Ticked checked: a round of the evergreen's outline, a finger's width to press, its tick
@@ -202,7 +203,7 @@
 .home__disc[data-small] {
   width: 20px;
   height: 20px;
-  font-size: 0.6875rem;
+  font: var(--text-count);
 }
 
 .work__discs {
@@ -213,7 +214,7 @@
 .work__discs .home__disc {
   width: 28px;
   height: 28px;
-  font-size: 0.75rem;
+  font: var(--text-count);
 }
 
 .work__discs .home__disc + .home__disc {
@@ -231,8 +232,7 @@
   border: 0;
   background: transparent;
   color: var(--lead);
-  font: inherit;
-  font-size: 0.875rem;
+  font: var(--text-small);
   cursor: pointer;
 }
 
@@ -276,7 +276,7 @@
 
 .work__project-name {
   overflow: hidden;
-  font-size: 1.125rem;
+  font: var(--text-body);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -284,7 +284,7 @@
 
 .work__week {
   color: var(--lead);
-  font-size: 0.9375rem;
+  font: var(--text-body);
   white-space: nowrap;
 }
 
@@ -362,7 +362,7 @@
   gap: 18px;
   margin: 14px 0 0;
   color: var(--lead);
-  font-size: 0.8125rem;
+  font: var(--text-small);
 }
 
 .work__key > span {
@@ -377,7 +377,7 @@
 .work__sub {
   margin: -6px 0 24px;
   color: var(--lead);
-  font-size: 0.9375rem;
+  font: var(--text-body);
 }
 
 .work__boards {
@@ -393,7 +393,7 @@
   min-height: 56px;
   border-bottom: 1px solid var(--rule);
   color: inherit;
-  font-size: 1rem;
+  font: var(--text-body);
   font-weight: 600;
   text-decoration: none;
 }
@@ -403,21 +403,20 @@
   min-height: 0;
   padding-bottom: 8px;
   color: var(--lead);
-  font-size: 0.8125rem;
-  font-weight: 400;
+  font: var(--text-small);
 }
 
 .work__line-heads .work__column-head {
   margin: 0;
   color: var(--ink);
-  font-size: 1rem;
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 .work__line-latest {
   overflow: hidden;
   color: var(--lead);
-  font-size: 0.9375rem;
-  font-weight: 400;
+  font: var(--text-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -549,7 +548,7 @@
 }
 
 .ask-sheet .bottom-sheet__title {
-  font: 600 1.75rem / 1.25 var(--type);
+  font: var(--text-title);
   letter-spacing: -0.02em;
 }
 
@@ -575,7 +574,7 @@
   gap: 10px;
   margin-bottom: 10px;
   color: var(--lead);
-  font-size: 0.9375rem;
+  font: var(--text-body);
 }
 
 .ask-sheet__by > span:not(.home__disc) {
@@ -588,7 +587,7 @@
 .ask-sheet__by .home__disc {
   width: 28px;
   height: 28px;
-  font-size: 0.75rem;
+  font: var(--text-count);
 }
 
 .ask-sheet__close {
@@ -611,7 +610,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  font-size: 0.875rem;
+  font: var(--text-small);
 }
 
 .ask-sheet__state b {
@@ -636,8 +635,7 @@
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
-  font-size: 0.9375rem;
-  line-height: 1.45;
+  font: var(--text-yours);
 }
 
 .ask-sheet__said > span {
@@ -652,13 +650,13 @@
 .ask-sheet__question {
   margin-top: 8px;
   background: var(--agent-wash);
+  font: var(--text-waits);
 }
 
 .ask-sheet__head {
   margin: 20px 0 10px;
   color: var(--ink);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font: var(--text-label);
 }
 
 .ask-sheet__answer {
@@ -677,7 +675,7 @@
   justify-content: center;
   min-height: 50px;
   color: var(--ink);
-  font-size: 1rem;
+  font: var(--text-body);
   font-weight: 600;
 }
 

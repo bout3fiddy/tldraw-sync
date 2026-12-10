@@ -192,9 +192,7 @@
   background: var(--sheet);
   box-shadow: var(--lift);
   pointer-events: none;
-  font-family: var(--serif);
-  font-size: 1.125rem;
-  line-height: 1.625rem;
+  font: var(--text-yours);
 }
 
 /* The thread, from the middle of the Chat button down to the words. */
@@ -227,7 +225,6 @@
 .talk-strip__row i,
 .talk-strip__row small {
   font-size: inherit;
-  font-style: italic;
 }
 
 /* Over the strokes of the phrase being said, under every control: the green of its words. */
@@ -299,9 +296,7 @@
     0 4px 14px rgb(38 35 30 / 0.08);
   color: var(--ink);
   translate: -19px 0;
-  font-family: var(--serif);
-  font-size: 0.9375rem;
-  line-height: 1.375rem;
+  font: var(--text-yours);
   white-space: nowrap;
 }
 
@@ -322,7 +317,6 @@
 .talk-thread i,
 .talk-thread small {
   font-size: inherit;
-  font-style: italic;
 }
 
 /* Being said, a card: what was said of the drawing before in a quiet line, then the newest
@@ -340,8 +334,7 @@
   box-shadow: var(--lift);
   color: var(--green);
   translate: -28px 0;
-  font-size: 1.25rem;
-  line-height: 1.75rem;
+  font: var(--text-yours);
   white-space: normal;
 }
 
@@ -352,8 +345,7 @@
 
 .talk-thread__before {
   color: var(--lead);
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
+  font: var(--text-yours);
   white-space: nowrap;
 }
 
@@ -389,7 +381,7 @@
   corner-shape: var(--corner);
   background: var(--moss);
   color: var(--ink);
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .talk-card__head,
@@ -408,8 +400,7 @@
   flex: 1 1 auto;
   min-width: 0;
   color: var(--green);
-  font-size: 0.875rem;
-  line-height: 1.125rem;
+  font: var(--text-small);
 }
 
 .talk-card__name b {
@@ -504,15 +495,12 @@
 }
 
 .talk-card__words {
-  font-family: var(--serif);
-  font-size: 1.0625rem;
-  line-height: 1.375rem;
+  font: var(--text-yours);
   overflow-wrap: anywhere;
 }
 
 .talk-card__words[data-quiet='true'] {
   color: var(--lead);
-  font-style: italic;
 }
 
 .talk-card__all {
@@ -522,8 +510,7 @@
   border: 0;
   background: none;
   color: var(--green);
-  font-size: 0.875rem;
-  font-weight: 600;
+  font: var(--text-label);
   cursor: pointer;
 }
 

@@ -2,17 +2,13 @@
   A herbarium. The board is a quiet page of squared paper, and its instruments are smooth
   stones resting on it: round, softly lifted, with no outlines. One evergreen says what is the
   person's or chosen; rosehip is a live recording and nothing else. The person's words are
-  green slips, and an agent's answer is set in a book serif straight on the chat's card, so a
-  long reply reads like a letter.
+  green slips, and an agent's answer is set straight on the chat's card.
 
-  Type is Figtree for the interface and Newsreader for answers, both bundled with the
-  client, so they work with no internet connection. Hashes and code stay in monospace.
+  Type is in type.css: the font says who is speaking, and the faces are bundled with the
+  client, so they work with no internet connection.
 */
 
-@import '@fontsource-variable/figtree/wght.css';
-@import '@fontsource-variable/figtree/wght-italic.css';
-@import '@fontsource-variable/newsreader/wght.css';
-@import '@fontsource-variable/newsreader/wght-italic.css';
+@import './type.css';
 
 :root {
   /* The page, a shade warmer than white. */
@@ -44,8 +40,6 @@
   /* The squared paper: a faint line every square, a firmer one every fifth. */
   --grid: rgb(38 35 30 / 0.1);
   --grid-major: rgb(38 35 30 / 0.17);
-  --type: 'Figtree Variable', 'Avenir Next', system-ui, sans-serif;
-  --serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
   /* The one shadow: a stone lifted off the page. It is soft all round and never a hairline:
      a line drawn round every stone reads as a stray border. */
   /* A panel or menu opened over the drawing is lifted off it; what is always there stands on it
@@ -117,7 +111,7 @@ body,
   overflow: hidden;
   background: var(--vellum);
   color: var(--ink);
-  font-family: var(--type);
+  font-family: var(--face-app);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   /* The page is a drawing surface: it never scrolls, bounces, selects text, or zooms. */
@@ -131,7 +125,7 @@ body,
 
 /* The root keeps the reader's own text size; the interface sets a step under it. */
 body {
-  font-size: 0.9375rem;
+  font: var(--text-body);
 }
 
 /* Chrome that lives inside a tldraw canvas would otherwise inherit tldraw's interface font. */
@@ -142,7 +136,7 @@ body {
 .rail,
 .pair,
 .chat {
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 button {
@@ -505,9 +499,8 @@ button {
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 17px;
+  font: var(--text-body);
   font-weight: 600;
-  line-height: 22px;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -546,9 +539,8 @@ button {
   border-radius: var(--radius-inner);
   background: transparent;
   color: var(--ink);
-  font-size: 16px;
+  font: var(--text-body);
   font-weight: 600;
-  line-height: 20px;
   cursor: pointer;
 }
 
@@ -570,9 +562,7 @@ button {
   border-radius: 12px;
   background: var(--green);
   color: #fffefb;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 16px;
+  font: var(--text-count);
   font-variant-numeric: tabular-nums;
 }
 
@@ -721,7 +711,8 @@ button {
   border-radius: var(--round);
   background: var(--sheet);
   color: var(--ink);
-  font: 600 1rem/1.25 var(--type);
+  font: var(--text-body);
+  font-weight: 600;
   white-space: nowrap;
   box-shadow: var(--lift-near);
   cursor: pointer;
@@ -753,7 +744,7 @@ button {
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--ink);
-  font-family: var(--type);
+  font-family: var(--face-app);
   box-shadow: var(--lift);
 }
 
@@ -789,9 +780,7 @@ button {
 .switch__label {
   padding: 6px 14px;
   color: var(--lead);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
+  font: var(--text-small);
 }
 
 .switch__option,
@@ -810,9 +799,7 @@ button {
   corner-shape: var(--corner);
   background: transparent;
   color: var(--ink);
-  font-size: 1rem;
-  font-weight: 500;
-  line-height: 1.25;
+  font: var(--text-body);
   text-align: left;
   cursor: pointer;
 }
@@ -856,15 +843,14 @@ button {
   justify-content: center;
   gap: 0 8px;
   min-width: 0;
-  font-size: 1rem;
+  font: var(--text-body);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .switch__count {
   color: var(--lead);
-  font-size: 0.875rem;
-  font-weight: 400;
+  font: var(--text-small);
 }
 
 .switch__track {
@@ -983,8 +969,7 @@ button {
   .views__pill button {
     box-sizing: border-box;
     height: var(--phone-stone);
-    font-size: 15px;
-    line-height: 20px;
+    font: var(--text-label);
   }
 
   .title__name {
@@ -1056,8 +1041,7 @@ button {
     margin: 0;
     padding: 0 5px;
     border-radius: 9px;
-    font-size: 11px;
-    line-height: 14px;
+    font: var(--text-count);
     box-shadow: 0 0 0 2px var(--sheet);
   }
 
@@ -1141,8 +1125,7 @@ button {
   margin: 0;
   padding: 0 2rem;
   color: var(--lead);
-  font-size: 1.0625rem;
-  line-height: 1.5;
+  font: var(--text-body);
   text-align: center;
   text-wrap: balance;
 }
@@ -1182,8 +1165,7 @@ button {
   corner-shape: var(--corner);
   background: var(--ink);
   color: var(--vellum);
-  font-size: 0.9375rem;
-  line-height: 1.4;
+  font: var(--text-body);
   transform: translateX(-50%);
 }
 
@@ -1240,9 +1222,7 @@ button {
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
-  font:
-    0.6875rem/1.4 ui-monospace,
-    monospace;
+  font: var(--text-code);
   resize: none;
   user-select: text;
   -webkit-user-select: text;
@@ -1381,7 +1361,7 @@ button {
   border-radius: var(--radius-inner);
   background: transparent;
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -1431,7 +1411,7 @@ button {
 .pair__title {
   margin: 0;
   padding-top: 6px;
-  font: 400 1.5rem/1.75rem var(--serif);
+  font: var(--text-heading);
 }
 
 .pair__close {
@@ -1487,8 +1467,7 @@ button {
 .pair__how {
   max-width: 9.5rem;
   color: var(--lead);
-  font-size: 0.9375rem;
-  line-height: 1.375rem;
+  font: var(--text-body);
 }
 
 .pair__only {
@@ -1497,8 +1476,8 @@ button {
   border-radius: var(--round);
   background: var(--moss);
   color: var(--green);
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font: var(--text-small);
+  font-weight: 600;
 }
 
 /* The sketch is tldraw's own canvas, as it comes, and it fills the screen: the pen draws to
@@ -1567,9 +1546,8 @@ button {
   gap: 8px;
   margin: 0;
   color: var(--ink);
-  font-size: 13px;
+  font: var(--text-small);
   font-weight: 600;
-  line-height: 18px;
 }
 
 .chat__standing::before {
@@ -1586,7 +1564,7 @@ button {
 /* An agent connected is the usual state, said quietly, by the dot the Chat button has. */
 .chat__standing[data-present='true'] {
   color: var(--lead);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .chat__standing[data-present='true']::before {
@@ -1828,7 +1806,7 @@ button {
 
 .chat__empty-title {
   color: var(--ink);
-  font: 400 1.75rem/2.125rem var(--serif);
+  font: var(--text-title);
 }
 
 /* The last line clears the composer by 40px. */
@@ -1858,9 +1836,8 @@ button {
   align-items: center;
   gap: 12px;
   color: var(--lead);
-  font-size: 13px;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
 }
 
 .chat__mine {
@@ -1904,8 +1881,7 @@ button {
 .chat__words {
   margin: 0;
   padding: 10px 16px;
-  font-size: 1rem;
-  line-height: 1.5rem;
+  font: var(--text-yours);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1917,8 +1893,7 @@ button {
   gap: 6px;
   padding: 10px 16px 4px;
   color: var(--lead);
-  font-size: 14px;
-  line-height: 18px;
+  font: var(--text-small);
 }
 
 .chat__sketch svg {
@@ -1955,9 +1930,8 @@ button {
   justify-content: flex-end;
   gap: 8px 14px;
   color: var(--lead);
-  font-size: 13px;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
 }
 
 .chat__receipt[data-trouble='true'] {
@@ -1998,9 +1972,7 @@ button {
   border-radius: var(--round);
   background: var(--blotter);
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 20px;
+  font: var(--text-label);
   cursor: pointer;
 }
 
@@ -2012,8 +1984,7 @@ button {
 .chat__detail {
   max-width: min(500px, 100%);
   margin: 0;
-  font-size: 13px;
-  line-height: 18px;
+  font: var(--text-small);
   text-align: right;
 }
 
@@ -2022,27 +1993,22 @@ button {
   flex-direction: column;
   gap: 10px;
   max-width: var(--measure);
-  font-size: 1.0625rem;
-  line-height: 1.6875rem;
+  font: var(--text-agent);
 }
 
-/* An agent's words are set in the book serif, a step larger: a letter, not a log. */
+/* An agent's words are set in the agent's face: what an agent writes reads the same everywhere. */
 .chat__answer .chat-text {
-  font-family: var(--serif);
-  font-size: 1.1875rem;
-  line-height: 1.75rem;
+  font: var(--text-agent);
 }
 
 /* The lead is the answer's first paragraph, in the same size: a letter has no headline. */
 .chat__answer .chat-text__paragraph[data-lead='true'] {
   font-weight: 400;
-  line-height: 1.75rem;
 }
 
 .chat__answer .chat-text__heading {
-  font-size: 1.1875rem;
+  font: var(--text-agent);
   font-weight: 600;
-  line-height: 1.75rem;
 }
 
 /* While it writes, a dot in the agent's colour trails the last word. */
@@ -2059,8 +2025,7 @@ button {
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: 13px;
-  line-height: 18px;
+  font: var(--text-small);
 }
 
 .chat__who {
@@ -2068,8 +2033,7 @@ button {
   align-items: center;
   gap: 8px;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--text-label);
 }
 
 /* An agent's creature, light on a disc of the agent's own colour. */
@@ -2121,9 +2085,7 @@ button {
 .chat__canvas-text {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 20px;
+  font: var(--text-label);
 }
 
 .chat__open {
@@ -2136,9 +2098,7 @@ button {
   border-radius: var(--radius-inner);
   background: transparent;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
+  font: var(--text-label);
   cursor: pointer;
 }
 
@@ -2154,8 +2114,7 @@ button {
 .chat__status {
   min-height: 1.6875rem;
   color: var(--ink);
-  font-size: 15px;
-  line-height: 1.6875rem;
+  font: var(--text-body);
 }
 
 /* The work line: the agent's line and, beside it, how many steps there have been. Touching
@@ -2194,7 +2153,7 @@ button {
   border: 0;
   background: transparent;
   color: var(--lead);
-  font: 400 14px / 20px var(--type);
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   touch-action: manipulation;
@@ -2245,8 +2204,7 @@ button {
   align-items: center;
   gap: 8px;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--text-label);
 }
 
 /* Finished, the steps fold to a quiet line over the answer, ticked. */
@@ -2274,8 +2232,7 @@ button {
 .chat__quiet {
   margin: 0;
   color: var(--lead);
-  font-size: 14px;
-  line-height: 20px;
+  font: var(--text-small);
 }
 
 .chat__steps {
@@ -2315,15 +2272,14 @@ button {
   display: flex;
   gap: 12px;
   color: var(--lead);
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-body);
   overflow-wrap: anywhere;
 }
 
 .chat__steps time {
   flex: none;
   width: 44px;
-  font-size: 14px;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2363,7 +2319,7 @@ button {
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 600 15px / 20px var(--type);
+  font: var(--text-label);
   text-align: left;
 }
 
@@ -2397,8 +2353,7 @@ button.chat__asked-head {
   align-items: center;
   gap: 6px;
   color: var(--lead);
-  font-size: 14px;
-  font-weight: 400;
+  font: var(--text-small);
 }
 
 .chat__asked-dot {
@@ -2420,8 +2375,7 @@ button.chat__asked-head {
 .chat__asked-text {
   margin: 0 0 2px 54px;
   color: var(--lead);
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-body);
   overflow-wrap: anywhere;
 }
 
@@ -2437,15 +2391,14 @@ button.chat__asked-head {
   display: flex;
   gap: 12px;
   color: var(--lead);
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-body);
   overflow-wrap: anywhere;
 }
 
 .chat__asked-said time {
   flex: none;
   width: 44px;
-  font-size: 14px;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2481,21 +2434,17 @@ button.chat__asked-head {
 
 .chat__asked-answer .chat-text {
   gap: 8px;
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-agent);
 }
 
 .chat__asked-answer .chat-text__paragraph[data-lead='true'] {
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 22px;
+  font: var(--text-agent);
   letter-spacing: 0;
 }
 
 .chat__asked-answer .chat-text__heading {
   padding-top: 4px;
-  font-size: 15px;
-  line-height: 22px;
+  font: var(--text-agent);
 }
 
 /* What was heard is set aslant under its recording; typed words follow below. */
@@ -2503,9 +2452,7 @@ button.chat__asked-head {
   min-height: 22px;
   padding: 2px 16px 10px;
   color: var(--lead);
-  font-size: 15px;
-  font-style: italic;
-  line-height: 22px;
+  font: var(--text-body);
 }
 
 .chat__heard + .chat__words {
@@ -2634,9 +2581,7 @@ button.chat__asked-head {
 /* What the agent is doing now heads its row, in its own words as they come. */
 .chat__task-title {
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 21px;
+  font: var(--text-label);
 }
 
 .chat__task-title .chat__status {
@@ -2653,8 +2598,7 @@ button.chat__asked-head {
 
 .chat__task-line {
   color: var(--lead);
-  font-size: 14px;
-  line-height: 20px;
+  font: var(--text-small);
 }
 
 /* The caret that opens the row. The tray stands on the composer, so the row opens upwards:
@@ -2730,8 +2674,7 @@ button.chat__asked-head {
 
 .chat__task-asks li {
   color: var(--ink);
-  font-size: 14px;
-  line-height: 22px;
+  font: var(--text-small);
 }
 
 /* A control as tall as a finger, though its words are one line: it reaches past them. */
@@ -2742,7 +2685,7 @@ button.chat__asked-head {
   border: 0;
   background: transparent;
   color: var(--green);
-  font: 600 14px / 22px var(--type);
+  font: var(--text-label);
   font-variant-numeric: tabular-nums;
   text-align: left;
   cursor: pointer;
@@ -2782,7 +2725,7 @@ button.chat__asked-head {
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 500 15px / 20px var(--type);
+  font: var(--text-label);
   text-align: left;
   cursor: pointer;
 }
@@ -2819,8 +2762,7 @@ button.chat__asked-head {
   padding: 12px 16px;
   background: var(--ink);
   color: var(--vellum);
-  font-size: 15px;
-  line-height: 21px;
+  font: var(--text-body);
   border-radius: calc(16px * var(--turn));
   corner-shape: var(--corner);
 }
@@ -2838,9 +2780,9 @@ button.chat__asked-head {
   border-radius: 11px;
   background: var(--green);
   color: #fffefb;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  font: var(--text-count);
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat__agents {
@@ -2860,9 +2802,7 @@ button.chat__asked-head {
   border-radius: var(--round);
   background: var(--blotter);
   color: var(--ink);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--text-label);
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -2899,7 +2839,8 @@ button.chat__asked-head {
   min-height: 44px;
   border-radius: 0;
   background: transparent;
-  font-size: 16px;
+  font: var(--text-body);
+  font-weight: 600;
   padding-left: 12px;
 }
 
@@ -2948,9 +2889,7 @@ button.chat__asked-head {
   corner-shape: var(--corner);
   background: transparent;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 20px;
+  font: var(--text-label);
   cursor: pointer;
 }
 
@@ -2988,7 +2927,7 @@ button.chat__asked-head {
   min-width: 0;
   margin: 0;
   padding: 10px 8px 10px 4px;
-  font: 400 16px / 24px var(--type);
+  font: var(--text-yours);
   letter-spacing: normal;
   white-space: pre-wrap;
   word-break: normal;
@@ -3266,7 +3205,7 @@ button.chat__asked-head {
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
-  font: 400 14px / 20px var(--type);
+  font: var(--text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3400,8 +3339,7 @@ button.chat__asked-head {
   margin: 0;
   padding: 0 4px;
   color: var(--lead);
-  font-size: 13px;
-  line-height: 18px;
+  font: var(--text-small);
 }
 
 /* A narrow window keeps the column, with less margin, and drops the receipts' extra words. */
@@ -3525,7 +3463,7 @@ button.chat__asked-head {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 1.1875rem;
+  font: var(--text-body);
   font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -3573,7 +3511,7 @@ button.chat__asked-head {
   border: 0;
   border-radius: var(--round);
   background: var(--blotter);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -3583,8 +3521,7 @@ button.chat__asked-head {
   gap: 12px;
   min-height: var(--rail-row);
   padding: 0 var(--rail-inset);
-  font-size: 1rem;
-  line-height: 1.375;
+  font: var(--text-body);
 }
 
 .rail > .rail__new svg {
@@ -3602,8 +3539,7 @@ button.chat__asked-head {
   margin: 0;
   padding: 0 4px;
   color: var(--lead);
-  font-size: 0.875rem;
-  line-height: 1.45;
+  font: var(--text-small);
 }
 
 /* Its rows are laid out from it, so that where one stands can be read while it glides. */
@@ -3689,8 +3625,7 @@ button.chat__asked-head {
   padding: 4px var(--rail-inset) 4px var(--rail-lane);
   border-radius: var(--round);
   color: inherit;
-  font-size: 1rem;
-  line-height: 1.375;
+  font: var(--text-body);
   text-decoration: none;
 }
 
@@ -3743,9 +3678,7 @@ button.chat__asked-head {
   border-radius: 11px;
   background: var(--green);
   color: #fffefb;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 16px;
+  font: var(--text-count);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3767,9 +3700,8 @@ button.chat__asked-head {
   flex: none;
   max-width: 45%;
   color: var(--lead);
-  font-size: 0.8125rem;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
-  font-weight: 400;
 }
 
 /* What went wrong with a board, under its row, so the row keeps one line. */
@@ -3960,9 +3892,8 @@ button.chat__asked-head {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 1rem;
+  font: var(--text-body);
   font-weight: 600;
-  line-height: 1.375;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3971,7 +3902,7 @@ button.chat__asked-head {
 .rail__project-count {
   flex: none;
   color: var(--lead);
-  font-size: 0.875rem;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -4016,9 +3947,8 @@ button.chat__asked-head {
   margin: 2px 0 0;
   padding: 0 var(--rail-inset) 6px var(--rail-lane);
   color: var(--lead);
-  font-size: 0.8125rem;
+  font: var(--text-small);
   font-weight: 600;
-  line-height: 1.375;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4030,7 +3960,7 @@ button.chat__asked-head {
 /* In the title, the project comes first and quieter, then the board. */
 .title__project {
   color: var(--lead);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .title__project::after {
@@ -4048,9 +3978,9 @@ button.chat__asked-head {
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
-  font: inherit;
+  font: var(--text-body);
   /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
-  font-size: 16px;
+
   /* A name is typed and selected like any text, unlike the drawing surface around it. */
   -webkit-user-select: text;
   user-select: text;
@@ -4149,7 +4079,7 @@ button.chat__asked-head {
   order: 1;
   flex: none;
   padding: var(--frame);
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .pages-pill[data-open='true'] {
@@ -4182,9 +4112,8 @@ button.chat__asked-head {
 }
 
 .pages-pill__number {
-  font-size: 17px;
+  font: var(--text-body);
   font-weight: 600;
-  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4196,7 +4125,7 @@ button.chat__asked-head {
   inset: 0;
   z-index: 900;
   color: var(--ink);
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .pages__scrim {
@@ -4242,9 +4171,7 @@ button.chat__asked-head {
 .pages__count {
   padding-left: 4px;
   color: var(--lead);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
+  font: var(--text-label);
 }
 
 .pages__close {
@@ -4364,8 +4291,7 @@ button.chat__asked-head {
   gap: 6px;
   min-width: 0;
   padding-left: 4px;
-  font-size: 15px;
-  line-height: 20px;
+  font: var(--text-body);
 }
 
 .pages__number {
@@ -4457,10 +4383,10 @@ button.chat__asked-head {
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
-  font: inherit;
+  font: var(--text-body);
   font-weight: 600;
   /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
-  font-size: 16px;
+
   -webkit-user-select: text;
   user-select: text;
   touch-action: manipulation;
@@ -4529,9 +4455,7 @@ button.chat__asked-head {
 
 .pages__name {
   overflow: hidden;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 24px;
+  font: var(--text-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4581,8 +4505,8 @@ button.chat__asked-head {
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  font-size: 17px;
-  line-height: 22px;
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 /* In the list the name takes the rest of the row, its whole height, to be pressed. */
@@ -4603,7 +4527,8 @@ button.chat__asked-head {
 .pages[data-whole='true'] .pages__input {
   min-height: 44px;
   margin: 0;
-  font-size: 17px;
+  font: var(--text-body);
+  font-weight: 600;
 }
 
 /* On an upright phone the stone is one of the top row's: 40px round, on a 44px reach, the
@@ -4644,8 +4569,7 @@ button.chat__asked-head {
   }
 
   .pages-pill__number {
-    font-size: 15px;
-    line-height: 20px;
+    font: var(--text-label);
   }
 
   .pages[data-whole='true'] .pages__box {
@@ -4672,7 +4596,7 @@ button.chat__asked-head {
   }
 
   .pages__name {
-    font-size: 17px;
-    line-height: 22px;
+    font: var(--text-body);
+    font-weight: 600;
   }
 }

@@ -7,7 +7,7 @@
   z-index: 330;
   overflow: hidden;
   pointer-events: none;
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .scripts__marker,
@@ -68,10 +68,10 @@
   width: max-content;
   align-items: center;
   justify-content: center;
-  font-family: var(--type);
+  font-family: var(--face-app);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -184,8 +184,7 @@
   background: var(--sheet);
   box-shadow: var(--lift-near);
   color: var(--ink);
-  font-size: 13px;
-  line-height: 18px;
+  font: var(--text-small);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

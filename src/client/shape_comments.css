@@ -7,7 +7,7 @@
   z-index: 350;
   overflow: hidden;
   pointer-events: none;
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .comments__marker,
@@ -48,7 +48,7 @@
 .comments__marker {
   background: var(--green);
   color: var(--sheet);
-  font-size: 15px;
+  font: var(--text-label);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -105,7 +105,7 @@
   padding: 8px 6px 8px 9px;
   border: 0;
   /* Sixteen pixels: Safari on the iPad zooms the page into any smaller field it focuses. */
-  font: 400 16px / 24px var(--type);
+  font: var(--text-yours);
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
@@ -165,8 +165,7 @@
 .comments__tray p {
   margin: 0;
   color: var(--ink);
-  font-size: 13px;
-  line-height: 18px;
+  font: var(--text-small);
 }
 
 .comments__box p {
@@ -201,18 +200,14 @@
 
 .comments__count {
   display: grid;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 20px;
+  font: var(--text-body);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .comments__count small {
   color: var(--lead);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 16px;
+  font: var(--text-small);
 }
 
 .comments__send {
