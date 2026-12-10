@@ -513,8 +513,20 @@
 }
 
 /* One ask opened (ask_sheet.tsx): a sheet from the foot on a phone, and on a wider screen a
-   panel standing at the right, the whole height, with the page beside it. Its heading is in the
-   page's own face. Its body scrolls up and down only. */
+   panel standing at the right, the whole height, with the page beside it. It looks as the chat
+   does: square, one hairline where it meets the page, and on a phone nothing dimmed. Its heading
+   is in the page's own face. Its body scrolls up and down only. */
+.ask-sheet .bottom-sheet {
+  border-radius: 0;
+  box-shadow: 0 -1px 0 var(--rule);
+}
+
+@media (max-width: 759px) {
+  .ask-sheet .bottom-sheet__tint {
+    display: none;
+  }
+}
+
 .ask-sheet .bottom-sheet__title {
   font: 600 1.75rem / 1.25 var(--type);
   letter-spacing: -0.02em;
@@ -628,64 +640,6 @@
   font-weight: 600;
 }
 
-/* How it went: the chat's own steps, each on a dot of a line, the answer's a ring. */
-.ask-sheet__steps ol {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ask-sheet__steps li {
-  display: flex;
-  gap: 12px;
-  color: var(--ink);
-  font-size: 0.9375rem;
-  line-height: 22px;
-  overflow-wrap: anywhere;
-}
-
-.ask-sheet__steps time {
-  flex: none;
-  width: 44px;
-  color: var(--lead);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.ask-sheet__steps li > span {
-  position: relative;
-  padding-left: 24px;
-}
-
-.ask-sheet__steps[data-ended] li:last-child time {
-  color: var(--green);
-  font-weight: 600;
-}
-
-.ask-sheet__steps li > span::before {
-  position: absolute;
-  top: 5px;
-  left: 0;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--round);
-  background: var(--green);
-  content: '';
-}
-
-.ask-sheet__steps[data-ended] li:last-child > span {
-  color: var(--green);
-  font-weight: 600;
-}
-
-.ask-sheet__steps[data-ended] li:last-child > span::before {
-  border: 1.75px solid var(--green);
-  background: transparent;
-}
-
 .ask-sheet__answer {
   margin-top: 12px;
   padding-top: 12px;
@@ -722,7 +676,6 @@
     max-height: none;
     padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 32px)
       calc(env(safe-area-inset-bottom) + 28px) 32px;
-    border-radius: 0;
     box-shadow: -1px 0 0 var(--rule);
     animation-name: ask-sheet-arrive;
   }

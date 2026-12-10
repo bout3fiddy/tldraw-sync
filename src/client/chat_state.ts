@@ -364,12 +364,7 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
   const lane_set = useCallback(
     (name: string) => {
       chosen_set(name)
-
-      try {
-        window.localStorage.setItem(lane_key(session), name)
-      } catch {
-        // Without storage the choice lasts as long as the page.
-      }
+      chat_lane_keep(session, name)
     },
     [session],
   )
@@ -406,6 +401,15 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
     lane_set(joined_now)
   }, [chat.crew, lane_set])
   return { lane, lane_set, follow }
+}
+
+// The chat a board opens on, on this device: an agent's name, or its chat's id.
+export function chat_lane_keep(session: string, name: string): void {
+  try {
+    window.localStorage.setItem(lane_key(session), name)
+  } catch {
+    // Without storage the choice lasts as long as the page.
+  }
 }
 
 // As long as the board waits for a started agent to join.

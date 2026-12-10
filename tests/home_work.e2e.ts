@@ -88,15 +88,13 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Working')
     await shot(ipad, '1-now-working')
 
-    // Opened, the agent's card tells how its ask went, step by step.
+    // Opened, the agent's card shows its ask and where it stands, without its steps: the
+    // person found them not needed there.
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
-    await expect(sheet).toContainText('Reading the tides')
-
-    // A command is shown as code, as an answer shows it.
-    await expect(sheet.locator('code', { hasText: 'bun tides.ts' })).toBeVisible()
-    await expect(sheet).not.toContainText('`')
     await expect(sheet).toContainText('Working')
+    await expect(sheet).not.toContainText('How it went')
+    await expect(sheet).not.toContainText('Reading the tides')
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
     await shot(ipad, '2-ask-working')
     await sheet.getByRole('button', { name: 'Close' }).click()
@@ -116,16 +114,12 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const answered = ipad.getByRole('group', { name: 'Tide table' })
     await expect(answered).toContainText('Drawn the table.')
     await expect(answered).not.toContainText('Title:')
-    await expect(answered).toContainText('Answered')
     await shot(ipad, '4-ask-to-check')
 
-    // Ticked checked, it is done for every device: Home read again says so.
+    // Ticked checked, the sheet goes down, as the person asked, and it is done for every
+    // device: Home read again says so.
     await answered.getByRole('button', { name: 'Checked' }).click()
-    await expect(answered.getByRole('button', { name: 'Checked' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await answered.getByRole('button', { name: 'Close' }).click()
+    await expect(answered).toHaveCount(0)
     await expect(now.getByText('Nothing to check')).toBeVisible()
     await expect(row).toContainText('1 done this week')
     await ipad.reload()
@@ -263,5 +257,25 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
       await expect.poll(() => overflows(ipad)).toEqual([])
       await shot(ipad, `project-${size.width}`)
     }
+
+    // On a phone it rises as the chat does: square, the page above it not dimmed.
+    await ipad.goto(`${origin}/draw`)
+    await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+    await expect(sheet).toContainText('Measured.')
+    const looks = await ipad.evaluate(() => ({
+      corner: getComputedStyle(document.querySelector('.ask-sheet .bottom-sheet')!)
+        .borderTopLeftRadius,
+      tint: getComputedStyle(document.querySelector('.ask-sheet .bottom-sheet__tint')!).display,
+    }))
+    expect(looks).toEqual({ corner: '0px', tint: 'none' })
+    await shot(ipad, 'phone-sheet')
+
+    // Opened in chat, the board opens on its chat, the answer in it, though the chat was shut.
+    await ipad.evaluate(() => localStorage.setItem('tldraw-sync.view.draw', 'sketch'))
+    await sheet.getByRole('button', { name: 'Open in chat' }).click()
+    await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+    const chat = ipad.getByRole('complementary', { name: 'Chat' })
+    await expect(chat).toContainText('Measured.', { timeout: navigation_ms })
+    await shot(ipad, 'phone-chat')
   })
 })

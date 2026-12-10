@@ -31,6 +31,11 @@ export function use_chat_open(role: Role): [boolean, (open: boolean) => void] {
   return [open, choose]
 }
 
+// Kept open or shut for the next board this device opens, as a board on its chat from an ask.
+export function chat_open_keep(role: Role, open: boolean): void {
+  chat_store(`tldraw-sync.view.${role}`, open)
+}
+
 function chat_stored(key: string): boolean {
   try {
     const stored = window.localStorage.getItem(key)

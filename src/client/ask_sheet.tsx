@@ -1,7 +1,7 @@
 // One ask, opened from Home or a project's page: who has it and where, what it is and where it
-// stands, the person's own words, how it went step by step, the answer, and what they asked
-// next there. It opens on the board, and an answer is ticked checked here. The request's words
-// and steps are read from its board's chat, as the chat itself reads them.
+// stands, the person's own words, the answer, and what they asked next there. It opens in its
+// agent's chat on the board, and an answer is ticked checked here, which puts the sheet away.
+// The request's words are read from its board's chat, as the chat itself reads them.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Ask } from '../shared/board_asks'
@@ -9,9 +9,9 @@ import type { ChatItem } from '../shared/board_chat'
 import type { BoardSession } from '../shared/board_session'
 import { BottomSheet } from './bottom_sheet'
 import { chat_fetch } from './chat_delivery'
+import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
-import { time_of } from './chat_pane'
-import { StepsList } from './chat_work'
+import { chat_lane_keep } from './chat_state'
 import { ask_after, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { AskCard, Disc } from './home_work'
@@ -65,7 +65,6 @@ export function AskSheet(props: Props) {
         {item?.question !== undefined && (
           <p className="ask-sheet__question">{item.question.text}</p>
         )}
-        {item !== null && <Went ask={one} item={item} />}
         {item?.reply && (
           <div className="ask-sheet__answer">
             <AnswerText text={item.reply} />
@@ -152,27 +151,8 @@ function Said({ item }: { item: ChatItem }) {
   )
 }
 
-// How it went: each step the agent told of, with its time, then its end.
-function Went({ ask, item }: { ask: Ask; item: ChatItem }) {
-  const steps = item.steps ?? []
-  const ended_ms = item.answered_at_ms ?? ask.ended_ms
-
-  if (steps.length === 0 && ended_ms === null) return null
-
-  return (
-    <>
-      <h3 className="ask-sheet__head">How it went</h3>
-      <div className="ask-sheet__steps" data-ended={ended_ms !== null || undefined}>
-        <StepsList
-          steps={ended_ms === null ? steps : [...steps, { at_ms: ended_ms, text: 'Answered' }]}
-          time_of={time_of}
-        />
-      </div>
-    </>
-  )
-}
-
-// Open on the board; and for an answer, ticked checked, or the tick taken back.
+// Open in its agent's chat, on the board; and for an answer, ticked checked, which puts the
+// sheet away, or the tick taken back.
 function Foot({ ask, untickable, onTick, onOpen, onChoose }: Props & { ask: Ask }) {
   const ticked = untickable(ask)
   return (
@@ -182,17 +162,25 @@ function Foot({ ask, untickable, onTick, onOpen, onChoose }: Props & { ask: Ask 
         className="rail__new"
         onClick={() => {
           onOpen(null)
+          chat_open_keep('draw', true)
+
+          if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
+
           onChoose(ask.board)
         }}
       >
-        Open on the board
+        Open in chat
       </button>
       {(ask.state === 'check' || ticked) && (
         <button
           type="button"
           className="rail__new"
           aria-pressed={ticked}
-          onClick={() => onTick(ask, !ticked)}
+          onClick={() => {
+            onTick(ask, !ticked)
+
+            if (!ticked) onOpen(null)
+          }}
         >
           {icon_done}
           Checked
