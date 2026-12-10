@@ -521,7 +521,18 @@
   box-shadow: 0 -1px 0 var(--rule);
 }
 
+/* On a phone the sheet stands at its full height from its first frame, so the X is where it
+   stays: it rose as tall as the heading, grew to the answer when the chat came, and the X went
+   up from under the finger, a tap there falling on the page behind. */
 @media (max-width: 759px) {
+  .ask-sheet .bottom-sheet {
+    height: calc(100% - var(--edge));
+  }
+
+  .ask-sheet .bottom-sheet__body {
+    flex: 1;
+  }
+
   .ask-sheet .bottom-sheet__tint {
     display: none;
   }

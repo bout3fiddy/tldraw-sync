@@ -269,10 +269,22 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
       await shot(ipad, `project-${size.width}`)
     }
 
-    // On a phone it rises as the chat does: square, the page above it not dimmed.
+    // On a phone it rises as the chat does: square, the page above it not dimmed. Its X stands
+    // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
+    // the chat came, and the X went up from under the finger (2026-12-10).
     await ipad.goto(`${origin}/draw`)
+    const chat_read = '**/api/whiteboard/chat?**'
+    await ipad.route(chat_read, async (route) => {
+      await new Promise((done) => setTimeout(done, 1000))
+      await route.continue()
+    })
     await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+    await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
+    const close = sheet.getByRole('button', { name: 'Close' })
+    const coming = await close.boundingBox()
     await expect(sheet).toContainText('Measured.')
+    expect(await close.boundingBox()).toEqual(coming)
+    await ipad.unroute(chat_read)
     const looks = await ipad.evaluate(() => ({
       corner: getComputedStyle(document.querySelector('.ask-sheet .bottom-sheet')!)
         .borderTopLeftRadius,
