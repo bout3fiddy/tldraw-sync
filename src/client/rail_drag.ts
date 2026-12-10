@@ -202,14 +202,17 @@ class Slide {
   }
 
   // Once a frame while held: the list scrolls near an edge, and the held one latches to where
-  // the finger is.
+  // the finger is. Only a finger that has moved scrolls it: a row held still at the list's foot,
+  // for its menu, slid away under the finger, and the list moved as the menu opened.
   private step(): void {
-    if (this.press?.taken !== true) return
+    const press = this.press
+
+    if (press?.taken !== true) return
 
     const { stand } = this.wired.current
     const rising = stand !== null && this.y < this.nav.getBoundingClientRect().top
 
-    if (!rising) this.scroll()
+    if (!rising && press.moved) this.scroll()
 
     this.latch(rising)
     this.frame = window.requestAnimationFrame(() => this.step())

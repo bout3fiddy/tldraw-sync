@@ -699,3 +699,61 @@ async function restart_and_default(
   await expect(ipad.locator('.surface .tl-shape')).toHaveCount(1)
   await expect(ipad.locator('.print__shape')).toHaveCount(0)
 }
+
+test('a board held at the foot of a long list stays put, and its menu opens in sight', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1194, height: 640 })
+  const origin = `http://127.0.0.1:${port}`
+  let last = ''
+
+  for (let n = 1; n <= 16; n += 1) {
+    const made = await page.request.post(`${origin}/api/sessions`, {
+      headers,
+      data: { name: `Board ${String(n).padStart(2, '0')}` },
+    })
+    last = String((await made.json()).session.id)
+  }
+
+  await page.goto(`${origin}/s/${last}/draw`)
+  await rail_open(page)
+  const list = rail(page)
+  const nav = list.locator('.rail__nav')
+  const menu = list.getByRole('menu')
+  const scrolled = () => nav.evaluate((element) => element.scrollTop)
+  const room = (await nav.boundingBox())!
+
+  // Held still at the list's foot, with more below, the row does not scroll away under the
+  // finger: the list scrolls only for a finger that slides.
+  const held = list.getByRole('link', { name: /^Board \d\d/ }).nth(8)
+  await held.evaluate((link) => {
+    const nav = link.closest('.rail__nav')!
+    const box = link.getBoundingClientRect()
+    nav.scrollTop += box.top + box.height / 2 - (nav.getBoundingClientRect().bottom - 20)
+  })
+  const top = await scrolled()
+  expect(top).toBeLessThan(await nav.evaluate((element) => element.scrollHeight - element.clientHeight - 40))
+  const box = (await held.boundingBox())!
+  await page.mouse.move(box.x + 30, box.y + box.height / 2)
+  await page.mouse.down()
+  await expect(list.locator('.rail__nav [data-held]')).toHaveCount(1)
+  await page.waitForTimeout(400)
+  expect(await scrolled()).toBe(top)
+  await page.screenshot({ path: test.info().outputPath('rail-foot-held.png') })
+  await page.mouse.up()
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+
+  // The last board's menu opens below the list's foot: the list follows it into sight.
+  await nav.evaluate((element) => (element.scrollTop = element.scrollHeight))
+  await rail_hold(page, list.getByRole('link', { name: /^Board \d\d/ }).last())
+  await expect(menu).toBeVisible()
+  await expect(async () => {
+    const shown = (await menu.boundingBox())!
+    expect(shown.y).toBeGreaterThanOrEqual(room.y)
+    expect(shown.y + shown.height).toBeLessThanOrEqual(room.y + room.height)
+  }).toPass({ timeout: 2000 })
+  await page.screenshot({ path: test.info().outputPath('rail-foot-menu.png') })
+  await expect(menu).toBeVisible()
+})

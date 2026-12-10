@@ -3645,10 +3645,12 @@ button.chat__asked-head {
   pointer-events: none;
 }
 
+/* Its edge is a line inside it, not a shadow: the list scrolls, so it cuts off whatever reaches
+   past its rows, and a cut shadow is a grey slab with hard ends. */
 .rail__item[data-held='true'] > .rail__row,
 .rail__project[data-held='true'] > .rail__project-head {
   background: var(--sheet);
-  box-shadow: var(--lift);
+  box-shadow: inset 0 0 0 1px var(--rule);
   scale: 1.02;
 }
 
@@ -3780,6 +3782,12 @@ button.chat__asked-head {
   background: var(--sheet);
   color: var(--ink);
   box-shadow: var(--lift);
+}
+
+/* A row's menu lies in the list, under its row, which cuts off a shadow at its edges: it is
+   edged by a line inside it. */
+.rail__menu {
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 
 .rail__menu {

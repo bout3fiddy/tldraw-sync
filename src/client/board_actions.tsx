@@ -12,7 +12,7 @@ import { session_delete } from './board_sessions'
 import { icon_delete, icon_prompt, icon_rename } from './icons'
 import { BoardPrompt } from './board_prompt'
 import { ConfirmDelete } from './confirm_delete'
-import { Fold } from './motion'
+import { Fold, open_into_view } from './motion'
 
 type Props = {
   session: BoardSession
@@ -199,10 +199,17 @@ function ActionMenu(props: MenuProps) {
   )
 }
 
-// Each time a menu opens, even turning back as it folds away, it takes the focus.
+// Each time a menu opens, even turning back as it folds away, it takes the focus, and the list
+// it opens in follows it into sight as it grows. The focus scrolls nothing itself: the last
+// board's menu opened below the list's foot, out of sight, and the person could not reach it.
 export function use_menu_focus(menu: RefObject<HTMLDivElement>, open: boolean): void {
   useEffect(() => {
-    if (open) menu.current?.querySelector('button')?.focus()
+    const element = menu.current
+
+    if (!open || element === null) return
+
+    open_into_view(element.closest<HTMLElement>('.fold') ?? element)
+    element.querySelector('button')?.focus({ preventScroll: true })
   }, [menu, open])
 }
 
