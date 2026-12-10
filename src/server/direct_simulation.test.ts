@@ -222,10 +222,20 @@ class World {
     if (open.length === 0) return
     const v = open[this.prng.below(open.length)]!
     // Text of any length, some of it past one piece, some of it not ASCII.
-    const length = this.prng.chance(0.1) ? this.prng.between(60_000, 200_000) : this.prng.below(300)
-    const text = `${v.said.length}:${'é'.repeat(this.prng.below(3))}${'x'.repeat(length)}`
+    const head = `${v.said.length}:${'é'.repeat(this.prng.below(3))}`
+    const text = head + 'x'.repeat(this.length_said(new TextEncoder().encode(head).length))
     v.said.push(text)
     this.page_do(this.page.say(v.id, text))
+  }
+
+  // The length of a message's tail: short, long, or such that the whole is exactly one piece,
+  // or two, or a byte either side: the edges where cutting goes wrong.
+  length_said(head_bytes: number): number {
+    const step = piece_bytes_max - 1
+    if (this.prng.chance(0.15)) {
+      return step * this.prng.between(1, 2) - head_bytes + this.prng.between(-1, 1)
+    }
+    return this.prng.chance(0.1) ? this.prng.between(60_000, 200_000) : this.prng.below(300)
   }
 
   page_gives_up(): void {
@@ -369,7 +379,8 @@ class World {
       return this.computer_do(this.computer.ws_closed(id, 1000, 'bye'))
     }
 
-    const text = `told ${s.tells.length} ${'y'.repeat(this.prng.below(100_000))}`
+    const head = `told ${s.tells.length} `
+    const text = head + 'y'.repeat(this.length_said(head.length))
     s.tells.push(text)
     this.computer_do(this.computer.ws_message(id, text))
   }
