@@ -19,6 +19,13 @@ import { direct_path, type Met } from './direct_meet'
 const door_only = ['/api/devices/pair', '/api/devices/cookie', '/api/road', direct_path]
 const sync_path = '/sync'
 const retry_ms = [1000, 3000, 8000, 20_000, 60_000]
+// A line that lasted less than this was no line: the next is met for after a wait, as after a
+// meeting that failed, so nothing that closes lines as they open is asked again and again.
+const lasted_ms_min = 5000
+// Back in sight, the computer is given this long to say it is still there.
+const probe_wait_ms = 3000
+// A line at rest is looked at this often, until nothing is on it.
+const rest_look_ms = 2000
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
@@ -28,6 +35,7 @@ export type DirectDeps = {
   readonly origin: string
   readonly meet: (ended: () => void) => Promise<Met>
   readonly wait: (ms: number) => Promise<void>
+  readonly now_ms: () => number
   // What the page shows of its line: open, being met for, or why there is none.
   readonly noted?: (state: DirectState) => void
 }
@@ -44,6 +52,8 @@ export class DirectRoad {
   private meeting: Promise<PageLine | null> | null = null
   private state: DirectState = { at: 'idle' }
   private failures = 0
+  private opened_ms = 0
+  private resting = false
   private again: Promise<void> | null = null
   private readonly turned = new Set<() => void>()
   // Whether the live connection was last made by the door, for want of a line.
@@ -71,8 +81,14 @@ export class DirectRoad {
   ready(): Promise<PageLine | null> {
     if (this.open) return Promise.resolve(this.line)
     if (this.meeting !== null) return this.meeting
-    // After a meeting that failed the next is had after a wait, not by every request.
-    if (this.state.at === 'off' || this.again !== null) return Promise.resolve(null)
+    if (this.state.at === 'off') return Promise.resolve(null)
+    // After a meeting that failed the next is had after a wait, not by every request. After
+    // a line that hardly lasted, what is asked meanwhile waits for the next: there was a way
+    // a moment ago, and nothing of the board goes round it.
+    if (this.again !== null) {
+      if (this.state.at !== 'idle') return Promise.resolve(null)
+      return this.again.then(() => this.ready())
+    }
 
     const meeting = this.met().finally(() => {
       if (this.meeting === meeting) this.meeting = null
@@ -103,7 +119,7 @@ export class DirectRoad {
     line = met.line
     this.line = met.line
     this.close = met.close
-    this.failures = 0
+    this.opened_ms = this.deps.now_ms()
     this.note({ at: 'open' })
 
     // A live connection made while there was no line is made again, on it.
@@ -118,9 +134,15 @@ export class DirectRoad {
     this.close = null
     this.note({ at: 'idle' })
     assert(!this.open, 'a lost line is not open')
-    // Whatever was live on it has closed, and is made again by its own keeper: a line is met
-    // for then. One is met for now as well, so the next request finds it.
-    void this.ready()
+    // A line nothing wants (the page has a nearer road) is not met for again.
+    if (!this.wanted) return
+
+    // One that hardly lasted is met for after a wait that grows; one that lasted, at once, so
+    // the next request finds it. Whatever was live on it is made again by its own keeper.
+    const lasted = this.deps.now_ms() - this.opened_ms >= lasted_ms_min
+    this.failures = lasted ? 0 : this.failures + 1
+    if (lasted) void this.ready()
+    else this.retry()
   }
 
   // After a meeting that failed, another, after a wait that grows.
@@ -132,8 +154,10 @@ export class DirectRoad {
       // A wait the page cut short (`look`) is not this one's to end.
       if (this.again !== again) return
       this.again = null
-      // Only a network in the way is tried on its own: a meeting not had waits to be wanted.
-      if (!this.open && this.wanted && this.state.at === 'blocked') void this.ready()
+      // A network in the way, and a line that hardly lasted, are tried on their own: a meeting
+      // not had waits to be wanted.
+      const tried = this.state.at === 'blocked' || this.state.at === 'idle'
+      if (!this.open && this.wanted && tried) void this.ready()
     })
     this.again = again
   }
@@ -142,16 +166,30 @@ export class DirectRoad {
   private wanted = false
 
   // The page is in sight again, or the network is back: a line blocked is tried at once.
+  // A line that looks open may have gone while the page slept: it is asked, and lost at once
+  // if it does not answer.
   look(): void {
-    if (!this.wanted || this.open || this.state.at === 'off') return
+    if (this.open) return this.line!.probe(probe_wait_ms)
+    if (!this.wanted || this.state.at === 'off') return
     this.again = null
     void this.ready()
   }
 
-  // The page has a nearer road now: the line rests once nothing is on it.
+  // The page has a nearer road now: the line closes once nothing is on it, and is not met for
+  // again until something asks for it.
   rest(): void {
     this.wanted = false
-    if (this.line !== null && this.line.streams_open === 0) this.close?.()
+    if (this.resting) return
+    this.resting = true
+    void this.rested()
+  }
+
+  private async rested(): Promise<void> {
+    while (!this.wanted && this.line !== null && this.line.streams_open > 0) {
+      await this.deps.wait(rest_look_ms)
+    }
+    this.resting = false
+    if (!this.wanted && this.line !== null) this.close?.()
   }
 
   // A request of the page's: down the line when it is the board's own, by the door otherwise.
@@ -160,19 +198,23 @@ export class DirectRoad {
     init?: RequestInit,
     sent_told: ((bytes: number) => void) | null = null,
   ): Promise<Response> {
-    const path = line_bound(input)
+    const path = line_bound(input, this.deps.origin)
 
     if (path === null) return this.deps.fetch(input, init)
 
     this.wanted = true
-    const line = await this.ready()
+    const asked = input instanceof Request ? new Request(input, init) : null
+    const signal = asked?.signal ?? init?.signal ?? null
+    const line = await given_up(this.ready(), signal)
 
     // No meeting was had: the door answers, with the board's own refusal if it has one. Two
     // that met and could not find each other are a network in the way: nothing goes round it.
-    if (line === null && this.state.at !== 'blocked') return this.deps.fetch(input, init)
+    if (line === null && this.state.at !== 'blocked') {
+      return asked === null ? this.deps.fetch(input, init) : this.deps.fetch(asked)
+    }
     if (line === null) throw new TypeError('This network does not reach your computer.')
 
-    const request = new Request(this.deps.origin + path, init)
+    const request = asked ?? new Request(this.deps.origin + path, init)
 
     try {
       return await line.fetch(request.clone(), sent_told)
@@ -225,13 +267,32 @@ function url_read(text: string): URL | null {
   }
 }
 
-// The path of a request the line carries: the board's own api, named by a path. Anything else,
-// and what must stay at the door, is not.
-export function line_bound(input: RequestInfo | URL): string | null {
-  if (typeof input !== 'string' || !input.startsWith('/api/')) return null
-  assert(!input.startsWith('//'), 'a path of the api names no other place')
+// A meeting waited for, unless the request is given up first: it then fails as fetch fails one.
+function given_up<T>(waited: Promise<T>, signal: AbortSignal | null): Promise<T> {
+  if (signal === null) return waited
+  const gone = () => new DOMException('The request was given up.', 'AbortError')
+  if (signal.aborted) return Promise.reject(gone())
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(gone())
+    signal.addEventListener('abort', stop, { once: true })
+    void waited.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
 
-  const path = input.split('?', 1)[0] ?? ''
+// The path of a request the line carries: the board's own api, however the page names it (a
+// path, the page's own address in full, a URL or a Request). Anything else, and what must stay
+// at the door, is not.
+export function line_bound(input: RequestInfo | URL, origin: string): string | null {
+  assert(origin.startsWith('https://'), 'a page with a line is at an https address')
+  const named = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  if (named.startsWith('//')) return null
+  const whole = named.startsWith('/') ? null : url_read(named)
+  if (!named.startsWith('/') && whole?.origin !== origin) return null
+
+  const bound = whole === null ? named : whole.pathname + whole.search
+  if (!bound.startsWith('/api/')) return null
+
+  const path = bound.split('?', 1)[0] ?? ''
   const stays = door_only.some((kept) => path === kept || path.startsWith(`${kept}/`))
-  return stays ? null : input
+  return stays ? null : bound
 }

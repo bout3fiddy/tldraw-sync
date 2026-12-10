@@ -40,7 +40,13 @@ type Answer = { id: string; answer: RTCSessionDescriptionInit }
 
 export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met> {
   const started_ms = deps.now_ms()
-  const peer = deps.connect(stun)
+  let peer: RTCPeerConnection
+  try {
+    peer = deps.connect(stun)
+  } catch {
+    // A browser that makes no such connection (some are set not to) has no line to offer.
+    return { why: 'browser_cannot' }
+  }
   const channel = peer.createDataChannel('board', { ordered: true })
   channel.binaryType = 'arraybuffer'
   const mine: RTCIceCandidateInit[] = []
@@ -65,6 +71,7 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     assert(offer !== null && offer.type === 'offer', 'a page that offers has an offer')
     told = mine.length
     const asked = await asked_json(deps, direct_path, { offer: { type: 'offer', sdp: offer.sdp } })
+    if (asked === 'full') return give_up({ why: 'pages_full' })
     if (asked === null || asked === 'off') return give_up({ unmet: asked === null ? 'now' : 'off' })
     met = asked as Answer
     await peer.setRemoteDescription(met.answer)
@@ -82,12 +89,8 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   const more = async () => {
     await deps.wait(more_after_ms)
     if (channel.readyState !== 'connecting') return
-    const late = mine.slice(told)
-    const body = { id: met.id, candidates: late, from: 0 }
-    const answered = await asked_json(deps, direct_more_path, body)
-    const said = answered === 'off' ? null : (answered as { candidates?: unknown } | null)
-    const theirs = Array.isArray(said?.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
-    for (const one of theirs.slice(0, 32)) {
+    const theirs = await more_asked(deps, met.id, mine.slice(told))
+    for (const one of theirs) {
       const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null
       if (read !== null) computer.push(read)
       await peer.addIceCandidate(one).catch(() => undefined)
@@ -103,6 +106,21 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   }
 
   return line_on(peer, channel, deps, ended, deps.now_ms() - started_ms)
+}
+
+// Tells the computer where else the page was found, and hears where else the computer was.
+async function more_asked(
+  deps: MeetDeps,
+  id: string,
+  late: RTCIceCandidateInit[],
+): Promise<RTCIceCandidateInit[]> {
+  assert(id.length > 0, 'a meeting is named')
+  const answered = await asked_json(deps, direct_more_path, { id, candidates: late, from: 0 })
+  const none = answered === 'off' || answered === 'full'
+  const said = none ? null : (answered as { candidates?: unknown } | null)
+  const theirs = Array.isArray(said?.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
+  assert(Array.isArray(theirs), 'what the computer found is a list')
+  return theirs.slice(0, 32)
 }
 
 function line_on(
@@ -147,8 +165,9 @@ function line_on(
   return { line, close, took_ms }
 }
 
-// What the computer answered, null when it or the door would not answer now, and `off` when
-// this is no address a device is met at: the computer's own, where nothing is in the way.
+// What the computer answered, null when it or the door would not answer now, `off` when this
+// is no address a device is met at (the computer's own, where nothing is in the way), and
+// `full` when this device has a line for every page it may have.
 async function asked_json(deps: MeetDeps, path: string, body: object): Promise<unknown | null> {
   assert(path === direct_path || path === direct_more_path, 'only a meeting is asked for here')
   const answer = await deps.fetch(path, {
@@ -162,5 +181,6 @@ async function asked_json(deps: MeetDeps, path: string, body: object): Promise<u
   if (answer.ok) return (await answer.json()) as unknown
 
   const refusal = (await answer.json().catch(() => null)) as { code?: string } | null
+  if (refusal?.code === 'pages_full') return 'full'
   return refusal?.code === 'no_meeting_here' ? 'off' : null
 }

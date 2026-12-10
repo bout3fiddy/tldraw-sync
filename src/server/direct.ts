@@ -13,8 +13,9 @@ import { DirectLine } from './direct_line'
 export const direct_path = '/api/direct'
 export const direct_more_path = '/api/direct/more'
 
-export const peers_max = 8
-export const peers_per_device_max = 2
+export const peers_max = 16
+// The pages of one device that have a line at once: its tabs, each with its own.
+export const peers_per_device_max = 4
 // A meeting that has not become a channel by now is given up: both sides try for less long.
 export const unopened_ms_max = 20_000
 const sweep_ms = 5_000
@@ -72,6 +73,9 @@ type Peer = {
 }
 
 export type Met = { id: string; answer: { type: 'answer'; sdp: string } }
+// A device with a line open for each page it may have: one more is not met until one closes.
+export type Full = { readonly full: true }
+const full: Full = { full: true }
 
 async function rtc_werift(): Promise<Rtc> {
   const { RTCPeerConnection } = await import('werift')
@@ -127,7 +131,12 @@ export class DirectPeers {
 
   // A device asks to be met. `local` is the relay listener and `origin` the door's address:
   // what the line carries arrives there as from a page of that address.
-  async meet(device: string, local: string, origin: string, offer: unknown): Promise<Met | null> {
+  async meet(
+    device: string,
+    local: string,
+    origin: string,
+    offer: unknown,
+  ): Promise<Met | Full | null> {
     assert(/^[0-9a-f]{64}$/.test(device), 'only a device by its token is met')
     assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(local), 'a line ends at the relay listener')
     assert(origin.startsWith('https://'), 'a device is met from a page of the door')
@@ -135,11 +144,15 @@ export class DirectPeers {
 
     if (sdp === null || this.stopped || !this.deps.paired(device)) return null
 
-    this.room_make(device)
-    if (this.peers.size >= peers_max) return null
-
     this.rtc ??= (this.deps.rtc ?? rtc_werift)()
     const rtc = await this.rtc
+
+    // Looked at after the wait, with nothing between the look and the meeting being kept: two
+    // askings at once are counted one after the other.
+    if (this.stopped) return null
+    if (!this.room_make(device)) return full
+    if (this.peers.size >= peers_max) return null
+
     const connection = rtc.connect(this.deps.stun ?? stun_default)
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
@@ -198,13 +211,21 @@ export class DirectPeers {
     return peer.found.slice(from)
   }
 
-  // The newest meetings of a device are kept: an older one of its own makes way.
-  private room_make(device: string): void {
+  // Whether a device has room for one more meeting. A meeting of its own that never opened
+  // makes way for a newer; a line that is open is never closed for another, or the page that
+  // lost it would ask again and close the next, without end.
+  private room_make(device: string): boolean {
     assert(peers_per_device_max >= 1 && peers_per_device_max < peers_max, 'room for others')
     const mine = [...this.peers.values()].filter((peer) => peer.device === device)
-    mine.sort((a, b) => a.made_ms - b.made_ms)
-    while (mine.length >= peers_per_device_max) this.close(mine.shift()!, 'a newer line')
-    assert(mine.length < peers_per_device_max, 'a device has room for one more')
+    const unopened = mine.filter((peer) => peer.line === null)
+    unopened.sort((a, b) => a.made_ms - b.made_ms)
+    let held = mine.length
+    while (held >= peers_per_device_max && unopened.length > 0) {
+      this.close(unopened.shift()!, 'a newer meeting')
+      held -= 1
+    }
+    assert(held >= 0 && held <= mine.length, 'only its own meetings made way')
+    return held < peers_per_device_max
   }
 
   private channel_take(peer: Peer, channel: Channel, local: string, origin: string): void {
@@ -222,10 +243,11 @@ export class DirectPeers {
       send: (part) => {
         // A channel may refuse what it is given, as one whose far side said it takes only
         // small messages: the line ends, and nothing of it reaches whoever was sending.
+        // It ends once the sender has gone on: never from inside its own sending.
         try {
           if (channel.readyState === 'open') channel.send(Buffer.from(part))
         } catch {
-          this.close(peer, 'the channel took no more')
+          queueMicrotask(() => this.close(peer, 'the channel took no more'))
         }
       },
       drop: (reason) => this.close(peer, reason),
@@ -235,7 +257,14 @@ export class DirectPeers {
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
     channel.onMessage.subscribe((data) => {
       if (typeof data === 'string') return this.close(peer, 'text on the line')
-      line.heard(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+      // The library lets nothing thrown here be seen: a line that broke a rule of this
+      // computer's own is closed and said, never left half-heard.
+      try {
+        line.heard(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+      } catch (error) {
+        this.deps.log(`direct: a line broke: ${(error as Error).message.slice(0, 200)}`)
+        this.close(peer, 'it broke')
+      }
     })
     channel.stateChanged.subscribe((state) => {
       if (state === 'closed') this.close(peer, null)
@@ -248,8 +277,12 @@ export class DirectPeers {
     this.peers.delete(peer.id)
     assert(!this.peers.has(peer.id), 'a closed meeting is gone')
     const had = peer.line !== null
-    peer.line?.end()
-    assert(peer.line === null || peer.line.ended, 'a closed line carries nothing')
+    // Whatever ending the line finds, the connection under it is still closed.
+    try {
+      peer.line?.end()
+    } catch (error) {
+      this.deps.log(`direct: a line did not end cleanly: ${(error as Error).message.slice(0, 200)}`)
+    }
     const why = reason === null ? '' : ` (${reason})`
     if (had || reason !== null) this.deps.log(`direct: a line closed${why}`)
     void peer.connection.close().catch(() => undefined)

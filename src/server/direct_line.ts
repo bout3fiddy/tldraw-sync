@@ -95,8 +95,10 @@ export class DirectLine {
   // Looked at now and then: a page silent too long has gone without saying so.
   silent(): boolean {
     assert(line_silent_ms_max > 0, 'silence is measured against a bound')
-    assert(this.heard_ms <= this.options.now_ms(), 'a line was heard in the past')
-    return !this.over && this.options.now_ms() - this.heard_ms > line_silent_ms_max
+    // A clock put back makes a line heard "later" than now: it is not silent for that.
+    const quiet_ms = this.options.now_ms() - this.heard_ms
+    assert(Number.isFinite(quiet_ms), 'silence is a length of time')
+    return !this.over && quiet_ms > line_silent_ms_max
   }
 
   // The channel closed, or this side ends the line: everything it carried ends with it.

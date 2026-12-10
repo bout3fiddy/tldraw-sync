@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   await page.setLocalDescription(await page.createOffer())
   const offer = { type: 'offer', sdp: page.localDescription!.sdp }
   const met = await peers.meet(device, local, origin, offer)
-  if (met === null) throw new Error('the offer was not answered')
+  if (met === null || 'full' in met) throw new Error('the offer was not answered')
   await page.setRemoteDescription(met.answer)
 
   await new Promise<void>((open, fail) => {

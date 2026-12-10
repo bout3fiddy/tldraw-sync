@@ -10,14 +10,16 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createTLSchema } from '@tldraw/tlschema'
 import { RTCPeerConnection, type RTCDataChannel } from 'werift'
 import { PageLine } from '../client/direct_line'
-import { line_ping } from '../shared/line_parts'
+import { line_ping, parts_cut } from '../shared/line_parts'
+import { frame, frame_encode } from '../shared/relay_frames'
 import { time_real } from '../shared/time'
+import { png_noise } from '../simulation/png_noise'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
 import { candidates_max, peers_max, peers_per_device_max } from './direct'
-import { line_head } from './direct_line'
+import { DirectLine, line_head } from './direct_line'
 import { server_start } from './http'
 import { agents_serve } from './http_agents'
 import { direct_peers, direct_peers_forget } from './http_direct'
@@ -340,21 +342,36 @@ test('a line ends with its device, and what it carried with it', async () => {
   await refused(await meeting(board, asking(token), { offer }), 403, 'unpaired')
 })
 
-test('a device keeps its newest lines, and takes no one else place', async () => {
+// Found in review: a device's newest meeting used to close its oldest line. A third page of
+// one device then closed the first's, which asked again and closed the second's, without end.
+test('a device has a line for each of its pages; an open one is never closed', async () => {
   const board = await computer()
   const mine = paired()
   const other = paired()
   const theirs = await lined(board, other)
-  const first = await lined(board, mine)
-  const lines = [first]
-
+  const lines = []
   for (let i = 0; i < peers_per_device_max; i++) lines.push(await lined(board, mine))
+  const status = `/api/status?session=${board.id}`
 
-  expect(await until(() => first.channel.readyState === 'closed')).toBe(true)
+  // One page more is told there is no room, and nobody's line is touched for it.
+  for (let i = 0; i < 3; i++) {
+    const { offer } = await offering()
+    await refused(await meeting(board, asking(mine), { offer }), 429, 'pages_full')
+  }
   expect(direct_peers().size).toBe(peers_per_device_max + 1)
-  expect(theirs.channel.readyState).toBe('open')
-  expect((await theirs.ask(`/api/status?session=${board.id}`)).status).toBe(200)
-  expect((await lines.at(-1)!.ask(`/api/status?session=${board.id}`)).status).toBe(200)
+  for (const line of [...lines, theirs]) {
+    expect(line.channel.readyState).toBe('open')
+    expect((await line.ask(status)).status).toBe(200)
+  }
+
+  // A page closes: its place is free. A meeting that never opened makes way for a newer one.
+  await lines[0]!.peer.close()
+  expect(await until(() => direct_peers().size === peers_per_device_max)).toBe(true)
+  const unopened = await offering()
+  expect((await meeting(board, asking(mine), { offer: unopened.offer })).status).toBe(200)
+  const newer = await lined(board, mine)
+  expect((await newer.ask(status)).status).toBe(200)
+  expect(direct_peers().lines()).toBe(peers_per_device_max + 1)
 
   // A meeting is its own device's: another may add nothing to it, nor ask what it found.
   const more = (token: string, id: string) =>
@@ -364,10 +381,37 @@ test('a device keeps its newest lines, and takes no one else place', async () =>
       body: JSON.stringify({ id, candidates: [], from: 0 }),
     })
   await refused(await more(mine, theirs.id), 404, 'meeting_over')
-  await refused(await more(mine, first.id), 404, 'meeting_over')
+  await refused(await more(mine, lines[0]!.id), 404, 'meeting_over')
   expect((await more(other, theirs.id)).status).toBe(200)
   expect(peers_max).toBeGreaterThan(peers_per_device_max)
 })
+
+// Found in review: the bounds were looked at before a wait and the meeting kept after it.
+test('meetings asked for at once are counted in turn, and stay within bounds', async () => {
+  const board = await computer()
+  const one = paired()
+  const offers = await Promise.all(Array.from({ length: peers_per_device_max + 3 }, offering))
+  const answers = await Promise.all(
+    offers.map(({ offer }) => meeting(board, asking(one), { offer })),
+  )
+  // None opened, so a newer took an older's place: never more than a device may hold.
+  expect(answers.every((answer) => answer.status === 200 || answer.status === 503)).toBe(true)
+  expect(answers.some((answer) => answer.status === 200)).toBe(true)
+  expect(direct_peers().size).toBeGreaterThan(0)
+  expect(direct_peers().size).toBeLessThanOrEqual(peers_per_device_max)
+
+  direct_peers_forget()
+  direct_peers({ stun: [] })
+  const others = Array.from({ length: peers_max + 3 }, paired)
+  const asked = await Promise.all(
+    others.map(async (token) => meeting(board, asking(token), { offer: (await offering()).offer })),
+  )
+  expect(asked.filter((answer) => answer.status === 200).length).toBe(peers_max)
+  expect(asked.filter((answer) => answer.status === 503).length).toBe(3)
+  expect(direct_peers().size).toBe(peers_max)
+  direct_peers().sweep()
+  expect(direct_peers().size).toBe(peers_max)
+}, 30_000)
 
 test('a page that breaks the rules of the line loses it, and only it', async () => {
   const board = await computer()
@@ -399,24 +443,35 @@ test('a page that breaks the rules of the line loses it, and only it', async () 
 
 test('a body and an answer of every size cross the line whole', async () => {
   const board = await computer()
-  const { ask } = await lined(board, paired())
+  const { ask, line } = await lined(board, paired())
+  const picture = `/api/picture?session=${board.id}`
 
-  for (const size of [0, 1, 65_535, 65_536, 65_537, 700_000]) {
-    const sent = new Uint8Array(size).map((_, i) => (i * 31 + size) & 0xff)
-    const put = await ask(`/api/test/echo?session=${board.id}`, {
+  for (const [width, height] of [[1, 1], [40, 40], [147, 148], [300, 300], [900, 700]] as const) {
+    const png = png_noise(width, height)
+    const kept = await ask(picture, {
       method: 'POST',
-      headers: { 'content-type': 'application/octet-stream' },
-      body: sent,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ png: Buffer.from(png).toString('base64') }),
     })
-    // The board has no such route: what matters is that the refusal comes back whole, and the
-    // body was taken or turned away without breaking the line.
-    expect(put.status).toBeGreaterThanOrEqual(400)
-    await put.arrayBuffer()
+    expect(kept.status).toBe(200)
+    const { hash } = (await kept.json()) as { hash: string }
+    const back = await ask(`${picture}&hash=${hash}`)
+    expect(back.status).toBe(200)
+    expect(Buffer.from(await back.arrayBuffer()).equals(Buffer.from(png))).toBe(true)
   }
 
-  const status = await ask(`/api/status?session=${board.id}`)
-  expect(status.status).toBe(200)
-})
+  // The largest was well over a megabyte each way, in pieces, with room asked for between.
+  expect(png_noise(900, 700).length).toBeGreaterThan(1_500_000)
+  // A write the board has no place for comes back refused, whole, its body let go.
+  const nowhere = await ask(`/api/nowhere?session=${board.id}`, {
+    method: 'POST',
+    body: new Uint8Array(700_000),
+  })
+  expect(nowhere.status).toBeGreaterThanOrEqual(400)
+  await nowhere.arrayBuffer()
+  expect(await until(() => line.streams_open === 0)).toBe(true)
+  expect((await ask(`/api/status?session=${board.id}`)).status).toBe(200)
+}, 30_000)
 
 // Found in review: a channel throws when it is given more than its far side said it takes, and
 // the far side says so in its offer. The computer sent its answer unguarded, so a paired device
@@ -507,4 +562,61 @@ test('a line passes on nothing that only the relay says to its own listener', ()
     ['cookie', `__Host-tldraw-sync-device=${device}`],
     ['origin', door],
   ])
+})
+
+// Found in review: with a channel that takes almost nothing, a request that fails before it is
+// answered has the computer's first word on the line be the failure itself. The line ended
+// from inside that sending, with the request still held, and an assertion stopped the board.
+test('a narrow channel and a request that fails end the line, not the board', async () => {
+  const board = await computer()
+  const token = paired()
+  const { peer, channel, offer } = await offering()
+  const narrow = offer.sdp.replace(/a=max-message-size:\d+/, 'a=max-message-size:1')
+  expect(narrow).toContain('a=max-message-size:1\r\n')
+  const answer = await meeting(board, asking(token), { offer: { type: 'offer', sdp: narrow } })
+  await peer.setRemoteDescription(((await answer.json()) as { answer: any }).answer)
+  expect(await opened(channel)).toBe(true)
+
+  const thrown: unknown[] = []
+  const caught = (error: unknown) => thrown.push(error)
+  process.on('unhandledRejection', caught)
+  process.on('uncaughtException', caught)
+  const send = (f: Parameters<typeof frame_encode>[0]) => {
+    for (const part of parts_cut(frame_encode(f))) channel.send(Buffer.from(part))
+  }
+  // A write that says five bytes and ends with none: the board's listener fails it.
+  const headers: [string, string][] = [['content-length', '5']]
+  const path = `/api/picture?session=${board.id}`
+  send({ type: frame.request, id: 1, method: 'POST', path, headers })
+  send({ type: frame.end, id: 1 })
+
+  expect(await until(() => direct_peers().size === 0)).toBe(true)
+  await new Promise((done) => setTimeout(done, 200))
+  process.off('unhandledRejection', caught)
+  process.off('uncaughtException', caught)
+  expect(thrown).toEqual([])
+  const status = `/api/status?session=${board.id}`
+  expect((await board.door(status, { headers: asking(token) })).status).toBe(200)
+})
+
+// Found in review: a clock put back (a correction, a machine waking) made a line "heard in the
+// future", and an assertion in the sweep stopped the board.
+test('a clock put back neither stops the sweep nor makes a line silent', () => {
+  let now = 1_000_000
+  const line = new DirectLine({
+    local: 'http://127.0.0.1:1',
+    origin: door,
+    device: 'ab'.repeat(32),
+    send: () => undefined,
+    drop: () => undefined,
+    now_ms: () => now,
+  })
+  line.heard(line_ping)
+  now -= 3_600_000
+  expect(line.silent()).toBe(false)
+  now += 3_600_000 + 34_000
+  expect(line.silent()).toBe(false)
+  now += 2000
+  expect(line.silent()).toBe(true)
+  line.end()
 })

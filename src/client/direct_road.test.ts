@@ -16,7 +16,8 @@ function road_fixture(first: 'line' | Met = 'line') {
   const waits: { ms: number; end: () => void }[] = []
   const door: string[] = []
   const noted: DirectState[] = []
-  const state = { next: first as 'line' | Met | 'throws' | 'never', meetings: 0 }
+  // The clock runs on only when a test says: a line "lasts" by the test moving it.
+  const state = { next: first as 'line' | Met | 'throws' | 'never', meetings: 0, now: 100_000 }
 
   const road = new DirectRoad({
     origin,
@@ -40,6 +41,7 @@ function road_fixture(first: 'line' | Met = 'line') {
       return { line: made.line, close: made.cut, took_ms: 1 }
     },
     wait: (ms) => new Promise<void>((end) => waits.push({ ms, end })),
+    now_ms: () => state.now,
     noted: (now) => noted.push(now),
   })
 
@@ -52,7 +54,11 @@ const failed = (promise: Promise<unknown>) => promise.then(() => null, (error: u
 
 test('only the board\'s own api goes down the line', () => {
   for (const path of ['/api/latest', '/api/picture/abc?x=1', '/api/devices', '/api/roads']) {
-    expect(line_bound(path)).toBe(path)
+    expect(line_bound(path, origin)).toBe(path)
+    // However the page names it: its own address in full, a URL, a Request.
+    expect(line_bound(origin + path, origin)).toBe(path)
+    expect(line_bound(new URL(origin + path), origin)).toBe(path)
+    expect(line_bound(new Request(origin + path), origin)).toBe(path)
   }
   const stays = [
     '/api/road',
@@ -64,10 +70,40 @@ test('only the board\'s own api goes down the line', () => {
     '/assets/app.js',
     '/',
     'https://other.example/api/latest',
+    '//other.example/api/latest',
+    'http://door.example/api/latest',
+    `${origin}/api/direct`,
+    `${origin}/assets/app.js`,
+    'not an address',
   ]
-  for (const path of stays) expect(line_bound(path)).toBeNull()
-  expect(line_bound(new URL('https://door.example/api/latest'))).toBeNull()
-  expect(line_bound(new Request('https://door.example/api/latest'))).toBeNull()
+  for (const path of stays) expect(line_bound(path, origin)).toBeNull()
+  expect(line_bound(new URL('https://other.example/api/latest'), origin)).toBeNull()
+  expect(line_bound(new Request('https://other.example/api/latest'), origin)).toBeNull()
+})
+
+test('a request named by a URL or a Request goes down the line like any other', async () => {
+  const { road, lines, door } = road_fixture()
+  expect(await text(road.fetch(new URL(`${origin}/api/a?x=1`)))).toBe('/api/a?x=1')
+  const request = new Request(`${origin}/api/b`, { method: 'POST', body: 'words' })
+  expect(await text(road.fetch(request))).toBe('/api/b')
+  expect(door).toEqual([])
+  const sent = lines[0]!.seen.find((one) => one.path === '/api/b')!
+  expect(Buffer.concat(sent.body).toString()).toBe('words')
+  expect(sent.method).toBe('POST')
+})
+
+// Found in review: a caller's own time limit was not heard while its request waited for a line.
+test('a request given up while its line is met for fails then, not later', async () => {
+  const { road, state } = road_fixture()
+  state.next = 'never'
+  const gone = new AbortController()
+  const asked = failed(road.fetch('/api/a', { signal: gone.signal }))
+  await tick()
+  gone.abort()
+  expect(await asked).toMatchObject({ name: 'AbortError' })
+  const before = failed(road.fetch('/api/b', { signal: AbortSignal.abort() }))
+  expect(await before).toMatchObject({ name: 'AbortError' })
+  expect(state.meetings).toBe(1)
 })
 
 test('the first request meets for a line; those made meanwhile wait for the same', async () => {
@@ -209,6 +245,7 @@ test('a line lost is met for again at once; a read is made again, a write is not
   const read = road.fetch('/api/read')
   const write = road.fetch('/api/write', { method: 'POST', body: 'once' })
   await tick()
+  state.now += 60_000
   expect(lines[0]!.seen.map((one) => one.path)).toEqual(['/api/first', '/api/read', '/api/write'])
 
   lines[0]!.cut()
@@ -232,6 +269,7 @@ test('a read given up is not made again, nor one whose new line cannot be had', 
   expect(await failed(given_up)).toMatchObject({ name: 'AbortError' })
 
   state.next = blocked
+  state.now += 60_000
   lines[0]!.cut()
   expect(await failed(stranded)).toBeInstanceOf(TypeError)
   expect(lines).toHaveLength(1)
@@ -253,25 +291,98 @@ test('the live connection is made on the line, and only the board\'s own', async
   expect(lines[0]!.lives[0]!.path).toBe('/sync?a=1')
 })
 
-test('a line at rest closes once nothing is on it, and is met for when wanted again', async () => {
-  const { road, lines, state } = road_fixture()
+// Found in review: a line at rest was met for again the moment it closed, and one with the
+// live connection on it never closed at all.
+test('a line at rest closes once nothing is on it, and is not met for until wanted', async () => {
+  const { road, lines, waits, state } = road_fixture()
   await text(road.fetch('/api/a'))
   lines[0]!.board.answer = () => undefined
   const busy = road.fetch('/api/busy', { method: 'POST', body: 'x' })
   await tick()
 
   road.rest()
-  expect(road.open).toBe(true)
-  lines[0]!.respond(lines[0]!.seen.at(-1)!.id, 204, [], new Uint8Array(0))
-  expect((await busy).status).toBe(204)
-  await tick()
   road.rest()
   await tick()
+  // Something is still on it: it is looked at again, by one looker.
+  expect(road.open).toBe(true)
+  expect(waits.map((wait) => wait.ms)).toEqual([2000])
+  lines[0]!.respond(lines[0]!.seen.at(-1)!.id, 204, [], new Uint8Array(0))
+  expect((await busy).status).toBe(204)
+  waits[0]!.end()
+  await tick()
   expect(lines[0]!.line.ended).toBe(true)
+  expect(road.open).toBe(false)
+  state.now += 60_000
+  road.look()
+  await tick()
+  expect(state.meetings).toBe(1)
 
   expect(await text(road.fetch('/api/again'))).toBe('/api/again')
   expect(lines).toHaveLength(2)
-  expect(state.meetings).toBeGreaterThanOrEqual(2)
+  expect(state.meetings).toBe(2)
+
+  // Wanted again before it closed: it stays.
+  road.rest()
+  await tick()
+  expect(lines[1]!.line.ended).toBe(true)
+  expect(await text(road.fetch('/api/more'))).toBe('/api/more')
+  lines[2]!.board.answer = () => undefined
+  const held = failed(road.fetch('/api/held'))
+  await tick()
+  road.rest()
+  void road.fetch('/api/wanted').catch(() => undefined)
+  waits.at(-1)!.end()
+  await tick()
+  expect(lines[2]!.line.ended).toBe(false)
+  state.next = blocked
+  state.now += 60_000
+  lines[2]!.cut()
+  expect(await held).toBeInstanceOf(TypeError)
+})
+
+// Found in review: three pages of one device closed each other's lines in turn, each asking
+// again at once, some eighty meetings a page in a third of a second.
+test('a line that hardly lasted is met for after waits that grow, never at once', async () => {
+  const { road, lines, waits, state, door } = road_fixture()
+  await text(road.fetch('/api/a'))
+
+  for (const [n, expected] of [1000, 3000, 8000, 20_000, 60_000, 60_000].entries()) {
+    state.now += 100
+    lines.at(-1)!.cut()
+    await tick()
+    // Lost, and nothing met for yet. What is asked meanwhile waits for the next line: it is
+    // not sent by the door, which carries nothing of the board.
+    expect(state.meetings).toBe(n + 1)
+    expect(waits.at(-1)!.ms).toBe(expected)
+    const meanwhile = text(road.fetch(`/api/meanwhile-${n}`))
+    await tick()
+    expect(door).toEqual([])
+    waits.at(-1)!.end()
+    expect(await meanwhile).toBe(`/api/meanwhile-${n}`)
+    expect(state.meetings).toBe(n + 2)
+    expect(road.open).toBe(true)
+  }
+
+  // One that lasted is met for at once, and the waits begin again from the least.
+  state.now += 60_000
+  lines.at(-1)!.cut()
+  await tick()
+  expect(road.open).toBe(true)
+  state.now += 100
+  lines.at(-1)!.cut()
+  await tick()
+  expect(waits.at(-1)!.ms).toBe(1000)
+})
+
+test('back in sight, an open line is asked whether the computer is still there', async () => {
+  const { road, lines } = road_fixture()
+  await text(road.fetch('/api/a'))
+  const sent = lines[0]!.state.to_computer
+  road.look()
+  await tick()
+  expect(lines[0]!.state.to_computer).toBe(sent + 1)
+  expect(road.open).toBe(true)
+  lines[0]!.cut()
 })
 
 test('where each side was found says why they could not meet', () => {
@@ -307,8 +418,11 @@ test('where each side was found says why they could not meet', () => {
   expect(direct_why(of(host6), of(host6, out4))).toBe('turned_away')
   expect(direct_why(of(host6, out4), of(host4))).toBe('no_way_between')
 
+  const network = 'Your computer cannot be reached from this network. '
   for (const why of Object.keys(why_words) as (keyof typeof why_words)[]) {
-    expect(blocked_words(why)).toStartWith('Your computer cannot be reached from this network. ')
+    const mine = why === 'pages_full' || why === 'browser_cannot'
+    // What is not the network's doing does not blame it.
+    expect(blocked_words(why).startsWith(network)).toBe(!mine)
     expect(blocked_words(why)).toEndWith('.')
     expect(blocked_words(why)).not.toMatch(/[·—/]/)
   }

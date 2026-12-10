@@ -24,6 +24,8 @@ export type PageLineDeps = {
   // The line is over from this side: the channel is to be closed.
   readonly drop: (reason: string) => void
   readonly now_ms: () => number
+  // How long an answer may go unread before it is let go: `unread_ms_max`, but for a test.
+  readonly unread_ms?: number
 }
 
 type Asked = {
@@ -39,12 +41,19 @@ type Asked = {
   readonly pieces: Uint8Array[]
   wanted: number
   ended: boolean
+  // Whether the page has begun to read the answer: one it never reads is let go in time.
+  read: boolean
   readonly abort: (() => void) | null
   // Told how much of the body has been handed to the line, as it goes.
   readonly sent_told: ((bytes: number) => void) | null
 }
 
 const bodiless = new Set([101, 204, 205, 304])
+// An answer the page was handed and never began to read is let go after this long, with the
+// stream it holds: a caller that looked only at its status has long since gone on.
+export const unread_ms_max = 60_000
+// How many requests may wait for a stream on a full line.
+const waiting_max = 1024
 
 export class PageLine {
   private readonly core = new VisitorCore()
@@ -52,8 +61,11 @@ export class PageLine {
   private readonly asked = new Map<number, Asked>()
   private readonly sockets = new Map<number, DirectSocket>()
   private heard_ms: number
+  private heard_count = 0
   private over = false
   private readonly pinger: ReturnType<typeof setInterval>
+  // Requests waiting for a stream on a full line, first come first.
+  private readonly waiting: (() => void)[] = []
 
   constructor(private readonly deps: PageLineDeps) {
     assert(typeof deps.send === 'function', 'a line has a channel to send on')
@@ -73,9 +85,23 @@ export class PageLine {
   // Asked now and then: is the computer still there? One silent too long has gone.
   ping(): void {
     if (this.over) return
-    assert(this.heard_ms <= this.deps.now_ms(), 'the line was heard in the past')
+    // A clock put back makes the line heard "later" than now: it is not silent for that.
     if (this.deps.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
     this.deps.send(line_ping)
+  }
+
+  // Asked when the page has been away (asleep, out of sight, off the network): is the computer
+  // there now? A line that hears nothing in `wait_ms` has gone, and is ended without waiting
+  // out a long silence.
+  probe(wait_ms: number): void {
+    if (this.over) return
+    assert(wait_ms > 0 && wait_ms < line_silent_ms_max, 'a probe is quicker than silence')
+    const heard = this.heard_count
+    this.deps.send(line_ping)
+    const timer = setTimeout(() => {
+      if (!this.over && this.heard_count === heard) this.end('silent')
+    }, wait_ms)
+    ;(timer as { unref?: () => void }).unref?.()
   }
 
   // One message from the computer.
@@ -83,6 +109,7 @@ export class PageLine {
     if (this.over) return
     assert(part instanceof Uint8Array, 'a message is bytes')
     this.heard_ms = this.deps.now_ms()
+    this.heard_count += 1
     const word = line_word(part)
 
     if (word === 'pong') return
@@ -103,6 +130,7 @@ export class PageLine {
     this.over = true
     clearInterval(this.pinger)
     this.act(this.core.line_closed())
+    for (const wake of this.waiting.splice(0)) wake()
     // An answer that had ended whole stays the page's to read out.
     assert([...this.asked.values()].every((asked) => asked.ended), 'only whole answers outlast it')
     assert(this.sockets.size === 0, 'an ended line holds no live connection')
@@ -121,6 +149,19 @@ export class PageLine {
     // Read before anything is sent: a body is a blob the browser already holds, cut as it goes.
     const body = sends ? await request.blob() : null
     const headers = this.headers(request.headers, body)
+
+    // A full line is waited on, as a browser waits for a connection of its few to a server.
+    while (this.core.full && !this.over && !request.signal.aborted) {
+      if (this.waiting.length >= waiting_max) throw new TypeError('The line is too busy.')
+      await new Promise<void>((free) => {
+        const wake = () => {
+          request.signal.removeEventListener('abort', wake)
+          free()
+        }
+        this.waiting.push(wake)
+        request.signal.addEventListener('abort', wake, { once: true })
+      })
+    }
 
     if (this.over || request.signal.aborted) throw failure(request.signal)
 
@@ -149,6 +190,7 @@ export class PageLine {
         pieces: [],
         wanted: 0,
         ended: false,
+        read: false,
         abort: () => request.signal.removeEventListener('abort', abort),
         sent_told,
       })
@@ -198,6 +240,9 @@ export class PageLine {
 
   private act(actions: VisitorAction[]): void {
     for (const a of actions) this.one(a)
+    // A stream that ended made room: the request that waited longest takes it. The rest are
+    // woken as theirs end.
+    if (!this.core.full) this.waiting.shift()?.()
   }
 
   private one(a: VisitorAction): void {
@@ -291,6 +336,7 @@ export class PageLine {
           asked.answer = controller
         },
         pull: () => {
+          asked.read = true
           asked.wanted += 1
           this.answer_feed(id, asked)
         },
@@ -306,9 +352,24 @@ export class PageLine {
     const named = headers.map(([name, value]): [string, string] => [name, value])
     const init = { status, headers: named }
     asked.resolve(new Response(empty ? null : stream, init))
+    if (!empty) this.unread_watch(id, asked)
     // An answer with no body to read still ends, and whatever came of it is let go.
     if (empty) asked.wanted = Number.MAX_SAFE_INTEGER
     this.answer_feed(id, asked)
+  }
+
+  // An answer handed over and never read holds a stream, and what has arrived of it, for as
+  // long as the line lasts: it is let go once it is plain that nobody is reading.
+  private unread_watch(id: number, asked: Asked): void {
+    const timer = setTimeout(() => {
+      if (asked.read || this.asked.get(id) !== asked) return
+      this.asked.delete(id)
+      asked.abort?.()
+      asked.pieces.length = 0
+      this.act(this.core.gone(id))
+      this.fail(asked, new TypeError('The answer was never read.'))
+    }, this.deps.unread_ms ?? unread_ms_max)
+    ;(timer as { unref?: () => void }).unref?.()
   }
 
   // Hands the page each piece it has asked for, and tells the computer of the room: an answer
@@ -441,7 +502,12 @@ export class DirectSocket extends EventTarget {
 
   private tell(name: 'open' | 'message' | 'close' | 'error', event: Event): void {
     assert(event.type === name, 'an event is told by its own name')
-    this[`on${name}`]?.call(this, event)
+    // What a listener throws is its own: the line goes on to tell the others, as a browser does.
+    try {
+      this[`on${name}`]?.call(this, event)
+    } catch (error) {
+      globalThis.reportError?.(error)
+    }
     this.dispatchEvent(event)
   }
 }

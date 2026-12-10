@@ -243,21 +243,119 @@ test('a live connection the board will not open closes as one that never connect
   expect(line.streams_open).toBe(0)
 })
 
-test('a line full of streams refuses the next, and takes one again when one ends', async () => {
-  const { line, seen, board, respond } = line_fixture()
+// Found in review: the request after the last stream was refused, so a board with more
+// pictures than streams showed some of them broken.
+test('a full line is waited on: the next goes when a stream ends, first come first', async () => {
+  const { line, board, seen, respond } = line_fixture()
   board.answer = () => undefined
   const asked = Array.from({ length: streams_max }, (_, i) =>
     line.fetch(new Request(`${at}/api/${i}`)),
   )
   await tick()
   expect(line.streams_open).toBe(streams_max)
-  await expect(line.fetch(new Request(`${at}/api/over`))).rejects.toBeInstanceOf(TypeError)
 
+  const order: string[] = []
+  const waited = ['first', 'second'].map((name) =>
+    line.fetch(new Request(`${at}/api/${name}`)).then((answer) => {
+      order.push(name)
+      return answer.status
+    }),
+  )
+  const gone = new AbortController()
+  const given_up = line.fetch(new Request(`${at}/api/given-up`, { signal: gone.signal }))
+  await tick()
+  // Nothing of those waiting has crossed, and one given up while it waits never does.
+  expect(seen).toHaveLength(streams_max)
+  gone.abort()
+  await expect(given_up).rejects.toMatchObject({ name: 'AbortError' })
+
+  board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
   respond(seen[0]!.id, 204, [], new Uint8Array(0))
   expect((await asked[0]!).status).toBe(204)
+  expect(await waited[0]!).toBe(204)
+  expect(await waited[1]!).toBe(204)
+  expect(order).toEqual(['first', 'second'])
+  expect(seen.map((one) => one.path)).not.toContain('/api/given-up')
+
+  // Those still waiting when the line ends fail with it.
+  board.answer = () => undefined
+  const more = Array.from({ length: 3 }, (_, i) => line.fetch(new Request(`${at}/api/m${i}`)))
   await tick()
-  board.answer = (one) => respond(one.id, 200, [], new Uint8Array(0))
-  expect((await line.fetch(new Request(`${at}/api/again`))).status).toBe(200)
+  expect(line.streams_open).toBe(streams_max)
+  const ended = [...asked.slice(1), ...more].map((one) => one.then(() => null, (error) => error))
+  line.end()
+  for (const error of await Promise.all(ended)) expect(error).toBeInstanceOf(TypeError)
+})
+
+// Found in review: an answer whose caller looked only at its status held its stream, and what
+// had arrived of it, for as long as the line lasted.
+test('an answer never read is let go in time, with its stream; one being read is not', async () => {
+  const { line, computer, board, respond } = line_fixture(() => 0, 40)
+  board.answer = (one) => respond(one.id, 200, [], bytes_of(40 * 64 * 1024))
+
+  const unread = await line.fetch(new Request(`${at}/api/unread`))
+  const slow = await line.fetch(new Request(`${at}/api/slow`))
+  const reader = slow.body!.getReader()
+  await reader.read()
+  expect(unread.status).toBe(200)
+  expect(line.streams_open).toBe(2)
+
+  await tick(80)
+  expect(line.streams_open).toBe(1)
+  expect(computer.streams_open).toBe(1)
+  expect(await read_failure(unread)).toBeInstanceOf(TypeError)
+  let read = 64 * 1024
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    read += next.value.length
+  }
+  expect(read).toBe(40 * 64 * 1024)
+  expect(line.streams_open).toBe(0)
+})
+
+// Found in review: back from sleep, a line that looked open went unasked until its next ping.
+test('a line probed answers within the wait or is taken as gone', async () => {
+  const there = line_fixture()
+  there.line.probe(30)
+  await tick(60)
+  expect(there.line.ended).toBe(false)
+  expect(there.dropped).toEqual([])
+
+  const gone = line_fixture()
+  gone.hold()
+  const waiting = gone.line.fetch(new Request(`${at}/api/a`))
+  gone.line.probe(30)
+  await expect(waiting).rejects.toBeInstanceOf(TypeError)
+  expect(gone.line.ended).toBe(true)
+  expect(gone.dropped).toEqual(['silent'])
+  there.line.end()
+})
+
+// Found in review: a listener of the page's that threw stopped the line midway through ending.
+test('a listener that throws stops nothing: the line ends for everyone else', async () => {
+  const { line, board, dropped, cut } = line_fixture()
+  board.answer = () => undefined
+  const reported: unknown[] = []
+  const report = globalThis.reportError
+  globalThis.reportError = (error: unknown) => void reported.push(error)
+
+  const first = line.socket(`${at}/sync`)
+  const second = line.socket(`${at}/sync`)
+  const closes: string[] = []
+  first.onclose = () => {
+    throw new Error('the page slipped')
+  }
+  second.onclose = () => closes.push('second')
+  const waiting = line.fetch(new Request(`${at}/api/a`))
+  await tick()
+  cut()
+  globalThis.reportError = report
+
+  await expect(waiting).rejects.toBeInstanceOf(TypeError)
+  expect(closes).toEqual(['second'])
+  expect(first.readyState).toBe(first.CLOSED)
+  expect(reported).toHaveLength(1)
+  expect(line.ended).toBe(true)
+  expect(dropped).toEqual([])
 })
 
 test('a computer silent too long is taken as gone; one that answers a ping is not', async () => {
@@ -271,6 +369,15 @@ test('a computer silent too long is taken as gone; one that answers a ping is no
   quiet.line.ping()
   expect(quiet.line.ended).toBe(true)
   expect(quiet.dropped).toEqual(['silent'])
+
+  // A clock put back is no silence, and stops no ping (found in review: it threw).
+  const set_back = line_fixture(() => now)
+  now -= 3_600_000
+  set_back.line.ping()
+  expect(set_back.line.ended).toBe(false)
+  expect(set_back.state.to_computer).toBe(1)
+  set_back.line.end()
+  now += 3_600_000
 
   const lively = line_fixture(() => now)
   for (let i = 0; i < 10; i++) {

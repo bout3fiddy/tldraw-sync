@@ -27,6 +27,8 @@ const ticket_renew_ms = 6 * 3600 * 1000
 // How long a live connection waits to learn its road before it is made: at home the computer
 // answers well within it, and a page away is not kept from the door by a silent address.
 const socket_wait_ms = 300
+// How long a page's first requests wait to learn whether it is at home.
+const first_wait_ms = 600
 
 // Through the door for good: pairing sets the device's cookie at the door's own address.
 const door_only = ['/api/devices', road_path]
@@ -41,6 +43,8 @@ export type RoadDeps = {
   readonly timeout: (ms: number) => AbortSignal
   readonly wait: (ms: number) => Promise<void>
   readonly noted?: (road: 'home' | 'door') => void
+  // Whether this page was last seen away from home: its first requests then wait for nothing.
+  readonly last_away?: () => boolean
 }
 
 type Probed = 'open' | 'closed' | 'silent'
@@ -168,6 +172,13 @@ export class HomeRoad {
 
   // A request of the page's, sent by whichever road is open.
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    // Before the first look at home has come back, a request that could go home waits a
+    // moment for it: sent on at once, it would have a line met for that home makes needless.
+    const unlooked = !Number.isFinite(this.probed_ms) && this.deps.last_away?.() !== true
+    if (unlooked && road_bound(input) !== null) {
+      await Promise.race([this.check().catch(() => false), this.deps.wait(first_wait_ms)])
+    }
+
     const path = this.open ? road_bound(input) : null
     const known = this.known
 

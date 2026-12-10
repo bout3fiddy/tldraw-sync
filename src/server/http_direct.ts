@@ -65,8 +65,13 @@ export async function direct_route(
 
   if (url.pathname === direct_path) {
     const met = await direct_peers().meet(device, local, relay_origin, said.offer)
-    if (met !== null) return answered(met)
-    return json_error(503, 'not_met', 'This computer could not take the meeting now.')
+    if (met === null) {
+      return json_error(503, 'not_met', 'This computer could not take the meeting now.')
+    }
+    if ('full' in met) {
+      return json_error(429, 'pages_full', 'This device has a line for every page it may have.')
+    }
+    return answered(met)
   }
 
   const id = typeof said.id === 'string' ? said.id : ''

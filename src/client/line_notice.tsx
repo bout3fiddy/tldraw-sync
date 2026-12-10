@@ -8,8 +8,10 @@ import { icon_offline } from './icons'
 import { Notice } from './notice'
 
 function blocked_now(): Why | null {
-  const { boardLine, boardLineWhy } = document.documentElement.dataset
-  const why = boardLine === 'blocked' && boardLineWhy !== undefined ? boardLineWhy : null
+  const { boardLine, boardLineWhy, boardRoad } = document.documentElement.dataset
+  // At home the page has its computer by a nearer road: what its line says is no matter.
+  const blocked = boardLine === 'blocked' && boardRoad !== 'home'
+  const why = blocked && boardLineWhy !== undefined ? boardLineWhy : null
   return why !== null && why in why_words ? (why as Why) : null
 }
 

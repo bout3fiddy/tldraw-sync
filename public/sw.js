@@ -4,9 +4,14 @@
 // to the page that made it, which fetches it by its road and passes the answer back a piece
 // at a time. Everything else is left to the browser: the app's own files, and whatever the
 // page fetches itself. A page that does not answer is not waited on: the request goes out as
-// the browser would have sent it.
+// the browser would have sent it. One the page says it could not fetch fails here, at once.
+//
+// What the board says never changes (a picture by its digest) is kept, as the browser's own
+// cache kept it when it fetched these itself: shown again, it is not fetched again.
 
 const head_wait_ms = 20000
+const kept_name = 'board-media-1'
+const kept_bytes_max = 16 * 1024 * 1024
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
@@ -18,8 +23,33 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || request.method !== 'GET') return
   if (!url.pathname.startsWith('/api/') || request.destination === '') return
 
-  event.respondWith(by_page(event).catch(() => fetch(request)))
+  event.respondWith(kept_or_asked(event))
 })
+
+async function kept_or_asked(event) {
+  const request = event.request
+  const ranged = request.headers.has('range')
+  const cache = ranged ? null : await caches.open(kept_name).catch(() => null)
+  const kept = cache ? await cache.match(request.url).catch(() => undefined) : undefined
+
+  if (kept) return kept
+
+  const answer = await by_page(event).catch(() => fetch(request))
+
+  if (cache && keepable(answer)) {
+    const copy = answer.clone()
+    event.waitUntil(cache.put(request.url, copy).catch(() => undefined))
+  }
+  return answer
+}
+
+// Only a whole answer the board called unchanging, of a size worth keeping.
+function keepable(answer) {
+  const said = answer.headers.get('cache-control') || ''
+  const length = Number(answer.headers.get('content-length') || 'NaN')
+  if (answer.status !== 200 || !said.includes('immutable') || said.includes('no-store')) return false
+  return Number.isFinite(length) && length > 0 && length <= kept_bytes_max
+}
 
 async function by_page(event) {
   const request = event.request
@@ -44,6 +74,8 @@ async function by_page(event) {
   port.onmessage = ({ data }) => {
     if (data.head || data.pass) return head_take(data)
     if (data.fail) failed = true
+    // Failed before it began: nothing more is waited for.
+    if (data.fail) head_take(data)
     if (piece_take) {
       const take = piece_take
       piece_take = null
@@ -65,6 +97,10 @@ async function by_page(event) {
     port.close()
     return fetch(request)
   }
+  if (first.fail) {
+    port.close()
+    return Response.error()
+  }
 
   const next = () =>
     waiting.length > 0
@@ -85,5 +121,9 @@ async function by_page(event) {
     },
   })
   const bodiless = [204, 205, 304].includes(first.head.status)
+  if (bodiless) {
+    port.postMessage({ stop: true })
+    port.close()
+  }
   return new Response(bodiless ? null : body, first.head)
 }

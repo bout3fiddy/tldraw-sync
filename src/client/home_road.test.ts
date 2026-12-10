@@ -389,3 +389,51 @@ test('a late refusal of an old ticket does not throw away the new one', async ()
   await road.fetch('/api/status')
   expect(asked.at(-1)).toBe('cd'.repeat(32))
 })
+
+// Found in review: a page's first requests were sent on before the first look at home came
+// back, so at home every load had a line met for through the door that home made needless.
+test('a page\'s first request waits a moment to learn it is at home, and goes home', async () => {
+  const { road, sent } = network({ at_home: true })
+  expect(await by(await road.fetch('/api/status?session=1'))).toBe('home')
+  expect(sent.some((one) => one.url === '/api/status?session=1')).toBe(false)
+
+  // What the home road never carries waits for nothing.
+  const fresh = network({ at_home: true })
+  expect(await by(await fresh.road.fetch('/api/devices'))).toBe('door')
+  expect(fresh.sent.map((one) => one.url)).toEqual(['/api/devices'])
+})
+
+test('the wait for the first look is short, and a page last seen away does not wait', async () => {
+  // A door slow to say where home is: the request goes on after the wait, by the door.
+  const hung = new HomeRoad({
+    fetch: (input) =>
+      String(input) === '/api/road'
+        ? new Promise<Response>(() => undefined)
+        : Promise.resolve(new Response(JSON.stringify({ by: 'door' }))),
+    origin: door,
+    now_ms: () => 0,
+    timeout: () => new AbortController().signal,
+    wait: () => new Promise((done) => setTimeout(done, 20)),
+  })
+  const began = performance.now()
+  expect(await by(await hung.fetch('/api/status?session=1'))).toBe('door')
+  expect(performance.now() - began).toBeGreaterThanOrEqual(15)
+
+  const waits: number[] = []
+  const away = new HomeRoad({
+    fetch: async (input) =>
+      String(input) === '/api/road'
+        ? new Promise<Response>(() => undefined)
+        : new Response(JSON.stringify({ by: 'door' })),
+    origin: door,
+    now_ms: () => 0,
+    timeout: () => new AbortController().signal,
+    wait: (ms) => {
+      waits.push(ms)
+      return new Promise((done) => setTimeout(done, 20))
+    },
+    last_away: () => true,
+  })
+  expect(await by(await away.fetch('/api/status?session=1'))).toBe('door')
+  expect(waits).toEqual([])
+})

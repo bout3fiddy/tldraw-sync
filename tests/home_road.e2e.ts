@@ -54,6 +54,11 @@ test('at home the page talks straight to the computer, and away it takes its own
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))
+    // Each meeting the page asks the door for.
+    const meetings: string[] = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/direct') meetings.push(request.url())
+    })
     const root = page.locator('html')
     const by = (origin: string) => origin.replace('https', 'wss')
 
@@ -70,6 +75,10 @@ test('at home the page talks straight to the computer, and away it takes its own
     expect(at_home.read).toEqual({ status: 200, session })
     expect(at_home.asked.every((url) => url.startsWith(home))).toBe(true)
     expect(at_home.asked.length).toBeGreaterThan(0)
+
+    // Found in review: at home every load met for a line it had no use for. None is asked for.
+    expect(meetings).toEqual([])
+    await expect(root).toHaveAttribute('data-board-line', 'idle')
 
     // The door's cookie is the door's alone: the computer's own name was sent none.
     expect(await context.cookies(home)).toEqual([])
@@ -94,6 +103,14 @@ test('at home the page talks straight to the computer, and away it takes its own
     expect(back.read).toEqual({ status: 200, session })
     expect(back.asked.every((url) => url.startsWith(home))).toBe(true)
     expect(back.asked.length).toBeGreaterThan(0)
+
+    // The line it took while away rests, now there is a nearer road, and is not met for again.
+    await expect(root).toHaveAttribute('data-board-line', 'idle', { timeout: 15_000 })
+    const met = meetings.length
+    expect(met).toBeGreaterThan(0)
+    await page.waitForTimeout(3000)
+    expect(meetings.length).toBe(met)
+    await expect(root).toHaveAttribute('data-board-line', 'idle')
     await board.tell('home')
   } finally {
     await context.close()

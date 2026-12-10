@@ -62,6 +62,12 @@ export class VisitorCore {
     return this.streams.size
   }
 
+  // Whether the line holds all the streams it may: one more waits for one to end.
+  get full(): boolean {
+    assert(this.streams.size <= streams_max, 'the streams are few')
+    return this.streams.size >= streams_max
+  }
+
   // A request of the page's. Null when the line is full, or the request could not cross it:
   // the page then makes it some other way, or fails it.
   request(method: string, path: string, headers: Header[], body: boolean): Opened | null {

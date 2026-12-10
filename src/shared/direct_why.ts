@@ -8,19 +8,31 @@ import { assert } from './assert'
 // One place a side said it can be found at, as its candidate line says it.
 export type Found = { readonly kind: 'host' | 'outside' | 'other'; readonly v6: boolean }
 
-export type Why = 'web_only' | 'no_way_between' | 'turned_away' | 'computer_unseen'
+// The first four are the network's doing; the last two are not, and say so in words of their own.
+export type Why =
+  | 'web_only'
+  | 'no_way_between'
+  | 'turned_away'
+  | 'computer_unseen'
+  | 'pages_full'
+  | 'browser_cannot'
 
-// Said after "Your computer cannot be reached from this network."
+// Said after "Your computer cannot be reached from this network.", but for the last two.
 export const why_words: Record<Why, string> = {
   web_only: 'It lets nothing through but web pages.',
   no_way_between:
     'It has no IPv6 and gives every connection a different address, so the two cannot meet.',
   turned_away: 'A firewall, here or at home, turns the connection away.',
   computer_unseen: 'Your computer could not say where it is. It may be offline.',
+  pages_full: 'This device has too many pages of the board open. Close one and this one connects.',
+  browser_cannot: 'This browser cannot connect straight to your computer.',
 }
+
+const not_the_network: readonly Why[] = ['pages_full', 'browser_cannot']
 
 export const blocked_words = (why: Why): string => {
   assert(why in why_words, 'a reason is one of those known')
+  if (not_the_network.includes(why)) return why_words[why]
   return `Your computer cannot be reached from this network. ${why_words[why]}`
 }
 

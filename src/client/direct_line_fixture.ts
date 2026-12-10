@@ -48,11 +48,12 @@ export class LineFixture {
   // Answers still being sent, a piece at a time as the page gives room.
   private readonly sending = new Map<number, Sending>()
 
-  constructor(now_ms: () => number = () => 0) {
+  constructor(now_ms: () => number = () => 0, unread_ms?: number) {
     this.line = new PageLine({
       send: (part) => this.from_line(part),
       drop: (reason) => this.dropped.push(reason),
       now_ms,
+      ...(unread_ms === undefined ? {} : { unread_ms }),
     })
   }
 
@@ -189,6 +190,7 @@ export class LineFixture {
   }
 }
 
-export const line_fixture = (now_ms?: () => number) => new LineFixture(now_ms)
+export const line_fixture = (now_ms?: () => number, unread_ms?: number) =>
+  new LineFixture(now_ms, unread_ms)
 
 export const tick = (ms = 0) => new Promise<void>((done) => setTimeout(done, ms))

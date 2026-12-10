@@ -171,11 +171,14 @@ export class RelayCarrier {
         }
       }
 
+      // Let go of before the far side is told: telling it may end the line under this.
+      this.fetch_done(id, f)
       if (!f.cancelled) this.act(this.core.local_end(id))
     } catch {
+      this.fetch_done(id, f)
       if (!f.cancelled) this.act(this.core.local_failed(id))
     } finally {
-      if (this.fetches.get(id) === f) this.fetches.delete(id)
+      this.fetch_done(id, f)
       // An answer that ended before its request's body did: the rest of the body is not
       // waited for, and the connection it was being sent on is not used again half-written.
       if (!f.done && !f.cancelled) {
@@ -184,6 +187,11 @@ export class RelayCarrier {
         wake(f)
       }
     }
+  }
+
+  private fetch_done(id: number, f: Fetching): void {
+    if (this.fetches.get(id) === f) this.fetches.delete(id)
+    assert(this.fetches.get(id) !== f, 'a fetch that is done is not kept')
   }
 
   private fetch_forget(id: number): void {

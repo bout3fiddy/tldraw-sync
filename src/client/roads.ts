@@ -15,6 +15,9 @@ const road_header = 'x-board-road'
 // How long the page's first word to its computer waits for the worker that carries its
 // pictures (public/sw.js) to be in place: it is, within a moment, on every visit but the first.
 const media_wait_ms = 2000
+// Where the page keeps which road it was last on, so one last seen away waits for no look at
+// home before it meets for its line.
+const road_kept = 'board-road'
 
 let home: HomeRoad | null = null
 let direct: DirectRoad | null = null
@@ -45,6 +48,7 @@ export function roads_install(): void {
     origin: window.location.origin,
     meet: (ended) => line_meet({ fetch: plain, connect, now_ms, wait, timeout }, ended),
     wait,
+    now_ms,
     noted: direct_noted,
   })
   const road = new HomeRoad({
@@ -55,9 +59,13 @@ export function roads_install(): void {
     now_ms,
     timeout,
     wait,
+    last_away: () => kept_read() === 'door',
     noted: (now) => {
       document.documentElement.dataset.boardRoad = now
+      kept_write(now)
       if (now === 'home') line.rest()
+      // Whoever shows what the line says looks again: at home it is not what matters.
+      window.dispatchEvent(new CustomEvent('board-line', { detail: line.now }))
     },
   })
   home = road
@@ -86,6 +94,22 @@ export function roads_install(): void {
     if (road.road === 'door') look()
   }, door_look_ms)
   void road.check()
+}
+
+function kept_read(): string | null {
+  try {
+    return window.localStorage.getItem(road_kept)
+  } catch {
+    return null
+  }
+}
+
+function kept_write(road: 'home' | 'door'): void {
+  try {
+    window.localStorage.setItem(road_kept, road)
+  } catch {
+    // A browser that keeps nothing for the page: the next visit looks at home first.
+  }
 }
 
 // `new WebSocket`, as the page and its libraries call it: the board's live connection is made
@@ -161,17 +185,21 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
 
   try {
     if (typeof asked.path !== 'string' || !asked.path.startsWith('/api/')) throw new Error('path')
+    // At the computer's own address the browser fetches it as well as the page would.
+    if (direct?.now.at === 'off') return port.postMessage({ pass: true })
     const answer = await window.fetch(asked.path, { headers: asked.headers, signal: gone.signal })
     const headers: [string, string][] = []
     answer.headers.forEach((value, name) => headers.push([name, value]))
     port.postMessage({ head: { status: answer.status, headers } })
     const reader = answer.body?.getReader()
+    // An answer with no body is whole already: the worker asks for nothing more.
+    if (reader === undefined) return port.postMessage({ end: true })
 
     for (;;) {
       while (wanted === 0 && !gone.signal.aborted) await turn()
-      if (gone.signal.aborted) return void reader?.cancel().catch(() => undefined)
-      const read = await reader?.read()
-      if (read === undefined || read.done) break
+      if (gone.signal.aborted) return void reader.cancel().catch(() => undefined)
+      const read = await reader.read()
+      if (read.done) break
       wanted -= 1
       const piece = read.value.slice().buffer
       port.postMessage({ piece }, [piece])
@@ -205,14 +233,27 @@ export function road_send(
     return sent_plainly(to, named, body, progress)
   }
 
+  const road = direct
   const gone = new AbortController()
+  let plainly: { abort: () => void } | null = null
   const told = (bytes: number) => progress(body.size === 0 ? 1 : bytes / body.size)
   const init = { method: 'POST', headers, body, signal: gone.signal }
-  const done = direct.fetch(path, init, told).then(async (answer) => ({
-    status: answer.status,
-    body: (await answer.json().catch(() => null)) as unknown,
-  }))
-  return { done, abort: () => gone.abort() }
+  const done = road.ready().then(async (line): Promise<Sent> => {
+    // No meeting was had (an older computer, carried by the door): sent as the browser sends
+    // one, which says how far it has gone. A network in the way fails it, below.
+    if (line === null && road.now.at !== 'blocked' && !gone.signal.aborted) {
+      const sent = sent_plainly(path, headers, body, progress)
+      plainly = sent
+      return sent.done
+    }
+    const answer = await road.fetch(path, init, told)
+    return { status: answer.status, body: (await answer.json().catch(() => null)) as unknown }
+  })
+  const abort = () => {
+    gone.abort()
+    plainly?.abort()
+  }
+  return { done, abort }
 }
 
 function sent_plainly(

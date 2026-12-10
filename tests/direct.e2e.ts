@@ -108,6 +108,17 @@ test('away, the page meets its computer and the door carries nothing of the boar
     }, session)
     expect(shown).toEqual({ put: 200, loaded: true, width: 64, carried: true })
 
+    // The board calls a picture by its digest unchanging: it is kept, as the browser kept it
+    // when it fetched these itself, and shown again without being asked for again.
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const kept = await (await caches.open('board-media-1')).keys()
+          return kept.filter((request) => request.url.includes('/api/picture')).length
+        }),
+      )
+      .toBe(1)
+
     // The door carried the app, the pairing and the meeting, and was asked for nothing else.
     const first = await board.ask('door')
     expect(first.refused).toEqual([])
@@ -127,6 +138,27 @@ test('away, the page meets its computer and the door carries nothing of the boar
     expect(last.refused).toEqual([])
     expect(sockets).toEqual([])
     expect(board_paths(last).filter(({ path }) => !handshake.includes(path))).toEqual([])
+
+    // Found in review: a third page of one device closed the first's line, which asked again
+    // and closed the second's, without end. Each page keeps its own, and none asks again.
+    const others = [await context.newPage(), await context.newPage()]
+    for (const other of others) {
+      await other.goto(`${door}/s/${session}/draw`)
+      await expect(other.locator('html')).toHaveAttribute('data-board-line', 'open', {
+        timeout: 30_000,
+      })
+    }
+    await expect.poll(async () => (await board.ask('door')).lines).toBe(3)
+    const meetings = (door: Door) => door.carried.filter(({ path }) => path === '/api/direct')
+    const met = meetings(await board.ask('door')).length
+    await page.waitForTimeout(6000)
+    const later = await board.ask('door')
+    expect(meetings(later).length).toBe(met)
+    expect(later.lines).toBe(3)
+    for (const each of [page, ...others]) {
+      await expect(each.locator('html')).toHaveAttribute('data-board-line', 'open')
+      expect(await status_read(each, session)).toEqual({ status: 200, session })
+    }
   } finally {
     await context.close()
     board.stop()
@@ -176,6 +208,21 @@ test('on a network that keeps the two apart, the page says why and the door carr
       }
     }, session)
     expect(failed).toBe('TypeError')
+
+    // Found in review: a picture the page could not fetch was waited on for twenty seconds
+    // and then asked of the door. It fails at once, as the page's own request did.
+    const picture = await page.evaluate(async (id) => {
+      const began = performance.now()
+      const image = new Image()
+      const loaded = new Promise<boolean>((done) => {
+        image.onload = () => done(true)
+        image.onerror = () => done(false)
+      })
+      image.src = `/api/picture?session=${id}&hash=${'0'.repeat(64)}`
+      const carried = navigator.serviceWorker.controller !== null
+      return { loaded: await loaded, quick: performance.now() - began < 5000, carried }
+    }, session)
+    expect(picture).toEqual({ loaded: false, quick: true, carried: true })
     const shut = await board.ask('door')
     expect(shut.lines).toBe(0)
     expect(shut.refused).toEqual([])
