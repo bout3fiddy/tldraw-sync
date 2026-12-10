@@ -16,7 +16,8 @@ import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
-import { peers_max, peers_per_device_max } from './direct'
+import { candidates_max, peers_max, peers_per_device_max } from './direct'
+import { line_head } from './direct_line'
 import { server_start } from './http'
 import { agents_serve } from './http_agents'
 import { direct_peers, direct_peers_forget } from './http_direct'
@@ -415,4 +416,95 @@ test('a body and an answer of every size cross the line whole', async () => {
 
   const status = await ask(`/api/status?session=${board.id}`)
   expect(status.status).toBe(200)
+})
+
+// Found in review: a channel throws when it is given more than its far side said it takes, and
+// the far side says so in its offer. The computer sent its answer unguarded, so a paired device
+// (or a cookie stolen from one) could stop the whole board with one request.
+test('a page whose channel takes almost nothing loses its line, not the board', async () => {
+  const board = await computer()
+  const token = paired()
+  const { peer, channel, offer } = await offering()
+  const narrow = offer.sdp.includes('a=max-message-size:')
+    ? offer.sdp.replace(/a=max-message-size:\d+/, 'a=max-message-size:1')
+    : `${offer.sdp}a=max-message-size:1\r\n`
+  expect(narrow).toContain('a=max-message-size:1\r\n')
+  const answer = await meeting(board, asking(token), { offer: { type: 'offer', sdp: narrow } })
+  expect(answer.status).toBe(200)
+  await peer.setRemoteDescription(((await answer.json()) as { answer: any }).answer)
+  expect(await opened(channel)).toBe(true)
+  expect(direct_peers().lines()).toBe(1)
+
+  const line = new PageLine({
+    send: (part) => {
+      if (channel.readyState === 'open') channel.send(Buffer.from(part))
+    },
+    drop: () => undefined,
+    now_ms: () => Date.now(),
+  })
+  channel.stateChanged.subscribe((state) => {
+    if (state === 'closed') line.end()
+  })
+  closing.push(() => line.end())
+  const status = `/api/status?session=${board.id}`
+  const asked = line.fetch(new Request(`${door}${status}`)).then(
+    () => 'answered',
+    () => 'failed',
+  )
+
+  // The line is closed by the computer, which is still there for everyone else.
+  expect(await until(() => direct_peers().size === 0)).toBe(true)
+  expect(await asked).toBe('failed')
+  expect((await board.door(status, { headers: asking(token) })).status).toBe(200)
+  const { ask } = await lined(board, token)
+  expect((await ask(status)).status).toBe(200)
+})
+
+// Found in review: each place a page names is one this computer sends a probe to.
+test('a page names few places it can be found at, in its offer and after', async () => {
+  const board = await computer()
+  const token = paired()
+  const place = (n: number) =>
+    `candidate:${n} 1 udp 2122260223 192.0.2.${n % 250} ${40_000 + n} typ host`
+  const { offer } = await offering()
+  const many = Array.from({ length: candidates_max + 1 }, (_, n) => `a=${place(n)}\r\n`).join('')
+  const crowded = { type: 'offer', sdp: offer.sdp + many }
+  await refused(await meeting(board, asking(token), { offer: crowded }), 503, 'not_met')
+
+  const met = (await (await meeting(board, asking(token), { offer })).json()) as { id: string }
+  const more = (count: number) =>
+    board.door('/api/direct/more', {
+      method: 'POST',
+      headers: asking(token),
+      body: JSON.stringify({
+        id: met.id,
+        from: 0,
+        candidates: Array.from({ length: count }, (_, n) => ({ candidate: place(n), sdpMid: '0' })),
+      }),
+    })
+  expect((await more(candidates_max - 2)).status).toBe(200)
+  expect((await more(2)).status).toBe(200)
+  // The room is spent, however the rest is spread over askings.
+  expect((await more(1)).status).not.toBe(200)
+  expect((await more(0)).status).toBe(200)
+})
+
+test('a line passes on nothing that only the relay says to its own listener', () => {
+  const device = 'ab'.repeat(32)
+  const head = line_head(
+    [
+      ['accept', 'a/b'],
+      ['x-relay-length', '5'],
+      ['x-relay-anything', '1'],
+      ['sec-fetch-site', 'same-origin'],
+      ['cookie', 'mine=1'],
+    ],
+    device,
+    door,
+  )
+  expect(head).toEqual([
+    ['accept', 'a/b'],
+    ['cookie', `__Host-tldraw-sync-device=${device}`],
+    ['origin', door],
+  ])
 })

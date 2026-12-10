@@ -1,8 +1,9 @@
 // A paired device's own way to this computer, with no door in it: the device's page asks,
 // through the door, to be met (POST /api/direct, an offer), and this computer answers with
 // where it can be found. The two then find each other across the internet and open a channel
-// between them, encrypted end to end, which carries everything the page asks from then on
-// (direct_line.ts). The door carries the meeting and nothing after it. Only a paired device is
+// between them, encrypted between the two, which carries everything the page asks from then on
+// (direct_line.ts). The door carries the meeting and nothing after it; it is still trusted for
+// the meeting itself, and for the app it serves, as it was. Only a paired device is
 // answered, only through the door's own listener, and what its line carries is judged again at
 // the relay listener, as anything from elsewhere is.
 
@@ -65,6 +66,8 @@ type Peer = {
   readonly made_ms: number
   // Where this computer can be found, as it learns it: the page asks for those it lacks.
   readonly found: Candidate[]
+  // How many places the page has said it can be found at since the offer: few are needed.
+  told: number
   line: DirectLine | null
 }
 
@@ -140,7 +143,7 @@ export class DirectPeers {
     const connection = rtc.connect(this.deps.stun ?? stun_default)
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
-    const peer: Peer = { id, device, connection, made_ms, found: [], line: null }
+    const peer: Peer = { id, device, connection, made_ms, found: [], told: 0, line: null }
     this.peers.set(id, peer)
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
 
@@ -180,12 +183,13 @@ export class DirectPeers {
     const peer = this.peers.get(id)
 
     if (peer === undefined || peer.device !== device) return null
-    if (!Array.isArray(theirs) || theirs.length > candidates_max) return null
+    if (!Array.isArray(theirs) || peer.told + theirs.length > candidates_max) return null
     if (typeof from !== 'number' || !Number.isInteger(from) || from < 0) return null
 
     for (const one of theirs) {
       const candidate = candidate_read(one)
       if (candidate === null) return null
+      peer.told += 1
       // One the library cannot read is passed over: the others may still lead here.
       await peer.connection.addIceCandidate(candidate).catch(() => undefined)
     }
@@ -216,7 +220,13 @@ export class DirectPeers {
       origin,
       device: peer.device,
       send: (part) => {
-        if (channel.readyState === 'open') channel.send(Buffer.from(part))
+        // A channel may refuse what it is given, as one whose far side said it takes only
+        // small messages: the line ends, and nothing of it reaches whoever was sending.
+        try {
+          if (channel.readyState === 'open') channel.send(Buffer.from(part))
+        } catch {
+          this.close(peer, 'the channel took no more')
+        }
       },
       drop: (reason) => this.close(peer, reason),
       now_ms: this.deps.now_ms,
@@ -275,6 +285,9 @@ function offer_read(value: unknown): string | null {
   const { type, sdp } = value as { type?: unknown; sdp?: unknown }
   if (type !== 'offer' || typeof sdp !== 'string') return null
   if (!sdp.startsWith('v=0') || sdp.length > sdp_chars_max) return null
+  // A page is found at a few places: one that names many is sending this computer looking.
+  const places = sdp.split('\n').filter((line) => line.startsWith('a=candidate:')).length
+  if (places > candidates_max) return null
   assert(sdp.length <= sdp_chars_max, 'an offer is bounded')
   return sdp
 }

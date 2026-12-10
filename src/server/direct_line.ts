@@ -36,7 +36,9 @@ const stamped = new Set(['cookie', 'origin', 'authorization', 'x-board-device', 
 export function line_head(headers: readonly Header[], device: string, origin: string): Header[] {
   assert(/^[0-9a-f]{64}$/.test(device), 'a line is opened for a device by its token')
   assert(origin.startsWith('https://'), 'a line is opened from a page of the door')
-  const kept = headers.filter(([name]) => !stamped.has(name) && !name.startsWith('sec-fetch-'))
+  // Nor what the browser says of a request, nor what the relay says to its own listener.
+  const theirs = (name: string) => name.startsWith('sec-fetch-') || name.startsWith('x-relay-')
+  const kept = headers.filter(([name]) => !stamped.has(name) && !theirs(name))
   const head: Header[] = [...kept, ['cookie', `${device_cookie}=${device}`], ['origin', origin]]
   assert(head.filter(([name]) => name === 'cookie').length === 1, 'one device, said once')
   assert(head.filter(([name]) => name === 'origin').length === 1, 'one origin, said once')
