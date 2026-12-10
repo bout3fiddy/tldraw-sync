@@ -1,7 +1,8 @@
 // The home road in a real browser: a page opened from the door talks straight to the computer
-// while it is at home with it, takes the door when the computer's own address stops answering,
-// and goes straight again when it answers once more. The computer is home_road_board.ts: its
-// door's listener and its own name, both on this machine, with no Cloudflare between.
+// while it is at home with it, takes its own line (direct_road.ts) when the computer's own
+// address stops answering, and goes home again when it answers once more. The door is never
+// asked for anything of the board. The computer is home_road_board.ts: a stand-in for its door
+// and its own name, both on this machine, with no Cloudflare between.
 
 import { expect, test, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
@@ -19,7 +20,10 @@ function computer() {
   }
   const tell = async (word: 'home' | 'away') => {
     child.stdin!.write(`${word}\n`)
-    expect(await said()).toEqual({ at_home: word === 'home' })
+    const answer = (await said()) as { at_home: boolean; refused: unknown[] }
+    expect(answer.at_home).toBe(word === 'home')
+    // Whatever road the page is on, the door was asked for nothing of the board.
+    expect(answer.refused).toEqual([])
   }
   return { said, tell, stop: () => child.kill('SIGKILL') }
 }
@@ -39,7 +43,7 @@ async function status_read(page: Page, session: string) {
   return { read, asked }
 }
 
-test('at home the page talks straight to the computer, and away it takes the door', async ({
+test('at home the page talks straight to the computer, and away it takes its own line', async ({
   browser,
 }) => {
   const board = computer()
@@ -70,15 +74,15 @@ test('at home the page talks straight to the computer, and away it takes the doo
     // The door's cookie is the door's alone: the computer's own name was sent none.
     expect(await context.cookies(home)).toEqual([])
 
-    // Away: the computer's own address is silent. The connection is made again by the door,
-    // and a read still answers.
+    // Away: the computer's own address is silent. The page meets its computer and takes its
+    // own line: no connection is made by the door, and a read still answers.
     await board.tell('away')
     await expect(root).toHaveAttribute('data-board-road', 'door', { timeout: 60_000 })
-    await expect.poll(() => sockets.at(-1) ?? '', { timeout: 60_000 }).toContain(`${by(door)}/sync?`)
-    expect(sockets.at(-1)).not.toContain('road=')
+    await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 60_000 })
+    expect(sockets.filter((url) => url.startsWith(by(door)))).toEqual([])
     const away = await status_read(page, session)
     expect(away.read).toEqual({ status: 200, session })
-    expect(away.asked.at(-1)!.startsWith(door)).toBe(true)
+    expect(away.asked).toEqual([])
 
     // Home again, and the network says so: straight to the computer once more, connection too.
     await board.tell('home')
@@ -89,6 +93,8 @@ test('at home the page talks straight to the computer, and away it takes the doo
     const back = await status_read(page, session)
     expect(back.read).toEqual({ status: 200, session })
     expect(back.asked.every((url) => url.startsWith(home))).toBe(true)
+    expect(back.asked.length).toBeGreaterThan(0)
+    await board.tell('home')
   } finally {
     await context.close()
     board.stop()
