@@ -10,12 +10,18 @@ export type Found = { readonly kind: 'host' | 'outside' | 'other'; readonly v6: 
 
 export type Why = 'web_only' | 'no_way_between' | 'turned_away' | 'computer_unseen'
 
+// Said after "Your computer cannot be reached from this network."
 export const why_words: Record<Why, string> = {
-  web_only: 'This network lets nothing through but web pages.',
+  web_only: 'It lets nothing through but web pages.',
   no_way_between:
-    'This network has no IPv6 and gives every connection another address, so the two cannot aim at each other.',
+    'It has no IPv6 and gives every connection a different address, so the two cannot meet.',
   turned_away: 'A firewall, here or at home, turns the connection away.',
-  computer_unseen: 'Your computer could not say where it is. It may have no internet just now.',
+  computer_unseen: 'Your computer could not say where it is. It may be offline.',
+}
+
+export const blocked_words = (why: Why): string => {
+  assert(why in why_words, 'a reason is one of those known')
+  return `Your computer cannot be reached from this network. ${why_words[why]}`
 }
 
 // A candidate line, `candidate:<foundation> 1 udp <priority> <address> <port> typ <type> …`.

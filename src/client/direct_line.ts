@@ -111,7 +111,10 @@ export class PageLine {
 
   // A request, as fetch makes one. It fails as fetch does, with a TypeError, when the line
   // cannot carry it: the caller may then make it another way, unless it was already sent.
-  async fetch(request: Request, sent_told: ((bytes: number) => void) | null = null): Promise<Response> {
+  async fetch(
+    request: Request,
+    sent_told: ((bytes: number) => void) | null = null,
+  ): Promise<Response> {
     const url = new URL(request.url)
     const method = request.method.toUpperCase()
     const sends = method !== 'GET' && method !== 'HEAD'

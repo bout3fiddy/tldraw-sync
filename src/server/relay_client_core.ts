@@ -268,10 +268,11 @@ export class RelayClientCore {
 
   // The build of the app this Mac runs: the door serves the app's pages and files from its own
   // copy of that build, and never takes them from the Mac.
-  app(id: string, generation: string | null): ClientAction[] {
+  app(id: string, generation: string | null, direct = false): ClientAction[] {
     assert(/^[0-9a-f]{64}$/.test(id), 'a build is named by its digest')
     assert(generation === null || generation.startsWith('n1-'), 'a generation of the board')
-    return [door({ type: frame.app, id: 0, app: id, generation })]
+    const said = { type: frame.app, id: 0, app: id, generation } as const
+    return [door(direct ? { ...said, direct } : said)]
   }
 
   private leave(reason: string): ClientAction[] {

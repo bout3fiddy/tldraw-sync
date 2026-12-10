@@ -105,6 +105,23 @@ export class DirectPeers {
     return open
   }
 
+  // Whether this computer can meet a device at all: asked once, before the door is told that
+  // it carries nothing of this board. A computer that cannot keeps the door's carrying.
+  async able(): Promise<boolean> {
+    assert(!this.stopped, 'a stopped computer is not asked')
+    try {
+      this.rtc ??= (this.deps.rtc ?? rtc_werift)()
+      const made = (await this.rtc).connect([])
+      assert(typeof made.close === 'function', 'what the library makes can be closed')
+      await made.close()
+      return true
+    } catch (error) {
+      this.rtc = null
+      this.deps.log(`direct: this computer cannot meet devices itself: ${(error as Error).message}`)
+      return false
+    }
+  }
+
   // A device asks to be met. `local` is the relay listener and `origin` the door's address:
   // what the line carries arrives there as from a page of that address.
   async meet(device: string, local: string, origin: string, offer: unknown): Promise<Met | null> {

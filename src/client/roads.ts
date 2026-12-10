@@ -170,8 +170,8 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
     for (;;) {
       while (wanted === 0 && !gone.signal.aborted) await turn()
       if (gone.signal.aborted) return void reader?.cancel().catch(() => undefined)
-      const read = reader === undefined ? { done: true as const, value: undefined } : await reader.read()
-      if (read.done) break
+      const read = await reader?.read()
+      if (read === undefined || read.done) break
       wanted -= 1
       const piece = read.value.slice().buffer
       port.postMessage({ piece }, [piece])

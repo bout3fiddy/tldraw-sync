@@ -51,7 +51,8 @@ export type Frame =
   | { type: typeof frame.response; id: number; status: number; headers: Header[] }
   | { type: typeof frame.ws_accept; id: number; protocol: string | null }
   | { type: typeof frame.keys; id: 0; devices: string[]; codes: [string, number][] }
-  | { type: typeof frame.app; id: 0; app: string; generation: string | null }
+  // `direct`: this Mac meets its devices itself, so the door carries nothing of its board.
+  | { type: typeof frame.app; id: 0; app: string; generation: string | null; direct?: boolean }
 
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 const digest_pattern = /^[0-9a-f]{64}$/
@@ -89,7 +90,7 @@ function payload_encode(f: Frame): Uint8Array {
     case frame.app:
       assert(digest_pattern.test(f.app), 'an app is named by its digest')
       assert(f.generation === null || generation_valid(f.generation), 'a plain generation')
-      return json_bytes({ a: f.app, g: f.generation })
+      return json_bytes({ a: f.app, g: f.generation, ...(f.direct ? { l: true } : {}) })
     case frame.credit: {
       assert(Number.isInteger(f.pieces) && f.pieces > 0, 'credit is for some pieces')
       const bytes = new Uint8Array(4)
@@ -228,7 +229,8 @@ function head_decode(type: number, id: number, payload: Uint8Array): Frame | { r
       const generation = value.g
       if (typeof app !== 'string' || !digest_pattern.test(app)) return { refused: 'an app' }
       if (generation !== null && !generation_valid(generation)) return { refused: 'a generation' }
-      return { type, id: 0, app, generation }
+      if (value.l !== undefined && typeof value.l !== 'boolean') return { refused: 'a build' }
+      return { type, id: 0, app, generation, ...(value.l === true ? { direct: true } : {}) }
     }
   }
 

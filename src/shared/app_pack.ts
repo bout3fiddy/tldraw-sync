@@ -12,7 +12,13 @@ import { generation_valid } from './generation'
 
 export type AppFile = { readonly path: string; readonly bytes: Uint8Array }
 // The build a Mac runs, by its id, and the generation its pages carry (generation.ts).
-export type App = { readonly id: string; readonly generation: string | null }
+// `direct`: the Mac running this build meets its devices itself (server/direct.ts), and its
+// door carries nothing of its board.
+export type App = {
+  readonly id: string
+  readonly generation: string | null
+  readonly direct?: boolean
+}
 export type AppFiles = ReadonlyMap<string, Uint8Array>
 
 export const app_id_pattern = /^[0-9a-f]{64}$/

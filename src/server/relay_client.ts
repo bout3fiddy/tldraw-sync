@@ -21,6 +21,9 @@ export type RelayOptions = {
   readonly devices: Devices
   // The build of the app this board serves, which the door serves in its place.
   readonly app: App
+  // Whether this Mac meets its devices itself (direct.ts): the door then carries nothing of
+  // its board, so it is said only by a Mac that can.
+  readonly direct?: boolean
   readonly now_ms: () => number
   readonly log: (line: string) => void
   // How the door is called; tests reach a door on loopback by it.
@@ -94,7 +97,8 @@ export class RelayClient {
       this.backoff_ms = backoff_ms_min
       if (!this.told_up) this.options.log('door: open, reachable from any network')
       this.told_up = true
-      this.carrier.act(this.carrier.core.app(this.options.app.id, this.options.app.generation))
+      const { id, generation } = this.options.app
+      this.carrier.act(this.carrier.core.app(id, generation, this.options.direct === true))
       this.keys_send()
     }
     socket.onmessage = (event) => {

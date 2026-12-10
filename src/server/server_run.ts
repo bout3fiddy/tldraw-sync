@@ -31,6 +31,7 @@ import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
 import { home_address, names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
 import { door_keep, type DoorKeep } from './door_keep'
+import { direct_peers, direct_peers_forget } from './http_direct'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
 
@@ -247,6 +248,7 @@ function door_open(
       server_start({ ...shared, hostname: '127.0.0.1', port: 0, relay_origin }),
     now_ms: () => Date.now(),
     log: (line) => console.error(line),
+    direct: () => direct_peers().able(),
   })
 }
 
@@ -290,6 +292,7 @@ function shutdown_install(
 
     stopping = true
     const drained = work.close()
+    direct_peers_forget()
     for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, wake.close()])
     registry.close()

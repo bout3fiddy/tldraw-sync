@@ -25,6 +25,7 @@ import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_offline } from './icons'
+import { use_line_blocked } from './line_notice'
 import { finger_board_install } from './finger_board'
 import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
@@ -49,6 +50,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const [editor, editor_set] = useState<Editor | null>(null)
   const synced = board.status === 'synced-remote'
   const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
+  const blocked = use_line_blocked() !== null
   const [chat_open, chat_open_set] = use_chat_open('draw')
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
@@ -105,9 +107,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           fit_pending_set(true)
         }}
       />
-      {!linked && !online && (
-        <Notice floating icon={icon_offline} text={lost_text} />
-      )}
+      {!linked && !online && !blocked && <Notice floating icon={icon_offline} text={lost_text} />}
     </main>
   )
   return <TalkBoard.Provider value={talk_board}>{page}</TalkBoard.Provider>

@@ -7,7 +7,8 @@ import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
 import { frame, frame_encode } from '../shared/relay_frames'
 import { device_cookie, frame_decode, headers_crossing } from '../shared/relay_frames'
 import type { Header } from '../shared/relay_frames'
-import { data_answer, DoorCore, mac_outdated, type DoorAction, type Visit } from './door_core'
+import { data_answer, DoorCore, mac_outdated, not_carried } from './door_core'
+import type { DoorAction, Visit } from './door_core'
 
 const own = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.tldraw-sync.com'
 const key = 'a'.repeat(64)
@@ -364,4 +365,95 @@ test('a Mac names its build once a connection', () => {
   expect(door.from_mac(again, 1)).toEqual([])
   const other = frame_encode({ type: frame.app, id: 0, app: 'f'.repeat(64), generation })
   expect(door.from_mac(other, 1).some((a) => a.kind === 'drop_mac')).toBe(true)
+})
+
+// A Mac that meets its devices itself (server/direct.ts) says so with its build, and from then
+// on its door hands it only the words a meeting takes: a paired device's own page, with its own
+// key, is refused the board's data and its live connection there, whatever it asks.
+test('for a Mac that meets its devices itself, the door carries only the meeting', () => {
+  const door = new DoorCore(own)
+  door.restore({ devices: [key], codes: [[code, 0]] }, [], false, null)
+  door.mac_open()
+  door.from_mac(frame_encode({ type: frame.app, id: 0, app, generation, direct: true }), 0)
+  expect(door.app_running).toEqual({ id: app, generation, direct: true })
+  const from_page = { origin: own }
+  const post = { method: 'POST', body: true, ...from_page }
+
+  const carried = [
+    visit('/api/road'),
+    visit('/api/direct', [], post),
+    visit('/api/direct/more', [], post),
+    visit('/api/devices/pair', [], post),
+    visit('/api/devices/cookie', [], post),
+    visit('/s/aaaaaaaaaa000001/draw', [], { navigates: true }),
+  ]
+  for (const shown of carried) {
+    const result = door.visit(shown, 1000)
+    expect('id' in result).toBe(true)
+    if ('id' in result) door.visitor_gone(result.id)
+  }
+
+  const refused = [
+    visit('/api/status?session=aaaaaaaaaa000001'),
+    visit('/api/whiteboard/chat', [], post),
+    visit('/api/picture?session=aaaaaaaaaa000001&hash=abc'),
+    visit('/api/devices'),
+    visit('/api/road', [], post),
+    visit('/api/direct'),
+    visit('/api/direct/more/x', [], post),
+    visit('/sync?session=aaaaaaaaaa000001', [], { websocket: true, ...from_page }),
+    visit('/api/direct', [], { websocket: true, ...from_page }),
+    visit('/api/whiteboard/video', [], { method: 'PUT', body: true, ...from_page }),
+  ]
+  for (const shown of refused) {
+    const result = door.visit(shown, 1000)
+    expect('refused' in result && result.refused).toEqual(not_carried)
+  }
+
+  // The app's own files are the door's to give, as ever.
+  const file = door.visit(visit('/assets/app.js'), 1000)
+  expect('file' in file && file.file).toBe('/assets/app.js')
+
+  // What it said of itself is kept through the door's sleep, and said once.
+  const again = frame_encode({ type: frame.app, id: 0, app, generation, direct: true })
+  expect(door.from_mac(again, 0)).toEqual([])
+  const changed = door.from_mac(frame_encode({ type: frame.app, id: 0, app, generation }), 0)
+  expect(changed.some((a) => a.kind === 'drop_mac')).toBe(true)
+})
+
+test('a Mac that does not say so is carried for as before', () => {
+  const door = door_with_mac()
+  expect(door.app_running).toEqual({ id: app, generation })
+
+  for (const shown of [
+    visit('/api/status?session=aaaaaaaaaa000001'),
+    visit('/api/whiteboard/chat', [], { method: 'POST', body: true, origin: own }),
+    visit('/sync?session=aaaaaaaaaa000001', [], { websocket: true, origin: own }),
+  ]) {
+    const result = door.visit(shown, 1000)
+    expect('id' in result).toBe(true)
+  }
+})
+
+test('a build says it meets its devices with a plain yes, or not at all', () => {
+  const said = frame_encode({ type: frame.app, id: 0, app, generation, direct: true })
+  expect(frame_decode(said)).toEqual({ type: frame.app, id: 0, app, generation, direct: true })
+  const unsaid = frame_encode({ type: frame.app, id: 0, app, generation })
+  expect(frame_decode(unsaid)).toEqual({ type: frame.app, id: 0, app, generation })
+
+  for (const bad of ['"yes"', '1', 'null', '{}']) {
+    const head = new TextEncoder().encode(`{"a":"${app}","g":"${generation}","l":${bad}}`)
+    const bytes = new Uint8Array(5 + head.length)
+    bytes[0] = frame.app
+    bytes.set(head, 5)
+    expect(frame_decode(bytes)).toEqual({ refused: 'a build' })
+  }
+
+  const mac = new RelayClientCore()
+  const sent = (direct: boolean) =>
+    mac
+      .app(app, generation, direct)
+      .flatMap((a) => (a.kind === 'door' ? [frame_decode(a.bytes)] : []))
+  expect(sent(true)).toEqual([{ type: frame.app, id: 0, app, generation, direct: true }])
+  expect(sent(false)).toEqual([{ type: frame.app, id: 0, app, generation }])
 })

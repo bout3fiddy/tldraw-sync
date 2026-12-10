@@ -7,6 +7,7 @@
 // own: so the door serves the app's pages and files itself, from the copy of the build the Mac
 // names (app_pack.ts), and of a Mac's answers lets through only data, which nothing runs.
 
+import { door_carries } from '../shared/door_carries'
 import type { App } from '../shared/app_pack'
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
@@ -91,6 +92,10 @@ type Live = {
 }
 
 export const nothing_here: Refusal = { status: 404, words: 'Nothing here.' }
+export const not_carried: Refusal = {
+  status: 404,
+  words: 'The door carries nothing of a board: its page asks the computer itself.',
+}
 export const mac_away: Refusal = {
   status: 503,
   words: 'Your computer is not connected to the door right now. Is it on, and online?',
@@ -209,6 +214,13 @@ export class DoorCore {
     if (!this.mac) return { refused: mac_away }
 
     const app = this.app
+
+    // A Mac that meets its devices itself is asked for its board by them, never through here.
+    const board = route === 'data' || route === 'live'
+    if (board && app?.direct === true && (v.websocket || !door_carries(v.method, v.path))) {
+      return { refused: not_carried }
+    }
+
     if ((route === 'page' || route === 'file') && app === null) return { refused: mac_outdated }
 
     if (route === 'file') return { file: v.path.split('?')[0]!, app: app! }
@@ -312,9 +324,15 @@ export class DoorCore {
 
     // A Mac names its build once a connection: a build it runs does not change while it runs.
     if (f.type === frame.app) {
-      const same = this.app?.id === f.app && this.app.generation === f.generation
+      const direct = f.direct === true
+      const same =
+        this.app?.id === f.app &&
+        this.app.generation === f.generation &&
+        (this.app.direct === true) === direct
       if (this.app !== null) return same ? [] : this.violation('a second build')
-      this.app = { id: f.app, generation: f.generation }
+      this.app = direct
+        ? { id: f.app, generation: f.generation, direct }
+        : { id: f.app, generation: f.generation }
       return [{ kind: 'app_keep', app: this.app }]
     }
 

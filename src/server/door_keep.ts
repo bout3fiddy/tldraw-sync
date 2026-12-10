@@ -22,6 +22,9 @@ export type DoorDeps = {
   readonly listen: (relay_origin: string) => Promise<Server<unknown>>
   readonly now_ms: () => number
   readonly log: (line: string) => void
+  // Whether this Mac can meet its devices itself (direct.ts): the door is told, and then
+  // carries nothing of the board.
+  readonly direct?: () => Promise<boolean>
 }
 
 export type DoorKeep = {
@@ -65,6 +68,7 @@ export function door_keep(deps: DoorDeps): DoorKeep {
       local: `http://127.0.0.1:${server.port}`,
       devices: deps.devices,
       app: await deps.app,
+      direct: (await deps.direct?.()) ?? false,
       now_ms: deps.now_ms,
       log: deps.log,
     })

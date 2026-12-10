@@ -4,6 +4,7 @@
 // address and mounts the new board afresh: nothing of one board's canvas carries to the next.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { LineNotice } from './line_notice'
 import {
   board_draw_path,
   board_label,
@@ -88,6 +89,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
         />
       )}
       {screen === 'settings' && <SettingsPage onHome={() => go('home')} />}
+      <LineNotice />
     </SessionShell>
   )
 }
