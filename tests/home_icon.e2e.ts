@@ -57,3 +57,36 @@ test('every board is inside the scope of an icon saved from any board', async ({
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+// Through the door every request needs the device's cookie, and iOS fetches a Home Screen icon
+// without it: the icon came back refused and iOS drew the title's first letter, a "B". The icons
+// are in the page itself, so saving one asks for nothing; the manifest is fetched with the cookie.
+test('the icons a home screen saves are in the page, and need no request', async ({ page }) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'home-icon-e2e-')))
+
+  try {
+    await start_disposable(root)
+    const saved = command(root, 'session-create', '--name', 'Saved')
+    const { origin } = new URL(String(saved.stage_url))
+    await page.goto(`${origin}/s/${saved.session.id}/draw?device=${'a'.repeat(32)}`)
+
+    const touch = page.locator('link[rel="apple-touch-icon"]')
+    await expect(touch).toHaveCount(1)
+    const png = await touch.getAttribute('href')
+    expect(png).toMatch(/^data:image\/png;base64,/)
+    const bytes = Buffer.from(png!.slice(png!.indexOf(',') + 1), 'base64')
+    expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG')
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([180, 180])
+
+    const icon = page.locator('link[rel="icon"]')
+    await expect(icon).toHaveCount(1)
+    expect(await icon.getAttribute('href')).toMatch(/^data:image\/svg\+xml;base64,/)
+
+    const manifest = page.locator('link[rel="manifest"]')
+    expect(await manifest.getAttribute('crossorigin')).toBe('use-credentials')
+  } finally {
+    if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
+
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

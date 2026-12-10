@@ -46,7 +46,9 @@ a { color: inherit }
 .nav__docs:hover { color: var(--green) }
 .nav__docs:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; border-radius: 8px }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; line-height: 24px; text-decoration: none }
-.brand__leaf { transform-origin: 50% 90%; animation: sway 3.4s ease-in-out infinite }
+/* the logo: the quill sways about its nib, as the leaf did about its stem */
+.brand__logo { flex: none }
+.brand__logo .logo__quill, .footer__logo .logo__quill { transform-origin: 96px 124px; animation: sway 3.4s ease-in-out infinite }
 
 /* type */
 .heading { margin: 0; font-size: clamp(40px, 4.6vw, 64px); font-weight: 900; letter-spacing: -.05em; line-height: 1 }
@@ -298,10 +300,10 @@ a { color: inherit }
 .footer { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding-bottom: 80px }
 .footer__mark { position: relative; display: inline-flex; align-items: center; gap: 14px; padding: 10px 18px 24px 0; text-decoration: none; color: var(--ink) }
 .footer__mark:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px; border-radius: 20px }
-.footer__leaf { width: 48px; height: 48px; transform-origin: 50% 90%; animation: sway 3.4s ease-in-out infinite }
-.footer__mark:hover .footer__leaf { animation-duration: .8s }
+.footer__logo { flex: none; width: 52px; height: 52px }
+.footer__mark:hover .footer__logo .logo__quill { animation-duration: .8s }
 .footer__word { white-space: nowrap; font-size: 46px; font-weight: 900; letter-spacing: -.05em; line-height: 1 }
-.footer__squiggle { position: absolute; left: 62px; bottom: 6px; width: calc(100% - 80px); height: 16px; overflow: visible }
+.footer__squiggle { position: absolute; left: 66px; bottom: 6px; width: calc(100% - 80px); height: 16px; overflow: visible }
 .footer__squiggle path { fill: none; stroke: var(--green); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke }
 .footer__row { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px }
 .footer__docs { display: inline-flex; align-items: center; min-height: 44px; color: var(--body); font-size: 15px; font-weight: 600; text-decoration-color: var(--leaf); text-underline-offset: 3px }

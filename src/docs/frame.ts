@@ -6,9 +6,24 @@ import { groups, type Group, type Page, type Tab } from './nav'
 const tabs: Tab[] = ['Get started', 'Guides', 'CLI reference', 'Architecture', 'Security']
 const repository = 'https://github.com/bout3fiddy/tldraw-sync'
 
-const leaf = `<svg width="20" height="20" viewBox="0 0 26 26" aria-hidden="true">
-<path d="M13 23 C13 15,6 13,4 5 C12 5,16 10,13 23 Z" fill="#2F5D46"/>
-<path d="M13 23 C14 16,19 13,23 9 C23 16,18 21,13 23 Z" fill="#7D9A86"/></svg>`
+const logo = `<svg width="22" height="22" viewBox="0 0 220 220" aria-hidden="true">
+<rect width="220" height="220" rx="50" fill="#2F5D46"/>
+<path d="M62 40 C100 37 140 37 164 40 C178 42 184 52 184 66 C186 90 186 110 184 124 C183 138 176
+146 162 147 C134 150 110 150 94 150 C82 164 68 176 52 184 C60 170 62 158 60 146 C46 142 40 132
+40 120 C38 100 38 80 40 62 C41 48 50 41 62 40Z" fill="#FFFEFB"/>
+<path pathLength="1" d="M66.0 126.0 L67.3 123.7 L68.5 121.8 L69.8 120.5 L71.0 120.0 L72.3 120.5
+L73.5 121.8 L74.8 123.7 L76.0 126.0 L77.3 128.3 L78.5 130.2 L79.8 131.5 L81.0 132.0 L82.3 131.5
+L83.5 130.2 L84.8 128.3 L86.0 126.0 L87.3 123.7 L88.5 121.8 L89.8 120.5 L91.0 120.0 L92.3 120.5
+L93.5 121.8 L94.8 123.7 L96.0 126.0" fill="none" stroke="#2F5D46" stroke-width="7"
+stroke-linecap="round" stroke-linejoin="round"/>
+<g class="logo__quill">
+<path d="M112 106 C96 80 126 52 160 56 C166 82 138 110 112 106Z" fill="#2F5D46"/>
+<path pathLength="1" d="M153 63 L114 104" stroke="#FFFEFB" stroke-width="4"
+stroke-linecap="round"/>
+<path pathLength="1" d="M112 106 L96 124" stroke="#2F5D46" stroke-width="7"
+stroke-linecap="round"/>
+</g>
+</svg>`
 
 const glass = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
 stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
@@ -25,7 +40,7 @@ function header(tab: Tab): string {
 <div class="top__row">
 <button class="icon menu" type="button" aria-label="Pages" aria-expanded="false">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-<a class="brand" href="index.html">${leaf}tldraw-sync <span>Docs</span></a>
+<a class="brand" href="index.html">${logo}tldraw-sync <span>Docs</span></a>
 <button class="find" type="button" aria-label="Search">${glass}<span>Search</span>
 <kbd>/</kbd></button>
 <nav class="top__links"><a href="${repository}">GitHub</a><a href="../">tldraw-sync.com</a></nav>
@@ -80,7 +95,7 @@ export function frame_html(slug: string, words: string): { page: string; where: 
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F2F1E9">
 <title>${title} · tldraw-sync docs</title>
-<link rel="icon" href="../media/leaf.svg" type="image/svg+xml">
+<link rel="icon" href="../media/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700\
