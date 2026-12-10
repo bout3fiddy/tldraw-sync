@@ -2,33 +2,66 @@
 // question until the chat changes, so an agent's answer is on the screen as it is given, not
 // at the next poll a second and a half away.
 
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { answers, board_linked, chat_open, chat_send, mine } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// A plain poll would show an answer after 750 ms on average, and within this only two times
-// in five: three in a row would pass one run in sixteen.
-const shown_ms_max = 600
+// The question a page keeps with its board (chat?…&wait=1): when each was asked, and what
+// each was answered with.
+type Held = { asked_ms: number; text: string | null }
 
+function held_watch(page: Page): Held[] {
+  const held = new Map<Request, Held>()
+  const seen: Held[] = []
+  page.on('request', (request) => {
+    if (!request.url().includes('wait=1') || !request.url().includes('/chat?')) return
+    const entry = { asked_ms: Date.now(), text: null }
+    held.set(request, entry)
+    seen.push(entry)
+  })
+  page.on('response', (response) => {
+    const entry = held.get(response.request())
+    if (entry) void response.text().then((text) => (entry.text = text), () => {})
+  })
+  return seen
+}
+
+// An answer is on the screen as it is given when the question that brought it was already
+// with the board: asked before the answer was given, and held until it came. A plain poll
+// answers at once with nothing, and brings the answer with a question asked afterwards, a
+// second and a half later. Which question brought it does not depend on the machine's speed,
+// as a count of milliseconds did: a busy Mac of GitHub's once took 663 of an allowed 600.
 test('an agent’s receipt and answer reach both chats as they are given', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, bound }) => {
     await chat_open(stage)
+    const watched = [ipad, stage].map((page) => ({ page, held: held_watch(page) }))
     const waits: number[] = []
 
     for (const round of [1, 2, 3]) {
       await chat_send(ipad, `Question ${round}`)
       const [event] = bound('poll').events
       expect(bound('ack', '--event', event.id, '--state', 'received').status).toBe('success')
+
+      // Each page has seen the receipt and asked again: that question now waits at the board.
+      for (const { page, held } of watched) {
+        await expect(mine(page, `Question ${round}`)).toHaveAttribute('data-state', 'received')
+        await expect.poll(() => held.some((entry) => entry.text === null)).toBe(true)
+      }
+
       const reply = `Answer ${round}`
-      const told = bound('ack', '--event', event.id, '--state', 'updated', '--message', reply)
       const given_ms = Date.now()
+      const told = bound('ack', '--event', event.id, '--state', 'updated', '--message', reply)
       expect(told.status).toBe('success')
 
-      for (const page of [ipad, stage]) {
+      for (const { page, held } of watched) {
         await expect(answers(page, reply)).toBeVisible()
         waits.push(Date.now() - given_ms)
+        const bringing = () => held.filter((entry) => entry.text?.includes(reply))
+        await expect.poll(() => bringing().length).toBeGreaterThan(0)
+        const brought = bringing()
+        expect(Math.min(...brought.map((entry) => entry.asked_ms))).toBeLessThanOrEqual(given_ms)
       }
 
       // Ended: the request is in nobody's hands, and its answer's mark is ink.
@@ -37,14 +70,9 @@ test('an agent’s receipt and answer reach both chats as they are given', async
     }
 
     console.log('answer shown after (ms, iPad then Mac, three rounds):', waits)
-    expect(Math.max(...waits)).toBeLessThan(shown_ms_max)
   })
 })
 
-// What the agent says it is doing stands in one tray just above the composer, a row that says
-// what it is doing now, so the person sees it without scrolling up; before its first step, the
-// person's words name it. Opened by its caret, it shows the message it is on and then every
-// step with its time; it closes again, and the steps fold to a count over the answer.
 test('an agent’s steps are one row in the tray that opens into the list', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Fix the paste while recording.')
