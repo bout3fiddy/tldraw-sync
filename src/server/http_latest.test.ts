@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { about_valid } from '../shared/board_about'
 import { agents_now_valid } from '../shared/board_agents_now'
+import { asks_valid } from '../shared/board_asks'
 import { latest_valid, path_latest, type Latest } from '../shared/board_latest'
 import { initial_member } from '../shared/board_member'
 import type { BoardNews } from '../shared/board_news'
@@ -297,7 +298,11 @@ test('many boards answer in a few kilobytes: twenty answers, ten of one board', 
     expect(mine).toEqual(told.slice(0, mine.length))
   }
 
-  expect(JSON.stringify(latest).length).toBeLessThan(8_000)
+  // The asks have a budget of their own: a short line each, whatever the answer's length.
+  const { asks, ...rest } = latest as typeof latest & { asks: unknown[] }
+  expect(JSON.stringify(rest).length).toBeLessThan(8_000)
+  expect(asks).toHaveLength(36)
+  expect(JSON.stringify(asks).length).toBeLessThan(asks.length * 300)
   registry.destroy()
 })
 
@@ -332,4 +337,32 @@ test('the server answers GET /api/latest and no other method', async () => {
     registry.destroy()
     fs.rmSync(directory, { recursive: true })
   }
+})
+
+test('what the person asked of every board is told of, newest first, by its title', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const now_ms = time.now_ms()
+  const [plans, notes] = ['Plans', 'Notes'].map((name) => board_make(registry, name))
+  answered(plans!, now_ms + 10, now_ms + 20, 'Title: Header colour\n\nIt is green.')
+  const text = 'Sort the notes by date'
+  const waiting = { request_id: request_id(), text, include_sketch: false }
+  notes!.events.queue('sketch_notify', hash, now_ms + 30, crypto.randomUUID(), waiting)
+
+  // What one agent asks another is theirs: no ask of the person's.
+  const asking = { request_id: request_id(), text: 'Measure it', include_sketch: false }
+  const between = { by: sprocket, to: initial_member }
+  notes!.events.ask(between, hash, now_ms + 40, crypto.randomUUID(), asking)
+
+  const { asks } = (await latest_response(registry).json()) as { asks: unknown }
+
+  if (!asks_valid(asks)) throw new Error('The route sent asks a page refuses.')
+
+  // Answered before asks could be ticked, the first is done; the second is still open.
+  expect(asks.map(({ board, title, state, who }) => [board, title, state, who])).toEqual([
+    [notes!.session, 'Sort the notes by date', 'working', null],
+    [plans!.session, 'Header colour', 'done', 'Agent'],
+  ])
+  expect(asks[1]).toMatchObject({ seq: 1, chat: 'initial', ended_ms: now_ms + 20 })
+  registry.destroy()
 })

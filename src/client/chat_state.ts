@@ -309,6 +309,26 @@ export function reads_stored(session: string): Reads {
   }
 }
 
+// One answer seen from elsewhere than its chat, as Home's tick sees it: its chat's mark goes up
+// to it. An answer in no chat is seen in every one. A board this device has never read is all
+// history already.
+export function answer_seen(session: string, seq: number, chat: string | null): void {
+  assert(Number.isSafeInteger(seq) && seq > 0, 'an answer has a place among the answers')
+  const reads = reads_stored(session)
+
+  if (reads.all === null) return
+
+  if (chat === null) {
+    if (reads.all < seq) reads_store(session, { ...reads, all: seq })
+
+    return
+  }
+
+  if ((reads.lanes[chat] ?? 0) < seq) {
+    reads_store(session, { ...reads, lanes: { ...reads.lanes, [chat]: seq } })
+  }
+}
+
 // The marks of the chats read latest, as many as a board shows agents: a chat's mark is the
 // count of answers when it was last on screen, so the oldest go first.
 function marks_latest(marks: readonly (readonly [string, number])[]): Record<string, number> {

@@ -106,6 +106,13 @@
   overscroll-behavior: contain;
 }
 
+.bottom-sheet__foot {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  padding-top: 16px;
+}
+
 @media (forced-colors: active) {
   .bottom-sheet {
     outline: 1px solid CanvasText;

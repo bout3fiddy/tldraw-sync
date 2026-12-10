@@ -227,6 +227,13 @@ export class BoardRegistry {
     private readonly incarnation = environment.id_create(),
   ) {}
 
+  // The time by the boards' own clock, which a simulation keeps.
+  now_ms(): number {
+    const now_ms = this.environment.time.now_ms()
+    assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'the clock reads a time')
+    return now_ms
+  }
+
   // Reads the registry and opens the default board. Damage to either is a StorageError: the
   // caller refuses to start, as it does for a damaged board.
   static open(environment: RegistryEnvironment): BoardRegistry {

@@ -83,7 +83,7 @@ const day_format = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
 })
-const time_of = (ms: number) => time_format.format(ms)
+export const time_of = (ms: number) => time_format.format(ms)
 const day_of = (ms: number) => day_format.format(ms)
 
 export function ChatPane(props: ChatProps) {

@@ -4,7 +4,7 @@
 // remembers of it. An answer is shown under the request it answers.
 
 import { assert } from "../shared/assert";
-import { status_focus } from "../shared/agent_marks";
+import { draft_untitled, status_focus } from "../shared/agent_marks";
 import type { AgentMessage, AskedItem, ChatItem } from "../shared/board_chat";
 import {
   event_kind_retired,
@@ -377,7 +377,7 @@ function answer_begun(item: ChatItem, lane: string | null): Answer {
     key: `${item.id}:answer`,
     lane,
     ...(item.claim && { author: item.claim.label }),
-    text: item.draft ?? "",
+    text: draft_untitled(item.draft ?? ""),
     ...(status !== "" && { status }),
     ...(item.steps && { steps: item.steps }),
     at_work: item.state === "working",

@@ -9,7 +9,12 @@ import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
 import { address_set, addressed_to } from '../shared/addressed'
 import { lane_of, type Joined, type Who } from '../shared/board_news'
-import { message_length_max, reply_text_valid, text_code_points_max } from '../shared/whiteboard'
+import {
+  carried_message,
+  message_length_max,
+  reply_text_valid,
+  text_code_points_max,
+} from '../shared/whiteboard'
 
 export type HostAction =
   | { kind: 'write'; line: string }
@@ -42,7 +47,7 @@ export type HostRequest = {
 }
 
 // Said under a request whose turn went on with the person's next message.
-export const carried_message = 'Carried on with your next message; the answer is under it.'
+export { carried_message }
 
 // Said of a request in a turn that the person stopped from a later one.
 export const stopped_along_message = 'Stopped, with the message after it.'

@@ -1,10 +1,12 @@
-// The latest route: what the boards have answered lately and which were touched last, for the
-// screen a person starts from. It reads what is in memory and writes nothing.
+// The latest route: what the boards have answered lately and which were touched last, what each
+// agent is doing and what the person asked of each board (board_asks.ts), for the screen a
+// person starts from. It reads what is in memory and writes nothing.
 
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
 import { board_about } from '../shared/board_about'
 import { agents_now_merge, board_agents_now, type AgentNow } from '../shared/board_agents_now'
+import { asks_merge, board_asks, type Ask } from '../shared/board_asks'
 import {
   board_latest,
   board_touched,
@@ -45,6 +47,8 @@ export function latest_response(registry: BoardRegistry): Response {
   const boards: LatestBoard[] = []
   const about = boards_about(registry.list().map((one) => one.id))
   const agents: AgentNow[] = []
+  const asks: Ask[] = []
+  const now_ms = registry.now_ms()
   let opens = 0
   assert(registry.list().length <= board_sessions_count_max, 'sessions are bounded')
 
@@ -67,6 +71,7 @@ export function latest_response(registry: BoardRegistry): Response {
     entries.push(...said)
     const present = (member: string) => registry.listening(id, member)
     agents.push(...board_agents_now(id, members, present, events))
+    asks.push(...board_asks(id, events, members, now_ms))
     const told = board_about(about.get(id) ?? '', board?.page_names() ?? [])
     boards.push({ id, at_ms: board_touched(created_at_ms, persons, said), told })
   }
@@ -74,5 +79,6 @@ export function latest_response(registry: BoardRegistry): Response {
   const latest = latest_merge(entries, boards)
   assert(latest.boards.length === registry.list().length, 'every listed board has its place')
   assert(opens <= latest_opens_max, 'a request opens few boards')
-  return json_no_store({ ...latest, agents: agents_now_merge(agents) })
+  assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
+  return json_no_store({ ...latest, agents: agents_now_merge(agents), asks: asks_merge(asks) })
 }

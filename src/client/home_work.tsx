@@ -1,0 +1,278 @@
+// The person's asks on Home, as a tracker of work: Now, what is at work and what waits on them,
+// a card each; and a row for each project, a square for each ask of the week, so how far each
+// has come is seen at a glance. Its pieces are those of a project's page and of an ask opened
+// too: a card, a square, the agents' discs.
+
+import { useState } from 'react'
+import type { Ask, AskState } from '../shared/board_asks'
+import { board_label, type BoardSession } from '../shared/board_session'
+import {
+  asks_now,
+  asks_squares,
+  asks_who,
+  done_count,
+  now_shown_max,
+  quiet_words,
+  state_words,
+  type ProjectRow,
+} from './home_asks'
+import type { Place } from './home_place'
+import { goes, who_color } from './home_rows'
+import { Fold } from './motion'
+import { icon_done, icon_row_opens, icon_tick } from './icons'
+import './home_work.css'
+
+// An agent's disc: its first letter on its colour. A request nobody has taken has none.
+export function Disc({ who, small }: { who: string | null; small?: boolean }) {
+  if (who === null) return null
+
+  return (
+    <span
+      className="home__disc"
+      data-small={small || undefined}
+      style={{ background: who_color(who) }}
+      aria-hidden="true"
+    >
+      {who.slice(0, 1).toUpperCase()}
+    </span>
+  )
+}
+
+// The agents who worked here, their discs overlapping, a few at most. With none, the place they
+// would take is kept, so the rows' columns stay in line.
+export function Discs({ names }: { names: readonly string[] }) {
+  if (names.length === 0) return <span className="work__discs" aria-hidden="true" />
+
+  return (
+    <span className="work__discs" aria-hidden="true">
+      {names.slice(0, 4).map((name) => (
+        <Disc key={name} who={name} small />
+      ))}
+    </span>
+  )
+}
+
+type CardProps = {
+  ask: Ask
+  board: BoardSession | undefined
+  onOpen: (ask: Ask) => void
+  onTick: ((ask: Ask) => void) | null
+}
+
+// One ask, as a card: what it is and where. One to check has a round to tick it checked.
+export function AskCard({ ask, board, onOpen, onTick }: CardProps) {
+  return (
+    <li className="work__card" data-state={ask.state}>
+      <button type="button" className="work__open" onClick={() => onOpen(ask)}>
+        <span className="work__title">{ask.title}</span>
+        <span className="work__where">
+          <Disc who={ask.who} small />
+          <span>{board === undefined ? 'A board' : board_label(board)}</span>
+          {ask.state === 'attention' && <b>{state_words.attention}</b>}
+        </span>
+      </button>
+      {onTick !== null && ask.state === 'check' && (
+        <button
+          type="button"
+          className="work__tick"
+          aria-label={`Checked: ${ask.title}`}
+          title="Checked"
+          onClick={() => onTick(ask)}
+        >
+          {icon_tick}
+        </button>
+      )}
+    </li>
+  )
+}
+
+type CardsProps = {
+  asks: readonly Ask[]
+  list: readonly BoardSession[]
+  none: string
+  onOpen: (ask: Ask) => void
+  onTick: ((ask: Ask) => void) | null
+}
+
+// Cards, a few, and the rest folded into one line that opens them.
+export function AskCards({ asks, list, none, onOpen, onTick }: CardsProps) {
+  const [open, open_set] = useState(false)
+  const card = (ask: Ask) => (
+    <AskCard
+      key={`${ask.board} ${ask.id}`}
+      ask={ask}
+      board={list.find((one) => one.id === ask.board)}
+      onOpen={onOpen}
+      onTick={onTick}
+    />
+  )
+
+  if (asks.length === 0) return <p className="home__none">{none}</p>
+
+  const more = asks.length - now_shown_max
+  return (
+    <>
+      <ul className="work__cards">{asks.slice(0, now_shown_max).map(card)}</ul>
+      {more > 0 && (
+        <>
+          <Fold open={open}>
+            <ul className="work__cards">{asks.slice(now_shown_max).map(card)}</ul>
+          </Fold>
+          <button
+            type="button"
+            className="work__more"
+            aria-expanded={open}
+            onClick={() => open_set(!open)}
+          >
+            <span className="home__fold" data-open={open || undefined} aria-hidden="true">
+              {icon_row_opens}
+            </span>
+            {open ? 'Fewer' : `${more} more`}
+          </button>
+        </>
+      )}
+    </>
+  )
+}
+
+// The head of a column: a dot for work going on, a tick for work to check, and how many.
+export function ColumnHead({ tone, count }: { tone: 'working' | 'check'; count: number | null }) {
+  return (
+    <h3 className="work__column-head" data-tone={tone}>
+      {tone === 'working' ? <span className="work__dot" aria-hidden="true" /> : icon_done}
+      {tone === 'working' ? state_words.working : state_words.check}
+      {count !== null && count > 0 && <span className="work__count">{count}</span>}
+    </h3>
+  )
+}
+
+type NowProps = {
+  asks: readonly Ask[]
+  list: readonly BoardSession[]
+  onOpen: (ask: Ask) => void
+  onTick: (ask: Ask) => void
+}
+
+// What is going on now, across every board: the asks at work, and those that wait on the
+// person, the ones that need their attention first.
+export function NowPart({ asks, list, onOpen, onTick }: NowProps) {
+  const now = asks_now(asks)
+  return (
+    <section className="home__part" aria-label="Now">
+      <h2 className="home__head">Now</h2>
+      <div className="work__now">
+        <div className="work__column">
+          <ColumnHead tone="working" count={now.working.length} />
+          <AskCards
+            asks={now.working}
+            list={list}
+            none="Nothing at work"
+            onOpen={onOpen}
+            onTick={null}
+          />
+        </div>
+        <div className="work__column">
+          <ColumnHead tone="check" count={now.check.length} />
+          <AskCards
+            asks={now.check}
+            list={list}
+            none="Nothing to check"
+            onOpen={onOpen}
+            onTick={onTick}
+          />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// A square for each ask, in the order a bar fills: done, to check, needs attention, working.
+export function AskSquares({ asks }: { asks: readonly Ask[] }) {
+  const squares = asks_squares(asks)
+  const counts = (['done', 'check', 'attention', 'working'] as const)
+    .map((state) => [state, squares.filter((ask) => ask.state === state).length] as const)
+    .filter(([, count]) => count > 0)
+  return (
+    <span
+      className="work__squares"
+      role="img"
+      aria-label={counts.map(([state, count]) => `${count} ${state_words[state]}`).join(', ')}
+    >
+      {squares.map((ask) => (
+        <span key={`${ask.board} ${ask.id}`} className="work__square" data-state={ask.state} />
+      ))}
+    </span>
+  )
+}
+
+const legend: readonly AskState[] = ['done', 'check', 'attention', 'working']
+
+// What the squares' colours say.
+export function SquaresKey() {
+  return (
+    <p className="work__key" aria-hidden="true">
+      {legend.map((state) => (
+        <span key={state}>
+          <span className="work__square" data-state={state} />
+          {state_words[state]}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+type ProjectsProps = {
+  rows: readonly ProjectRow[]
+  touched: ReadonlyMap<string, number>
+  now_ms: number
+  onGo: (to: Place) => void
+}
+
+// A row for each project: who works there, a square for each ask of the week, and how many are
+// done. A project opens its own page.
+export function ProjectsPart({ rows, touched, now_ms, onGo }: ProjectsProps) {
+  if (rows.length === 0) return null
+
+  return (
+    <section className="home__part" aria-label="Projects">
+      <h2 className="home__head">Projects</h2>
+      <ul className="work__projects">
+        {rows.map((row) => {
+          const last = row.boards.map((one) => touched.get(one.id) ?? one.created_at_ms)
+          const touched_ms = last.length === 0 ? null : Math.max(...last)
+          const inner = (
+            <>
+              <span className="work__project-name">{row.project?.name ?? 'In no project'}</span>
+              <Discs names={asks_who(row.asks)} />
+              <AskSquares asks={row.asks} />
+              <span className="work__week">
+                {row.asks.length > 0 ? (
+                  <>
+                    <b>{done_count(row.asks)}</b> done this week
+                  </>
+                ) : (
+                  quiet_words(touched_ms, now_ms)
+                )}
+              </span>
+              <span className="work__chevron" aria-hidden="true">
+                {row.project !== null && icon_row_opens}
+              </span>
+            </>
+          )
+          return (
+            <li key={row.project?.id ?? 'loose'}>
+              {row.project === null ? (
+                <div className="work__project">{inner}</div>
+              ) : (
+                <a className="work__project" {...goes(`project-${row.project.id}`, onGo)}>
+                  {inner}
+                </a>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      <SquaresKey />
+    </section>
+  )
+}

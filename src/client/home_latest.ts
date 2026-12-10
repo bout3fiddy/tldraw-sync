@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
 import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
+import { asks_valid, type Ask } from '../shared/board_asks'
 import { initial_member } from '../shared/board_member'
 import {
   latest_valid,
@@ -20,7 +21,6 @@ import { news_unread } from './chat_lanes'
 import { reads_stored } from './chat_state'
 
 export const carry_on_max = 3
-export const latest_shown_max = 8
 const request_timeout_ms = 5000
 const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
@@ -67,9 +67,12 @@ async function latest_get(): Promise<string | null> {
   }
 }
 
-// The latest answers, and with them what each agent is doing now. A Mac that tells of no
-// agents, an older one, has none to show.
-export type HomeNews = Latest & { readonly agents: readonly AgentNow[] }
+// The latest answers, and with them what each agent is doing now and what the person asked of
+// each board. A Mac that tells of neither, an older one, has none to show.
+export type HomeNews = Latest & {
+  readonly agents: readonly AgentNow[]
+  readonly asks: readonly Ask[]
+}
 
 export function latest_parse(text: string): HomeNews | null {
   try {
@@ -77,8 +80,12 @@ export function latest_parse(text: string): HomeNews | null {
 
     if (!latest_valid(value)) return null
 
-    const { agents } = value as { agents?: unknown }
-    return { ...value, agents: agents_now_valid(agents) ? agents : [] }
+    const { agents, asks } = value as { agents?: unknown; asks?: unknown }
+    return {
+      ...value,
+      agents: agents_now_valid(agents) ? agents : [],
+      asks: asks_valid(asks) ? asks : [],
+    }
   } catch {
     return null
   }
@@ -95,14 +102,6 @@ export function carry_on(latest: Latest, list: readonly BoardSession[]): BoardSe
 export function board_told(latest: Latest, id: string): BoardAbout {
   const { told } = (latest.boards.find((one) => one.id === id) ?? {}) as { told?: unknown }
   return about_valid(told) ? told : about_none
-}
-
-// The answers Home lists: the newest, of boards still listed.
-export function latest_shown(latest: Latest, list: readonly BoardSession[]): LatestEntry[] {
-  const listed = new Set(list.map((one) => one.id))
-  const entries = latest.entries.filter((entry) => listed.has(entry.board))
-  assert(entries.length <= latest.entries.length, 'no answer is made up')
-  return entries.slice(0, latest_shown_max)
 }
 
 // Whether this device has yet to see an answer, by the marks its chats keep: the same rule
@@ -171,24 +170,8 @@ export function agents_shown(
   return shown
 }
 
-// How many wait on the person: those that need their attention, and those that finished.
-export function agents_waiting(shown: AgentsShown): number {
-  return shown.attention.length + shown.finished.length
-}
-
 // Where a row is: its board, and the page when one is named.
 export function place_words(board: BoardSession | undefined, page_name: string | null): string {
   const parts = [board === undefined ? null : board_label(board), page_name]
   return parts.filter((part) => part !== null).join(', ')
-}
-
-// The idle in one line: the first two by name, and how many more.
-export function idle_words(idle: readonly AgentNow[]): string {
-  assert(idle.length > 0, 'someone is idle')
-  const names = idle.slice(0, 2).map((agent) => agent.name)
-  const more = idle.length - names.length
-
-  if (more > 0) return `${names.join(', ')} and ${more} more are idle`
-
-  return idle.length === 1 ? `${names[0]} is idle` : `${names.join(' and ')} are idle`
 }

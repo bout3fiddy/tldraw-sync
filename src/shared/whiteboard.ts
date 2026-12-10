@@ -92,6 +92,13 @@ export type BoardEvent = {
   answer_seq?: number
   answered_at_ms?: number
 
+  // What was asked, in a few words: the agent names it on the first line of its answer
+  // (`answer_titled`), and Home tracks the request by it.
+  title?: string
+
+  // When the person ticked the answer as checked, on any of their devices. Once it has ended.
+  checked_at_ms?: number
+
   // A request one agent asked another: only `to` takes it, and its answer goes back to `by`.
   // It stays out of the person's chat. `hops` counts the agents' requests that led to it.
   asked?: Asked
@@ -198,6 +205,10 @@ export function question_valid(value: unknown): value is Question {
 
 // What a stopped request says where its answer would be.
 export const stopped_message = 'Stopped.'
+
+// Said under a request whose turn went on with the person's next message: its answer is the
+// next one's.
+export const carried_message = 'Carried on with your next message; the answer is under it.'
 
 // What a retired request is told when it is closed without being run.
 export const retired_message = 'Interpret was retired. Send again and say what you want.'

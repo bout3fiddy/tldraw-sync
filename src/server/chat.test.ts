@@ -795,3 +795,56 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   expect((await choose(1)).status).toBe(404)
   registry.close()
 })
+
+test('an answer’s title is kept apart from its words; its tick is shared, undone', async () => {
+  const { env, pad, host, poll, board, registry, session } = await linked()
+  const words = { kind: 'sketch_notify', request_id: request_id(3), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Make the header green' })).json()
+  const ack = (state: string, message?: string) => host('ack', { event: id, state, message })
+  const check = (body: object) => pad('event/check', body)
+  expect((await poll()).events).toMatchObject([{ id }])
+  expect((await ack('received')).status).toBe(200)
+
+  // Not yet answered, it cannot be ticked.
+  expect((await check({ id, checked: true })).status).toBe(409)
+
+  const answer = 'Title: Green header\n\nThe header is green now.'
+  expect((await ack('updated', answer)).status).toBe(200)
+  expect(board.events.latest()).toMatchObject({
+    title: 'Green header',
+    message: 'The header is green now.',
+  })
+  const [item] = (await (await pad('chat')).json()).items
+  expect(item.reply).toBe('The header is green now.')
+
+  // The host's retry of the same answer is the same answer.
+  expect((await ack('updated', answer)).status).toBe(200)
+
+  // Refused without change: no tick, a tick that is no tick, more fields, an unknown request.
+  const journal = env.disk_board(session).read('events.state')
+
+  for (const body of [{ id }, { id, checked: 'yes' }, { id, checked: true, also: 1 }]) {
+    expect((await check(body)).status).toBe(400)
+  }
+
+  const unknown = request_id(9).replace('7aaa', '0000')
+  expect((await check({ id: unknown, checked: true })).status).toBe(404)
+  expect(env.disk_board(session).read('events.state')).toEqual(journal)
+
+  expect(await (await check({ id, checked: true })).json()).toEqual({
+    status: 'success',
+    code: 'checked',
+    id,
+  })
+  expect(board.events.latest()).toMatchObject({ checked_at_ms: env.time.now_ms() })
+  expect((await check({ id, checked: true })).status).toBe(200)
+  expect((await check({ id, checked: false })).status).toBe(200)
+  expect(board.events.latest()).not.toHaveProperty('checked_at_ms')
+  expect((await check({ id, checked: true })).status).toBe(200)
+
+  // Kept as it is when the journal is read again.
+  registry.close()
+  const reopened = BoardEvents.open(env.disk_board(session))
+  const kept = { id, title: 'Green header', checked_at_ms: env.time.now_ms() }
+  expect(reopened.latest()).toMatchObject(kept)
+})

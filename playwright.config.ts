@@ -41,6 +41,7 @@ const webkit_journeys = [
   '**/phone_agents.e2e.ts',
   '**/home_settings.e2e.ts',
   '**/home_road.e2e.ts',
+  '**/home_work.e2e.ts',
 ]
 
 export default defineConfig({

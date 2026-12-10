@@ -1,5 +1,5 @@
 // Home and Settings, as the person asked for them on 2026-12-09: the pen on no board is at
-// Home, which shows the boards touched last and the latest answers of every board; Settings
+// Home, which shows the boards touched last (what it tracks is home_work.e2e.ts); Settings
 // keeps the person's words to every agent, how each agent asks, and the paired devices; a
 // paired device pairs another from a code it shows, and forgets it again; a board's menu holds
 // the board's own prompt. On a phone Home and the list of boards are one page.
@@ -7,19 +7,10 @@
 // Run: bun run build && npx playwright test tests/home_settings.e2e.ts
 
 import { expect, test, type Page } from '@playwright/test'
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {
-  board_linked,
-  chat_open,
-  chat_send,
-  ipad_landscape,
-  navigation_ms,
-  scan,
-} from './whiteboard_board'
+import { board_linked, chat_open, ipad_landscape, navigation_ms, scan } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -50,7 +41,7 @@ function config_own(): { home: string; restore: () => void } {
   return { home, restore }
 }
 
-test('Home shows the latest work, and Settings keeps the prompt, agents and devices', async ({
+test('Home shows the boards touched last, and Settings keeps the prompt, agents and devices', async ({
   browser,
 }) => {
   const config = config_own()
@@ -67,8 +58,7 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
       await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
       await chat_open(ipad)
 
-      // The pen's own address, with no board, is Home. An answer that comes after this device
-      // last read its board is news there.
+      // The pen's own address, with no board, is Home. An answer touches its board.
       await ipad.goto(`${origin}/draw`)
       const key = '00000000-0000-7000-8000-0000000000a1'
       const said = bound('say', '--idempotency-key', key, '--message', 'Drew the tide table.')
@@ -76,9 +66,6 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
       const home = ipad.getByRole('main', { name: 'Home' })
       await expect(home.getByRole('heading', { name: 'Home' })).toBeVisible()
       await expect(ipad.locator('.tl-canvas')).toHaveCount(0)
-      const latest = home.getByRole('region', { name: 'Latest' })
-      await expect(latest.getByRole('link')).toContainText('Drew the tide table.')
-      await expect(latest.getByText('Not read')).toHaveCount(1)
       const carry = home.getByRole('region', { name: 'Carry on' })
       await expect(carry.getByRole('link').first()).toBeVisible()
       // A board is a card of words, with no picture of its drawing; one whose agents have
@@ -90,8 +77,9 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
       await expect(ipad).toHaveTitle('Home · Board')
       await shot(ipad, '1-home')
 
-      // An answer opens its board; Back is Home again.
-      await latest.getByRole('link').click()
+      // The board touched last comes first, and opens; Back is Home again.
+      await expect(carry.getByRole('link').first()).not.toContainText('Tides')
+      await carry.getByRole('link').first().click()
       await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
       await expect(ipad.locator('.tl-canvas')).toBeVisible()
       await ipad.goBack()
@@ -201,93 +189,4 @@ test('Home shows the latest work, and Settings keeps the prompt, agents and devi
   } finally {
     config.restore()
   }
-})
-
-// An agent's staying listener, connected until it is stopped.
-function listener(root: string, binding: string) {
-  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
-  const child = spawn(process.env.BUN ?? 'bun', args, {
-    env: { ...process.env, BOARD_DATA_DIR: root },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  })
-  const closed = once(child, 'close')
-  return async () => {
-    child.kill('SIGTERM')
-    await closed
-  }
-}
-
-// The person went from board to board to learn who was busy, and an agent that had finished
-// showed as idle, with nothing on Home to say its answer waited. Home's Agents says it in one
-// place: who is at work and on what, who finished and waits to be read, with how many wait
-// beside the tab, who is idle once read, and nobody once the agent has gone.
-test('Home’s Agents says who is at work, who finished, who is idle, and opens the board', async ({
-  browser,
-}) => {
-  await board_linked(browser, async ({ root, file, ipad, bound, cli, session }) => {
-    const origin = new URL(ipad.url()).origin
-    const home = ipad.getByRole('main', { name: 'Home' })
-    const tab = (name: string) => home.getByRole('tab', { name })
-    const agents = home.getByRole('region', { name: 'Agents' })
-    const group = (name: string) => agents.getByRole('region', { name })
-    const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
-    await ipad.setViewportSize(ipad_landscape)
-    await chat_open(ipad)
-    await chat_send(ipad, 'Draw the tide table.')
-    const [event] = bound('poll').events
-    const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
-    expect(told('--state', 'received')).toBe('success')
-    expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
-
-    // Nobody listens: the agent that went away mid-request is not at work.
-    await ipad.goto(`${origin}/draw`)
-    await expect(tab('Latest')).toHaveAttribute('aria-selected', 'true')
-    await tab('Agents').click()
-    await expect(agents.getByText('No agent is here.')).toBeVisible()
-    const leave = listener(root, file)
-
-    try {
-      await expect.poll(there, { timeout: navigation_ms }).toBe(1)
-      const row = agents.getByRole('link')
-      await expect(group('Working').getByRole('link')).toContainText('Reading the tides', {
-        timeout: navigation_ms,
-      })
-      await expect(tab('Agents')).toHaveText('Agents')
-      await shot(ipad, '1-agents-working')
-
-      // The part of Home last looked at is the one it opens on.
-      await ipad.reload()
-      await expect(tab('Agents')).toHaveAttribute('aria-selected', 'true')
-
-      // Its answer given and not yet read, it has finished: its answer shows under Finished,
-      // and the number beside Agents counts it, from either tab.
-      expect(told('--state', 'updated', '--message', 'Drawn.')).toBe('success')
-      const finished = group('Finished').getByRole('link')
-      await expect(finished).toContainText('Drawn.', { timeout: navigation_ms })
-      await expect(group('Working')).toHaveCount(0)
-      await expect(tab('Agents')).toHaveText('Agents, 1 waiting')
-      await shot(ipad, '2-agents-finished')
-      await tab('Latest').click()
-      await expect(tab('Agents')).toHaveText('Agents, 1 waiting')
-      await tab('Agents').click()
-
-      // Read on its board, it is idle: folded into one line that opens to name it.
-      await finished.click()
-      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
-      await chat_open(ipad)
-      await expect(ipad.getByRole('complementary', { name: 'Chat' })).toContainText('Drawn.')
-      await ipad.goto(`${origin}/draw`)
-      const idle = agents.getByRole('button', { name: /idle/ })
-      await expect(idle).toHaveAttribute('aria-expanded', 'false', { timeout: navigation_ms })
-      await expect(row).toHaveCount(0)
-      await expect(tab('Agents')).toHaveText('Agents')
-      await idle.click()
-      await expect(row).toHaveCount(1)
-      await shot(ipad, '3-agents-idle')
-      await row.click()
-      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
-    } finally {
-      await leave()
-    }
-  })
 })

@@ -31,7 +31,12 @@ const commands = [
 ] as const
 
 // The capabilities an agent needs at hand, as the directives say them.
-const capabilities_kept = ['pin comments to shapes', 'make and name pages', 'see what you drew']
+const capabilities_kept = [
+  'name what was asked',
+  'pin comments to shapes',
+  'make and name pages',
+  'see what you drew',
+]
 
 export function primer(binding_file: string): string {
   assert(binding_file !== '' && !binding_file.includes('\n'), 'a binding is one path')

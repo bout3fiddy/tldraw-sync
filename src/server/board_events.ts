@@ -32,6 +32,7 @@ import {
   type EventState,
 } from '../shared/whiteboard'
 import { agent_message_valid, agent_messages_max, type AgentMessage } from '../shared/board_chat'
+import { answer_titled, title_valid } from '../shared/agent_marks'
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
 
@@ -85,6 +86,8 @@ const event_keys = new Set([
   'prior_answers',
   'answer_seq',
   'answered_at_ms',
+  'title',
+  'checked_at_ms',
   'unpolled',
   'interrupted',
   'stopped',
@@ -128,6 +131,21 @@ type Counts = { retired_through_ms: number; answers_count: number; changes_count
 // Applying the cut consumes one more change number, even before the next journal write.
 export const handoff_change_max = count_max - 2
 export type HandoffCut = { change: number; digest: string }
+
+// The words a request keeps as it is told: an answer that ends it and begins with its title is
+// kept without it, and the title beside it (`answer_titled`).
+function words_kept(told: string | undefined, ending: boolean): Partial<BoardEvent> {
+  if (told === undefined) return {}
+
+  const { title, body } = ending ? answer_titled(told) : { title: null, body: told }
+  assert(body.length <= told.length, 'a title only takes words away')
+  assert(title === null || (ending && title_valid(title)), 'only an ending is titled')
+  return title === null ? { message: body } : { message: body, title }
+}
+
+// The same answer told again, as a retry does: the words kept the first time.
+const told_again = (prior: BoardEvent, message?: string) =>
+  words_kept(message, true).message === prior.message
 
 export class BoardEvents {
   private constructor(
@@ -808,7 +826,7 @@ export class BoardEvents {
     if (prior.state === state && !restated && !drafted && !listened) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
-      if (prior.claim && terminal(state) && message !== prior.message) return 'transition'
+      if (prior.claim && terminal(state) && !told_again(prior, message)) return 'transition'
 
       return prior
     }
@@ -823,7 +841,7 @@ export class BoardEvents {
     const ending = terminal(state)
 
     // More of the answer says nothing new about the work: its status line stays.
-    const said = message ?? (prior.state === state ? prior.message : undefined)
+    const told = message ?? (prior.state === state ? prior.message : undefined)
     const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
     const steps = steps_after(prior, restated ? message : undefined, answered?.now_ms)
@@ -832,7 +850,7 @@ export class BoardEvents {
       ...(steps === undefined ? {} : { steps }),
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
-      ...(said === undefined ? {} : { message: said }),
+      ...words_kept(told, ending),
       ...(written === undefined ? {} : { draft: written }),
       ...(heard === undefined ? {} : { heard }),
       ...(question !== undefined && !ending && { question }),
@@ -875,6 +893,28 @@ export class BoardEvents {
     this.commit(next)
     assert(this.events.includes(stopped), 'the stop is durable')
     return stopped
+  }
+
+  // The person ticks an answer as checked, or takes the tick back: Home tracks the request as
+  // done once it is. Only one of the person's own requests, and only once it has ended.
+  check(id: string, checked: boolean, now_ms: number): BoardEvent | 'missing' | 'open' {
+    assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a tick happens at a time')
+    const prior = this.events.find((event) => event.id === id)
+
+    if (!prior || prior.asked !== undefined) return 'missing'
+
+    if (!terminal(prior.state)) return 'open'
+
+    if (checked === (prior.checked_at_ms !== undefined)) return prior
+
+    const { checked_at_ms: _, ...rest } = prior
+    const ticked: BoardEvent = checked ? { ...rest, checked_at_ms: now_ms } : rest
+    assert(event_valid(ticked), 'a tick is replayable')
+    const next = this.events.map((item) => (item === prior ? ticked : item))
+    assert(next.length === this.events.length, 'a tick never removes a request')
+    this.commit(next)
+    assert(this.events.includes(ticked), 'the tick is durable')
+    return ticked
   }
 
   // The agent holding an open request asks the person something on it, in place of any question
@@ -1194,6 +1234,12 @@ const message_stored_valid = (value: unknown) =>
   value === undefined ||
   (typeof value === 'string' && (value.length <= message_length_max || reply_text_valid(value)))
 
+// What a request gains once it has ended: its answer's title, and the person's tick.
+const ended_marks_valid = (e: BoardEvent) =>
+  (e.title === undefined || (terminal(e.state) && title_valid(e.title))) &&
+  (e.checked_at_ms === undefined ||
+    (terminal(e.state) && e.asked === undefined && count_valid(e.checked_at_ms, 0)))
+
 function event_valid(value: unknown): value is BoardEvent {
   const e = value as BoardEvent | null
   return (
@@ -1261,7 +1307,7 @@ function event_valid(value: unknown): value is BoardEvent {
     count_valid(e.answered_at_ms, 0) &&
     (e.answer_seq === undefined || terminal(e.state)) &&
     (e.answered_at_ms === undefined || terminal(e.state)) &&
-    (e.revision_answered === undefined || terminal(e.state))
+    (e.revision_answered === undefined || terminal(e.state)) && ended_marks_valid(e)
   )
 }
 

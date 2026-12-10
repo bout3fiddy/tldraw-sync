@@ -80,15 +80,23 @@ function Steps({ steps, time_of, live, close }: StepsProps) {
       <span className="chat__steps-close" aria-hidden="true">
         {icon_fold}
       </span>
-      <ol>
-        {steps.map((step, index) => (
-          <li key={`${step.at_ms}:${index}`}>
-            <time>{time_of(step.at_ms)}</time>
-            <span>{step.text}</span>
-          </li>
-        ))}
-      </ol>
+      <StepsList steps={steps} time_of={time_of} />
     </div>
+  )
+}
+
+// The steps themselves, each with its time, newest last: here, and wherever a request is told
+// of apart from its chat.
+export function StepsList({ steps, time_of }: Pick<StepsProps, 'steps' | 'time_of'>) {
+  return (
+    <ol>
+      {steps.map((step, index) => (
+        <li key={`${step.at_ms}:${index}`}>
+          <time>{time_of(step.at_ms)}</time>
+          <span>{step.text}</span>
+        </li>
+      ))}
+    </ol>
   )
 }
 

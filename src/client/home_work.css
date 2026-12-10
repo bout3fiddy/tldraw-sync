@@ -1,0 +1,595 @@
+/* The person's asks as a tracker (home_work.tsx): cards of what is going on, a square for each
+   ask, a project's boards in lanes, and one ask opened. Cards are lifted off the page as Carry
+   on's are; one to check sits on moss, one that needs the person on the agents' amber. */
+
+.work__now {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.work__column-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  color: var(--green);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.work__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--round);
+  background: var(--green);
+}
+
+.work__count {
+  color: var(--lead);
+  font-weight: 500;
+}
+
+.work__cards {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Folded cards open under those shown, the same distance apart. */
+.work__cards + .fold > .work__cards,
+.fold > .work__cards {
+  padding-top: 10px;
+}
+
+.work__card {
+  position: relative;
+}
+
+.work__open {
+  -webkit-touch-callout: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: calc(18px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.work__card[data-state='check'] .work__open {
+  padding-right: 52px;
+  background: var(--moss);
+  box-shadow: none;
+}
+
+.work__card[data-state='attention'] .work__open {
+  background: var(--agent-wash);
+  box-shadow: none;
+}
+
+.work__title {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work__where {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--lead);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.work__where > span:not(.home__disc) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work__where b {
+  margin-left: auto;
+  color: var(--agent);
+  font-weight: 600;
+}
+
+/* Ticked checked: a round of the evergreen's outline, a finger's width to press, its tick
+   showing as it is pressed. */
+.work__tick {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  translate: 0 -50%;
+  cursor: pointer;
+}
+
+.work__tick::before {
+  position: absolute;
+  inset: 10px;
+  border: 1.75px solid var(--green);
+  border-radius: var(--round);
+  content: '';
+  transition: background var(--quick) var(--ease);
+}
+
+.work__tick svg {
+  position: relative;
+}
+
+.work__tick:active::before {
+  background: var(--green);
+}
+
+.work__tick:active {
+  color: var(--sheet);
+}
+
+@media (hover: hover) {
+  .work__tick:hover {
+    color: var(--green);
+  }
+}
+
+.home__disc[data-small] {
+  width: 20px;
+  height: 20px;
+  font-size: 0.6875rem;
+}
+
+.work__discs {
+  display: flex;
+  flex: none;
+}
+
+.work__discs .home__disc + .home__disc {
+  margin-left: -5px;
+  box-shadow: 0 0 0 2px var(--vellum);
+}
+
+.work__more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  margin-top: 4px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--lead);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+/* A project's row: its name, who works there, its squares, how many are done, the way in. */
+.work__projects {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+
+.work__project {
+  -webkit-touch-callout: none;
+  display: grid;
+  grid-template-columns: minmax(120px, 11rem) 72px minmax(0, 1fr) auto 20px;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border-radius: calc(16px * var(--turn));
+  corner-shape: var(--corner);
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  a.work__project:hover {
+    background: var(--wash);
+  }
+}
+
+.work__project-name {
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work__week {
+  color: var(--lead);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.work__week b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.work__chevron {
+  display: grid;
+  place-items: center;
+  color: var(--lead);
+}
+
+.work__squares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.work__square {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border-radius: 2.5px;
+  background: var(--green);
+}
+
+.work__square[data-state='check'] {
+  background: color-mix(in srgb, var(--green) 38%, var(--sheet));
+}
+
+.work__square[data-state='attention'] {
+  background: var(--agent);
+}
+
+.work__square[data-state='working'] {
+  border: 1.75px solid var(--green);
+  background: transparent;
+}
+
+.work__key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  margin: 14px 0 0;
+  color: var(--lead);
+  font-size: 0.8125rem;
+}
+
+.work__key > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A project's page: under its name how many boards and agents, then a lane for each board. */
+.work__sub {
+  margin: -6px 0 24px;
+  color: var(--lead);
+  font-size: 0.9375rem;
+}
+
+.work__lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.work__lane {
+  display: grid;
+  grid-template-columns:
+    minmax(140px, 0.9fr) minmax(0, 1.2fr) minmax(0, 1.2fr)
+    minmax(110px, 0.7fr);
+  align-items: start;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.work__lane-heads {
+  padding: 0;
+}
+
+.work__lane-heads .work__column-head {
+  margin: 0;
+}
+
+.work__lane-heads > span:last-child {
+  color: var(--lead);
+}
+
+.work__board {
+  -webkit-touch-callout: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 46px;
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.work__board > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work__done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  color: var(--lead);
+  font-size: 0.875rem;
+}
+
+.work__quiet .work__projects {
+  margin-top: 4px;
+}
+
+.work__quiet .work__project {
+  grid-template-columns: minmax(0, 1fr) 20px;
+}
+
+/* On a phone the columns stand one under another, and a project's row wraps its squares under
+   its name. */
+.shell[data-rail='inline'] .work__now {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.shell[data-rail='inline'] .work__project {
+  grid-template-columns: minmax(0, 1fr) auto auto 20px;
+  row-gap: 8px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.shell[data-rail='inline'] .work__project .work__squares {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.shell[data-rail='inline'] .work__quiet .work__project {
+  grid-template-columns: minmax(0, 1fr) 20px;
+}
+
+.shell[data-rail='inline'] .work__lane {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.shell[data-rail='inline'] .work__lane-heads {
+  display: none;
+}
+
+.shell[data-rail='inline'] .work__lane > [role='cell']:empty {
+  display: none;
+}
+
+.shell[data-rail='inline'] .work__done {
+  min-height: 0;
+}
+
+/* One ask opened (ask_sheet.tsx): a sheet from the foot on a phone, and on a wider screen a
+   panel standing at the right, the whole height. Its heading is in the page's own face. */
+.ask-sheet .bottom-sheet__title {
+  font: 600 1.375rem / 1.3 var(--type);
+  letter-spacing: -0.015em;
+}
+
+.ask-sheet .bottom-sheet__head {
+  gap: 6px;
+}
+
+.ask-sheet__by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--lead);
+  font-size: 0.875rem;
+}
+
+.ask-sheet__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--blotter);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ask-sheet__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 0.875rem;
+}
+
+.ask-sheet__state b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-weight: 600;
+}
+
+.ask-sheet__state[data-state='attention'] b {
+  color: var(--agent);
+}
+
+.ask-sheet__said,
+.ask-sheet__question {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 4px;
+  padding: 12px 14px;
+  border-radius: calc(16px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--blotter);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.ask-sheet__said > span {
+  flex: none;
+  color: var(--lead);
+}
+
+.ask-sheet__said p {
+  margin: 0;
+}
+
+.ask-sheet__question {
+  margin-top: 8px;
+  background: var(--agent-wash);
+}
+
+.ask-sheet__head {
+  margin: 20px 0 10px;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* How it went: the chat's own steps, each on a dot of a line, the answer's a ring. */
+.ask-sheet__steps ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-sheet__steps li {
+  display: flex;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.ask-sheet__steps time {
+  flex: none;
+  width: 44px;
+  color: var(--lead);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ask-sheet__steps span {
+  position: relative;
+  padding-left: 20px;
+}
+
+.ask-sheet__steps span::before {
+  position: absolute;
+  top: 7px;
+  left: 0;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--round);
+  background: var(--green);
+  content: '';
+}
+
+.ask-sheet__steps[data-ended] li:last-child span {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.ask-sheet__steps[data-ended] li:last-child span::before {
+  border: 1.75px solid var(--green);
+  background: transparent;
+}
+
+.ask-sheet__answer {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+}
+
+.ask-sheet .rail__confirm-buttons {
+  width: 100%;
+}
+
+.ask-sheet .rail__confirm-buttons .rail__new {
+  flex: 1;
+  justify-content: center;
+  color: var(--ink);
+}
+
+.ask-sheet .rail__confirm-buttons .rail__new:last-child {
+  color: var(--sheet);
+}
+
+@media (min-width: 760px) {
+  .ask-sheet .bottom-sheet {
+    top: 0;
+    left: auto;
+    width: min(440px, 100%);
+    max-height: none;
+    padding-top: calc(env(safe-area-inset-top) + 8px);
+    border-radius: var(--card) 0 0 var(--card);
+    box-shadow: var(--lift);
+    animation-name: ask-sheet-arrive;
+  }
+
+  .ask-sheet .presence[data-leaving] > .bottom-sheet {
+    animation-name: ask-sheet-leave;
+  }
+
+  .ask-sheet .bottom-sheet__grabber {
+    visibility: hidden;
+  }
+}
+
+@keyframes ask-sheet-arrive {
+  from {
+    translate: 100% 0;
+  }
+}
+
+@keyframes ask-sheet-leave {
+  to {
+    translate: 100% 0;
+  }
+}

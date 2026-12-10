@@ -463,7 +463,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const notifying = posting && (crop || action === 'event/v2' || action === 'event')
   const reading = action === 'chat' && request.method === 'GET'
   const reverting = action === native_route_revert && request.method === 'POST'
-  const stopping = posting && (action === 'event/stop' || action === 'event/choose')
+  const stopping =
+    posting && (action === 'event/stop' || action === 'event/choose' || action === 'event/check')
 
   const early = posting && action === 'voice/early'
   const taking = early || take_page_actions.some((known) => known === action)
@@ -505,7 +506,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
       return body_discard(request).then(unpaired)
     }
 
-    return (choosing ? choose_route : stop_route)(request, registry, session, current)
+    const route = choosing ? choose_route : action === 'event/check' ? check_route : stop_route
+    return route(request, registry, session, current)
   }
 
   if (filming) return video_put_route(request, registry, session, current)
@@ -621,13 +623,9 @@ async function event_route(
   return event_submit(body.value as Record<string, unknown> | null, lookup.board, registry)
 }
 
-// The person stops one of the board's requests that is not yet answered: see `BoardEvents.stop`.
-async function stop_route(
-  request: Request,
-  registry: BoardRegistry,
-  session: string,
-  current: () => boolean,
-) {
+// A request named by its id, and nothing else unless `more` names it: what the person sends to
+// stop a request or tick its answer.
+async function event_named(request: Request, more: readonly string[] = []) {
   const body = await body_read(request, 1024)
 
   if (!body.ok) return body.response
@@ -638,12 +636,27 @@ async function stop_route(
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    Object.keys(value).length !== 1 ||
+    !Object.keys(value).every((key) => key === 'id' || more.includes(key)) ||
     typeof value.id !== 'string' ||
     !/^[0-9a-f-]{36}$/.test(value.id)
   ) {
     return invalid()
   }
+
+  assert(Object.keys(value).length <= 1 + more.length, 'only the fields named are read')
+  return value as Record<string, unknown> & { id: string }
+}
+
+// The person stops one of the board's requests that is not yet answered: see `BoardEvents.stop`.
+async function stop_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
+  const value = await event_named(request)
+
+  if (value instanceof Response) return value
 
   const lookup = registry.board(session)
 
@@ -660,6 +673,37 @@ async function stop_route(
 
   assert(result.state === 'failed' && result.stopped === true, 'a stopped request has ended')
   return json_no_store({ status: 'success', code: 'stopped', id: result.id })
+}
+
+// The person ticks an answer as checked, or takes the tick back: see `BoardEvents.check`.
+async function check_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  current: () => boolean,
+) {
+  const value = await event_named(request, ['checked'])
+
+  if (value instanceof Response) return value
+
+  if (typeof value.checked !== 'boolean') return invalid()
+
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') return lookup_error(lookup)
+
+  if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
+
+  const result = lookup.board.event_check(value.id, value.checked)
+  assert(result === 'missing' || result === 'open' || result.id === value.id, 'ticks the named')
+
+  if (result === 'missing') return json_error(404, 'unknown_event', 'No such request here.')
+
+  if (result === 'open') return json_error(409, 'not_ended', 'That request has not ended.')
+
+  assert((result.checked_at_ms !== undefined) === value.checked, 'the tick is as asked')
+  assert(result.state === 'updated' || result.state === 'failed', 'only an ended request is ticked')
+  return json_no_store({ status: 'success', code: 'checked', id: result.id })
 }
 
 function agent_route({ request, registry, session, key, action, local }: ScopedRequest) {

@@ -685,6 +685,14 @@ export class Board {
     return result
   }
 
+  // The person ticks an answer as checked: see `BoardEvents.check`.
+  event_check(id: string, checked: boolean) {
+    assert(!this.closed, 'board is open')
+    const result = this.events.check(id, checked, this.environment.time.now_ms())
+    assert(typeof result === 'string' || result.id === id, 'a tick names its request')
+    return result
+  }
+
   private save_schedule(): void {
     if (this.closed || this.room.getCurrentDocumentClock() === this.clock_saved) return
 

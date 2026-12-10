@@ -645,6 +645,19 @@ export async function event_stop(session: string, id: string): Promise<boolean> 
   return response.ok
 }
 
+// The person ticks an answer as checked, or takes the tick back, for every device. False when
+// the board refused.
+export async function event_check(session: string, id: string, checked: boolean) {
+  assert(/^[0-9a-f-]{36}$/.test(id), 'a request is named by its id')
+  const response = await page_write(`${whiteboard_path}event/check?${board_query(session)}`, {
+    ...fetch_options(),
+    method: 'POST',
+    body: JSON.stringify({ id, checked }),
+    headers: { 'content-type': 'application/json' },
+  })
+  return response.ok
+}
+
 // The board's chat. `since` is the change count last seen: an answer with no items means
 // nothing changed. 'denied' means the board has no linked agent to chat with.
 // With `since`, the board is asked to hold the question until the chat changes: an answer

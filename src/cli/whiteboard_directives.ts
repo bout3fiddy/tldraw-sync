@@ -46,6 +46,15 @@ const capabilities = [
     ].join(' '),
   },
   {
+    name: 'name what was asked',
+    argv: 'answer',
+    how: [
+      'Begin an answer with a line "Title: " and three to six words that name what was asked,',
+      'as a list of work would: "Title: Home work tracker". The person tracks the request by it',
+      'on Home, and reads the answer without it.',
+    ].join(' '),
+  },
+  {
     name: 'pin comments to shapes',
     argv: 'answer',
     how: [

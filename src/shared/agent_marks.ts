@@ -14,6 +14,13 @@
 // The board marks them on the canvas until the request ends.
 //
 //   Redrawing the header [shape:a shape:b]
+//
+// An answer may begin with what was asked, in a few words, on a line of its own. The board
+// keeps it as the request's title, which Home tracks the request by, and shows the rest.
+//
+//   Title: Home with less clutter
+//
+//   Four ideas are on the page.
 
 import { assert } from './assert'
 import { selection_count_max } from './chat_selection'
@@ -61,4 +68,53 @@ export function status_focused(text: string, ids: readonly string[]): string | n
   const read = status_focus(status)
   const same = read.ids.length === ids.length && read.ids.every((id, n) => id === ids[n])
   return same && read.text === text.trim() && status.length <= message_length_max ? status : null
+}
+
+// A title is one short line: a few words, never a paragraph.
+export const title_length_max = 60
+const title_pattern = /^Title:[ \t]*(\S[^\n]*?)[ \t]*(?:\n+|$)/u
+
+export type Titled = { readonly title: string | null; readonly body: string }
+
+// The title an answer begins with, and the words after it. An answer that begins with none,
+// with one too long to be a title, or with nothing after it, is all body.
+export function answer_titled(text: string): Titled {
+  assert(typeof text === 'string', 'an answer is text')
+  const match = title_pattern.exec(text.trimStart())
+  const title = match?.[1] ?? null
+  const body = match === null ? text : text.trimStart().slice(match[0].length)
+
+  if (title === null || Array.from(title).length > title_length_max || body.trim() === '') {
+    return { title: null, body: text }
+  }
+
+  assert(title_valid(title), 'a title read is a title kept')
+  return { title, body }
+}
+
+export const title_valid = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value === value.trim() &&
+  value.length > 0 &&
+  Array.from(value).length <= title_length_max &&
+  !/[\x00-\x1f\x7f]/u.test(value)
+
+const title_mark = 'Title:'
+
+// An answer as it is being written, as it will read once whole: without its title line, which
+// may not have ended yet. A first line that is no title is kept.
+export function draft_untitled(draft: string): string {
+  const head = draft.trimStart()
+
+  if (!head.startsWith(title_mark)) return draft
+
+  const end = head.indexOf('\n')
+  const title = head.slice(title_mark.length, end === -1 ? undefined : end).trim()
+  const titling = end === -1 && Array.from(title).length <= title_length_max
+
+  if (titling) return ''
+
+  const untitled = title_valid(title) ? head.slice(end + 1).trimStart() : draft
+  assert(untitled.length <= draft.length, 'a title only takes words away')
+  return untitled
 }

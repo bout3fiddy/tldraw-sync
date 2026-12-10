@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { answer_pinned, status_focus, status_focused } from './agent_marks'
+import {
+  answer_pinned,
+  answer_titled,
+  draft_untitled,
+  status_focus,
+  status_focused,
+  title_length_max,
+} from './agent_marks'
 import { comments_text } from './shape_comments'
 
 const comments = [
@@ -55,4 +62,39 @@ test('a status line is written to be read back the same, or refused', () => {
   expect(status_focused('Reading', ['shape:a', 'shape:a'])).toBeNull()
   expect(status_focused('x'.repeat(280), ['shape:a'])).toBeNull()
   expect(status_focused('Reading [shape:z]', ['shape:a'])).toBe('Reading [shape:z] [shape:a]')
+})
+
+test('an answer names what was asked on its first line, and is read without it', () => {
+  expect(answer_titled('Title: Home work tracker\n\nBuilt it.')).toEqual({
+    title: 'Home work tracker',
+    body: 'Built it.',
+  })
+  expect(answer_titled('\nTitle:   Spaced out  \nDone.')).toEqual({
+    title: 'Spaced out',
+    body: 'Done.',
+  })
+
+  // With comments pinned at the end, they stay the answer's own.
+  const block = comments_text(comments)
+  const pinned = answer_titled(`Title: Fix overlaps\n\nMoved them.\n\n${block}`)
+  expect(pinned.title).toBe('Fix overlaps')
+  expect(answer_pinned(pinned.body)).toEqual({ lead: 'Moved them.', comments })
+
+  // Anything else is words, kept whole: no title, a title alone, one too long, one not first.
+  const long = `Title: ${'w'.repeat(title_length_max + 1)}\nDone.`
+
+  for (const text of ['Built it.', 'Title: Only this', 'Title:\nDone.', long, 'Hi\nTitle: X']) {
+    expect(answer_titled(text)).toEqual({ title: null, body: text })
+  }
+})
+
+test('an answer being written shows no title line, even one not yet ended', () => {
+  expect(draft_untitled('Title: Home wo')).toBe('')
+  expect(draft_untitled('Title: Home work tracker\n\nBuilt')).toBe('Built')
+  expect(draft_untitled('Built it')).toBe('Built it')
+
+  // A first line too long to be a title is the answer's own.
+  const long = `Title: ${'w'.repeat(title_length_max + 1)}`
+  expect(draft_untitled(long)).toBe(long)
+  expect(draft_untitled(`${long}\nMore`)).toBe(`${long}\nMore`)
 })

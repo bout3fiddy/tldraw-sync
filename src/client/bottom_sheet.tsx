@@ -19,14 +19,18 @@ const rest_ms = 50
 type Props = {
   open: boolean
 
-  // The sheet's heading, which names it, and the line under it.
+  // The sheet's heading, which names it, and the line under it; above it, whose it is.
   title: string
-  line: string
+  line: ReactNode
+  lead?: ReactNode
   close: () => void
   children: ReactNode
+
+  // What stays at the sheet's foot however far its body is scrolled: its buttons.
+  foot?: ReactNode
 }
 
-export function BottomSheet({ open, title, line, close, children }: Props) {
+export function BottomSheet({ open, title, line, lead, close, children, foot }: Props) {
   use_escape(open, close)
   const pull = use_pull_down(close)
 
@@ -36,10 +40,12 @@ export function BottomSheet({ open, title, line, close, children }: Props) {
       <div className="bottom-sheet" role="group" aria-label={title}>
         <div className="bottom-sheet__head" {...pull}>
           <span className="bottom-sheet__grabber" aria-hidden="true" />
+          {lead}
           <p className="bottom-sheet__title">{title}</p>
           <p className="bottom-sheet__line">{line}</p>
         </div>
         <div className="bottom-sheet__body">{children}</div>
+        {foot !== undefined && <div className="bottom-sheet__foot">{foot}</div>}
       </div>
     </Presence>
   )

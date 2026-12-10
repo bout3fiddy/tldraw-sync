@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { LatestEntry } from '../shared/board_latest'
 import type { BoardSession } from '../shared/board_session'
-import { agents_shown, agents_waiting, place_words } from './home_latest'
+import { agents_shown, place_words } from './home_latest'
 
 const board_a = '0000000000000001'
 const board_b = '0000000000000002'
@@ -60,7 +60,6 @@ test('an idle agent with an answer not yet opened is finished, until it is opene
   ])
   expect(shown.working.map((one) => one.name)).toEqual(['Bramble'])
   expect(shown.idle.map((one) => one.name)).toEqual(['Pip'])
-  expect(agents_waiting(shown)).toBe(3)
 
   // Opened, Ratchet's newest answer leaves its older one: that one is still not opened.
   opened.add(9)
@@ -75,7 +74,6 @@ test('an idle agent with an answer not yet opened is finished, until it is opene
   const read = agents_shown(agents, entries, list, (entry) => !opened.has(entry.seq))
   expect(read.finished).toEqual([])
   expect(read.idle.map((one) => one.name)).toEqual(['Ratchet', 'Folio', 'Pip'])
-  expect(agents_waiting(read)).toBe(1)
 })
 
 test('an answer is its own board’s agent’s, and boards not listed are not shown', () => {
