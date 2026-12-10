@@ -124,9 +124,14 @@ export function board_asks(
   return asks
 }
 
-// Every board's asks together, newest first, as many as are sent.
+// Every board's asks together, newest first, as many as are sent: every one open or to check
+// before any that is done, so none that waits on the person is left out.
 export function asks_merge(asks: readonly Ask[]): readonly Ask[] {
-  const merged = [...asks].sort((a, b) => b.at_ms - a.at_ms).slice(0, asks_max)
+  const newest = [...asks].sort((a, b) => b.at_ms - a.at_ms)
+  const waiting = newest.filter((ask) => ask.state !== 'done')
+  const done = newest.filter((ask) => ask.state === 'done')
+  const kept = new Set([...waiting, ...done].slice(0, asks_max))
+  const merged = newest.filter((ask) => kept.has(ask))
   assert(merged.length <= asks.length, 'no ask is made up')
   assert(asks_valid(merged), 'what is sent is what a page accepts')
   return merged

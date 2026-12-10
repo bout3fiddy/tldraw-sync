@@ -122,10 +122,17 @@ test('a page takes only asks it can show, each once, as many as are sent', () =>
   const many = Array.from({ length: asks_max + 5 }, (_, at) => ({
     ...sound,
     id: `00000000-0000-7000-9000-${at.toString(16).padStart(12, '0')}`,
-    at_ms: at,
+    at_ms: at + 1,
   }))
   const merged = asks_merge(many)
   expect(merged).toHaveLength(asks_max)
-  expect(merged[0]!.at_ms).toBe(asks_max + 4)
+  expect(merged[0]!.at_ms).toBe(asks_max + 5)
   expect(asks_valid(many)).toBe(false)
+
+  // Past the bound, the done go first: an old ask still to check is kept.
+  const old = { ...sound, id: '00000000-0000-7000-9000-ffffffffffff', at_ms: 0 }
+  const done = many.map((ask) => ({ ...ask, state: 'done' as const }))
+  const kept = asks_merge([...done, old])
+  expect(kept).toHaveLength(asks_max)
+  expect(kept.at(-1)).toEqual(old)
 })
