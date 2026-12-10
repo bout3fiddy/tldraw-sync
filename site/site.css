@@ -303,6 +303,9 @@ a { color: inherit }
 .footer__word { white-space: nowrap; font-size: 46px; font-weight: 900; letter-spacing: -.05em; line-height: 1 }
 .footer__squiggle { position: absolute; left: 62px; bottom: 6px; width: calc(100% - 80px); height: 16px; overflow: visible }
 .footer__squiggle path { fill: none; stroke: var(--green); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke }
+.footer__row { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px }
+.footer__docs { display: inline-flex; align-items: center; min-height: 44px; color: var(--body); font-size: 15px; font-weight: 600; text-decoration-color: var(--leaf); text-underline-offset: 3px }
+.footer__docs:hover { color: var(--green) }
 .footer__credit { margin: 0; color: var(--muted); font-size: 15px; line-height: 22px }
 .footer__credit a { color: var(--body); text-decoration-color: var(--leaf); text-underline-offset: 3px }
 .footer__credit a:hover { color: var(--green) }
