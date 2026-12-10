@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { release_notes, version_next } from './release_plan'
+import { release_notes, release_too_soon, version_next } from './release_plan'
 
 test('the next number steps from the current one', () => {
   expect(version_next('2.0.0', 'patch')).toBe('2.0.1')
@@ -35,4 +35,11 @@ test('long notes and long lists are cut, and say so', () => {
   const lines = release_notes(many).split('\n')
   expect(lines.length).toBe(201)
   expect(lines[200]).toBe('- and 5 more')
+})
+
+test('a release within a day of the last is too soon, and one a day after is not', () => {
+  const day_ms = 24 * 60 * 60 * 1000
+  expect(release_too_soon(null, 5)).toBe(false)
+  expect(release_too_soon(1000, 1000 + day_ms - 1)).toBe(true)
+  expect(release_too_soon(1000, 1000 + day_ms)).toBe(false)
 })

@@ -4,6 +4,9 @@
 //                                         that an install must follow
 //   bun run release 2.4.0                 that number, which must be newer
 //   bun run release minor --dry-run       what it would be and say, and nothing done
+//   bun run release patch --urgent        a fix that cannot wait for tomorrow
+//
+// One release a day: a second within a day of the last is refused unless it is urgent.
 //
 // It works in a checkout of its own at main as GitHub has it, so nothing here is touched:
 // it puts the number in package.json, pushes that to main, waits for the whole gate to pass
@@ -16,12 +19,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { command, failed_logs_print, git, run_await, stop } from './gate_github'
 import { gate_report } from './gate_report'
-import { release_notes, version_next } from './release_plan'
+import { release_notes, release_too_soon, version_next } from './release_plan'
 
 const published_ms_max = 15 * 60_000
 const poll_ms = 10_000
 
 type Plan = { version: string; bump: boolean; notes: string }
+type Flags = { dry_run: boolean; urgent: boolean }
 
 function git_in(tree: string, args: string[]): string {
   return git(['-C', tree].concat(args))
@@ -37,13 +41,18 @@ function version_read(tree: string): string {
   return manifest.version
 }
 
-function plan_make(tree: string, asked: string): Plan {
+function plan_make(tree: string, asked: string, urgent: boolean): Plan {
   const current = version_read(tree)
   const last = command('git', ['-C', tree, 'describe', '--tags', '--abbrev=0', '--match', 'v*'])
   const range = last.ok ? `${last.out.trim()}..HEAD` : 'HEAD'
   const subjects = git_in(tree, ['log', '--format=%s', range]).split('\n').filter(Boolean)
   if (subjects.length === 0) stop(`Nothing to release: main is at ${last.out.trim()}.`)
   const notes = release_notes(subjects)
+  const last_s = last.ok ? Number(git_in(tree, ['log', '-1', '--format=%ct', last.out.trim()])) : 0
+  if (!urgent && release_too_soon(last.ok ? last_s * 1000 : null, Date.now())) {
+    stop(`${last.out.trim()} was released less than a day ago. Only a fix that cannot wait goes
+out sooner: say --urgent.`)
+  }
   if (!tag_exists(current)) return { version: current, bump: false, notes }
   const version = version_next(current, asked)
   if (version === null) {
@@ -78,13 +87,13 @@ async function published_await(version: string): Promise<boolean> {
   return false
 }
 
-async function release(tree: string, asked: string, dry_run: boolean): Promise<number> {
+async function release(tree: string, asked: string, flags: Flags): Promise<number> {
   git(['fetch', '--quiet', '--tags', 'origin', 'main'])
   git(['worktree', 'add', '--quiet', '--detach', tree, 'origin/main'])
-  const plan = plan_make(tree, asked)
+  const plan = plan_make(tree, asked, flags.urgent)
   console.log(`Releasing ${plan.version}${plan.bump ? '' : ', already on main without its tag'}:`)
   console.log(plan.notes)
-  if (dry_run) return 0
+  if (flags.dry_run) return 0
   if (plan.bump) bump_push(tree, plan)
   const sha = git_in(tree, ['rev-parse', 'HEAD'])
   const run = await run_await(sha)
@@ -115,8 +124,9 @@ async function main(): Promise<void> {
     command('git', ['worktree', 'remove', '--force', path.join(tree, 'main')])
     fs.rmSync(tree, { recursive: true, force: true })
   })
-  const dry_run = process.argv[3] === '--dry-run'
-  process.exit(await release(path.join(tree, 'main'), asked, dry_run))
+  const rest = process.argv.slice(3)
+  const flags = { dry_run: rest.includes('--dry-run'), urgent: rest.includes('--urgent') }
+  process.exit(await release(path.join(tree, 'main'), asked, flags))
 }
 
 await main()

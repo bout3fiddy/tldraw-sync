@@ -43,3 +43,11 @@ export function release_notes(subjects: string[]): string {
   if (more > 0) lines.push(`- and ${more} more`)
   return lines.join('\n')
 }
+
+const day_ms = 24 * 60 * 60 * 1000
+
+// One release a day, so that an install is not offered a new one every hour: whether the last
+// was too lately made for another. A fix that cannot wait is released all the same, as urgent.
+export function release_too_soon(last_ms: number | null, now_ms: number): boolean {
+  return last_ms !== null && now_ms - last_ms < day_ms
+}

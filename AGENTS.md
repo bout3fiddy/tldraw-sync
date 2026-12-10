@@ -32,11 +32,23 @@ board data for tests. A cold host needs `bunx playwright install chromium --only
 
 ## Release
 
-Only at the person's word: `bun run release patch|minor|major` (or a number; `--dry-run` shows
-what it would be). It puts the number on main, waits for the whole gate to pass on it, then
-pushes the tag `v<version>` with its notes, which GitHub builds and publishes as what
-https://tldraw-sync.com/install installs. A commit the gate did not pass is never released.
-patch is for fixes, minor for new things, major for a change an install must follow.
+`bun run release patch|minor|major` (`--dry-run` shows what it would be) puts the number on main,
+waits for the whole gate to pass on it, then pushes the tag `v<version>` with its notes, which
+GitHub builds and publishes as what https://tldraw-sync.com/install installs. A commit the gate
+did not pass is never released.
+
+You decide whether to release, once your work is on main and `bun run gate main` passes:
+
+- patch, now, when you fixed what someone installing today would meet: an install that fails,
+  lost data, a security hole, a board that does not start. Add `--urgent` when one went out today.
+- minor, when something the person asked for is finished, works end to end, and they have said
+  it is done.
+- Not for work in progress, refactors, tests, docs, or anything behind an unfinished feature.
+- Never major without the person's word.
+- One release a day: the command refuses a second unless it is `--urgent`.
+
+Tell the person what you released and why, in one line.
+
 A handshake server serves only builds of ours (release.yml publishes each push's); a Mac running
 a build of its own puts it in the handshake server's store with
 `bun src/relay/app_publish.ts dist --store`.
