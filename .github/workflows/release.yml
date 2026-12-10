@@ -23,8 +23,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# It writes releases, and reads the gate's runs to refuse a commit the gate did not pass.
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -74,10 +76,20 @@ jobs:
             { echo "The tag $GITHUB_REF_NAME is not v$version, package.json's."; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
             { echo "The tag $GITHUB_REF_NAME is not on main."; exit 1; }
+          # Only what the whole gate passed is released (.github/workflows/gate.yml).
+          passed=$(gh run list --workflow gate.yml --commit "$GITHUB_SHA" --status success \
+            --json databaseId --jq length)
+          [ "${passed:-0}" -ge 1 ] ||
+            { echo "The gate has not passed on $GITHUB_SHA: not released."; exit 1; }
+          # The notes are the tag's own words, which `bun run release` writes. A checkout
+          # keeps a tag's commit and not its words, so the tag is asked for again.
+          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag --list --format='%(contents)' "$GITHUB_REF_NAME" >out/notes.md
+          [ -s out/notes.md ] || echo 'What https://tldraw-sync.com/install installs.' >out/notes.md
           mkdir -p out/tldraw-sync
           cp -R lib dist tools package.json Dockerfile .dockerignore README.md out/tldraw-sync/
           printf '%s\n' "$GITHUB_SHA" >out/tldraw-sync/BUILD
           tar -czf tldraw-sync.tar.gz -C out tldraw-sync
           gh release create "$GITHUB_REF_NAME" tldraw-sync.tar.gz \
             "out/app-${{ steps.app.outputs.id }}.pack" --title "tldraw-sync $version" --latest \
-            --notes "What https://tldraw-sync.com/install installs."
+            --notes-file out/notes.md

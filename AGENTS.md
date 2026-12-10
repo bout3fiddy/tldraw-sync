@@ -32,6 +32,11 @@ board data for tests. A cold host needs `bunx playwright install chromium --only
 
 ## Release
 
-Bump `version` in package.json on main, then `git tag v<version> && git push origin v<version>`.
-A handshake server serves only builds of ours (release.yml publishes each push's); a Mac running a build of
-its own puts it in the handshake server's store with `bun src/relay/app_publish.ts dist --store`.
+Only at the person's word: `bun run release patch|minor|major` (or a number; `--dry-run` shows
+what it would be). It puts the number on main, waits for the whole gate to pass on it, then
+pushes the tag `v<version>` with its notes, which GitHub builds and publishes as what
+https://tldraw-sync.com/install installs. A commit the gate did not pass is never released.
+patch is for fixes, minor for new things, major for a change an install must follow.
+A handshake server serves only builds of ours (release.yml publishes each push's); a Mac running
+a build of its own puts it in the handshake server's store with
+`bun src/relay/app_publish.ts dist --store`.

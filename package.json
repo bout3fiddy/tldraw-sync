@@ -15,6 +15,7 @@
     "test:browser": "bun run build && playwright test",
     "test:handshake": "HANDSHAKE_E2E=1 bun test --timeout 30000 src/relay/handshake_e2e.test.ts",
     "gate": "bun src/dev/gate.ts",
+    "release": "bun src/dev/release.ts",
     "simulate": "NODE_ENV=test bun src/simulation/main.ts",
     "typecheck": "tsc --noEmit"
   },
