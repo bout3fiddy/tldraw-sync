@@ -9,7 +9,11 @@
 </dl>
 <div class="note"><p><strong>What the door can see.</strong> TLS ends at Cloudflare, so traffic
 through the door is not end-to-end encrypted. The pairing code the board shows uses the door
-address when there is one, so a device paired that way goes through it even at home.</p>
+address when there is one, so a device paired that way opens its page from the door.</p>
+<p><strong>At home the page skips the door.</strong> It asks your computer for its own address
+and tries it: when it answers, drawing, chat and voice go straight to your computer, and when
+it does not, by the door. The page itself, the pictures and recordings it shows, and a video
+being sent still go through the door.</p>
 <p>Plain HTTP stays open on your home network as well.</p></div>
 <p><a href="architecture-access.html">The diagram of both paths</a></p>
 </div></section>

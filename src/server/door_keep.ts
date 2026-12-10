@@ -27,6 +27,8 @@ export type DoorDeps = {
 export type DoorKeep = {
   // The door's address while the Mac is connected to it: the QR may lead there.
   origin(): string | null
+  // The door's address once it is known, connected or not: a page of it is this Mac's own.
+  name(): string | null
   servers(): Server<unknown>[]
 }
 
@@ -71,6 +73,7 @@ export function door_keep(deps: DoorDeps): DoorKeep {
   void look()
   return {
     origin: () => (client?.up ? origin : null),
+    name: () => origin,
     servers: () => (server ? [server] : []),
   }
 }

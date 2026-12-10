@@ -74,6 +74,17 @@ import {
   request_secure,
   request_writes,
 } from './http_gate'
+import {
+  road_answer,
+  road_carries,
+  road_closed,
+  road_path,
+  road_preflight,
+  road_request,
+  road_ticket_mint,
+  road_token,
+  type RoadOrigins,
+} from './home_road'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
 import { path_canvas_video } from '../shared/canvas_video'
@@ -135,6 +146,10 @@ export type ServerOptions = {
 
   // The door's origin, once the Mac is connected to it: the address its stage's QR shows first.
   readonly door_origin?: () => string | null
+
+  // The door's origin once known, connected or not: a page of it at home keeps its road
+  // (home_road.ts) while the door is out of reach.
+  readonly door_name?: () => string | null
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -427,10 +442,83 @@ const request_route = (
   }
 
   const relay = options.relay_origin
-  const request = relay === undefined ? sent : relay_request(sent, relay)
-  return body_oversized(request)
+  const road = relay === undefined ? road_enter(sent, options) : null
+
+  if (road instanceof Response || road instanceof Promise) return road
+
+  const request = road?.request ?? (relay === undefined ? sent : relay_request(sent, relay))
+  const routed = body_oversized(request)
     ? body_refused(request)
     : route(request, server, options, native_html, fronted_html)
+
+  if (road === null || routed === undefined) return routed
+
+  return Promise.resolve(routed).then((answer) => road_answer(answer, road.door))
+}
+
+// The two addresses of the home road: only the listener of the computer's own https name has
+// one to answer at.
+const road_origins = (options: ServerOptions): RoadOrigins => ({
+  own: options.tls === undefined ? null : (options.own_origin?.() ?? null),
+  door: options.door_name?.() ?? options.door_origin?.() ?? null,
+})
+
+// A paired device on the home road (home_road.ts), whose token its ticket stands for: null for
+// any other request, and for a ticket whose device was forgotten since.
+function road_device(request: Request, url: URL, options: ServerOptions): string | null {
+  if (options.relay_origin !== undefined) return null
+
+  const token = road_token(request, url, road_origins(options), Date.now())
+  const paired = token !== null && device_paired(token)
+  assert(!paired || token !== null, 'only a ticket shown stands for a device')
+  return paired ? token : null
+}
+
+// A request the door's page sent straight here, at home: the browser's question first, answered
+// at once; then the request itself, as the routes expect one from this address's own page. A
+// live connection goes on as it came, and the gate reads its ticket. Null for every other.
+function road_enter(
+  sent: Request,
+  options: ServerOptions,
+): Response | Promise<Response> | { request: Request; door: string } | null {
+  assert(options.relay_origin === undefined, 'the home road is never at the listener of the door')
+  const url = new URL(sent.url)
+  const origins = road_origins(options)
+  const preflight = road_preflight(sent, url, origins)
+
+  if (preflight !== null) return preflight
+
+  if (sent.headers.get('upgrade') !== null || !road_carries(url.pathname)) return null
+
+  const token = road_device(sent, url, options)
+
+  if (origins.door === null) return null
+
+  if (token === null) {
+    if (!road_closed(sent, url, origins)) return null
+
+    const words = 'This ticket opens nothing here now. Ask for another through the door.'
+    return body_discard(sent)
+      .then(() => json_error(403, 'road_closed', words))
+      .then((refusal) => road_answer(refusal, origins.door!))
+  }
+
+  return { request: road_request(sent, url, token), door: origins.door }
+}
+
+// The ticket for the home road, asked through the door by a paired device's page, with this
+// computer's own address to try it at. Asked anywhere else there is no road to give: the page
+// is already as near as it gets.
+function road_route(request: Request, options: ServerOptions): Response {
+  if (request.method !== 'GET') return text(405, 'Method not allowed.')
+
+  const relay = options.relay_origin !== undefined
+  const token = relay ? device_token(request, true, device_paired) : null
+  const home = relay ? (options.own_origin?.() ?? null) : null
+  const ticket = token !== null && home !== null ? road_ticket_mint(token, Date.now()) : null
+  assert(ticket === null || home !== null, 'a ticket comes with the address it is good at')
+  assert(ticket === null || relay, 'a ticket is given only through the door')
+  return json_no_store({ home: ticket === null ? null : home, ticket })
 }
 
 function route(
@@ -531,6 +619,9 @@ function api_route(
   options: ServerOptions,
 ): Route {
   assert(url.pathname.startsWith('/api/') || url.pathname === path_sync, 'only the api is here')
+
+  if (url.pathname === road_path) return road_route(request, options)
+
   const target = url.searchParams.get('session')
 
   if (target !== null && !board_id_pattern.test(target)) {
@@ -809,7 +900,10 @@ function gate(
   // on the home network shows its binding's own credential; a browser, the page it writes from.
   const agent = relay === null && agent_credential(request, url, options)
 
-  if (request_writes(request) && !agent && !origin_ours(request, url, relay)) {
+  // A live connection on the home road shows a ticket, and is written from the door's page.
+  const road = road_device(request, url, options) !== null
+
+  if (request_writes(request) && !agent && !road && !origin_ours(request, url, relay)) {
     return body_discard(request).then(() =>
       json_error(403, 'foreign_origin', 'Only a page of this board may write to it.'),
     )
@@ -817,7 +911,7 @@ function gate(
 
   if (kind === 'open' || agent) return null
 
-  if (device_token(request, relay !== null, device_paired) !== null) return null
+  if (road || device_token(request, relay !== null, device_paired) !== null) return null
 
   if (kind === 'page' && request.method === 'GET') {
     const code = url.searchParams.get('device')
@@ -914,7 +1008,8 @@ function sync_upgrade(
   assert(board_id_pattern.test(board), 'a sync connection names a valid board')
   const { registry } = options
   // From anywhere but the Mac itself, the gate let it in by a paired device's token.
-  const device = local ? null : device_socket_id(request, options.relay_origin !== undefined)
+  const road = road_device(request, url, options)
+  const device = local ? null : device_socket_id(request, options.relay_origin !== undefined, road)
 
   if (!local && device === null) return text(403, 'Not authorized.')
   const role = roles.find((candidate) => candidate === url.searchParams.get('role'))

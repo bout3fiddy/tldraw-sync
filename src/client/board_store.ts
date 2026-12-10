@@ -28,6 +28,7 @@ import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 import { path_picture, picture_src_drawn } from '../shared/board_picture'
 import { video_src_own } from './canvas_video'
+import { road_socket, road_turned } from './home_road'
 
 // The sync library's own connection. It is exported, though left out of the published types.
 type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>
@@ -119,7 +120,9 @@ export function use_board_store(role: Role, session: string) {
       address.searchParams.set('storeId', query.storeId)
 
       // The Mac's screen takes a drawing whole: it is quick, and its picture is of all of it.
-      if (role !== 'draw') return watched(new ClientWebSocketAdapter(async () => address.href))
+      if (role !== 'draw') {
+        return watched(new ClientWebSocketAdapter(() => road_socket(address.href)))
+      }
 
       // Only an empty page asks for the drawing in parts: its first connection.
       const first = new URL(address)
@@ -128,7 +131,7 @@ export function use_board_store(role: Role, session: string) {
       const plain = new ClientWebSocketAdapter(async () => {
         const href = asked ? address.href : first.href
         asked = true
-        return href
+        return road_socket(href)
       })
 
       const staged = watched(new StagedSocket(plain, after_paint, loading.whole))
@@ -157,10 +160,14 @@ export function use_board_store(role: Role, session: string) {
 // A connection that is made again when an attempt hangs, for as long as it is kept.
 function watched<S extends TLPersistentClientSocket<object, object>>(socket: S): S {
   const unwatch = reconnect_watch(socket)
+
+  // Coming home or leaving, the connection is made again by the road now open (home_road.ts).
+  const unturn = road_turned(() => socket.restart())
   const close = socket.close.bind(socket)
   assert(typeof unwatch === 'function', 'the watch can be let go')
   socket.close = () => {
     unwatch()
+    unturn()
     close()
   }
   return socket

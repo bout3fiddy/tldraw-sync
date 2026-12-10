@@ -149,6 +149,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     canvas_license: license_read(options.data_directory),
     own_origin: () => own.origin,
     door_origin: () => door.keep?.origin() ?? null,
+    door_name: () => door.keep?.name() ?? null,
     on_fatal,
   }
   let server
