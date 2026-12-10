@@ -11,9 +11,14 @@ import { DirectRoad, type DirectState } from './direct_road'
 import { HomeRoad } from './home_road'
 
 const door_look_ms = 60_000
+const road_header = 'x-board-road'
+// How long the page's first word to its computer waits for the worker that carries its
+// pictures (public/sw.js) to be in place: it is, within a moment, on every visit but the first.
+const media_wait_ms = 2000
 
 let home: HomeRoad | null = null
 let direct: DirectRoad | null = null
+let media: Promise<void> = Promise.resolve()
 
 // What the page says of its roads, for whoever looks: which is open, and of the line, whether
 // it is being met for or why there is none.
@@ -57,9 +62,14 @@ export function roads_install(): void {
   })
   home = road
   direct = line
+  media = media_carried()
   document.documentElement.dataset.boardRoad = 'door'
   document.documentElement.dataset.boardLine = 'idle'
-  window.fetch = ((input, init) => road.fetch(input, init)) as typeof window.fetch
+  window.fetch = (async (input, init) => {
+    // Whatever the board says may name a picture: none is asked for before it can be carried.
+    if (typeof input === 'string' && input.startsWith('/api/')) await media
+    return road.fetch(input, init)
+  }) as typeof window.fetch
   window.WebSocket = sockets_by_road(window.WebSocket, line)
 
   const look = () => {
@@ -102,6 +112,126 @@ export function road_turned(tell: () => void): () => void {
 // Away from home it is given once the line it will be made on is there.
 export async function road_socket(href: string): Promise<string> {
   if (home === null || direct === null) return href
+  await media
   const by_home = await home.socket(href)
   return by_home === href ? direct.socket(href) : by_home
+}
+
+type MediaAsked = { readonly path: string; readonly headers: [string, string][] }
+
+// The worker that hands the page each picture, recording and video the browser fetches by its
+// address (public/sw.js), and this page's answer to it: the request is made here, by the road
+// that is open, and its answer passed back a piece at a time, each when the worker asks.
+// Resolves once the worker is in place, or at once where there is none to be had.
+function media_carried(): Promise<void> {
+  const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
+
+  if (workers === undefined) return Promise.resolve()
+
+  workers.addEventListener('message', (event) => {
+    const asked = (event.data as { board_media?: MediaAsked } | null)?.board_media
+    const port = event.ports[0]
+    if (asked === undefined || port === undefined || event.source === null) return
+    void media_answer(asked, port)
+  })
+  void workers.register('/sw.js', { scope: '/' }).catch(() => undefined)
+
+  if (workers.controller !== null) return Promise.resolve()
+
+  return new Promise((done) => {
+    workers.addEventListener('controllerchange', () => done(), { once: true })
+    window.setTimeout(done, media_wait_ms)
+  })
+}
+
+async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void> {
+  const gone = new AbortController()
+  let more: (() => void) | null = null
+  let wanted = 0
+  port.onmessage = (event) => {
+    const said = event.data as { more?: boolean; stop?: boolean }
+    if (said.stop) gone.abort()
+    if (said.more) wanted += 1
+    more?.()
+  }
+  const turn = () =>
+    new Promise<void>((resolve) => {
+      more = resolve
+    })
+
+  try {
+    if (typeof asked.path !== 'string' || !asked.path.startsWith('/api/')) throw new Error('path')
+    const answer = await window.fetch(asked.path, { headers: asked.headers, signal: gone.signal })
+    const headers: [string, string][] = []
+    answer.headers.forEach((value, name) => headers.push([name, value]))
+    port.postMessage({ head: { status: answer.status, headers } })
+    const reader = answer.body?.getReader()
+
+    for (;;) {
+      while (wanted === 0 && !gone.signal.aborted) await turn()
+      if (gone.signal.aborted) return void reader?.cancel().catch(() => undefined)
+      const read = reader === undefined ? { done: true as const, value: undefined } : await reader.read()
+      if (read.done) break
+      wanted -= 1
+      const piece = read.value.slice().buffer
+      port.postMessage({ piece }, [piece])
+    }
+
+    port.postMessage({ end: true })
+  } catch {
+    port.postMessage({ fail: true })
+  } finally {
+    port.onmessage = null
+  }
+}
+
+export type Sent = { readonly status: number; readonly body: unknown }
+
+// Sends one large body to the board, saying how far it has gone: down the line when the page
+// is away, and as the browser sends one otherwise, to the computer's own address when the
+// home road is open. `abort` gives it up.
+export function road_send(
+  path: string,
+  headers: Record<string, string>,
+  body: Blob,
+  progress: (part: number) => void,
+): { done: Promise<Sent>; abort: () => void } {
+  assert(path.startsWith('/api/'), 'only the board is sent to')
+  const at_home = home?.address(path) ?? null
+
+  if (at_home !== null || direct === null || direct.now.at === 'off') {
+    const to = at_home?.url ?? path
+    const named = at_home === null ? headers : { ...headers, [road_header]: at_home.ticket }
+    return sent_plainly(to, named, body, progress)
+  }
+
+  const gone = new AbortController()
+  const told = (bytes: number) => progress(body.size === 0 ? 1 : bytes / body.size)
+  const init = { method: 'POST', headers, body, signal: gone.signal }
+  const done = direct.fetch(path, init, told).then(async (answer) => ({
+    status: answer.status,
+    body: (await answer.json().catch(() => null)) as unknown,
+  }))
+  return { done, abort: () => gone.abort() }
+}
+
+function sent_plainly(
+  url: string,
+  headers: Record<string, string>,
+  body: Blob,
+  progress: (part: number) => void,
+): { done: Promise<Sent>; abort: () => void } {
+  const request = new XMLHttpRequest()
+  const done = new Promise<Sent>((resolve, reject) => {
+    request.open('POST', url)
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
+    request.responseType = 'json'
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) progress(event.loaded / event.total)
+    }
+    request.onload = () => resolve({ status: request.status, body: request.response as unknown })
+    request.onerror = request.onabort = () => reject(new TypeError('The body was not sent.'))
+    request.send(body)
+  })
+  return { done, abort: () => request.abort() }
 }

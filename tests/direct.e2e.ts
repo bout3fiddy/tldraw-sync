@@ -7,6 +7,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
 
+// The test's door has a certificate of its own making: Chromium fetches a page's worker only
+// when told to trust it, as it trusts the page.
+test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
+
 type Ready = { door: string; session: string; code: string }
 type Carried = { method: string; path: string }
 type Door = { carried: Carried[]; refused: Carried[]; lines: number }
@@ -74,6 +78,32 @@ test('away, the page meets its computer and the door carries nothing of the boar
     }, session)
     expect(written).not.toBe(403)
     expect(written).not.toBe(404)
+
+    // A picture the page shows by its address is fetched by the browser itself: the page's
+    // worker hands it to the page, and it too comes down the line.
+    const shown = await page.evaluate(async (id) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 64
+      canvas.height = 48
+      canvas.getContext('2d')!.fillRect(0, 0, 64, 48)
+      const png = canvas.toDataURL('image/png').split(',')[1]!
+      const put = await fetch(`/api/picture?session=${id}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ png }),
+      })
+      const kept = (await put.json()) as { hash: string }
+      const image = new Image()
+      const loaded = new Promise<boolean>((done) => {
+        image.onload = () => done(true)
+        image.onerror = () => done(false)
+      })
+      image.src = `/api/picture?session=${id}&hash=${kept.hash}`
+      document.body.append(image)
+      const carried = navigator.serviceWorker.controller !== null
+      return { put: put.status, loaded: await loaded, width: image.naturalWidth, carried }
+    }, session)
+    expect(shown).toEqual({ put: 200, loaded: true, width: 64, carried: true })
 
     // The door carried the app, the pairing and the meeting, and was asked for nothing else.
     const first = await board.ask('door')

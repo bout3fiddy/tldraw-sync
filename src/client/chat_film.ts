@@ -19,6 +19,7 @@ import {
 import { generation_header } from '../shared/generation'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_generation } from './page_generation'
+import { road_send } from './roads'
 import { thumb_edge_max } from './picture_thumbs'
 import type { KeptFilm, KeptPicture } from './media_kept'
 
@@ -66,11 +67,11 @@ export function video_among(files: FileList | null | undefined): File | null {
 // One video, sent to the board. `progress` is told how far it has gone; `abort` stops it.
 export function video_send(session: string, file: File, progress: (part: number) => void) {
   assert(file.type.startsWith('video/'), 'only a video is sent here')
-  const request = new XMLHttpRequest()
   let stall = 0
+  let sending: { abort: () => void } | null = null
   const watch = () => {
     window.clearTimeout(stall)
-    stall = window.setTimeout(() => request.abort(), stall_ms_max)
+    stall = window.setTimeout(() => sending?.abort(), stall_ms_max)
   }
   const done = new Promise<VideoKept>((resolve, reject) => {
     if (file.size === 0) return reject(new FilmError('This video is empty. Choose another.'))
@@ -79,31 +80,31 @@ export function video_send(session: string, file: File, progress: (part: number)
       return reject(new FilmError(`This video is over ${megabytes} MB. Choose a shorter one.`))
     }
 
-    request.open('POST', `${whiteboard_path}${video_route}?${board_query(session)}`)
-    request.setRequestHeader('content-type', file.type)
-
     // The page's generation fences this as any other write: a newer board refuses it.
-    if (page_generation) request.setRequestHeader(generation_header, page_generation)
+    const headers: Record<string, string> = { 'content-type': file.type }
+    if (page_generation) headers[generation_header] = page_generation
 
-    request.responseType = 'json'
-    request.upload.onprogress = (event) => {
+    // By whichever road the page has to its computer (roads.ts), which says how far it went.
+    const path = `${whiteboard_path}${video_route}?${board_query(session)}`
+    const sent = road_send(path, headers, file, (part) => {
       watch()
-
-      if (event.lengthComputable && event.total > 0) progress(event.loaded / event.total)
-    }
-    request.onload = () => {
-      window.clearTimeout(stall)
-      const kept = film_answer(request.status, request.response, file)
-      return kept instanceof FilmError ? reject(kept) : resolve(kept)
-    }
-    request.onerror = request.onabort = () => {
-      window.clearTimeout(stall)
-      reject(new FilmError('The video did not reach the Mac. Send it again.'))
-    }
+      progress(part)
+    })
+    sending = sent
     watch()
-    request.send(file)
+    sent.done.then(
+      (answer) => {
+        window.clearTimeout(stall)
+        const kept = film_answer(answer.status, answer.body, file)
+        return kept instanceof FilmError ? reject(kept) : resolve(kept)
+      },
+      () => {
+        window.clearTimeout(stall)
+        reject(new FilmError('The video did not reach the Mac. Send it again.'))
+      },
+    )
   })
-  return { done, abort: () => request.abort() }
+  return { done, abort: () => sending?.abort() }
 }
 
 // The video the board says it kept, or why it did not.

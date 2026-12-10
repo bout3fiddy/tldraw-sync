@@ -209,6 +209,17 @@ export class HomeRoad {
     return this.deps.fetch(input, init)
   }
 
+  // Where a request of the page's is sent while the home road is open, and the ticket it shows
+  // there: for what the page must send by other means than fetch, as an upload that says how
+  // far it has gone. Null when the road is closed, or the request is not one it carries.
+  address(path: string): { readonly url: string; readonly ticket: string } | null {
+    const bound = this.open ? road_bound(path) : null
+    const known = this.known
+    if (bound === null || known === null) return null
+    assert(known.home.startsWith('https://'), 'home is an https address')
+    return { url: known.home + bound, ticket: known.ticket }
+  }
+
   // The address for the live connection, asked each time one is made.
   // A page last seen away is not kept waiting: it takes the door, and the connection is made
   // again if the computer turns out to be near.

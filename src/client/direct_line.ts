@@ -40,6 +40,8 @@ type Asked = {
   wanted: number
   ended: boolean
   readonly abort: (() => void) | null
+  // Told how much of the body has been handed to the line, as it goes.
+  readonly sent_told: ((bytes: number) => void) | null
 }
 
 const bodiless = new Set([101, 204, 205, 304])
@@ -109,7 +111,7 @@ export class PageLine {
 
   // A request, as fetch makes one. It fails as fetch does, with a TypeError, when the line
   // cannot carry it: the caller may then make it another way, unless it was already sent.
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, sent_told: ((bytes: number) => void) | null = null): Promise<Response> {
     const url = new URL(request.url)
     const method = request.method.toUpperCase()
     const sends = method !== 'GET' && method !== 'HEAD'
@@ -145,6 +147,7 @@ export class PageLine {
         wanted: 0,
         ended: false,
         abort: () => request.signal.removeEventListener('abort', abort),
+        sent_told,
       })
       this.act(opened.actions)
     })
@@ -264,6 +267,7 @@ export class PageLine {
         const bytes = new Uint8Array(await piece.arrayBuffer())
         if (this.asked.get(id) !== asked) break
         this.act(this.core.piece(id, bytes))
+        asked.sent_told?.(asked.sent)
       }
       asked.sending = false
     }

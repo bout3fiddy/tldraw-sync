@@ -152,7 +152,11 @@ export class DirectRoad {
   }
 
   // A request of the page's: down the line when it is the board's own, by the door otherwise.
-  async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  async fetch(
+    input: RequestInfo | URL,
+    init?: RequestInit,
+    sent_told: ((bytes: number) => void) | null = null,
+  ): Promise<Response> {
     const path = line_bound(input)
 
     if (path === null) return this.deps.fetch(input, init)
@@ -168,7 +172,7 @@ export class DirectRoad {
     const request = new Request(this.deps.origin + path, init)
 
     try {
-      return await line.fetch(request.clone())
+      return await line.fetch(request.clone(), sent_told)
     } catch (error) {
       // A line lost under a read: once more, on a new one. A write is the page's to send again.
       const reads = request.method === 'GET' || request.method === 'HEAD'
