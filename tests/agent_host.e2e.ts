@@ -152,8 +152,11 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(paired.stdout).not.toMatch(/\/s\/[^/]+\/draw\?device=/)
     await ipad.goto(`${origin}/s/${session}/draw?device=${code}`)
     await expect(ipad.locator('html')).toHaveAttribute('data-device', 'paired')
-    const told = (words: string) => ipad.getByRole('status').filter({ hasText: words })
-    await expect(told('This device is paired with the Mac.')).toBeVisible()
+    // Paired, the board says nothing of it: the person pairs once, and on 2026-12-10 found the
+    // notice under the board's buttons on the phone weird and unneeded.
+    // Counted once, not waited on: a notice goes by itself after 4 s.
+    await expect(ipad.locator('.tl-canvas')).toBeVisible()
+    expect(await ipad.getByRole('status').filter({ hasText: /pair/i }).count()).toBe(0)
 
     // The code stays in the address, in its query, so an icon saved to the home screen from
     // here, with its own storage, pairs itself when it opens. On 2026-12-08 the person's icons

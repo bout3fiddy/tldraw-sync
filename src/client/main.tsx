@@ -13,7 +13,7 @@ import { focus_press_install } from './focus_press'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
 import { stage_lent_install } from './stage_lent'
-import { device_pair, pair_heard } from './chat_delivery'
+import { device_pair } from './chat_delivery'
 import { licence_ping_install } from './licence_ping'
 import './styles.css'
 
@@ -45,7 +45,8 @@ if (native) {
 // with the Mac as the page opened (http_gate.ts). The code stays in the address while this page
 // is open: an icon saved to the home screen from here keeps its own storage and cookies, apart
 // from the browser's, and pairs itself with the same code when it first opens. It is kept in the
-// query, not after the #, which the person's saved icons lost. A code refused goes.
+// query, not after the #, which the person's saved icons lost. A code refused goes. Nothing is
+// said on screen either way: the person pairs once and asked not to be told (2026-12-10).
 function device_paired(): void {
   const query = new URLSearchParams(location.search)
   const found = [query.get('device'), /^#device=(.*)$/.exec(location.hash)?.[1]]
@@ -67,7 +68,6 @@ function device_paired(): void {
     if (outcome === 'kept') return
     if (outcome === 'refused') address(null)
     document.documentElement.setAttribute('data-device', outcome)
-    pair_heard(outcome === 'paired')
   }
   void device_pair(code).then(heard, () => heard('refused'))
 }

@@ -20,7 +20,6 @@ import { use_linked } from './use_linked'
 import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
-import { pair_listen } from './chat_delivery'
 import { Notice, use_notice } from './notice'
 import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
@@ -42,18 +41,6 @@ import { TalkThreads } from './talk_threads'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 
-// Opened from a pairing address, the page says what came of it: the link alone shows nothing.
-const pair_done = 'This device is paired with the Mac.'
-const pair_spent =
-  'That pairing link is used or too old. Run tldraw-sync pair on the Mac for another.'
-
-function use_pair_notice(notice_show: (text: string) => void) {
-  useEffect(
-    () => pair_listen((paired) => notice_show(paired ? pair_done : pair_spent)),
-    [notice_show],
-  )
-}
-
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
 export function DrawPage({ session, title, started_ms }: DrawProps) {
@@ -65,7 +52,6 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const [chat_open, chat_open_set] = use_chat_open('draw')
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  use_pair_notice(notice_show)
   const views = useMemo(() => new NativeViewChoice(), [session])
   const log = useMemo(() => new UndoLog(), [session])
   const logging = use_undo_log(log, editor, online)
