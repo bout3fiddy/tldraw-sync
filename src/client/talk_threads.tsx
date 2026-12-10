@@ -63,7 +63,7 @@ const lead_pill_px = 19
 const tap_margin_px = 16
 
 // The most room words take, before they are shown and can be measured: a card as wide as it
-// grows, with a line said before, and a pill of its words at about a letter's width of the person's face.
+// grows, with a line said before, and a pill of its words at about 7 px a letter.
 const open_w = 360
 const open_h = 100
 const before_h = 28

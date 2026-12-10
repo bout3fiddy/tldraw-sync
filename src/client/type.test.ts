@@ -12,7 +12,10 @@ const sheets = readdirSync(dir)
   .filter((name) => name.endsWith('.css') && name !== 'type.css')
   .map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') }))
 
-const roles = ['title', 'heading', 'waits', 'agent', 'yours', 'body', 'label', 'small', 'count', 'code']
+const roles = [
+  ...['title', 'heading', 'waits', 'agent', 'yours'],
+  ...['body', 'label', 'small', 'count', 'code'],
+]
 
 // The only places set in the serif: an answer to check and an agent asking first on Home and a
 // project's page, an agent's question in the chat and in an ask's sheet, a board's About line.
@@ -57,7 +60,8 @@ function declarations(sheet: string, text: string): Declaration[] {
 }
 
 const all = sheets.flatMap(({ name, text }) => declarations(name, text))
-const where = (each: Declaration) => `${each.sheet} ${each.selector} { ${each.property}: ${each.value} }`
+const where = (each: Declaration) =>
+  `${each.sheet} ${each.selector} { ${each.property}: ${each.value} }`
 
 test('only type.css names a typeface or a size: the rest ask for a role', () => {
   const role = new RegExp(`^var\\(--text-(${roles.join('|')})\\)$`)
@@ -77,7 +81,8 @@ test('only type.css names a typeface or a size: the rest ask for a role', () => 
 
 test('a role changes only its weight, to 400, 600 or 700', () => {
   const wrong = all.filter(
-    ({ property, value }) => property === 'font-weight' && !['400', '600', '700', 'inherit'].includes(value),
+    ({ property, value }) =>
+      property === 'font-weight' && !['400', '600', '700', 'inherit'].includes(value),
   )
   expect(wrong.map(where)).toEqual([])
 })
@@ -102,7 +107,8 @@ test('nothing is italic but a comment in code, and no label is tracked or in cap
 test('every role is one of three weights, in rem, so the reader’s text size scales it', () => {
   const text = readFileSync(join(dir, 'type.css'), 'utf8')
   for (const role of roles) {
-    const found = new RegExp(`--text-${role}: (\\d+) ([\\d.]+rem) / ([\\d.]+rem) var\\(--face-\\w+\\);`).exec(text)
+    const shape = `--text-${role}: (\\d+) ([\\d.]+rem) / ([\\d.]+rem) var\\(--face-\\w+\\);`
+    const found = new RegExp(shape).exec(text)
     expect(found, role).not.toBeNull()
     expect(['400', '600', '700']).toContain(found![1]!)
   }
