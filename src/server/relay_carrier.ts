@@ -132,6 +132,7 @@ export class RelayCarrier {
     // is still finishing here is over, as far as the door knows.
     this.fetch_forget(id)
     assert(!this.fetches.has(id), 'a stream is fetched once')
+    assert(path.startsWith('/') && !path.startsWith('//'), 'a path stays at the listener')
     const f: Fetching = {
       abort: new AbortController(),
       pieces: [],
@@ -175,6 +176,13 @@ export class RelayCarrier {
       if (!f.cancelled) this.act(this.core.local_failed(id))
     } finally {
       if (this.fetches.get(id) === f) this.fetches.delete(id)
+      // An answer that ended before its request's body did: the rest of the body is not
+      // waited for, and the connection it was being sent on is not used again half-written.
+      if (!f.done && !f.cancelled) {
+        f.cancelled = true
+        f.abort.abort()
+        wake(f)
+      }
     }
   }
 
@@ -228,6 +236,7 @@ export class RelayCarrier {
   private live(id: number, path: string, headers: Header[]): void {
     this.live_forget(id)
     assert(!this.lives.has(id), 'a live connection opens once')
+    assert(path.startsWith('/') && !path.startsWith('//'), 'a path stays at the listener')
     const stamped = this.head(headers)
     const asked = stamped.find(([name]) => name === 'sec-websocket-protocol')?.[1]
     const protocols = asked?.split(',').map((one) => one.trim()).filter(Boolean) ?? []
@@ -262,6 +271,7 @@ export class RelayCarrier {
   private head(headers: Header[]): Header[] {
     const stamped = this.options.head?.(headers) ?? headers
     assert(Array.isArray(stamped), 'headers stay a list')
+    assert(stamped.every(([name]) => !name.startsWith('x-relay-')), 'none of this side own names')
     return stamped
   }
 }

@@ -15,6 +15,20 @@ export const whole_bytes_max = 5 + Math.max(piece_bytes_max, head_bytes_max)
 const last = 0
 const more = 1
 
+// A line says it is alive without a frame: one byte, asked by the page and answered by the
+// computer. A side that hears nothing for long takes the line as lost.
+export const line_ping = new Uint8Array([2])
+export const line_pong = new Uint8Array([3])
+export const line_ping_ms = 10_000
+export const line_silent_ms_max = 35_000
+
+export function line_word(part: Uint8Array): 'ping' | 'pong' | null {
+  assert(part instanceof Uint8Array, 'a message is bytes')
+  if (part.length !== 1) return null
+  assert(line_ping.length === 1 && line_pong.length === 1, 'a word is one byte')
+  return part[0] === line_ping[0] ? 'ping' : part[0] === line_pong[0] ? 'pong' : null
+}
+
 export function parts_cut(whole: Uint8Array): Uint8Array[] {
   assert(whole.length > 0 && whole.length <= whole_bytes_max, 'a frame is within its bound')
   const step = part_bytes_max - 1
@@ -59,6 +73,7 @@ export class PartsJoiner {
     assert(at === this.held_bytes, 'the parts make the frame')
     this.held = []
     this.held_bytes = 0
+    assert(whole.length >= 1 && whole.length <= whole_bytes_max, 'a frame joined is bounded')
     return whole
   }
 }

@@ -1,0 +1,280 @@
+// A paired device's own way to this computer, with no door in it: the device's page asks,
+// through the door, to be met (POST /api/direct, an offer), and this computer answers with
+// where it can be found. The two then find each other across the internet and open a channel
+// between them, encrypted end to end, which carries everything the page asks from then on
+// (direct_line.ts). The door carries the meeting and nothing after it. Only a paired device is
+// answered, only through the door's own listener, and what its line carries is judged again at
+// the relay listener, as anything from elsewhere is.
+
+import { assert } from '../shared/assert'
+import { DirectLine } from './direct_line'
+
+export const direct_path = '/api/direct'
+export const direct_more_path = '/api/direct/more'
+
+export const peers_max = 8
+export const peers_per_device_max = 2
+// A meeting that has not become a channel by now is given up: both sides try for less long.
+export const unopened_ms_max = 20_000
+const sweep_ms = 5_000
+const sdp_chars_max = 16 * 1024
+const candidate_chars_max = 512
+export const candidates_max = 32
+const stun_default = ['stun:stun.cloudflare.com:3478']
+
+// As much of werift as is used: a test may give another.
+type Channel = {
+  readonly label: string
+  readonly readyState: string
+  send(data: Buffer): void
+  close(): void
+  readonly onMessage: { subscribe(heard: (data: string | Buffer) => void): unknown }
+  readonly stateChanged: { subscribe(heard: (state: string) => void): unknown }
+}
+
+type Connection = {
+  readonly localDescription: { type: string; sdp: string } | null
+  readonly connectionState: string
+  setRemoteDescription(description: { type: 'offer'; sdp: string }): Promise<void>
+  createAnswer(): Promise<{ type: string; sdp: string }>
+  setLocalDescription(description: { type: string; sdp: string }): Promise<unknown>
+  addIceCandidate(candidate: Candidate): Promise<void>
+  close(): Promise<void>
+  readonly onDataChannel: { subscribe(heard: (channel: Channel) => void): unknown }
+  readonly onIceCandidate: { subscribe(heard: (candidate: unknown) => void): unknown }
+  readonly connectionStateChange: { subscribe(heard: (state: string) => void): unknown }
+}
+
+export type Rtc = { connect(stun: readonly string[]): Connection }
+
+export type Candidate = { candidate: string; sdpMid?: string; sdpMLineIndex?: number }
+
+export type DirectDeps = {
+  readonly now_ms: () => number
+  readonly log: (line: string) => void
+  // Whether a device's token is still paired: a line is closed once it is not.
+  readonly paired: (token: string) => boolean
+  readonly stun?: readonly string[]
+  readonly rtc?: () => Promise<Rtc>
+}
+
+type Peer = {
+  readonly id: string
+  readonly device: string
+  readonly connection: Connection
+  readonly made_ms: number
+  // Where this computer can be found, as it learns it: the page asks for those it lacks.
+  readonly found: Candidate[]
+  line: DirectLine | null
+}
+
+export type Met = { id: string; answer: { type: 'answer'; sdp: string } }
+
+async function rtc_werift(): Promise<Rtc> {
+  const { RTCPeerConnection } = await import('werift')
+  assert(typeof RTCPeerConnection === 'function', 'the library is here')
+  return {
+    connect: (stun) =>
+      // Never a relay of someone else's: only a server that says where this computer is seen.
+      new RTCPeerConnection({
+        iceServers: stun.map((urls) => ({ urls })),
+        iceUseLinkLocalAddress: false,
+      }) as unknown as Connection,
+  }
+}
+
+export class DirectPeers {
+  private readonly peers = new Map<string, Peer>()
+  private readonly sweeper: ReturnType<typeof setInterval>
+  private rtc: Promise<Rtc> | null = null
+  private stopped = false
+
+  constructor(private readonly deps: DirectDeps) {
+    assert(typeof deps.paired === 'function', 'a line is only ever a paired device own')
+    this.sweeper = setInterval(() => this.sweep(), sweep_ms)
+    this.sweeper.unref?.()
+  }
+
+  get size(): number {
+    return this.peers.size
+  }
+
+  lines(): number {
+    const open = [...this.peers.values()].filter((peer) => peer.line !== null).length
+    assert(open <= this.peers.size && open <= peers_max, 'the lines are among the meetings')
+    return open
+  }
+
+  // A device asks to be met. `local` is the relay listener and `origin` the door's address:
+  // what the line carries arrives there as from a page of that address.
+  async meet(device: string, local: string, origin: string, offer: unknown): Promise<Met | null> {
+    assert(/^[0-9a-f]{64}$/.test(device), 'only a device by its token is met')
+    assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(local), 'a line ends at the relay listener')
+    assert(origin.startsWith('https://'), 'a device is met from a page of the door')
+    const sdp = offer_read(offer)
+
+    if (sdp === null || this.stopped || !this.deps.paired(device)) return null
+
+    this.room_make(device)
+    if (this.peers.size >= peers_max) return null
+
+    this.rtc ??= (this.deps.rtc ?? rtc_werift)()
+    const rtc = await this.rtc
+    const connection = rtc.connect(this.deps.stun ?? stun_default)
+    const id = crypto.randomUUID()
+    const made_ms = this.deps.now_ms()
+    const peer: Peer = { id, device, connection, made_ms, found: [], line: null }
+    this.peers.set(id, peer)
+    assert(this.peers.size <= peers_max, 'the devices met at once are few')
+
+    connection.onIceCandidate.subscribe((found) => {
+      const candidate = candidate_read(found)
+      if (candidate !== null && peer.found.length < candidates_max) peer.found.push(candidate)
+    })
+    connection.onDataChannel.subscribe((channel) => this.channel_take(peer, channel, local, origin))
+    connection.connectionStateChange.subscribe((state) => {
+      if (state === 'failed' || state === 'closed') this.close(peer, null)
+    })
+
+    try {
+      await connection.setRemoteDescription({ type: 'offer', sdp })
+      await connection.setLocalDescription(await connection.createAnswer())
+      const answer = connection.localDescription
+      assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
+      if (!this.peers.has(id)) return null
+      return { id, answer: { type: 'answer', sdp: answer.sdp } }
+    } catch (error) {
+      // An offer this computer cannot answer is the page's mistake: the meeting is off.
+      this.close(peer, `an offer not answered: ${(error as Error).message.slice(0, 120)}`)
+      return null
+    }
+  }
+
+  // More of where the page can be found, and what this computer has found since `from`. Null
+  // for a meeting that is not this device's, or is over.
+  async more(
+    device: string,
+    id: string,
+    theirs: unknown,
+    from: unknown,
+  ): Promise<Candidate[] | null> {
+    assert(/^[0-9a-f]{64}$/.test(device), 'only a device by its token adds to a meeting')
+    assert(typeof id === 'string', 'a meeting is named by its id')
+    const peer = this.peers.get(id)
+
+    if (peer === undefined || peer.device !== device) return null
+    if (!Array.isArray(theirs) || theirs.length > candidates_max) return null
+    if (typeof from !== 'number' || !Number.isInteger(from) || from < 0) return null
+
+    for (const one of theirs) {
+      const candidate = candidate_read(one)
+      if (candidate === null) return null
+      // One the library cannot read is passed over: the others may still lead here.
+      await peer.connection.addIceCandidate(candidate).catch(() => undefined)
+    }
+
+    assert(peer.found.length <= candidates_max, 'what was found is bounded')
+    return peer.found.slice(from)
+  }
+
+  // The newest meetings of a device are kept: an older one of its own makes way.
+  private room_make(device: string): void {
+    assert(peers_per_device_max >= 1 && peers_per_device_max < peers_max, 'room for others')
+    const mine = [...this.peers.values()].filter((peer) => peer.device === device)
+    mine.sort((a, b) => a.made_ms - b.made_ms)
+    while (mine.length >= peers_per_device_max) this.close(mine.shift()!, 'a newer line')
+    assert(mine.length < peers_per_device_max, 'a device has room for one more')
+  }
+
+  private channel_take(peer: Peer, channel: Channel, local: string, origin: string): void {
+    assert(/^[0-9a-f]{64}$/.test(peer.device), 'a channel is its device own')
+    assert(local.startsWith('http://127.0.0.1:'), 'a line ends at the relay listener')
+    // One channel carries everything: another, or one by another name, is not ours.
+    if (peer.line !== null || channel.label !== 'board' || !this.peers.has(peer.id)) {
+      return channel.close()
+    }
+
+    const line = new DirectLine({
+      local,
+      origin,
+      device: peer.device,
+      send: (part) => {
+        if (channel.readyState === 'open') channel.send(Buffer.from(part))
+      },
+      drop: (reason) => this.close(peer, reason),
+      now_ms: this.deps.now_ms,
+    })
+    peer.line = line
+    this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
+    channel.onMessage.subscribe((data) => {
+      if (typeof data === 'string') return this.close(peer, 'text on the line')
+      line.heard(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+    })
+    channel.stateChanged.subscribe((state) => {
+      if (state === 'closed') this.close(peer, null)
+    })
+  }
+
+  private close(peer: Peer, reason: string | null): void {
+    assert(reason === null || reason.length > 0, 'a reason given says something')
+    if (this.peers.get(peer.id) !== peer) return
+    this.peers.delete(peer.id)
+    assert(!this.peers.has(peer.id), 'a closed meeting is gone')
+    const had = peer.line !== null
+    peer.line?.end()
+    assert(peer.line === null || peer.line.ended, 'a closed line carries nothing')
+    const why = reason === null ? '' : ` (${reason})`
+    if (had || reason !== null) this.deps.log(`direct: a line closed${why}`)
+    void peer.connection.close().catch(() => undefined)
+  }
+
+  // Now and then: a meeting that never opened, a page gone silent, a device no longer paired.
+  sweep(): void {
+    const now_ms = this.deps.now_ms()
+    assert(Number.isFinite(now_ms), 'the sweep happens at a time')
+
+    for (const peer of [...this.peers.values()]) {
+      if (!this.deps.paired(peer.device)) this.close(peer, 'its device is no longer paired')
+      else if (peer.line?.silent()) this.close(peer, 'silent')
+      else if (peer.line === null && now_ms - peer.made_ms > unopened_ms_max) {
+        this.close(peer, null)
+      }
+    }
+
+    assert(this.peers.size <= peers_max, 'the devices met stay few')
+  }
+
+  stop(): void {
+    assert(this.peers.size <= peers_max, 'the devices met were few')
+    this.stopped = true
+    clearInterval(this.sweeper)
+    for (const peer of [...this.peers.values()]) this.close(peer, null)
+    assert(this.peers.size === 0, 'a stopped computer meets no one')
+  }
+}
+
+function offer_read(value: unknown): string | null {
+  if (value === null || typeof value !== 'object') return null
+  const { type, sdp } = value as { type?: unknown; sdp?: unknown }
+  if (type !== 'offer' || typeof sdp !== 'string') return null
+  if (!sdp.startsWith('v=0') || sdp.length > sdp_chars_max) return null
+  assert(sdp.length <= sdp_chars_max, 'an offer is bounded')
+  return sdp
+}
+
+export function candidate_read(value: unknown): Candidate | null {
+  if (value === null || typeof value !== 'object') return null
+  const { candidate, sdpMid, sdpMLineIndex } = value as Record<string, unknown>
+  if (typeof candidate !== 'string' || candidate.length > candidate_chars_max) return null
+  if (candidate === '' || /[\r\n]/.test(candidate)) return null
+  const mid = typeof sdpMid === 'string' && sdpMid.length <= 16
+  if (sdpMid !== undefined && sdpMid !== null && !mid) return null
+  const index = typeof sdpMLineIndex === 'number' && Number.isInteger(sdpMLineIndex)
+  if (sdpMLineIndex !== undefined && sdpMLineIndex !== null && !index) return null
+  const read: Candidate = { candidate }
+  if (mid) read.sdpMid = sdpMid as string
+  if (index) read.sdpMLineIndex = sdpMLineIndex as number
+  assert(read.candidate.length <= candidate_chars_max, 'a candidate is one short line')
+  assert(!/[\r\n]/.test(read.candidate), 'a candidate is one line')
+  return read
+}

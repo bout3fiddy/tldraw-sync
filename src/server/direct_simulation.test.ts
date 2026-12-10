@@ -181,12 +181,15 @@ class World {
     const live = this.prng.chance(0.25)
     const sends = !live && this.prng.chance(0.5)
     const sizes = [0, 1, piece_bytes_max - 1, piece_bytes_max, piece_bytes_max + 1, 400_000]
-    const size = sends ? Math.min(sizes[this.prng.below(sizes.length)]!, this.prng.below(500_000)) : 0
+    const edge = sizes[this.prng.below(sizes.length)]!
+    const size = sends ? Math.min(edge, this.prng.below(500_000)) : 0
     const method = sends ? 'POST' : live ? 'GET' : this.prng.chance(0.1) ? 'HEAD' : 'GET'
     const headers: [string, string][] = [['x-n', String(n)]]
     if (live && n % 2 === 0) headers.push(['sec-websocket-protocol', 'tldraw'])
     const path = `/api/thing?n=${n}`
-    const opened = live ? this.page.live(path, headers) : this.page.request(method, path, headers, sends)
+    const opened = live
+      ? this.page.live(path, headers)
+      : this.page.request(method, path, headers, sends)
 
     if (opened === null) {
       expect(this.page.streams_open).toBe(streams_max)

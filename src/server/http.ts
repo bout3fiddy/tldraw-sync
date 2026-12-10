@@ -107,6 +107,7 @@ import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
+import { direct_paths, direct_route } from './http_direct'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
 import {
@@ -451,9 +452,30 @@ const request_route = (
     ? body_refused(request)
     : route(request, server, options, native_html, fronted_html)
 
-  if (road === null || routed === undefined) return routed
+  if (routed === undefined) return routed
 
-  return Promise.resolve(routed).then((answer) => road_answer(answer, road.door))
+  const drained = unread_drained(request, routed)
+
+  if (road === null) return drained
+
+  return Promise.resolve(drained).then((answer) => road_answer(answer, road.door))
+}
+
+// A route that answered without reading the body it was sent: the body is read out and let go
+// before the answer leaves. One left on its connection would be taken for the next request
+// there, which then fails for no fault of its own; each line to this computer keeps such
+// connections (relay_carrier.ts), as a browser does.
+function unread_drained(
+  request: Request,
+  routed: Response | Promise<Response>,
+): Response | Promise<Response> {
+  if (request.body === null) return routed
+
+  return Promise.resolve(routed).then(async (answer) => {
+    if (!request.bodyUsed) await body_discard(request)
+    assert(request.bodyUsed, 'no body is left unread on its connection')
+    return answer
+  })
 }
 
 // The two addresses of the home road: only the listener of the computer's own https name has
@@ -621,6 +643,10 @@ function api_route(
   assert(url.pathname.startsWith('/api/') || url.pathname === path_sync, 'only the api is here')
 
   if (url.pathname === road_path) return road_route(request, options)
+
+  if (direct_paths.includes(url.pathname)) {
+    return direct_route(request, url, options.relay_origin, server.port)
+  }
 
   const target = url.searchParams.get('session')
 

@@ -85,6 +85,7 @@ export class VisitorCore {
 
   // A live connection of the page's, open once the computer accepts it.
   live(path: string, headers: Header[]): Opened | null {
+    assert(typeof path === 'string', 'a live connection has a path')
     if (!request_head_fits('GET', path, headers)) return null
     if (this.streams.size >= streams_max) return null
 
@@ -128,6 +129,7 @@ export class VisitorCore {
   // The page gave a request up before its answer ended, or closed its live connection.
   gone(id: number, code = 1001, reason = ''): VisitorAction[] {
     const stream = this.streams.get(id)
+    assert(Number.isInteger(code), 'a close code is a whole number')
     if (stream === undefined) return []
     this.streams.delete(id)
     assert(!this.streams.has(id), 'a stream given up is gone')
@@ -151,6 +153,7 @@ export class VisitorCore {
   // A live message from the page, cut into pieces. One too large closes its connection.
   say(id: number, data: string | Uint8Array): VisitorAction[] {
     const stream = this.streams.get(id)
+    assert(typeof data === 'string' || data instanceof Uint8Array, 'a message is text or bytes')
     if (stream?.kind !== 'live' || !stream.open) return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
@@ -185,6 +188,7 @@ export class VisitorCore {
   from_line(data: unknown): VisitorAction[] {
     const f = frame_decode(data)
     if ('refused' in f) return this.leave(f.refused)
+    assert(Number.isInteger(f.id) && f.id >= 0, 'a frame read has a whole stream id')
 
     // Only this side opens streams, and only the computer says who may come in.
     const computers = [frame.response, frame.ws_accept, frame.body, frame.end, frame.abort]
