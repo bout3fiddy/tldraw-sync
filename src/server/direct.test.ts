@@ -491,7 +491,8 @@ test('a meeting is given a way in by the router, says it, and gives it back', as
   // Asked once, for the port the server outside saw the computer by, at the address it saw.
   expect(home.opened.length).toBe(1)
   const { internal, seen } = home.opened[0]!
-  expect(seen).toBe('127.0.0.1')
+  // This machine, by whichever of its addresses it asked from.
+  expect(seen).toMatch(/^\d+(\.\d+){3}$/)
   const said = places(met.answer.sdp)
   const outside = said.filter((place) => place.base_port !== null)
   // What the server saw is still said, and one place more: the same address, the router's port.
@@ -572,7 +573,7 @@ test('a way given for a meeting already over is given back at once', async () =>
 
 // A router between the two, as far as a meeting can tell: what reaches its port goes on to the
 // computer's, from an address of the router's own, and what the computer answers goes back.
-function forwarding(to_port: () => number) {
+function forwarding(to: () => { port: number; address: string }) {
   const outer = dgram.createSocket('udp4')
   const inner = dgram.createSocket('udp4')
   let page: { address: string; port: number } | null = null
@@ -580,7 +581,7 @@ function forwarding(to_port: () => number) {
   outer.on('message', (message, from) => {
     page = { address: from.address, port: from.port }
     carried += 1
-    inner.send(message, to_port(), '127.0.0.1')
+    inner.send(message, to().port, to().address)
   })
   inner.on('message', (message) => {
     if (page !== null) outer.send(message, page.port, page.address)
@@ -590,18 +591,18 @@ function forwarding(to_port: () => number) {
     inner.close()
   })
   const bound = (socket: dgram.Socket) =>
-    new Promise<number>((done) => socket.bind(0, '127.0.0.1', () => done(socket.address().port)))
+    new Promise<number>((done) => socket.bind(0, () => done(socket.address().port)))
   const ready = Promise.all([bound(outer), bound(inner)])
   return ready.then(([port]) => ({ port, carried: () => carried }))
 }
 
 test('with nothing else between them, the two meet by the way in alone', async () => {
-  let internal = 0
-  const router_side = await forwarding(() => internal)
+  let inside = { port: 0, address: '' }
+  const router_side = await forwarding(() => inside)
   const ways: Ways = {
     look: async () => undefined,
     open: async (port, seen) => {
-      internal = port
+      inside = { port, address: seen }
       return { address: seen, port: router_side.port, internal: port }
     },
     renew: async () => true,
@@ -659,14 +660,14 @@ test('a stranger who finds the port a way in leads to is told nothing', async ()
   const { peer, channel, offer } = await offering()
   const met = await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)
   if (met === null || 'full' in met) throw new Error('not met')
-  const port = home.opened[0]!.internal
+  const { internal: port, seen } = home.opened[0]!
   const name = /a=ice-ufrag:(\S+)/.exec(met.answer.sdp)![1]!
 
   const stranger = dgram.createSocket('udp4')
   closing.push(() => stranger.close())
   let heard = 0
   stranger.on('message', () => (heard += 1))
-  await new Promise<void>((bound) => stranger.bind(0, '127.0.0.1', bound))
+  await new Promise<void>((bound) => stranger.bind(0, bound))
   // No name, a name of its own, the meeting's name guessed right, a seal made up, and a claim
   // to the page's part or the computer's: none has the meeting's secret.
   const seal = [0, 8, 0, 20, ...new Array<number>(20).fill(7)]
@@ -678,7 +679,7 @@ test('a stranger who finds the port a way in leads to is told nothing', async ()
     check_unsealed(`${name}:guess`, part(0x29)),
     check_unsealed(`${name}:guess`, part(0x2a)),
   ]
-  const knock = () => tries.forEach((one) => stranger.send(one, port, '127.0.0.1'))
+  const knock = () => tries.forEach((one) => stranger.send(one, port, seen))
   knock()
   await new Promise((waited) => setTimeout(waited, 300))
   expect(heard).toBe(0)
