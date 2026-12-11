@@ -361,6 +361,9 @@ class AgentHost {
   // The record of all the thinker says and does, which its desk reads, and how much it holds.
   private record: { file: string; bytes: number } | null = null
   private consult_timer: ReturnType<typeof setTimeout> | null = null
+
+  // Whether the thinker still owes its desk a word the desk stopped waiting for.
+  private consult_owed = false
   private readonly drawn_since = new Map<string, number>()
   private name = 'Your agent'
   private listener: ChildProcess | null = null
@@ -662,17 +665,20 @@ class AgentHost {
     this.consult_timer = null
   }
 
-  // The thinker's word for its desk, or none in time. A word that comes when the desk no longer
-  // waits for it is said on the board as it is, so it is not lost.
+  // The thinker's word for its desk, or none in time. A word that comes once the desk has
+  // stopped waiting for it is said on the board as it is, so it is not lost; any other line of
+  // the thinker's that begins so is its own and no one's answer.
   private desk_told(word: string | null) {
     const desk = this.desk
 
     if (desk === null || !desk.core.waits()) {
-      if (word !== null) void this.say(word)
+      if (word !== null && this.consult_owed) void this.say(word)
 
+      this.consult_owed = false
       return
     }
 
+    this.consult_owed = word === null
     this.consult_end()
     this.log(`desk: the thinker ${word === null ? 'did not answer in time' : 'answered'}`)
     this.desk_act(desk.core.told(word))
