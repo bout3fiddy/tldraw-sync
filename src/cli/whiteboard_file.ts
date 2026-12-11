@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { assert } from '../shared/assert'
 import { generation_valid } from '../shared/generation'
 import { board_id_pattern } from '../shared/board_session'
 import { credential_pattern, owner_pattern, type Binding } from '../shared/whiteboard'
@@ -145,4 +146,38 @@ export function binding_install(file: string, binding: Binding): void {
   } finally {
     fs.closeSync(dir)
   }
+}
+
+// A folder that holds a binding a board at most, and what was left before bindings were pruned.
+const bindings_scanned_max = 10_000
+
+// Lets go of the private bindings kept in `directory` (server_run.ts) whose terms no host holds
+// now: each is named by the revision of its term, and `live` names the terms held. Its host has
+// left its board, given it up to another host, or lost it with the board, and its token opens
+// nothing. A revision is never issued again, so no name is ever used twice. Returns how many went.
+export function bindings_prune(directory: string, live: ReadonlySet<string>): number {
+  assert(path.isAbsolute(directory), 'bindings are pruned by their full path')
+  let names: string[]
+
+  try {
+    names = fs.readdirSync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+
+    throw error
+  }
+
+  let removed = 0
+
+  for (const name of names.slice(0, bindings_scanned_max)) {
+    const revision = /^([0-9a-f]{64})\.json$/u.exec(name)?.[1]
+
+    if (revision === undefined || live.has(revision)) continue
+
+    fs.rmSync(path.join(directory, name), { force: true })
+    removed += 1
+  }
+
+  assert(removed <= names.length, 'only bindings that were there go')
+  return removed
 }

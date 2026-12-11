@@ -1,4 +1,9 @@
 import { expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { bindings_prune } from '../cli/whiteboard_file'
+import { board_default_id } from '../shared/board_session'
 import { board_sessions_count_max } from '../shared/constants'
 import { Prng } from '../simulation/prng'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
@@ -7,7 +12,7 @@ import { sketch_disk, sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { BoardEvents } from './board_events'
-import { BoardRegistry } from './board_registry'
+import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { envelope_decode, envelope_encode, StorageError } from './storage'
 
 function fixture() {
@@ -34,6 +39,126 @@ function room(registry: BoardRegistry, id: string) {
 }
 
 const socket = { readyState: 1, send: () => {}, close: () => {} }
+
+// The clock moves on by `ms`, and every timer due by then runs.
+function later(time: VirtualTime, ms: number) {
+  const until_ms = time.now_ms() + ms
+
+  while (time.run_next(until_ms)) {}
+}
+
+// A request of the person's, queued on a board as the chat route queues it, under a request id
+// that carries the time it was sent.
+let requests_made = 0
+
+function requested(registry: BoardRegistry, id: string, text: string) {
+  const now_ms = registry.now_ms()
+  const stamp = now_ms.toString(16).padStart(12, '0')
+  requests_made += 1
+  const count = requests_made.toString(16).padStart(12, '0')
+  const request_id = `${stamp.slice(0, 8)}-${stamp.slice(8)}-7aaa-8000-${count}`
+  const request = { request_id, text, include_sketch: false }
+  const hash = '1'.repeat(16)
+  const journal = room(registry, id).events
+  const event = journal.queue('sketch_notify', hash, now_ms, crypto.randomUUID(), request)
+
+  if (typeof event === 'string') throw Error(event)
+
+  return event
+}
+
+// Home read every board, and each then stayed open until a restart, holding its room, chat and
+// picture in memory. A board nobody uses now closes after ten minutes; one in use stays open.
+test('a quiet board closes after ten minutes, one with a page or an agent listening not', () => {
+  const { env, registry } = fixture()
+  const time = env.time as VirtualTime
+  const [quiet, paged] = [create(registry, 'Quiet'), create(registry, 'Paged')]
+  const linked = registry.create('Listened', 'owner-listened')
+
+  if (linked.kind !== 'created') throw Error(linked.kind)
+
+  const listened = linked.session.id
+  const asked = requested(registry, quiet, 'Draw a house')
+  room(registry, paged).session_open('pen', 'draw', socket)
+  room(registry, listened)
+  const left = registry.subscribe(listened, () => {})
+  const open = () => [quiet, paged, listened].map((id) => registry.board_open(id) !== null)
+
+  later(time, board_idle_close_ms - 1)
+  expect(registry.boards_close_idle()).toEqual([])
+  expect(open()).toEqual([true, true, true])
+  later(time, 1)
+  expect(registry.boards_close_idle()).toEqual([])
+  expect(open()).toEqual([false, true, true])
+  expect(registry.board_open(board_default_id)).not.toBeNull()
+  expect(registry.summary(quiet)?.asks.map((ask) => [ask.title, ask.state])).toEqual([
+    ['Draw a house', 'working'],
+  ])
+
+  // The page goes and the agent stops listening: ten minutes on, both have closed too.
+  registry.board_open(paged)!.session_close('pen', socket)
+  left?.()
+  later(time, board_idle_close_ms - 1)
+  expect(registry.boards_close_idle()).toEqual([])
+  expect(open()).toEqual([false, true, true])
+  later(time, 1)
+  expect(registry.boards_close_idle()).toEqual([])
+  expect(open()).toEqual([false, false, false])
+  expect(registry.open_count()).toBe(1)
+
+  // A message for a closed board is not lost: its route opens the board and queues it there,
+  // and the agent that comes to listen is told and finds it, beside what waited from before.
+  const heard: boolean[] = []
+  registry.subscribe(listened, (detached) => heard.push(detached))
+  const sent = requested(registry, listened, 'Label the door')
+  registry.requests_ready(listened)
+  expect(heard).toEqual([false])
+  expect(room(registry, listened).events.eligible('initial').map((e) => e.id)).toEqual([sent.id])
+  expect(room(registry, quiet).events.outstanding().map((e) => e.id)).toEqual([asked.id])
+  expect(registry.summary(quiet)?.asks).toHaveLength(1)
+  registry.destroy()
+})
+
+// The bindings of attached hosts were kept for ever, and at 256 the next attach was refused.
+test('a host that leaves its board, or is let go of it, leaves no binding behind', () => {
+  const key = 'a'.repeat(64)
+  const { registry } = fixture()
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-prune-')))
+  const linked = registry.link('first')
+
+  if (linked.kind !== 'created') throw Error(linked.kind)
+
+  const [next, last] = [create(registry, 'Next'), create(registry, 'Last')]
+  const kept = (revision: string) => fs.writeFileSync(path.join(folder, `${revision}.json`), '{}')
+  const attached = (target: string) => {
+    const plan = registry.inspect_deliveries(key, target, 'first')!.public
+    expect(registry.attach(key, target, 'first', { ...plan, interrupt: null }, kept)).toBe(
+      'attached',
+    )
+    return `${plan.revision}.json`
+  }
+  const left = () => {
+    bindings_prune(folder, registry.bindings_live())
+    return fs.readdirSync(folder).sort()
+  }
+
+  try {
+    fs.writeFileSync(path.join(folder, '.unfinished.partial'), '')
+    const first = attached(next)
+    expect(left()).toEqual(['.unfinished.partial', first])
+    const second = attached(last)
+    expect(left()).toEqual(['.unfinished.partial', second])
+
+    // Let go of its board by the person: its binding goes with it.
+    const proof = registry.membership_revision(key, last)
+    expect(registry.change_members(key, last, null, 'initial', proof)).toEqual({ member: null })
+    expect(registry.owner(last)).toBeNull()
+    expect(left()).toEqual(['.unfinished.partial'])
+  } finally {
+    registry.destroy()
+    fs.rmSync(folder, { recursive: true })
+  }
+})
 
 test('pre-session ink cannot be initialized as an empty board', () => {
   const disk = sketch_disk([sketch_square('shape:before', 0)])

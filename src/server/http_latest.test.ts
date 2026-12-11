@@ -9,14 +9,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { about_valid } from '../shared/board_about'
 import { agents_now_valid } from '../shared/board_agents_now'
-import { ask_days_valid, asks_valid } from '../shared/board_asks'
+import { ask_days_valid, asks_valid, type Ask } from '../shared/board_asks'
 import { latest_valid, path_latest, type Latest } from '../shared/board_latest'
 import { initial_member } from '../shared/board_member'
 import type { BoardNews } from '../shared/board_news'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
 import type { Board } from './board'
-import { BoardRegistry } from './board_registry'
+import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { latest_opens_max, latest_response } from './http_latest'
 import { sessions_list_response } from './http_sessions'
@@ -166,25 +166,79 @@ test('boards come most recently touched first, and closed ones open a few at a t
   const made_ms = closed.session.created_at_ms
   expect(latest.boards).toContainEqual({ id: closed.session.id, at_ms: made_ms })
   expect(latest.entries.map((entry) => entry.board)).toEqual([answering!.session])
-  // The closed board was opened to be read: a request opens a few.
-  expect(registry.board_open(closed.session.id)).not.toBeNull()
-  expect(registry.open_count()).toBe(open_count + 1)
+  // The closed board was read, and closed again: Home keeps no board open.
+  expect(registry.board_open(closed.session.id)).toBeNull()
+  expect(registry.summary(closed.session.id)?.touched_ms).toBe(made_ms)
+  expect(registry.open_count()).toBe(open_count)
 
-  // After a restart nothing is in memory. Each request opens two boards, so the answers of
-  // every board are back within a few requests, and no request opens them all at once.
+  // After a restart nothing is in memory. Each request reads two boards, so the answers of
+  // every board are back within a few requests, and no request reads them all at once.
   registry.close()
   const again = BoardRegistry.open(env)
   const kept = again.open_count()
   const cold = await latest_read(again)
-  expect(again.open_count()).toBe(kept + latest_opens_max)
-  expect(again.open_count()).toBeLessThan(again.list().length)
+  expect(again.list().map(({ id }) => again.summary(id) !== null)).toEqual([
+    true,
+    true,
+    true,
+    false,
+    false,
+  ])
+  expect(latest_opens_max).toBe(2)
+  expect(cold.entries).toEqual([])
   expect(cold.boards).toHaveLength(again.list().length)
   await latest_read(again)
   const warm = await latest_read(again)
-  expect(again.open_count()).toBe(again.list().length)
+  expect(again.open_count()).toBe(kept)
   expect(warm.entries.map((entry) => entry.board)).toEqual([answering!.session])
   expect(warm.boards[0]).toEqual({ id: asked!.session, at_ms: now_ms + 500 })
   again.destroy()
+})
+
+// Every board Home read stayed open, and Home read them all. Now a board closes when nobody
+// uses it, and Home tells of it as it was: the same answers, asks and days as were it open.
+test('a closed board is told of as it was, and Home opens none to tell of it', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const now_ms = time.now_ms()
+  const board = board_make(registry, 'Plans')
+  const id = board.session
+  answered(board, now_ms + 10, now_ms + 20, 'Title: Header colour\n\nIt is green.')
+  const waiting = { request_id: request_id(), text: 'Sort the notes', include_sketch: false }
+  board.events.queue('sketch_notify', hash, now_ms + 30, crypto.randomUUID(), waiting)
+  const listened = board_make(registry, 'Listened')
+  answered(listened, now_ms + 40, now_ms + 50, 'Drawn.')
+  registry.subscribe(listened.session, () => {})
+  const read = async () => JSON.stringify(await latest_response(registry).json())
+  const later = (ms: number) => {
+    const until_ms = time.now_ms() + ms
+
+    while (time.run_next(until_ms)) {}
+
+    expect(registry.boards_close_idle()).toEqual([])
+  }
+
+  later(1)
+  const open = await read()
+  const news = await news_read(registry)
+  later(board_idle_close_ms)
+  expect(registry.board_open(id)).toBeNull()
+  expect(registry.board_open(listened.session)).not.toBeNull()
+  const closed = await read()
+  expect(closed).toBe(open)
+  expect(await news_read(registry)).toEqual(news)
+  expect(registry.board_open(id)).toBeNull()
+  expect(Object.keys(news)).toEqual([id, listened.session])
+
+  // Eight days on, the answered asks are done and past their week: gone, as from an open board.
+  const titles = (latest: string) => JSON.parse(latest).asks.map((ask: Ask) => ask.title)
+  expect(titles(closed)).toEqual(['Do it', 'Sort the notes', 'Header colour'])
+  later(8 * 24 * 3_600_000)
+  const aged = await read()
+  expect(titles(aged)).toEqual(['Sort the notes'])
+  registry.board(id)
+  expect(await read()).toBe(aged)
+  registry.destroy()
 })
 
 test('the agents that are there are told of, at work or idle, and none that are away', async () => {

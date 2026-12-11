@@ -169,11 +169,19 @@ export function board_asks(
     .filter((one) => !held.has(one.id))
     .map((one) => kept_ask(board, one, tracked_from_ms))
   const asks = gone_on_from([...live, ...past])
-    .filter((ask) => ask.state !== 'done' || now_ms - (ask.ended_ms ?? ask.at_ms) <= asks_week_ms)
+    .filter((ask) => ask_shown(ask, now_ms))
     .sort((a, b) => b.at_ms - a.at_ms)
   assert(asks.length <= events.length + kept.length, 'every ask is a request')
   assert(asks.every(ask_valid), 'an ask made here is one a page accepts')
   return asks
+}
+
+// Whether Home still tells of an ask: one open or waiting to be checked however old, and one
+// done for a week after it ended. Only the clock moves an ask out of this, never back in.
+export function ask_shown(ask: Ask, now_ms: number): boolean {
+  assert(Number.isSafeInteger(now_ms), 'an ask is looked at at a time')
+  assert(ask.ended_ms === null || ask.ended_ms >= 0, 'an ask ended at a time or not yet')
+  return ask.state !== 'done' || now_ms - (ask.ended_ms ?? ask.at_ms) <= asks_week_ms
 }
 
 // An answer the person has gone on from, by asking the same agent again after it came, has
@@ -201,14 +209,26 @@ export function asks_by_day(
   kept: readonly AskKept[],
   starts_ms: readonly number[],
 ): number[] {
-  assert(starts_ms.length === ask_days_count + 1, 'each day has its start and end')
-  assert(starts_ms.every((at, i) => i === 0 || at > starts_ms[i - 1]!), 'days follow each other')
+  return asks_by_day_of(ask_times(events, kept), starts_ms)
+}
+
+// When each of the person's asks was sent: those the board holds, and those it has let go of.
+export function ask_times(events: readonly BoardEvent[], kept: readonly AskKept[]): number[] {
+  assert(kept.length <= asks_kept_max, 'a board keeps a bounded history')
   const persons = events.filter((event) => event.asked === undefined)
   const held = new Set(persons.map((event) => event.id))
   const times = [
     ...persons.map((event) => event.created_at_ms),
     ...kept.filter((one) => !held.has(one.id)).map((one) => one.at_ms),
   ]
+  assert(times.length <= events.length + kept.length, 'each ask is timed once')
+  return times
+}
+
+// The asks sent at these times, counted by the day they were sent on.
+export function asks_by_day_of(times: readonly number[], starts_ms: readonly number[]): number[] {
+  assert(starts_ms.length === ask_days_count + 1, 'each day has its start and end')
+  assert(starts_ms.every((at, i) => i === 0 || at > starts_ms[i - 1]!), 'days follow each other')
   const days = new Array<number>(ask_days_count).fill(0)
 
   for (const at_ms of times) {

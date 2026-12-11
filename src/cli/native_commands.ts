@@ -25,6 +25,7 @@ import { error_reason } from '../shared/error_reason'
 import { record_hash_pattern } from '../server/native_room_view'
 import { scene_operations_max } from '../server/native_scene_request'
 import { api_request, type ApiAnswer } from './board_client'
+import { data_directory } from './board_process'
 import { output_directory, type Options } from './commands'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stream_read_bounded } from './proposal_reader'
@@ -85,7 +86,7 @@ export async function native_scene(port: number, binding: Binding, options: Opti
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   json_write_atomic(file, scene)
 
-  if (options.out === null) outputs_prune(file, Date.now())
+  if (options.out === null) outputs_prune(file, Date.now(), path.join(data_directory(), 'agents'))
 
   const part = options.area === undefined ? {} : { area: options.area, page: scene_page(scene) }
   const data = { session, base_sequence, records_count: records.length, scene_path: file, ...part }
@@ -308,13 +309,18 @@ function scene_path(session: string, base_sequence: number): string {
 
 // Each read of a scene writes a file of it, and a busy board wrote hundreds a day. A scene is
 // kept while an agent may still be building an edit from it, and the newest always; the files
-// of boards that wrote nothing for days go too, an hour apart at most.
+// of boards that wrote nothing for days go too, an hour apart at most. So do pictures an agent
+// had rendered, a day after, and the logs of agent hosts, a week after their last line once
+// their hosts have ended: one of each is left by every render and every start of a host.
 export const scene_kept_ms = 30 * 60_000
 export const outputs_kept_ms = 2 * 24 * 3_600_000
+export const render_kept_ms = 24 * 3_600_000
+export const agent_log_kept_ms = 7 * 24 * 3_600_000
 
-export function outputs_prune(written: string, now_ms: number): void {
+export function outputs_prune(written: string, now_ms: number, agents: string | null): void {
   const directory = path.dirname(written)
   assert(path.basename(written).startsWith('scene-'), 'only scene files are pruned beside')
+  assert(agents === null || path.isAbsolute(agents), 'agent logs are named by their full path')
 
   for (const name of fs.readdirSync(directory).slice(0, 10_000)) {
     const file = path.join(directory, name)
@@ -324,6 +330,7 @@ export function outputs_prune(written: string, now_ms: number): void {
     if (now_ms - mtime_ms(file) > scene_kept_ms) fs.rmSync(file, { force: true })
   }
 
+  renders_prune(directory, now_ms)
   const sessions = path.dirname(path.dirname(directory))
   const marker = path.join(sessions, '.pruned')
 
@@ -336,9 +343,62 @@ export function outputs_prune(written: string, now_ms: number): void {
 
     if (board === path.dirname(directory) || !/^[0-9a-f]{16}$/u.test(name)) continue
 
-    if (now_ms - newest_ms(board) <= outputs_kept_ms) continue
+    const idle = now_ms - newest_ms(board) > outputs_kept_ms
 
-    fs.rmSync(board, { recursive: true, force: true })
+    if (idle) fs.rmSync(board, { recursive: true, force: true })
+    else renders_prune(path.join(board, 'native'), now_ms)
+  }
+
+  if (agents !== null) agent_logs_prune(agents, now_ms)
+}
+
+// The pictures a render left in a board's folder of outputs, a day after each was made.
+function renders_prune(directory: string, now_ms: number): void {
+  assert(path.isAbsolute(directory), 'pictures are pruned by their full path')
+
+  for (const name of names_read(directory)) {
+    const file = path.join(directory, name)
+
+    if (!/^render-\d+-\d+\.png$/u.test(name)) continue
+
+    if (now_ms - mtime_ms(file) > render_kept_ms) fs.rmSync(file, { force: true })
+  }
+}
+
+// The log of each agent host, `<board>-<pid>.log`, a week after its last line, once that host
+// has ended: a host that runs on keeps its log, however quiet.
+function agent_logs_prune(directory: string, now_ms: number): void {
+  assert(path.isAbsolute(directory), 'agent logs are pruned by their full path')
+
+  for (const name of names_read(directory)) {
+    const pid = /^[0-9a-f]{16}-(\d{1,10})\.log$/u.exec(name)?.[1]
+    const file = path.join(directory, name)
+
+    if (pid === undefined || now_ms - mtime_ms(file) <= agent_log_kept_ms) continue
+
+    if (!process_running(Number(pid))) fs.rmSync(file, { force: true })
+  }
+}
+
+// Whether a process of this id runs, as far as this computer says: one that runs as another
+// user counts too.
+function process_running(pid: number): boolean {
+  assert(Number.isSafeInteger(pid), 'a process is named by its id')
+
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+// The names in a folder, as many as a prune looks at, or none when there is no such folder.
+function names_read(directory: string): string[] {
+  try {
+    return fs.readdirSync(directory).slice(0, 10_000)
+  } catch {
+    return []
   }
 }
 

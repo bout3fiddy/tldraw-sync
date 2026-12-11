@@ -5,16 +5,16 @@
 import { license_read } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
-import { binding_directory, binding_install } from '../cli/whiteboard_file'
+import { binding_directory, binding_install, bindings_prune } from '../cli/whiteboard_file'
 import { context_home, folder_remove } from '../cli/board_context'
 import { repo_root } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { StorageError } from './board'
 import { HttpWork } from './http_work'
 import { BoardWake } from './board_wake'
-import { BoardRegistry } from './board_registry'
+import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { server_start, static_files_load, type ServerOptions } from './http'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
@@ -137,7 +137,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     registry,
     wake,
     machine_key: key,
-    prepare_binding: binding_archive(options.data_directory),
+    prepare_binding: binding_archive(options.data_directory, () => registry.bindings_live()),
     // All interfaces: the iPad reaches the board over the local network.
     hostname: '0.0.0.0',
     static_files: static_files_load(options.static_directory),
@@ -159,6 +159,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     return { kind: 'port_busy' }
   }
 
+  sweep_install(options.data_directory, registry, work, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared, devices) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
@@ -246,16 +247,47 @@ function shutdown_install(
   }
 }
 
-// Retain private, immutable files across lost responses. Never recycle a pathname that an old
-// listener might reopen. Refuse overload before moving; the operator can archive obsolete files.
+// Once a minute the boards nobody has used for a while are closed (board_registry.ts), and the
+// bindings of hosts that have left their boards go. Each is done at the start too.
+const sweep_ms = 60_000
+
+function sweep_install(
+  root: string,
+  registry: BoardRegistry,
+  work: HttpWork,
+  on_fatal: (error: Error) => void,
+): void {
+  assert(path.isAbsolute(root), 'the sweep keeps to the data directory')
+  assert(sweep_ms < board_idle_close_ms, 'a board closes soon after its time is up')
+  const sweep = () => {
+    if (work.closed) return
+
+    try {
+      for (const failure of registry.boards_close_idle()) console.error(failure)
+
+      bindings_prune(path.join(root, 'bindings'), registry.bindings_live())
+    } catch (error) {
+      if (error instanceof AssertionError) return on_fatal(error)
+
+      console.error(`The sweep of idle boards and old bindings failed: ${String(error)}`)
+    }
+  }
+  sweep()
+  setInterval(sweep, sweep_ms).unref()
+}
+
+// Retain private, immutable files across lost responses, while their terms are held. Never
+// recycle a pathname that an old listener might reopen. The bindings of terms no host holds go
+// before another is counted, so the bound is met only by as many hosts as boards.
 const bindings_count_max = 256
 
-function binding_archive(root: string): PrepareBinding {
+function binding_archive(root: string, live: () => ReadonlySet<string>): PrepareBinding {
   assert(path.isAbsolute(root), 'prepared bindings stay inside the private data root')
   return (revision, binding) => {
     assert(/^[0-9a-f]{64}$/.test(revision), 'a private file name is one exact term')
     const file = path.join(root, 'bindings', `${revision}.json`)
     const parent = binding_directory(file, true)
+    bindings_prune(parent, live())
     const entries = fs.opendirSync(parent)
 
     try {

@@ -439,6 +439,8 @@ export class Board {
     }
   }
 
+  // Whether nothing here holds the board open: no page or stage connected, no picture or render
+  // waited for, no edit being written. The registry closes a board idle for long enough.
   idle(): boolean {
     assert(!this.closed, 'only open rooms can be considered for eviction')
     assert(this.waiters.length <= fetch_waiters_count_max, 'waiting image readers are bounded')

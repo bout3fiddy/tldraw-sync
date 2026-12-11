@@ -7,8 +7,10 @@
 // change it records is served. A missing registry is safe only on a fresh root. Never invent a
 // list that might hide an existing board, its history or a binding.
 //
-// Boards are opened on first use and stay open: every listed board has a place in memory, so
-// the list's own limit bounds them and none is refused for want of one.
+// Boards are opened on first use, and closed again once nobody has used one for ten minutes
+// (`boards_close_idle`). Every listed board has a place in memory, so the list's own limit
+// bounds them and none is refused for want of one. What Home shows of a closed board is kept
+// (board_summary.ts), so that Home never opens a board to show it.
 
 import { createHmac } from 'node:crypto'
 import { BoardEvents, handoff_change_max, type HandoffCut } from './board_events'
@@ -55,6 +57,7 @@ import {
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board } from './board'
+import { board_summary, type BoardSummary } from './board_summary'
 import { FollowStore } from './follow_store'
 import { TodoStore } from './todo_store'
 import { generation_valid } from '../shared/generation'
@@ -136,6 +139,9 @@ const allocation_max = 0xffffff
 type Allocation = { serial: number; legacy: readonly string[] }
 const allocation_initial = (): Allocation => ({ serial: 0, legacy: [] })
 
+// A board nobody has used for this long is closed (`boards_close_idle`).
+export const board_idle_close_ms = 10 * 60_000
+
 function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | null) {
   if (deleted === null || !records.has(deleted)) return records
 
@@ -150,6 +156,12 @@ export class BoardRegistry {
 
   // Open boards, least recently used first: a lookup moves its board to the end.
   private readonly boards = new Map<string, Board>()
+
+  // When each open board was last asked for, or last found in use.
+  private readonly used_ms = new Map<string, number>()
+
+  // What Home shows of each board closed since the start, until it opens again.
+  private readonly summaries = new Map<string, BoardSummary>()
   private readonly reconcile_needed = new Set<string>()
   private readonly listener_activity = new Map<string, number>()
   private registry_writes = 0
@@ -986,6 +998,8 @@ export class BoardRegistry {
     this.reconcile_needed.delete(id)
     this.listener_activity.delete(id)
     this.boards.delete(id)
+    this.used_ms.delete(id)
+    this.summaries.delete(id)
     this.follow.prune(id)
     this.todos.prune_board(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
@@ -1014,6 +1028,7 @@ export class BoardRegistry {
     if (open !== undefined) {
       this.boards.delete(id)
       this.boards.set(id, open)
+      this.used_ms.set(id, this.now_ms())
       assert(open.session === id, 'a cached lookup cannot cross a board boundary')
       this.reconcile(open)
       return { kind: 'board', board: open }
@@ -1037,6 +1052,8 @@ export class BoardRegistry {
     }
 
     this.boards.set(id, board)
+    this.used_ms.set(id, this.now_ms())
+    this.summaries.delete(id)
 
     if (this.rosters.has(id)) this.reconcile_needed.add(id)
 
@@ -1046,7 +1063,94 @@ export class BoardRegistry {
     return { kind: 'board', board }
   }
 
-  // Only a board already in memory: a message for a closed board has nowhere to go.
+  // What Home shows of a board: read from it while it is open, and as it was when it closed
+  // after. Null for one not read since the start, which `summary_read` reads.
+  summary(id: string): BoardSummary | null {
+    const session = this.find(id)
+    assert(session !== null, 'only a listed board is summed up')
+    const board = this.boards.get(id)
+
+    if (board === undefined) return this.summaries.get(id) ?? null
+
+    assert(!this.summaries.has(id), 'an open board is read, never remembered')
+    return board_summary(board, session, this.members(id), this.now_ms())
+  }
+
+  // Reads a closed board for Home: opens it, keeps what Home shows of it, and closes it again
+  // at once, so that Home keeps no board open. One that something began to use stays open.
+  summary_read(id: string): BoardSummary | null {
+    assert(!this.boards.has(id), 'only a closed board is read to be closed again')
+    const lookup = this.board(id)
+
+    if (lookup.kind !== 'board') return null
+
+    const summary = this.summary(id)
+    assert(summary !== null, 'an open board is summed up')
+
+    if (this.board_unused(id, lookup.board)) this.board_close(id, lookup.board)
+
+    return summary
+  }
+
+  // Closes each board nobody has used for `board_idle_close_ms`, saved as an orderly stop saves
+  // it, with what Home shows of it kept. A board in use stays open: a page or a stage connected,
+  // a picture or a render waited for, an edit being written, or an agent listening, which reads
+  // it as it works. The first board stays open: it is read from the data directory itself.
+  // Returns why any board that should have closed could not, which stays open to be tried again.
+  boards_close_idle(): string[] {
+    const now_ms = this.now_ms()
+    const failures: string[] = []
+
+    for (const [id, board] of [...this.boards]) {
+      if (id === board_default_id) continue
+
+      if (!this.board_unused(id, board)) this.used_ms.set(id, now_ms)
+
+      const used_ms = this.used_ms.get(id)
+      assert(used_ms !== undefined && used_ms <= now_ms, 'an open board was used at a time')
+
+      if (now_ms - used_ms < board_idle_close_ms) continue
+
+      try {
+        this.board_close(id, board)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+
+        this.used_ms.set(id, now_ms)
+        failures.push(`Board ${id} stays open: ${String(error)}`)
+      }
+    }
+
+    assert(failures.length <= this.boards.size, 'a board that failed to close is open')
+    assert(this.boards.size + this.summaries.size <= this.sessions.length, 'each board once')
+    return failures
+  }
+
+  // Whether nothing uses an open board: no page, stage, waiter or writer, and no agent listening.
+  private board_unused(id: string, board: Board): boolean {
+    assert(this.boards.get(id) === board, 'only an open board is asked whether it is used')
+    const prefix = `${id}:`
+    const listened = [...this.listeners.keys()].some((lane) => lane.startsWith(prefix))
+    assert(this.listeners.size <= board_sessions_count_max, 'listeners are bounded')
+    return id !== board_default_id && board.idle() && !listened
+  }
+
+  // Saves a board and lets it go, keeping what Home shows of it. A save that fails throws
+  // before anything is let go: the board is then still open, and whole.
+  private board_close(id: string, board: Board): void {
+    assert(this.board_unused(id, board), 'only a board nothing uses is closed')
+    const session = this.find(id)
+    assert(session !== null, 'an open board is listed')
+    const summary = board_summary(board, session, this.members(id), this.now_ms())
+    board.close()
+    this.boards.delete(id)
+    this.used_ms.delete(id)
+    this.summaries.set(id, summary)
+    assert(this.board_open(id) === null, 'a closed board is out of memory')
+  }
+
+  // Only a board already in memory: a message for a closed board has nowhere to go. Nothing that
+  // sends one is there: a board with a page, a stage or a render waited for is never closed.
   board_open(id: string): Board | null {
     assert(id.length > 0, 'an id is not empty')
     const board = this.boards.get(id) ?? null
@@ -1060,6 +1164,23 @@ export class BoardRegistry {
     return this.boards.size
   }
 
+  // The terms the hosts of boards hold now, each by the revision it was attached at, which names
+  // its private binding (server_run.ts). Any other binding is of a host that has left its board,
+  // given it up to another host, or lost it with the board.
+  bindings_live(): Set<string> {
+    const live = new Set<string>()
+
+    for (const id of this.owners.keys()) {
+      const epoch = this.terms.get(id)?.epoch
+
+      if (epoch !== undefined) live.add(epoch)
+    }
+
+    assert(live.size <= this.owners.size, 'a binding is held by a host of a board')
+    assert([...live].every((epoch) => credential_pattern.test(epoch)), 'a binding names a term')
+    return live
+  }
+
   // An orderly stop: every open board is saved.
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
@@ -1067,6 +1188,8 @@ export class BoardRegistry {
     for (const board of this.boards.values()) board.close()
 
     this.boards.clear()
+    this.used_ms.clear()
+    this.summaries.clear()
     assert(this.boards.size === 0, 'every board was closed')
   }
 
@@ -1074,6 +1197,8 @@ export class BoardRegistry {
     for (const board of this.boards.values()) board.destroy()
 
     this.boards.clear()
+    this.used_ms.clear()
+    this.summaries.clear()
     assert(this.boards.size === 0, 'every board was destroyed')
   }
 

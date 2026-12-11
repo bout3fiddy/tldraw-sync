@@ -14,6 +14,7 @@ import {
   board_sessions_count_max,
   session_request_size_bytes_max,
 } from '../shared/constants'
+import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 
@@ -37,27 +38,33 @@ export function sessions_list_response(registry: BoardRegistry): Response {
   })
 }
 
-// The latest answers of each board in memory. A closed board is not opened to be asked: it
-// has no agent at work, and says nothing new until one opens it.
+// The latest answers of each board in memory, or of one closed since the start as it closed
+// (board_summary.ts). A closed board is not opened to be asked: it has no agent at work, and
+// says nothing new until one opens it.
 function boards_news(registry: BoardRegistry): Record<string, BoardNews> {
   const news: Record<string, BoardNews> = {}
 
   for (const { id } of registry.list()) {
     const board = registry.board_open(id)
-
-    if (board === null) continue
-
-    const { events, messages } = board.events.chat()
-    const members = registry.members(id).slice(0, agents_shown_max)
-    const persons = events.filter((event) => event.asked === undefined)
-    const said = board_news(persons, messages, members)
-    assert(board.session === id, 'news is read from its own board only')
+    const said =
+      board === null ? (registry.summary(id)?.news ?? []) : board_news_read(registry, board)
+    assert(board === null || board.session === id, 'news is read from its own board only')
 
     if (said.length > 0) news[id] = said
   }
 
-  assert(Object.keys(news).length <= registry.open_count(), 'only open boards have news')
+  assert(Object.keys(news).length <= registry.list().length, 'only listed boards have news')
   return news
+}
+
+function board_news_read(registry: BoardRegistry, board: Board): BoardNews {
+  const { events, messages } = board.events.chat()
+  const members = registry.members(board.session).slice(0, agents_shown_max)
+  const persons = events.filter((event) => event.asked === undefined)
+  const said = board_news(persons, messages, members)
+  assert(registry.board_open(board.session) === board, 'news is read from an open board')
+  assert(members.length <= agents_shown_max, 'news names the agents a board shows')
+  return said
 }
 
 // The boards where an agent is at work: one that is there, with a request in hand. An agent that
