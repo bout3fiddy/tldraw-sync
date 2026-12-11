@@ -479,9 +479,15 @@ test('a desk looks with a shell that only reads, the board read by its own comma
   expect(argv).not.toContain('--permission-prompt-tool')
   expect(after('--setting-sources')).toBe('user')
   const allowed = after('--allowedTools')!.split(',')
-  expect(allowed).toEqual(desk_board_commands.map((c) => `Bash(tldraw-sync ${c}:*)`))
-  const read_or_ask = /^Bash\(tldraw-sync whiteboard-(map|scene|render|ask):\*\)$/u
-  expect(allowed.every((rule) => read_or_ask.test(rule))).toBe(true)
+  // It reads any file, as its agent's work may be in a worktree outside its folders, and
+  // runs the board's commands and GitHub's that only read: never Write, Edit or gh api.
+  expect(allowed.slice(0, 3)).toEqual(['Read', 'Grep', 'Glob'])
+  for (const c of desk_board_commands) expect(allowed).toContain(`Bash(tldraw-sync ${c}:*)`)
+  const board = /^Bash\(tldraw-sync whiteboard-(map|scene|render|ask):\*\)$/u
+  const github = /^Bash\(gh (run|pr|issue) (view|list|checks):\*\)$/u
+  const reads = (rule: string) => /^(Read|Grep|Glob)$/u.test(rule) || board.test(rule)
+  expect(allowed.every((rule) => reads(rule) || github.test(rule))).toBe(true)
+  expect(allowed).toContain('Bash(gh run view:*)')
   expect(after('--add-dir')).toBe('/b/Mechanics')
   expect(argv.at(-2)).toBe('--append-system-prompt')
 })

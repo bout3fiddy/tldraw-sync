@@ -268,10 +268,32 @@ export const desk_board_commands = [
   'whiteboard-ask',
 ] as const
 
+// GitHub's commands that only read, so the desk can say how a gate run or a pull request
+// stands. Not gh api, which can write.
+export const desk_github_commands = [
+  'run view',
+  'run list',
+  'pr view',
+  'pr list',
+  'pr checks',
+  'issue view',
+  'issue list',
+] as const
+
+// What the desk may do without asking: read and search any file, as its agent's work is often
+// in a worktree outside its folders (a gate log in /tmp), and the commands above.
+export const desk_allowed = [
+  'Read',
+  'Grep',
+  'Glob',
+  ...desk_board_commands.map((command) => `Bash(tldraw-sync ${command}:*)`),
+  ...desk_github_commands.map((command) => `Bash(gh ${command}:*)`),
+] as const
+
 // The desk: the same command on a small model, which may only look, with no tools of the
 // person's own (MCP servers) and no memory of its own between runs. It has a shell, asking in
-// the default way: with no one to ask, a command that would write is refused, as is a file
-// outside its folders, and git log, git status and the board's commands above run. A project's
+// the default way: with no one to ask, a command that would write is refused, and git log,
+// git status and the commands above run. It reads any file: reading changes nothing. A project's
 // own settings are not read, so a project's allowed commands (npm install) do not reach it.
 export function desk_argv(
   agent: AgentConfig,
@@ -289,7 +311,7 @@ export function desk_argv(
     '--tools',
     'Bash,Read,Grep,Glob',
     '--allowedTools',
-    desk_board_commands.map((command) => `Bash(tldraw-sync ${command}:*)`).join(','),
+    desk_allowed.join(','),
     '--strict-mcp-config',
     '--setting-sources',
     'user',

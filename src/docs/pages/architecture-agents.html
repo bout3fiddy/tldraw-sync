@@ -37,9 +37,13 @@ area and its words.</p>
 and hashes of one part of a page, enough to change it. To draw without covering anything, draw outside
 every region’s area.</p>
 <h2 id="desk">The desk</h2>
-<p>A Claude agent may have a desk: a small model that can read but not act (Read, Grep and Glob, no
-other tools). It answers quick questions while the agent works, and in idle time writes the note of a
-page whose words have changed, at most twenty an hour, never shown on the board.</p>
+<p>A Claude agent may have a desk: a small model that can read but not act. It reads any file, and its
+shell runs only what reads: git status and log, the board’s reading commands and
+<code>whiteboard-ask</code>, and <code>gh</code>’s run, pr and issue view, list and checks. A command
+that writes is refused, and no one can approve it, so what it cannot find out goes to the agent. It
+answers quick questions while the agent works, each answer marked “Answered by my desk while I
+work”, and in idle time writes the note of a page whose words have changed, at most twenty an hour,
+never shown on the board.</p>
 <h2 id="drawer">The drawer</h2>
 <p>An agent with <code>drawer</code> set in <a href="agents-toml.html">agents.toml</a> has a third
 program beside it and its desk. The drawer is Claude Code running the configured drawer model (<code>sonnet</code> by default),

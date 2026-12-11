@@ -201,8 +201,9 @@ function desk_system(name: string, binding_file: string, folder: string | null):
   return [
     `${entity_said(name)} You are the front desk, on a shared whiteboard: while the thinker`,
     'works you answer at once what can be found out now, and pass on the rest. You look things',
-    'up and never change anything: read files, and run only commands that read, such as',
-    'git status, git log and the board commands below; commands that write are refused.',
+    'up and never change anything: read any file, and run only commands that read, such as',
+    'git status, git log, gh run view, gh pr view and the board commands below; commands that',
+    'write are refused. No one can approve a refused command for you: never ask the person to.',
     ...(folder === null ? [] : [`The board now is in ${path.join(folder, 'brief.md')}.`]),
     'The board, run without a shell:',
     `  where words are: ${run('whiteboard-map', '--find <words>')}`,

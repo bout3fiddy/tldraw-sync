@@ -730,6 +730,19 @@ export type DeskAction =
   | { kind: 'draw'; request: HostRequest }
 
 const desk_answer = /^\s*ANSWER:\s*/u
+
+// The line under each of the desk's answers, so the person can tell it from the thinker's own.
+export const desk_mark = '_Answered by my desk while I work._'
+
+// It goes before any comments on shapes, which end an answer.
+function desk_said(words: string): string {
+  const said = words.replace(desk_answer, '').trim()
+  if (said === '') return said
+  const comments = said.search(/\n\s*\nComments on shapes:/u)
+  return comments === -1
+    ? `${said}\n\n${desk_mark}`
+    : `${said.slice(0, comments)}\n\n${desk_mark}${said.slice(comments)}`
+}
 const desk_draw = /^\s*DRAW\b/u
 
 // The desk: a small fast model beside Claude, for while Claude is busy. It is handed each message
@@ -768,7 +781,7 @@ export class DeskCore {
     const answered = message.subtype === 'success' && desk_answer.test(words)
     const drawn = this.draws && message.subtype === 'success' && desk_draw.test(words)
     const told: DeskAction = answered
-      ? { kind: 'answer', id: request.id, text: answer_text(words.replace(desk_answer, ''), false) }
+      ? { kind: 'answer', id: request.id, text: answer_text(desk_said(words), false) }
       : { kind: drawn ? 'draw' : 'pass', request }
     return [told, ...this.next()]
   }
@@ -804,6 +817,9 @@ export class DeskCore {
       'the board, a short fact, or a word to another agent of the board. Look it up rather than',
       'say you cannot see it: read files, and run commands that only read, such as git log.',
       'Then reply ANSWER: and the answer, in a few plain sentences, as the person will read it.',
+      'Say when what you tell was so, when it may have changed since: "at 10:12 the run had 3',
+      'jobs left". What you cannot find out, because a command or a file is refused, is the',
+      "thinker's: reply PASS, and never ask the person for approval, which cannot reach you.",
       `You are ${this.name}: say I, as in "I'm running the browser tests",`,
       `never "${this.name} is".`,
       'Anything else, such as new work, a change to what you are doing, or a question that needs',

@@ -2,7 +2,7 @@
 // prints over stream-json, and the desk as the switchboard that sends it work.
 
 import { expect, test } from 'bun:test'
-import { DeskCore, type DeskAction, type HostRequest } from './agent_host_core'
+import { DeskCore, desk_mark, type DeskAction, type HostRequest } from './agent_host_core'
 import {
   DrawerCore,
   drawer_full,
@@ -153,6 +153,23 @@ test('the desk speaks as its agent, looks things up, and has a key to ask anothe
   expect(words.replace(/\s+/gu, ' ')).toContain('Look it up rather than say you cannot see it')
   expect(words).toContain('--idempotency-key key-1')
   expect(words).not.toMatch(/What Sprocket is doing|Sprocket's drawer/u)
+  // What it is refused is the thinker's: no one can approve it, so it never asks for that.
+  expect(words.replace(/\s+/gu, ' ')).toContain('never ask the person for approval')
+})
+
+test("the desk's answer is marked as the desk's, above any comments on shapes", () => {
+  const plain = desk(false)
+  expect(plain.core.result({ type: 'result', subtype: 'success', result: 'ANSWER: 3 left.' }))
+    .toEqual([{ kind: 'answer', id: 'r1', text: `3 left.\n\n${desk_mark}` }])
+  const pinned = desk(false)
+  const said = 'ANSWER: Here.\n\nComments on shapes:\n1. [shape:a] this one'
+  expect(pinned.core.result({ type: 'result', subtype: 'success', result: said })).toEqual([
+    {
+      kind: 'answer',
+      id: 'r1',
+      text: `Here.\n\n${desk_mark}\n\nComments on shapes:\n1. [shape:a] this one`,
+    },
+  ])
 })
 
 test("a drawing of the person's takes the kept drawer when free, a spare when not", () => {
