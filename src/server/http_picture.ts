@@ -12,7 +12,9 @@ import {
   picture_copy_param,
   picture_copy_proper,
   picture_hash_pattern,
+  pictures_page_max,
 } from '../shared/board_picture'
+import { page_id_pattern } from '../shared/take'
 import type { Board } from './board'
 import { png_size } from '../shared/png'
 import { PictureCopies } from './picture_copies'
@@ -22,8 +24,10 @@ import { json_no_store } from './http_sessions'
 
 const body_bytes_max = picture_base64_max + 1024
 const megabytes = picture_bytes_max / (1024 * 1024)
-const unreadable = () =>
-  json_error(400, 'invalid_picture', 'Send {"png": "<base64>"}: the picture and nothing else.')
+const unreadable = () => {
+  const message = 'Send {"png": "<base64>"}, with "page": "<page:id>" when it goes on one.'
+  return json_error(400, 'invalid_picture', message)
+}
 
 export async function picture_put_route(
   request: Request,
@@ -39,11 +43,16 @@ export async function picture_put_route(
 
   const value = body.value as Record<string, unknown> | null
 
-  if (typeof value !== 'object' || value === null || Object.keys(value).join() !== 'png') {
-    return unreadable()
-  }
+  const keys = typeof value === 'object' && value !== null ? Object.keys(value).join() : ''
+
+  if (value === null || (keys !== 'png' && keys !== 'png,page')) return unreadable()
 
   const { png } = value
+  const page = value.page ?? null
+
+  if (page !== null && (typeof page !== 'string' || !page_id_pattern.test(page))) {
+    return unreadable()
+  }
 
   if (typeof png !== 'string' || png.length === 0 || png.length > picture_base64_max) {
     return unreadable()
@@ -60,11 +69,16 @@ export async function picture_put_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const kept = await lookup.board.picture_put(bytes)
+  const kept = await lookup.board.picture_put(bytes, page)
 
   if (kept === 'not_png') {
     const limits = `up to ${megabytes} MiB and 8192 pixels a side`
     return json_error(415, 'not_png', `A picture is a whole PNG file, ${limits}.`)
+  }
+
+  if (kept === 'page_full') {
+    const message = `This page shows ${pictures_page_max} pictures. Put it on another page.`
+    return json_error(409, 'page_pictures_full', message)
   }
 
   if (kept === 'full') {

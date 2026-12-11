@@ -44,6 +44,7 @@ import {
   picture_asset_proper,
   picture_hash_of,
   picture_shape_problem,
+  pictures_page_max,
   type Picture,
 } from '../shared/board_picture'
 import {
@@ -58,7 +59,14 @@ import { video_hash_pattern, type VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
 import { BoardTakes } from './board_takes'
 import { VoiceEarly } from './voice_early'
-import { asset_stays, BoardPictures, pictures_named, type PicturePut } from './board_pictures'
+import {
+  asset_stays,
+  BoardPictures,
+  pictures_named,
+  pictures_on_page,
+  sha256,
+  type PicturePut,
+} from './board_pictures'
 import { BoardVideos, video_asset_stays, videos_shown_named } from './board_videos'
 import { BoardRenders, type RenderResult } from './board_renders'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
@@ -228,10 +236,18 @@ export class Board {
   }
 
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
-  // A full board first lets go of the pictures nothing shows any more.
-  async picture_put(bytes: Uint8Array): Promise<PicturePut> {
+  // A full board first lets go of the pictures nothing shows any more. A picture for a page
+  // that already shows as many as a page holds is refused, unless that page shows it already.
+  async picture_put(bytes: Uint8Array, page: string | null = null): Promise<PicturePut> {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
+
+    if (page !== null) {
+      const shown = pictures_on_page(this.document_records(), page)
+
+      if (shown.size >= pictures_page_max && !shown.has(sha256(bytes))) return 'page_full'
+    }
+
     let kept = this.pictures.put(bytes)
 
     if (kept === 'full' && (await this.pictures_sweep()) > 0) kept = this.pictures.put(bytes)

@@ -89,9 +89,9 @@ function png_chunks_whole(data: Buffer): boolean {
   return false
 }
 
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
-export type PicturePut = Picture | 'not_png' | 'full'
+export type PicturePut = Picture | 'not_png' | 'full' | 'page_full'
 
 export class BoardPictures {
   private constructor(
@@ -201,6 +201,30 @@ export function pictures_named(records: Iterable<Named | null>): Set<string> {
   }
 
   assert([...named].every((hash) => picture_hash_pattern.test(hash)), 'names are hashes')
+  return named
+}
+
+type Placed = Named & { readonly id?: unknown; readonly parentId?: unknown }
+
+// The pictures that image shapes on one page name, in a frame or a group as much as on it.
+export function pictures_on_page(records: readonly (Placed | null)[], page: string): Set<string> {
+  assert(page.startsWith('page:'), 'a page is named by its id')
+  const parents = new Map<unknown, unknown>()
+
+  for (const record of records) {
+    if (record !== null && record.typeName === 'shape') parents.set(record.id, record.parentId)
+  }
+
+  const page_of = (id: unknown) => {
+    let at = id
+
+    for (let depth = 0; depth <= parents.size && parents.has(at); depth++) at = parents.get(at)
+
+    return at
+  }
+  const shown = records.filter((record) => record !== null && page_of(record.id) === page)
+  const named = pictures_named(shown)
+  assert(named.size <= shown.length, 'a shape shows one picture')
   return named
 }
 

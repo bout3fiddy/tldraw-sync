@@ -18,6 +18,7 @@ import {
 } from '../shared/native_scene'
 import { area_parse } from '../shared/board_render'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
+import { page_id_pattern } from '../shared/take'
 import { page_items, type SceneRecord } from './board_context'
 import { boxes_touch } from './board_map'
 import { error_reason } from '../shared/error_reason'
@@ -236,7 +237,14 @@ export async function native_picture(port: number, binding: Binding, options: Op
 
   if (read.kind === 'unreadable') return usage('The picture cannot be read.', picture_help)
 
-  const body = JSON.stringify({ png: Buffer.from(read.bytes).toString('base64') })
+  const page = options.page ?? null
+
+  if (page !== null && !page_id_pattern.test(page)) {
+    return usage('Name the page with --page <page:id>, from whiteboard-scene.', picture_help)
+  }
+
+  const png = Buffer.from(read.bytes).toString('base64')
+  const body = JSON.stringify(page === null ? { png } : { png, page })
   const route = `${whiteboard_path}${picture_route}?${board_query(binding.session)}`
   const answer = await api_request(port, route, body, binding_headers(binding))
 
@@ -252,21 +260,22 @@ export async function native_picture(port: number, binding: Binding, options: Op
     })
   }
 
-  const shape = picture_shape(String(asset_id), Number(width), Number(height))
+  const shape = picture_shape(String(asset_id), Number(width), Number(height), page ?? 'page:page')
   const data = { session, hash, asset_id, width, height, bytes, shape }
   const human = `Kept ${String(width)} by ${String(height)} as ${String(asset_id)}.`
   return success('picture_kept', human, String(asset_id), data)
 }
 
 // An image shape of a picture at its own size, for the adds of an edit.
-function picture_shape(asset_id: string, width: number, height: number) {
+function picture_shape(asset_id: string, width: number, height: number, page: string) {
   assert(picture_hash_of(asset_id) !== null, 'the shape names a kept picture')
+  assert(page_id_pattern.test(page), 'the shape goes on a page')
   assert(width >= 1 && height >= 1, 'a picture has a size')
   return {
     id: 'shape:new-picture',
     typeName: 'shape',
     type: 'image',
-    parentId: 'page:page',
+    parentId: page,
     index: 'a1',
     x: 0,
     y: 0,
