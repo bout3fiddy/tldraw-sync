@@ -420,7 +420,7 @@ function leaf_at(text: string, index: number): Found | null {
   if (char === '!' && text[index + 1] === '[') {
     const found = link_at(text, index + 1)
 
-    if (found === null || found.leaf.kind === 'link') return found
+    if (found === null || found.leaf.kind !== 'text') return found
 
     return { leaf: { kind: 'text', text: `!${found.leaf.text}` }, end: found.end }
   }
@@ -472,7 +472,8 @@ function code_span_at(text: string, index: number): Found | null {
   return null
 }
 
-// `[words](url)`. An unsafe address leaves the whole of it as the text it was.
+// `[words](url)`. A link to a file or a place in one, which a browser cannot open, shows its
+// words, a path as a reference. Any other unsafe address leaves the whole of it as it was.
 function link_at(text: string, index: number): Found | null {
   link_pattern.lastIndex = index
   const match = link_pattern.exec(text)
@@ -482,10 +483,42 @@ function link_at(text: string, index: number): Found | null {
   const end = index + match[0].length
   const href = link_href(match[2] ?? '')
 
+  if (href === null && place_test(match[2] ?? '')) {
+    return { leaf: place_words(match[1] ?? '', match[2] ?? ''), end }
+  }
+
   if (href === null) return { leaf: { kind: 'text', text: match[0] }, end }
 
   // Words or, with none, the address itself: a link is never empty.
   return { leaf: { kind: 'link', text: (match[1] ?? '').trim() || href, href }, end }
+}
+
+const place_suffix_pattern = /(?::\d{1,9}(?:[:-]\d{1,9})?|#[\w-]{1,64})$/
+
+// A file, a directory or a line in one: `src/a.ts`, `a.ts:42`, `/Users/a/b.md#L3`,
+// `file:///Users/a/b.md`.
+function place_test(address: string): boolean {
+  if (/^file:\/\/\/\S/i.test(address)) return true
+
+  return reference_test(address.replace(place_suffix_pattern, ''))
+}
+
+// The words of a link to a place: in backticks, code or a reference as they would be alone;
+// a path, a reference; with none, the place itself.
+function place_words(words: string, address: string): Leaf {
+  let shown = words.trim()
+
+  if (shown.length >= 3 && shown.startsWith('`') && shown.endsWith('`')) {
+    const inner = shown.slice(1, -1).trim()
+
+    if (inner !== '' && !inner.includes('`')) {
+      return { kind: reference_test(inner) ? 'reference' : 'code', text: inner }
+    }
+  }
+
+  if (shown === '') shown = address
+
+  return { kind: reference_test(shown) || shown === address ? 'reference' : 'text', text: shown }
 }
 
 // A bare web address, without the punctuation that ends the sentence around it.

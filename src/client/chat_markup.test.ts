@@ -411,3 +411,22 @@ test('adversarial runs of unclosed marks cost linear work', () => {
 
   expect(performance.now() - started_ms).toBeLessThan(2000)
 })
+
+test('a link to a file shows its words, never the brackets around them', () => {
+  const message = [
+    'See [the reader](src/client/chat_markup.ts:42),',
+    '[`chat_message.tsx`](src/client/chat_message.tsx), [](docs/install.md),',
+    '[notes](/Users/a/notes.md#L3) and [the doc](file:///Users/a/b.md).',
+  ].join(' ')
+  const leaves = block_leaves(markup_blocks(message))
+  expect(leaves.filter((leaf) => leaf.kind !== 'text')).toEqual([
+    { kind: 'reference', text: 'chat_message.tsx' },
+    { kind: 'reference', text: 'docs/install.md' },
+  ])
+  expect(leaves_text(leaves)).toBe(
+    'See the reader, chat_message.tsx, docs/install.md, notes and the doc.',
+  )
+  expect(leaves_text(block_leaves(markup_blocks('[run](javascript:alert(1)) [x](data:a)')))).toBe(
+    '[run](javascript:alert(1)) [x](data:a)',
+  )
+})
