@@ -95,6 +95,11 @@ export const commands = [
   'project-list',
   'project-create',
   'project-move',
+  'pack-list',
+  'pack-get',
+  'pack-remove',
+  'pack-give',
+  'pack-take',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
@@ -286,6 +291,11 @@ Usage: tldraw-sync <command> [options]
   project-list    List projects and the boards in each
   project-create  Create a project: a name over some boards and projects
   project-move    Move a project into another, or to the top
+  pack-list       List the packs: what is kept here, and each one's latest release
+  pack-get        Fetch a pack, or bring every pack kept here up to its latest release
+  pack-remove     Remove a pack from this computer
+  pack-give       Give a board a pack: its agents are told the pack's page
+  pack-take       Take a pack back from a board
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake   Route requests to a named private local receiver
@@ -415,6 +425,24 @@ A move made on an old list is refused with project_changed; run project-list and
 List each project with the projects inside it and its boards, then the boards in no project.
 A project is a name over some boards and grants nothing. JSON gives projects (id, name,
 boards, and parent for one inside another) and loose ids.`,
+  'pack-list': `Usage: tldraw-sync pack-list [--json | --quiet]
+A pack teaches a board's agents a craft: a folder holding PACK.md, one page they are told when
+they start, and the scripts and examples that page names. Packs are kept in ~/tldraw-sync/packs.
+This reads the list of packs again and prints each with the version kept here, if any, and its
+latest release. JSON gives packs (name, about, version, latest).`,
+  'pack-get': `Usage: tldraw-sync pack-get [--name <pack>] [--json | --quiet]
+Fetch the latest release of the pack --name names; with no name, of every pack kept here. A
+pack's releases are the tags v<version> of its own repository, so the latest is whatever was
+tagged last there. A newer release takes the place of the one kept, whole, and a release that
+is not a whole pack is refused and changes nothing. Fetching runs nothing from the pack.
+Agents already running keep the page they were told; a new agent is told the new one.`,
+  'pack-remove': `Usage: tldraw-sync pack-remove --name <pack> [--json | --quiet]
+Remove a pack from this computer. Boards that were given it are told nothing of it from then on.`,
+  'pack-give': `Usage: tldraw-sync pack-give --session <id> --name <pack> [--json | --quiet]
+Give a board a pack kept here. Agents started on the board from then on are told the pack's
+page, after the person's own instructions, and may read its folder. Needs the board running.`,
+  'pack-take': `Usage: tldraw-sync pack-take --session <id> --name <pack> [--json | --quiet]
+Take a pack back from a board. Needs the board running.`,
   'project-create': `Usage: tldraw-sync project-create --name <name> [--in <id>] [--json | --quiet]
 Create an empty project, at the top or inside the project --in names. Its name is plain text
 on one line, at most ${board_name_length_max} characters. Projects go ${project_depth_max} deep at

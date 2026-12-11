@@ -53,6 +53,7 @@ import {
   type Project,
   type SceneRecord,
 } from './board_context'
+import { packs_on, packs_said, type PackKept } from './packs'
 import {
   note_run,
   notes_per_hour_max,
@@ -108,8 +109,15 @@ const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 type Ack = Extract<HostAction, { kind: 'ack' }>
 type Ask = Extract<HostAction, { kind: 'ask' }>
 
-// The board's folder, where its agents start unless it has code of its own to work in.
-export type BoardPlace = { folder: string; code: string | null; parts: string; title: string }
+// The board's folder, where its agents start unless it has code of its own to work in, the
+// parts every board shares, and the packs this board is given.
+export type BoardPlace = {
+  folder: string
+  code: string | null
+  parts: string
+  title: string
+  packs: readonly PackKept[]
+}
 
 // What an agent is told when it starts, whatever program it is: Claude Code takes it as its
 // system prompt, Codex as its instructions, and agy before its first message. `prompt` is the
@@ -137,6 +145,7 @@ export const host_system = (
     ].join(' '),
     ...(prompt === null ? [] : [prompt_said(prompt)]),
     ...(board?.code == null ? [] : agents_said(board.folder)),
+    ...packs_said(board?.packs ?? []),
     primer(binding_file),
     ...(draws ? [drawer_said(binding_file)] : []),
   ].join('\n\n')
@@ -391,20 +400,23 @@ class AgentHost {
       const code = code_for_new(home, tree, agent_folder(agent))
       const opened = folder_ensure(home, session, title, code)
       this.log(`board folder ${opened.folder}${opened.created ? ', new' : ''}`)
-      return { ...opened, parts: parts_ensure(home), title: title ?? session }
+      const packs = packs_on(home, opened.folder)
+      this.log(`packs: ${packs.map((pack) => `${pack.name} ${pack.version}`).join(', ') || 'none'}`)
+      return { ...opened, parts: parts_ensure(home), title: title ?? session, packs }
     } catch (error) {
       this.log(`no board folder: ${String(error)}`)
       return null
     }
   }
 
-  // Beside the folder it starts in, the agent may use the board's folder and the parts.
+  // Beside the folder it starts in, the agent may use the board's folder, the parts and its packs.
   private folders_also(): string[] {
     const board = this.board
 
     if (board === null) return []
 
-    return [board.folder, board.parts].filter((folder) => folder !== this.folder)
+    const packs = board.packs.map((pack) => pack.folder)
+    return [board.folder, board.parts, ...packs].filter((folder) => folder !== this.folder)
   }
 
   // Whether the agent has a drawer: Claude's only, for now.

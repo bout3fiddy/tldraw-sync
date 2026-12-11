@@ -144,6 +144,22 @@ export function folder_ensure(
   return { folder, code: code_of(folder), created }
 }
 
+// The board's folder, made bare when the board has none yet: its first agent makes the rest of
+// it, and links its code, as for a new board (folder_ensure). The folder is found again once
+// made, as the disk may not spell a name as it was given. Null when it could not be made.
+export function folder_bare(home: string, session: string, name: string | null): string | null {
+  assert(board_id_pattern.test(session), 'a board is named by its id')
+
+  if (folder_find(home, session) === null) {
+    fs.mkdirSync(path.join(home, 'boards', folder_name(name, session)), {
+      recursive: true,
+      mode: 0o700,
+    })
+  }
+
+  return folder_find(home, session)
+}
+
 // A deleted board's folder goes with it: its notes, its brief and its code link, never the code
 // the link leads to. The parts it saved stay on the shelf, for every board. False when it had none.
 export function folder_remove(home: string, session: string): boolean {
