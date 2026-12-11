@@ -47,6 +47,7 @@ import {
 } from './board_sessions'
 import { news_unread } from './chat_lanes'
 import { read_key, reads_stored } from './chat_state'
+import { use_follow_reads_tick } from './follow_client'
 import {
   icon_boards,
   icon_home,
@@ -926,6 +927,7 @@ function RailStatus({ sessions }: { sessions: SessionsState }) {
 // its own count on Chat, kept as answers arrive, and none here. What another tab reads is read.
 function use_unread(sessions: SessionsState, active: string | null): (id: string) => number {
   const [, read_set] = useState(0)
+  use_follow_reads_tick()
   useEffect(() => {
     const heard = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith(read_key(''))) read_set((count) => count + 1)

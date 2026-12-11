@@ -279,7 +279,9 @@ test('packs switched off on the computer are nowhere, and switched on are back',
       await ipad.keyboard.press('Escape')
       expect(await answered('/api/packs')).toBe(404)
       expect(cli('pack-list')).toMatchObject({ status: 'failure', code: 'feature_off' })
-      expect(cli('feature-list')).toMatchObject({ features: [{ name: 'packs', on: false }] })
+      expect(cli('feature-list').features).toContainEqual(
+        expect.objectContaining({ name: 'packs', on: false }),
+      )
 
       // The address of the Packs page is Home's now, opened afresh or from a saved link.
       await ipad.goto(`${origin}/draw?at=packs`)

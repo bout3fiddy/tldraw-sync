@@ -41,6 +41,7 @@ import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
+import { follow_page_turned, use_follow_page } from './follow_bindings'
 
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
@@ -51,7 +52,8 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const synced = board.status === 'synced-remote'
   const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
   const blocked = use_line_blocked() !== null
-  const [chat_open, chat_open_set] = use_chat_open('draw')
+  const [chat_open, chat_open_set] = use_chat_open('draw', session)
+  use_follow_page(session, editor)
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
   const views = useMemo(() => new NativeViewChoice(), [session])
@@ -67,13 +69,12 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const fit_pending_set = use_fit_pending(chat_open, editor)
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
-
   if (board.status === 'error') {
     return <Notice text="The board is not answering. Start it on your computer, then reload." />
   }
-
   view_render_expect(board.store, views)
 
+  const turn_page = editor === null ? undefined : () => follow_page_turned(session, editor)
   const page = (
     <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
       <Surface
@@ -93,7 +94,9 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
         <ScriptsLayer store={scripts} />
         <NativeViews choice={views} />
       </Surface>
-      {editor !== null && <BoardPages editor={editor} title={title} started_ms={started_ms} />}
+      {editor !== null && (
+        <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
+      )}
       {notice && <Notice floating text={notice} />}
       {logging && <UndoLogPanel log={log} />}
       <DrawChat

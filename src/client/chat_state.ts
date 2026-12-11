@@ -17,6 +17,7 @@ import {
   draft_parked_load,
   draft_parked_save,
   draft_save,
+  draft_written,
   agent_end,
   agent_models,
   agent_start,
@@ -61,6 +62,8 @@ import type { Thinkers } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
 import { Chimes } from './chime'
+import { follow_hub, follow_reads_changed, use_follow_reads_tick } from './follow_client'
+import type { FollowReads } from '../shared/follow_state'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -267,8 +270,20 @@ const lane_key = (session: string) => `tldraw-sync.chat.lane.${session}`
 // chat and given back by lane, as the chat reads them.
 export function use_chat_read(session: string, chat: Chat, viewing: boolean, lane: string | null) {
   const [reads, reads_set] = useState<Reads>(() => reads_stored(session))
+  const [visible, visible_set] = useState(() => !window.document.hidden)
+  const remote_tick = use_follow_reads_tick()
   const loaded = chat.items !== null
   const joined = chat.members
+
+  useEffect(() => {
+    const changed = () => visible_set(!window.document.hidden)
+    window.document.addEventListener('visibilitychange', changed)
+    return () => window.document.removeEventListener('visibilitychange', changed)
+  }, [])
+
+  useEffect(() => {
+    reads_set(reads_stored(session))
+  }, [session, remote_tick])
 
   useEffect(() => {
     const heard = (event: StorageEvent) => {
@@ -282,14 +297,23 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
   useEffect(() => {
     if (!loaded) return
 
+    const seen_now = viewing && (!follow_hub.active() || visible)
     const chat_on = lane === null ? null : lane_chat(joined, lane)
-    const next = reads_advanced(reads_by_chat(reads, joined), chat.answers_count, viewing, chat_on)
+    const next = reads_advanced(reads_by_chat(reads, joined), chat.answers_count, seen_now, chat_on)
 
     if (next === reads) return
 
     reads_set(next)
     reads_store(session, next)
-  }, [session, loaded, viewing, lane, joined, reads, chat.answers_count])
+    if (seen_now && next.all !== null) {
+      const lane_seq = chat_on === null ? undefined : next.lanes[chat_on]
+      follow_hub.push_read({
+        board: session,
+        all: next.all,
+        ...(chat_on !== null && lane_seq !== undefined ? { chat: chat_on, seq: lane_seq } : {}),
+      })
+    }
+  }, [session, loaded, viewing, visible, lane, joined, reads, chat.answers_count])
 
   const by_lane = useMemo(() => reads_by_lane(reads, joined), [reads, joined])
   const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, joined)
@@ -320,16 +344,63 @@ export function answer_seen(session: string, seq: number, chat: string | null): 
   assert(Number.isSafeInteger(seq) && seq > 0, 'an answer has a place among the answers')
   const reads = reads_stored(session)
 
-  if (reads.all === null) return
+  if (reads.all === null) {
+    follow_hub.push_read({ board: session, ...(chat === null ? { all: seq } : { chat, seq }) })
+    return
+  }
 
   if (chat === null) {
-    if (reads.all < seq) reads_store(session, { ...reads, all: seq })
-
+    if (reads.all < seq) {
+      reads_store(session, { ...reads, all: seq })
+      follow_reads_changed()
+    }
+    follow_hub.push_read({ board: session, all: seq })
     return
   }
 
   if ((reads.lanes[chat] ?? 0) < seq) {
     reads_store(session, { ...reads, lanes: { ...reads.lanes, [chat]: seq } })
+    follow_reads_changed()
+  }
+  follow_hub.push_read({ board: session, chat, seq })
+}
+
+// Merge synced read watermarks from the host into this device's local marks, monotonically.
+export function reads_merge_remote(session: string, remote: FollowReads): boolean {
+  const local = reads_stored(session)
+  const next_all = Math.max(local.all ?? 0, remote.all)
+  const lanes: Record<string, number> = { ...local.lanes }
+  let lane_changed = false
+  for (const [key, mark] of Object.entries(remote.lanes)) {
+    const merged = Math.max(lanes[key] ?? 0, mark)
+    if (merged !== lanes[key]) {
+      lanes[key] = merged
+      lane_changed = true
+    }
+  }
+  const changed = local.all === null || next_all !== local.all || lane_changed
+  if (!changed) return false
+  reads_store(session, { all: next_all, lanes })
+  return true
+}
+
+// Apply an unsent draft text from another device to local storage for the board/chat slot.
+export function draft_remote_apply(session: string, chat: string | null, text: string): void {
+  try {
+    const board = draft_load(session, stores)
+    if (board.pending !== null) return
+    if (chat === null || board.chat === chat) {
+      if (board.text !== text) draft_save(session, stores, { ...board, text })
+      return
+    }
+    if (board.chat === undefined && !draft_written(board)) {
+      if (text !== '') draft_save(session, stores, { ...board, chat, text })
+      return
+    }
+    const parked = draft_parked_load(session, stores, chat)
+    if (parked.text !== text) draft_parked_save(session, stores, { ...parked, text })
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
   }
 }
 
@@ -361,12 +432,27 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
   const [chosen, chosen_set] = useState<string | null>(() => lane_stored(session))
   const entries = thread_entries(chat.items ?? [], [], null, chat.messages, joined, chat.asked)
   const lane = lane_open(chat_rooms(entries, joined, reads_none), joined, chosen)
-  const lane_set = useCallback(
+  const lane_keep = useCallback(
     (name: string) => {
       chosen_set(name)
       chat_lane_keep(session, name)
     },
     [session],
+  )
+  const lane_set = useCallback(
+    (name: string) => {
+      lane_keep(name)
+      follow_hub.push_place({ board: session, lane: lane_chat(joined, name) })
+    },
+    [session, joined, lane_keep],
+  )
+
+  useEffect(
+    () =>
+      follow_hub.on_place((place) => {
+        if (place.board === session && place.lane !== null) lane_keep(place.lane)
+      }),
+    [session, lane_keep],
   )
 
   // The chat chosen is kept by its id once its agent is known here, as the marks of what has
@@ -375,8 +461,8 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
   useEffect(() => {
     const kept = chosen === null ? null : lane_chat(joined, chosen)
 
-    if (kept !== null && kept !== chosen) lane_set(kept)
-  }, [chosen, joined, lane_set])
+    if (kept !== null && kept !== chosen) lane_keep(kept)
+  }, [chosen, joined, lane_keep])
   const awaiting = useRef<{ crew: readonly string[]; at_ms: number } | null>(null)
   const crew = useRef(chat.crew)
   crew.current = chat.crew
@@ -415,7 +501,7 @@ export function chat_lane_keep(session: string, name: string): void {
 // As long as the board waits for a started agent to join.
 const follow_ms_max = 120_000
 
-function lane_stored(session: string): string | null {
+export function lane_stored(session: string): string | null {
   try {
     return window.localStorage.getItem(lane_key(session))
   } catch {
@@ -659,6 +745,7 @@ function use_composer(props: ComposerProps) {
   const choosable = () => editable() && props.linked
   const film = use_film(session, shown.chat, choosable, carried.video_set, film_landed)
   use_film_taker(session, draft, keep)
+  use_remote_draft(session, locked, draft, keep)
   const sets = { busy_set, refusal_set, doubt_set, sent_set, returned_set }
   const flight = { props, draft, keep, locked, field_sent, thumbs_kept, film, ...sets }
   const send = () => void composer_send(flight)
@@ -669,6 +756,7 @@ function use_composer(props: ComposerProps) {
 
     refusal_set(null)
     keep({ ...draft.current, text })
+    follow_hub.push_draft(session, draft.current.chat ?? null, text)
   }
   const turning = { props, draft, keep, change, film, locked, busy, stored_set, refusal_set }
   const carry = use_chat_turns({ ...turning, readable: initial.readable })
@@ -679,6 +767,25 @@ function use_composer(props: ComposerProps) {
   const readable = initial.readable
   const acts = { send, send_led, retry, change, carry, aside, returned_set, thumbs, ...carried }
   return { ...shown, readable, stored, busy, refusal, locals, returned, film, ...acts }
+}
+
+// Whether the component is still on the page: an answer that comes after it has gone changes
+function use_remote_draft(
+  session: string,
+  locked: { readonly current: boolean },
+  draft: { readonly current: Draft },
+  keep: (next: Draft) => void,
+): void {
+  useEffect(
+    () =>
+      follow_hub.on_draft(({ board, chat: remote_chat, text }) => {
+        if (board !== session || locked.current || draft.current.pending !== null) return
+        const current_chat = draft.current.chat ?? null
+        const same = remote_chat === null || current_chat === null || current_chat === remote_chat
+        if (same && draft.current.text !== text) keep({ ...draft.current, text })
+      }),
+    [session, locked, draft, keep],
+  )
 }
 
 // Whether the component is still on the page: an answer that comes after it has gone changes
@@ -1161,6 +1268,7 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_f
   if (outcome.ok === true) {
     const text = sent_from_field ? '' : current.text
     flight.keep({ text, selection, include_sketch: false, pending: null, ...chat })
+    if (sent_from_field) follow_hub.push_draft(flight.props.session, current.chat ?? null, '')
     flight.sent_set({ send: request, receipt: outcome.receipt })
     flight.doubt_set('')
     flight.props.chat.refresh()

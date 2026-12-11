@@ -18,6 +18,7 @@ import { use_sessions, type SessionsState } from './board_sessions'
 import { DrawPage } from './draw_page'
 import { feature_of_place } from '../shared/features'
 import { use_features } from './features_data'
+import { follow_board_chosen, follow_place_chosen, use_follow_sync } from './follow_bindings'
 import { HomePage } from './home_page'
 import { place_named, place_path, place_project, type Place, type Screen } from './home_place'
 import { Notice } from './notice'
@@ -29,7 +30,12 @@ import { SettingsPage } from './settings_page'
 import { StagePage } from './stage_page'
 
 export function App({ role, initial }: { role: Role; initial: string | null }) {
-  const { board, board_set, place, choose, go, open } = use_address(role, initial)
+  const { board, board_set, place, choose, go, open, follow_board, follow_go } = use_address(
+    role,
+    initial,
+  )
+  const flags = use_features()
+  use_follow_sync(role, flags?.follow === true, follow_board, follow_go)
   const sessions = use_sessions()
   const { standing, stand_set, active } = use_place(role, board, sessions)
 
@@ -58,15 +64,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
 
   // The project a board is in is said with its name, wherever the name is said.
   const filed = session === null ? null : project_of(sessions.projects, session.id)
-  const project = filed?.name ?? null
-  const within = project === null ? '' : `${project} · `
-  const named = session === null ? 'Board' : `${board_label(session)} · ${within}Board`
-  const project_title = opened?.name ?? 'Project'
-  const titles = { home: 'Home', settings: 'Settings', packs: 'Packs', project: project_title }
-  const title = screen === 'board' ? named : `${titles[screen]} · Board`
-  useEffect(() => {
-    window.document.title = title
-  }, [title])
+  use_app_title(screen, session, filed, opened)
 
   return (
     <SessionShell
@@ -97,6 +95,24 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
       <LineNotice />
     </SessionShell>
   )
+}
+
+// Whether the place may be shown. A place of a feature this computer has switched off is not
+function use_app_title(
+  screen: Screen,
+  session: BoardSession | null,
+  filed: { readonly name: string } | null,
+  opened: { readonly name: string } | null,
+): void {
+  const project = filed?.name ?? null
+  const within = project === null ? '' : `${project} · `
+  const named = session === null ? 'Board' : `${board_label(session)} · ${within}Board`
+  const project_title = opened?.name ?? 'Project'
+  const titles = { home: 'Home', settings: 'Settings', packs: 'Packs', project: project_title }
+  const title = screen === 'board' ? named : `${titles[screen]} · Board`
+  useEffect(() => {
+    window.document.title = title
+  }, [title])
 }
 
 // Whether the place may be shown. A place of a feature this computer has switched off is not
@@ -131,6 +147,17 @@ function use_address(role: Role, initial: string | null) {
     return () => window.removeEventListener('popstate', pop)
   }, [role])
 
+  const follow_board = useCallback(
+    (id: string) => {
+      if (id === board) return
+
+      const pathname = role === 'draw' ? board_draw_path(id) : board_stage_path(id)
+      window.history.replaceState(null, '', pathname)
+      board_set(id)
+    },
+    [board, role],
+  )
+
   const choose = useCallback(
     (id: string) => {
       if (id === board) return
@@ -138,14 +165,22 @@ function use_address(role: Role, initial: string | null) {
       const pathname = role === 'draw' ? board_draw_path(id) : board_stage_path(id)
       window.history.pushState(null, '', pathname)
       board_set(id)
+      follow_board_chosen(role, id)
     },
     [board, role],
   )
+
+  const follow_go = useCallback((to: Place) => {
+    window.history.replaceState(null, '', place_path(to, window.location.search))
+    board_set(null)
+    place_set(to)
+  }, [])
 
   const go = useCallback((to: Place) => {
     window.history.pushState(null, '', place_path(to, window.location.search))
     board_set(null)
     place_set(to)
+    follow_place_chosen(to)
   }, [])
 
   // Home, in place of an address that names nowhere: back does not return to it.
@@ -155,7 +190,7 @@ function use_address(role: Role, initial: string | null) {
   }, [])
 
   const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
-  return { board, board_set, place, choose, go, open }
+  return { board, board_set, place, choose, go, open, follow_board, follow_go }
 }
 
 // Where the list stands, and the board on screen. Where the list stood as the page opened picks
