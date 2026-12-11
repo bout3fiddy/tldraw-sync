@@ -31,6 +31,7 @@ import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
 import { home_address, names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
 import { handshake_keep, type HandshakeKeep } from './handshake_keep'
+import { tally_keep } from './direct_tally'
 import { direct_peers, direct_peers_forget } from './http_direct'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
@@ -239,6 +240,11 @@ function handshake_open(
   assert(Boolean(shared.canvas_license), 'a handshake server opens only for a board with its key')
   assert(path.isAbsolute(options.data_directory), 'the handshake server is kept beside the boards')
   const files = app_files(shared.static_files)
+  const log = (line: string) => console.error(line)
+  // Made here, with the tally of how its meetings end kept beside the boards. Lines left by a
+  // server this process ran before are not this one's.
+  direct_peers_forget()
+  direct_peers({ tallied: tally_keep(options.data_directory, log) })
   const generation = shared.registry.generation
   return handshake_keep({
     directory: options.data_directory,

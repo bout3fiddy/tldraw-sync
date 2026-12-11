@@ -8,6 +8,7 @@
 // again at the relay listener, as anything from elsewhere is.
 
 import { assert } from '../shared/assert'
+import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { DirectLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -62,7 +63,12 @@ export type DirectDeps = {
   readonly paired: (token: string) => boolean
   readonly stun?: readonly string[]
   readonly rtc?: () => Promise<Rtc>
+  // How a meeting ended, once for each: its channel opened, or why it did not (direct_tally.ts).
+  readonly tallied?: (how: Ended) => void
 }
+
+// A meeting's end as it is counted: where either side was found is never kept, only which.
+export type Ended = 'opened' | Why
 
 type Peer = {
   readonly id: string
@@ -71,6 +77,8 @@ type Peer = {
   readonly made_ms: number
   // Where this computer can be found, as it learns it: the page asks for those it lacks.
   readonly found: Candidate[]
+  // Where the page said it can be found, in its offer and after, by kind alone.
+  readonly page: Found[]
   // How many places the page has said it can be found at since the offer: few are needed.
   told: number
   line: DirectLine | null
@@ -165,7 +173,8 @@ export class DirectPeers {
     const connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
-    const peer: Peer = { id, device, connection, made_ms, found: [], told: 0, line: null }
+    const page = found_in(sdp).slice(0, candidates_max)
+    const peer: Peer = { id, device, connection, made_ms, found: [], page, told: 0, line: null }
     this.peers.set(id, peer)
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
 
@@ -223,6 +232,8 @@ export class DirectPeers {
       const candidate = candidate_read(one)
       if (candidate === null || !place_allowed(candidate.candidate)) return null
       peer.told += 1
+      const read = found_read(candidate.candidate)
+      if (read !== null && peer.page.length < 2 * candidates_max) peer.page.push(read)
       // One the library cannot read is passed over: the others may still lead here.
       await peer.connection.addIceCandidate(candidate).catch(() => undefined)
     }
@@ -275,6 +286,7 @@ export class DirectPeers {
     })
     peer.line = line
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
+    this.deps.tallied?.('opened')
     channel.onMessage.subscribe((data) => {
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       // The library lets nothing thrown here be seen: a line that broke a rule of this
@@ -305,7 +317,20 @@ export class DirectPeers {
     }
     const why = reason === null ? '' : ` (${reason})`
     if (had || reason !== null) this.deps.log(`direct: a line closed${why}`)
+    // Given up with no reason of this computer's own, and not by its stopping: the two were
+    // introduced and did not find each other.
+    if (!had && reason === null && !this.stopped) this.unopened(peer)
     void peer.connection.close().catch(() => undefined)
+  }
+
+  // Why, as the page tells its person (shared/direct_why.ts), from what this computer heard of
+  // the page. The page may know more of itself than it said here: it tells the rest only once.
+  private unopened(peer: Peer): void {
+    assert(peer.line === null, 'only a meeting that never opened is asked why')
+    const computer = peer.found.map((one) => found_read(one.candidate)).filter((one) => one !== null)
+    const why = direct_why(peer.page, computer)
+    this.deps.log(`direct: a meeting did not open (${why})`)
+    this.deps.tallied?.(why)
   }
 
   // Now and then: a meeting that never opened, a page gone silent, a device no longer paired.
