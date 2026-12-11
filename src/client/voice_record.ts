@@ -68,10 +68,11 @@ export const levels_per_second = 20
 
 // A device can hand over a microphone that gives nothing. Its sound is not quiet but nought,
 // which no open microphone gives for long. Seen on an iPad, on a page that had been open for
-// hours: each microphone it opened was silent until its tab was closed, and asking again in the
-// same page did not help.
+// hours: each microphone it opened was silent until the page was opened again. An iPad mutes
+// a microphone the page holds when Siri, dictation, a call or another tab takes it, and may
+// never give it back (`microphone_taken` opens a new one in its place).
 const dead_seconds = 2
-export const dead_text = 'The microphone gives no sound. Close this tab and open the board again.'
+export const dead_text = 'The microphone gives no sound. Start again, or reload if it stays silent.'
 
 // Listens beside the recorder to how loud the microphone is. Nothing here is kept but numbers.
 export function meter(stream: MediaStream, live: () => boolean) {
@@ -133,38 +134,16 @@ function session_record(): () => void {
   }
 }
 
-// Whether asking for the microphone would show the person nothing: this page has had it, its
-// browser says it is allowed, or this browser has given it to the board before and does not
-// say it is refused. A browser inside an app, as Chrome is on the iPad, may never say it is
-// allowed, since the app keeps the person's answer: going by the browser alone, the first
-// press after each load opened the microphone only once it was a click, and the person waited
-// for it. A browser that asks again after each load now asks as that press comes down, and
-// the press is pressed once more.
-const given_key = 'tldraw-sync.microphone-given'
+// Whether asking for the microphone would show the person nothing: this page has had it, or
+// its browser says it is allowed. No answer from an earlier load counts: an iPad keeps none for
+// a board saved to the Home Screen, nor may Chrome there, and a page that went by one asked the
+// person each time it was opened, as soon as the chat was, before anything was pressed. Where
+// the browser may ask, nothing is opened before the press is a click; the browser asks then,
+// and the recording starts with the answer.
 let opened = false
 let permission: PermissionStatus | null = null
 
-function given_kept(given: boolean): void {
-  try {
-    if (given) localStorage.setItem(given_key, 'yes')
-    else localStorage.removeItem(given_key)
-  } catch {
-    // Not kept: the page goes by what it has seen and what the browser says.
-  }
-}
-
-function given_before(): boolean {
-  try {
-    return localStorage.getItem(given_key) !== null
-  } catch {
-    return false
-  }
-}
-
-const microphone_allowed = () =>
-  opened ||
-  permission?.state === 'granted' ||
-  (permission?.state !== 'denied' && given_before())
+const microphone_allowed = () => opened || permission?.state === 'granted'
 
 // Asks the browser once how it stands. One that cannot say is taken not to allow it.
 export async function microphone_permission_read(): Promise<void> {
@@ -174,22 +153,48 @@ export async function microphone_permission_read(): Promise<void> {
   permission = (await navigator.permissions?.query({ name }).catch(() => null)) ?? null
 }
 
-async function microphone(): Promise<MediaStream> {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+// An iPad may never answer a page that asks for the microphone before the page is on screen
+// again, as the chat does the moment it is shown: a press waited on that answer for good, and
+// the button stayed off until the page was loaded again. Where the person is asked nothing, an
+// answer is waited for this long; one that comes later is closed.
+export const opening_ms_max = 3000
+export const late_text = 'The microphone did not start. Press again.'
 
-    if (!opened) given_kept(true)
+const stream_stop = (stream: MediaStream) => {
+  for (const track of stream.getTracks()) track.stop()
+}
+
+function in_time(asked: Promise<MediaStream>): Promise<MediaStream | null> {
+  let timer = 0
+  const late = new Promise<null>((resolve) => {
+    timer = window.setTimeout(() => resolve(null), opening_ms_max)
+  })
+  return Promise.race([asked, late]).finally(() => window.clearTimeout(timer))
+}
+
+async function microphone(): Promise<MediaStream> {
+  const unasked = microphone_allowed()
+  const asked = navigator.mediaDevices.getUserMedia({ audio: true })
+
+  try {
+    const stream = unasked ? await in_time(asked) : await asked
+
+    if (stream === null) {
+      asked.then(stream_stop, () => undefined)
+      throw new VoiceError(late_text)
+    }
 
     opened = true
     return stream
   } catch (error) {
+    if (error instanceof VoiceError) throw error
+
     const name = error instanceof DOMException ? error.name : ''
 
     if (name === 'NotFoundError') throw new VoiceError('No microphone found on this device.')
 
     if (name === 'NotAllowedError' || name === 'SecurityError') {
       opened = false
-      given_kept(false)
       throw new VoiceError('Allow the microphone for this page, then record again.')
     }
 
@@ -244,8 +249,7 @@ let primed: { opening: Promise<Held>; timer: number } | null = null
 let kept = false
 
 const held_release = ({ stream, session_back }: Held) => {
-  for (const track of stream.getTracks()) track.stop()
-
+  stream_stop(stream)
   session_back()
 }
 
@@ -297,7 +301,13 @@ export function microphone_keep(on: boolean): void {
 }
 
 // The microphone for a recording that is starting: the one its press primed, or a new one.
-// One kept open may since have been taken from the page, as for a call: a new one opens.
+// One kept open may since have been taken from the page: ended, or muted, as an iPad mutes it
+// for Siri, dictation, a call or another tab, and may never give it back. One that never
+// opened, as when it was asked for before the page was on screen, is asked for again by the
+// press. In each a new one opens.
+const sounding = ({ stream }: Held) =>
+  stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
+
 export function microphone_taken(): Promise<Held> {
   const taken = primed
 
@@ -305,8 +315,8 @@ export function microphone_taken(): Promise<Held> {
 
   primed = null
   window.clearTimeout(taken.timer)
-  return taken.opening.then((held) => {
-    if (held.stream.getAudioTracks().some((track) => track.readyState === 'live')) return held
+  const taken_again = (held: Held) => {
+    if (sounding(held)) return held
 
     held_release(held)
     const again = primed
@@ -316,7 +326,8 @@ export function microphone_taken(): Promise<Held> {
     primed = null
     window.clearTimeout(again.timer)
     return again.opening
-  })
+  }
+  return taken.opening.then(taken_again, () => microphone_held())
 }
 
 // On a button whose press starts a recording. By touch a browser says the pointer has left
