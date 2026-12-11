@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Figtree:wght@400;600;700;800;900&family=JetBrains+Mono&display=swap" rel="stylesheet">
-<link rel="alternate" type="text/markdown" href="/llms.txt" title="tldraw-sync, for agents">
+<link rel="alternate" type="text/markdown" href="/index.md" title="tldraw-sync, the whole page in Markdown">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -58,15 +58,6 @@
 </head>
 <body>
 
-<svg class="thread" id="thread" aria-hidden="true">
-  <path id="thread-path" pathLength="1"/>
-  <g id="pencil">
-    <path d="M0 0 L-7 -22 L-3 -26 L3 -26 L7 -22 Z" fill="#FFFEFB" stroke="#26231E" stroke-width="2.4" stroke-linejoin="round"/>
-    <path d="M-7 -22 L7 -22" stroke="#26231E" stroke-width="2.4"/>
-    <path d="M0 0 L-2.4 -7.5 L2.4 -7.5 Z" fill="#2F5D46"/>
-  </g>
-</svg>
-
 <header class="top">
   <nav class="nav" aria-label="Main">
     <a class="brand" href="#top" id="top">
@@ -78,7 +69,10 @@
       <a class="nav__link nav__wide" href="https://tldraw.dev">tldraw SDK<svg class="nav__out" viewBox="0 0 11 11" aria-hidden="true"><path d="M3 8 L8 3 M4 3 H8 V7"/></svg></a>
       <a class="nav__link nav__wide" href="https://github.com/bout3fiddy/tldraw-sync">GitHub</a>
     </div>
-    <a class="nav__get" href="#get"><span class="nav__wide">Get tldraw-sync</span><span class="nav__narrow">Get it</span></a>
+    <div class="nav__end">
+      <a class="nav__hi" href="https://x.com/fiddyresearch" aria-label="Say hi on X"><span class="nav__wide">Say hi</span><svg class="nav__x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><svg class="nav__circle" viewBox="0 0 112 50" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M20 7 C44 2, 86 2, 101 9 C112 15, 110 35, 95 42 C76 49, 32 48, 15 42 C2 37, 1 19, 11 11 C22 4, 44 2, 64 5"/></svg></a>
+      <a class="nav__get" href="#get"><span class="nav__wide">Get tldraw-sync</span><span class="nav__narrow">Get it</span></a>
+    </div>
   </nav>
 </header>
 
@@ -202,118 +196,6 @@
     </div>
   </div>
 
-  <section class="strip" aria-labelledby="strip-title">
-    <div class="wrap head">
-      <h2 class="heading" id="strip-title" data-in>How it works</h2>
-      <div class="head__buttons">
-        <button class="round" id="back" type="button" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 L8 12 L15 19"/></svg></button>
-        <button class="round" id="next" type="button" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 L16 12 L9 19"/></svg></button>
-      </div>
-    </div>
-    <div class="strip__track" id="track" tabindex="0" role="region" aria-label="How it works, in five frames">
-      <figure class="panel" data-in style="--ratio: 1.609">
-        <div class="paper"><img src="media/panels/panel1.webp" width="1400" height="870" alt="A finger draws a person in a box on the iPad, and the words said with it hang above: So, someone signs up here. At the top the board says: Draw with one finger. Two fingers move the board." loading="lazy"></div>
-        <figcaption class="write">1. you sketch with a finger and talk</figcaption>
-      </figure>
-      <figure class="panel" data-in style="--ratio: 1.609">
-        <div class="paper"><img src="media/panels/panel2.webp" width="1400" height="870" alt="An envelope and a smiling face follow, each with its own words; the face's: They click the link, and they're in." loading="lazy"></div>
-        <figcaption class="write">2. your words stick to the shapes</figcaption>
-      </figure>
-      <figure class="panel" data-in style="--ratio: 1.609">
-        <div class="paper"><img src="media/panels/panel3.webp" width="1400" height="870" alt="The pen is put down and a finger taps the envelope. It turns green, and the next words go to it: But what if this link has expired?" loading="lazy"></div>
-        <figcaption class="write">3. tap it and ask</figcaption>
-      </figure>
-      <figure class="panel" data-in style="--ratio: 1.609">
-        <div class="paper"><img src="media/panels/panel4.webp" width="1400" height="870" alt="The agent marks the envelope, with a label: Drawing the expired link." loading="lazy"></div>
-        <figcaption class="write">4. your agent gets the shapes, not a screenshot</figcaption>
-      </figure>
-      <figure class="panel" data-in style="--ratio: 1.573">
-        <div class="paper"><img src="media/panels/panel5.webp" width="1400" height="890" alt="Under the sketch, the agent has drawn the flow: sign up, email a link, still good? If no, send a new one, in green." loading="lazy"></div>
-        <figcaption class="write">5. it draws back. Undo takes it back</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="asks wrap" aria-labelledby="asks-title">
-    <h2 class="heading" id="asks-title" data-in>Drawings that <span class="underlined">work<svg class="underline" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M4 12 C80 4, 180 4, 296 10"/></svg></span></h2>
-    <div class="tiles">
-      <figure class="tile" data-in>
-        <div class="paper"><video src="media/boards/alerts.mp4" poster="media/boards/alerts.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="alerts" aria-label="Open the board: what if we get twice the alerts?"></button></div>
-        <figcaption class="said">“what if we get twice the alerts?”</figcaption>
-      </figure>
-      <figure class="tile" data-in style="--d: 120ms">
-        <div class="paper"><video src="media/boards/proto.mp4" poster="media/boards/proto.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="proto" aria-label="Open the board: mock up room booking, so I can tap through it"></button></div>
-        <figcaption class="said">“mock up room booking, so I can tap through it”</figcaption>
-      </figure>
-      <figure class="tile" data-in style="--d: 240ms">
-        <div class="paper"><video src="media/boards/code.mp4" poster="media/boards/code.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="code" aria-label="Open the board: where do we check if the link has expired?"></button></div>
-        <figcaption class="said">“where do we check if the link has expired?”</figcaption>
-      </figure>
-      <figure class="tile" data-in>
-        <div class="paper"><video src="media/boards/choose.mp4" poster="media/boards/choose.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="choose" aria-label="Open the board: help me choose a flat"></button></div>
-        <figcaption class="said">“help me choose a flat”</figcaption>
-      </figure>
-      <figure class="tile" data-in style="--d: 120ms">
-        <div class="paper"><video src="media/boards/week.mp4" poster="media/boards/week.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="week" aria-label="Open the board: Tuesday’s too full"></button></div>
-        <figcaption class="said">“Tuesday’s too full”</figcaption>
-      </figure>
-      <figure class="tile" data-in style="--d: 240ms">
-        <div class="paper"><video src="media/boards/slides.mp4" poster="media/boards/slides.webp" muted playsinline loop preload="none" aria-hidden="true"></video><button class="tile__open" type="button" data-board="slides" aria-label="Open the board: turn this into a talk"></button></div>
-        <figcaption class="said">“turn this into a talk”</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="crew wrap" aria-labelledby="crew-title">
-    <h2 class="heading" id="crew-title" data-in>Run several agents on one board</h2>
-    <div class="crew__row">
-      <figure class="crew__board" data-in>
-        <div class="paper"><video src="media/stories/crew.mp4" poster="media/stories/crew.webp" width="1560" height="1084" muted playsinline loop preload="none" aria-hidden="true"></video></div>
-        <figcaption class="said">the Tester asks the Builder, and its notes land on the drawing</figcaption>
-      </figure>
-      <figure class="crew__plant" data-in style="--d: 160ms">
-        <div class="paper"><video src="media/stories/plant-card.mp4" poster="media/stories/plant-card.webp" width="560" height="680" muted playsinline loop preload="none" aria-hidden="true"></video></div>
-        <figcaption class="said">a plant grows where an agent is at work</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="lives wrap" aria-labelledby="lives-title">
-    <h2 class="heading" id="lives-title" data-in>A project for each part of your life</h2>
-    <div class="lives__row">
-      <figure class="lives__list" data-in>
-        <div class="paper"><img src="media/lives/all.webp" width="576" height="1150" alt="The list of boards: projects for Work, the Rowing club, Family and Fun, with a plant beside the ones where an agent is at work." loading="lazy"></div>
-        <figcaption class="said">work, rowing, family, fun</figcaption>
-      </figure>
-      <figure class="lives__list" data-in style="--d: 120ms">
-        <div class="paper"><img src="media/lives/work.webp" width="576" height="1150" alt="The list stands in Work: the Coffee app project inside it, with its Menu screen and Sign-up boards, and a Quarter plan board." loading="lazy"></div>
-        <figcaption class="said">a project can hold projects</figcaption>
-      </figure>
-      <figure class="lives__list" data-in style="--d: 240ms">
-        <div class="paper"><img src="media/lives/family.webp" width="576" height="1150" alt="The list stands in Family: only its Holiday and New kitchen boards." loading="lazy"></div>
-        <figcaption class="said">touch one, see only its boards</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section class="pocket wrap" aria-labelledby="pocket-title">
-    <h2 class="heading" id="pocket-title" data-in>On your phone too</h2>
-    <div class="lives__row">
-      <figure class="lives__list" data-in>
-        <div class="paper"><video src="media/phone/draw.mp4" poster="media/phone/draw.webp" width="786" height="1318" muted playsinline loop preload="none" aria-hidden="true"></video></div>
-        <figcaption class="said">draw with a finger</figcaption>
-      </figure>
-      <figure class="lives__list" data-in style="--d: 120ms">
-        <div class="paper"><img src="media/phone/half.webp" width="786" height="1318" alt="On a phone, the chat has risen halfway from the bottom with the Builder's answer, and the drawing stays in sight above it." loading="lazy"></div>
-        <figcaption class="said">the chat rises from below</figcaption>
-      </figure>
-      <figure class="lives__list" data-in style="--d: 240ms">
-        <div class="paper"><video src="media/phone/chat.mp4" poster="media/phone/chat.webp" width="786" height="1318" muted playsinline loop preload="none" aria-hidden="true"></video></div>
-        <figcaption class="said">pull it up, or away</figcaption>
-      </figure>
-    </div>
-  </section>
-
   <section class="bye wrap" id="get" aria-labelledby="bye-title">
     <p class="bye__turn" data-in>your turn <span class="bob">↓</span></p>
     <h2 class="bye__title" id="bye-title" data-in>Start doodle-building.</h2>
@@ -322,6 +204,12 @@
       <a class="button button--green" href="https://github.com/bout3fiddy/tldraw-sync">Get it on GitHub</a>
     </div>
     <p class="bye__how" data-in style="--d: 480ms">Paste it into a terminal on your Mac or Linux computer, then scan the code it prints with your tablet or phone.</p>
+  </section>
+
+  <section class="hi wrap" aria-labelledby="hi-title">
+    <h2 class="hi__title" id="hi-title" data-in>Say hi.</h2>
+    <p class="hi__line" data-in style="--d: 120ms">Questions, bugs, a board you drew? I read everything.</p>
+    <a class="hi__handle" href="https://x.com/fiddyresearch" aria-label="Say hi to @fiddyresearch on X" data-in style="--d: 240ms"><svg class="hi__x" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>@fiddyresearch</span><svg class="hi__circle" viewBox="0 0 440 108" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M79 15 C173 3, 336 5, 397 19 C441 31, 433 77, 372 91 C298 107, 124 104, 58 92 C8 82, 3 42, 42 25 C86 9, 172 3, 254 10"/></svg><svg class="hi__bird" viewBox="284 72 68 40" aria-hidden="true"><path d="M304.0 92.9 C303.3 90.4 290.7 84.3 288.9 85.6 C287.1 87.0 290.8 99.6 293.3 100.8 C295.8 102.0 304.7 95.4 304.0 92.9 Z" fill="#E9B949"/><path d="M301.7 91.7 C301.1 89.0 289.4 81.1 287.6 82.3 C285.9 83.5 288.8 97.3 291.1 98.9 C293.5 100.4 302.3 94.5 301.7 91.7 Z" fill="none" stroke="#26231E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M337.6 95.2 C336.6 98.6 334.9 103.9 331.6 105.5 C328.2 107.2 321.8 105.3 317.7 105.0 C313.5 104.6 309.3 105.3 306.6 103.6 C303.8 101.9 301.0 98.2 301.1 94.7 C301.3 91.2 304.6 85.3 307.4 82.7 C310.2 80.1 314.0 79.0 317.7 79.0 C321.5 79.0 326.8 81.8 330.0 82.8 C333.3 83.8 336.1 83.1 337.4 85.2 C338.6 87.3 338.6 91.8 337.6 95.2 Z" fill="#F2CC5B"/><path d="M336.9 95.4 C335.5 98.3 330.9 102.1 327.1 103.6 C323.4 105.1 318.6 105.0 314.5 104.5 C310.4 104.0 305.4 102.6 302.6 100.5 C299.8 98.3 297.6 94.4 297.8 91.4 C297.9 88.4 301.0 84.8 303.7 82.5 C306.3 80.2 309.4 78.7 313.6 77.7 C317.7 76.6 324.8 74.7 328.5 76.1 C332.1 77.6 334.2 83.0 335.6 86.2 C337.0 89.4 338.3 92.5 336.9 95.4 Z" fill="none" stroke="#26231E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M308.9 88.5 C310.1 89.5 313.5 94.4 316.4 94.7 C319.3 94.9 324.8 90.9 326.4 90.2" fill="none" stroke="#26231E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M329.8 83.7 C329.7 84.4 329.0 85.6 328.3 86.1 C327.7 86.6 326.6 87.0 326.0 86.8 C325.4 86.6 325.1 85.4 324.9 84.7 C324.7 84.0 324.6 83.3 324.8 82.9 C325.1 82.4 325.8 82.1 326.5 81.9 C327.3 81.7 328.5 81.6 329.1 81.9 C329.6 82.2 330.0 83.0 329.8 83.7 Z" fill="#26231E"/><path d="M336.4 86.9 C338.5 86.1 349.7 89.8 349.8 91.3 C349.8 92.7 339.1 96.3 336.8 95.6 C334.6 94.8 334.2 87.6 336.4 86.9 Z" fill="#E8935A"/><path d="M334.1 85.2 C336.5 84.3 347.6 87.2 347.5 88.7 C347.4 90.2 335.8 94.9 333.6 94.3 C331.3 93.7 331.8 86.1 334.1 85.2 Z" fill="none" stroke="#26231E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M312.7 102.7 C312.6 103.7 312.2 107.7 312.1 108.7" fill="none" stroke="#26231E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M322.0 102.9 C322.4 103.9 323.9 107.8 324.3 108.8" fill="none" stroke="#26231E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hi__notes" aria-hidden="true">♪ ♫</span></a>
   </section>
 
 </main>
@@ -333,12 +221,16 @@
     <svg class="footer__squiggle" viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M4 14 C 30 4, 52 22, 80 12 S 126 4, 152 13 S 200 22, 228 11 S 276 6, 296 12"/></svg>
   </a>
   <div class="footer__row">
-    <a class="footer__docs" href="/docs/">Docs</a>
+    <nav class="footer__links" aria-label="More">
+      <a class="footer__link" href="/docs/">Docs</a>
+      <a class="footer__link" href="https://github.com/bout3fiddy/tldraw-sync">GitHub</a>
+      <a class="footer__link" href="https://x.com/fiddyresearch" aria-label="@fiddyresearch on X">X</a>
+    </nav>
     <p class="footer__credit">Built on the <a href="https://tldraw.dev">tldraw SDK</a></p>
   </div>
 </footer>
 
-<!-- For agents and crawlers: the page in plain words, kept in the page itself. The same text is at /llms.txt. -->
+<!-- For agents and crawlers: the page in plain words, kept in the page itself. All of it, with what the film shows, is at /index.md, which an agent asking for text/markdown is given in place of the page. -->
 <section class="for-agents" hidden data-agent-reference>
   <h2>tldraw-sync, in plain words</h2>
   <p>tldraw-sync is a shared whiteboard, built on the tldraw SDK, between you on a tablet or phone and the AI agents on your own computer.</p>
@@ -350,14 +242,12 @@
     <li>Agents: Claude Code, ChatGPT (Codex), or Antigravity, started from the board.</li>
     <li>Runs on a Mac or a Linux computer. The board opens in the browser of a tablet or phone.</li>
     <li>Install: <code>curl -fsSL https://tldraw-sync.com/install | sh</code> in a terminal, then scan the code it prints with your tablet or phone.</li>
+    <li>Draw with a finger on a phone. The chat rises halfway from below, with the drawing still in sight above it; pull it up, or away.</li>
     <li>Free.</li>
   </ul>
+  <p>Say hi on X: <a href="https://x.com/fiddyresearch">@fiddyresearch</a>. The whole page in Markdown, with what its film shows: <a href="https://tldraw-sync.com/index.md">tldraw-sync.com/index.md</a>.</p>
   <p>Docs: <a href="https://tldraw-sync.com/docs/">tldraw-sync.com/docs</a>. Code: <a href="https://github.com/bout3fiddy/tldraw-sync">github.com/bout3fiddy/tldraw-sync</a>. Film: <a href="https://tldraw-sync.com/media/film/promo.mp4">52 seconds</a>.</p>
 </section>
-
-<dialog class="board" id="board" aria-label="A board you can play">
-  <div class="board__paper"><div class="board__box"><iframe class="board__screen" title="A board you can play"></iframe></div></div>
-</dialog>
 
 <button class="mute" id="mute" type="button" aria-label="Sound" aria-pressed="true">
   <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -1,11 +1,8 @@
-// The landing page at tldraw-sync.com, served from site/ as `bun run build:site` lays it out, with
-// the built demo page beside it, on a phone and on the iPad. Its closing title once ran wider than a
-// phone and widened the whole page; it now breaks after its hyphen. Quick presses of Next once lost
-// frames, each read from where the strip was while it still slid. A tile opens its board over the
-// page: one board at a time, laid out at the size it is shown, since a board drawn at the iPad's
-// size and scaled down held hundreds of megabytes of a phone's graphics memory. The tile is the
-// button, and a tap outside the board, or Escape, puts it away: there is no other control. The
-// opening's board plays a short loop of the film, silent; Play shows the whole film, with sound.
+// The landing page at tldraw-sync.com, served from site/ as `bun run build:site` lays it out, on a
+// phone and on the iPad. It goes from the opening and its film straight to the way to get it, a
+// hello on X, and the footer. Its closing title once ran wider than a phone and widened the whole
+// page; it now breaks after its hyphen. The opening's board plays a short loop of the film,
+// silent; Play shows the whole film, with sound.
 
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -14,7 +11,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const site = fileURLToPath(new URL('../site/', import.meta.url))
-const built = fileURLToPath(new URL('../dist/', import.meta.url))
 
 async function serve(): Promise<{ origin: string; close: () => Promise<void> }> {
   const types: Record<string, string> = {
@@ -30,11 +26,9 @@ async function serve(): Promise<{ origin: string; close: () => Promise<void> }> 
   }
   const server = http.createServer((request, response) => {
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://host').pathname)
-    const from_build = pathname === '/demo.html' || pathname.startsWith('/assets/')
-    const root = from_build ? built : site
-    const file = path.join(root, path.normalize(pathname === '/' ? '/index.html' : pathname))
+    const file = path.join(site, path.normalize(pathname === '/' ? '/index.html' : pathname))
 
-    if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    if (!file.startsWith(site) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       response.writeHead(404).end()
       return
     }
@@ -75,7 +69,7 @@ for (const [name, width, height] of [
   test.describe(`on ${name}`, () => {
     test.use({ viewport: { width, height }, hasTouch: true })
 
-    test('the page keeps to the screen, the doodle clear of its title, and its strip moves', async ({
+    test('the page keeps to the screen, the doodle clear of its title, and goes from the film to the way in', async ({
       page,
     }) => {
       const server = await serve()
@@ -102,15 +96,19 @@ for (const [name, width, height] of [
         expect(wide.page).toBe(wide.view)
         expect(wide.title).toBeLessThanOrEqual(wide.view)
 
-        // Quick presses, each before the strip has stopped, go a frame each: to the end and back.
-        const track = page.locator('#track')
-        await track.scrollIntoViewIfNeeded()
-        await expect(page.locator('#back')).toBeDisabled()
-        for (let n = 0; n < 4; n++) await page.locator('#next').click()
-        await expect(page.locator('#next')).toBeDisabled()
-        for (let n = 0; n < 4; n++) await page.locator('#back').click()
-        await expect(page.locator('#back')).toBeDisabled()
-        await expect.poll(() => track.evaluate((element) => element.scrollLeft)).toBe(0)
+        // After the opening and its film, the page goes straight to the way to get it, and a hello.
+        const parts = await page.locator('main > section').evaluateAll((all) => all.map((one) => one.className))
+        expect(parts).toEqual(['hello wrap', 'bye wrap', 'hi wrap'])
+        const x = 'https://x.com/fiddyresearch'
+        await expect(page.getByRole('link', { name: 'Say hi on X' })).toHaveAttribute('href', x)
+        await expect(page.getByRole('link', { name: 'Say hi to @fiddyresearch on X' })).toHaveAttribute('href', x)
+        await expect(page.getByRole('link', { name: '@fiddyresearch on X', exact: true })).toHaveAttribute('href', x)
+        const hello = await page.locator('.hi__handle').evaluate((handle) => {
+          const parts = [handle, ...handle.querySelectorAll('svg, span')].map((one) => one.getBoundingClientRect())
+          return { left: Math.min(...parts.map((box) => box.left)), right: Math.max(...parts.map((box) => box.right)) }
+        })
+        expect(hello.left).toBeGreaterThanOrEqual(0)
+        expect(hello.right).toBeLessThanOrEqual(wide.view)
 
         // The doodle's figures answer a key as they answer a tap.
         await page.evaluate(() => scrollTo(0, 0))
@@ -158,6 +156,16 @@ test.describe('on a small phone', () => {
       expect(small.page).toBe(small.view)
       expect(small.left).toBeGreaterThanOrEqual(0)
       expect(small.right).toBeLessThanOrEqual(small.view)
+
+      // The nav's pill keeps its name, the hello on X and the button inside the screen's margin.
+      const nav = await page.locator('.nav').evaluate((pill) => {
+        const box = pill.getBoundingClientRect()
+        const inside = [...pill.querySelectorAll('a')].filter((link) => link.offsetParent !== null)
+        return { left: box.left, right: box.right, overflows: inside.some((link) => link.getBoundingClientRect().right > box.right) }
+      })
+      expect(nav.left).toBeGreaterThanOrEqual(12)
+      expect(nav.right).toBeLessThanOrEqual(small.view - 12)
+      expect(nav.overflows).toBe(false)
 
       // Turned on its side, the two buttons at the foot ran past the edge at this width, 700
       // across in one row: they take two.
@@ -242,7 +250,7 @@ test('every picture and recording the page names, and its link preview, is in si
       if (preview) found.add(new URL(new URL(preview).pathname, location.href).href)
       return [...found].filter((url) => url.startsWith(location.origin))
     })
-    expect(named.length).toBeGreaterThan(10)
+    expect(named.length).toBeGreaterThan(5)
 
     const missing: string[] = []
     for (const url of named) {
@@ -254,51 +262,6 @@ test('every picture and recording the page names, and its link preview, is in si
   } finally {
     await server.close()
   }
-})
-
-test.describe('on a phone, a tile', () => {
-  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true })
-
-  test('opens its board over the page, one board at a time, laid out at the size it is shown', async ({
-    page,
-  }) => {
-    const server = await serve()
-    const errors: string[] = []
-
-    try {
-      await visit(page, server.origin, errors)
-      const board = page.locator('#board')
-      const screen = board.locator('.board__screen')
-
-      await page.getByRole('button', { name: /^Open the board: what if we get twice/ }).tap()
-      await expect(board).toHaveJSProperty('open', true)
-      await expect(board).toHaveClass(/\bready\b/)
-      await expect(page.frameLocator('#board .board__screen').locator('.tl-shape').first()).toBeVisible()
-      await page.waitForFunction(() => document.querySelector('#board')!.getAnimations().length === 0)
-      const sizes = await screen.evaluate((frame) => ({
-        laid_out: (frame as HTMLElement).offsetWidth,
-        shown: frame.getBoundingClientRect().width,
-      }))
-      expect(sizes.laid_out).toBeLessThan(390)
-      expect(Math.abs(sizes.laid_out - sizes.shown)).toBeLessThanOrEqual(1)
-
-      await expect(board.locator('button, svg')).toHaveCount(0)
-      const paper = await board.locator('.board__paper').boundingBox()
-      await page.touchscreen.tap(195, Math.max(8, paper!.y / 2))
-      await expect(board).toHaveJSProperty('open', false)
-
-      await page.getByRole('button', { name: /^Open the board: where do we check/ }).tap()
-      await expect(board).toHaveJSProperty('open', true)
-      await expect(screen).toHaveAttribute('src', 'demo.html?board=code')
-      await expect(page.locator('iframe')).toHaveCount(1)
-      await expect(board).toHaveClass(/\bready\b/)
-      await page.keyboard.press('Escape')
-      await expect(board).toHaveJSProperty('open', false)
-      expect(errors).toEqual([])
-    } finally {
-      await server.close()
-    }
-  })
 })
 
 // A tap on one of the cast once made no sound on the iPad, whose sound wakes only on a press and

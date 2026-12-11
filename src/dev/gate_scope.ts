@@ -13,7 +13,13 @@ import { spawnSync } from 'node:child_process'
 export type GateScope = 'unit' | 'site' | 'full'
 
 const unit_only = [/\.md$/, /^docs\//, /^src\/dev\//]
-const site_only = [/^site\//, /^src\/docs\//, /^tests\/site\.e2e\.ts$/]
+const site_only = [
+  /^site\//,
+  /^src\/docs\//,
+  /^src\/site\//,
+  /^wrangler\.jsonc$/,
+  /^tests\/site\.e2e\.ts$/,
+]
 
 export function gate_scope(paths: string[]): GateScope {
   if (paths.length === 0) return 'full'

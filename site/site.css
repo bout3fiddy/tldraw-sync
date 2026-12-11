@@ -6,11 +6,9 @@
   --card: #FFFEFB;
   --body: #4A463E;
   --muted: #6A655B;
-  --shadow: #26231E26 0 0 5px, #26231E1A 0 12px 28px;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
-  /* every section starts at the same left edge; the strip scrolls from it too */
+  /* every section starts at the same left edge */
   --pad: 64px;
-  --edge: max(var(--pad), calc((100vw - 1440px) / 2 + var(--pad)));
   --gap: 140px;
 }
 
@@ -40,7 +38,7 @@ a { color: inherit }
 
 .wrap { max-width: 1440px; margin-inline: auto; padding-inline: var(--pad) }
 
-/* nav: one pill in the middle: the name, the links, and the way to get it */
+/* nav: one pill in the middle: the name, the links, a hello on X circled by hand, and the way to get it */
 .top { display: flex; justify-content: center; padding: 24px var(--pad) 0 }
 .nav { display: flex; align-items: center; gap: 44px; padding: 7px 7px 7px 18px; border: 1px solid #E6E1D6; border-radius: 999px; background: var(--card) }
 .nav__links { display: flex; align-items: center; gap: 30px }
@@ -51,23 +49,20 @@ a { color: inherit }
 .nav__get:hover { transform: scale(1.04) rotate(-.6deg) }
 .nav__link:focus-visible, .nav__get:focus-visible, .brand:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; border-radius: 999px }
 .nav__narrow { display: none }
+.nav__end { display: flex; align-items: center; gap: 14px }
+.nav__hi { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 16px; color: var(--ink); font-size: 15px; font-weight: 700; line-height: 20px; text-decoration: none; white-space: nowrap; transition: transform 420ms var(--spring) }
+.nav__hi:hover { transform: scale(1.04) rotate(-1.5deg) }
+.nav__hi:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; border-radius: 999px }
+.nav__x { flex: none; width: 14px; height: 14px; fill: currentColor }
+.nav__circle { position: absolute; left: -4px; top: -3px; width: calc(100% + 8px); height: calc(100% + 6px); overflow: visible; pointer-events: none }
+.nav__circle path { fill: none; stroke: var(--green); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; letter-spacing: -.03em; line-height: 24px; text-decoration: none; white-space: nowrap }
 /* the logo: the quill sways about its nib, as the leaf did about its stem */
 .brand__logo { flex: none }
 .brand__logo .logo__quill, .footer__logo .logo__quill { transform-origin: 96px 124px; animation: sway 3.4s ease-in-out infinite }
 
 /* type */
-.heading { margin: 0; font-size: clamp(40px, 4.6vw, 64px); font-weight: 900; letter-spacing: -.05em; line-height: 1 }
 .bob { display: inline-block; animation: bob 1.5s ease-in-out infinite }
-/* handwriting: what someone asked for, and what a picture shows */
-.said, .write { color: var(--green); font: 700 26px/1.15 Caveat, cursive }
-.underlined { position: relative; display: inline-block; color: var(--green) }
-.underline { position: absolute; left: 0; bottom: -.12em; width: 100%; height: .3em; overflow: visible }
-.underline path { fill: none; stroke: var(--green); stroke-width: 6; stroke-linecap: round; vector-effect: non-scaling-stroke }
-
-/* pictures sit on a white card */
-.paper { position: relative; padding: 8px; border-radius: 22px; background: var(--card); box-shadow: var(--shadow) }
-.paper img, .paper video { display: block; width: 100%; height: auto; border-radius: 15px; background: #F9F8F4 }
 
 /* hello: a line that names the itch, its words ringed in a hand-drawn box, and one way in */
 .hello { display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: clamp(44px, 8vh, 76px); text-align: center }
@@ -203,104 +198,31 @@ a { color: inherit }
 @keyframes cast-heart { 0%, 63% { opacity: 0; transform: translateY(6px) scale(.3) } 67% { opacity: 1; transform: scale(1.2) } 70% { transform: scale(1) } 84% { opacity: 1; transform: translateY(-22px) } 90%, 100% { opacity: 0; transform: translateY(-30px) scale(.9) } }
 @keyframes cast-poke { 30% { transform: translateY(-14px) scale(1.04, .96) } 62% { transform: translateY(0) scale(.97, 1.04) } }
 
-/* the strip: one doodle, in frames you swipe through */
-.strip { padding-top: 120px }
-.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px }
-.head__buttons { display: flex; gap: 10px; flex: none }
-.strip__track {
-  --h: min(54vh, 480px);
-  display: flex;
-  align-items: flex-start;
-  gap: 32px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: var(--edge);
-  padding: 40px var(--edge) 24px;
-  scrollbar-width: none;
-}
-.strip__track::-webkit-scrollbar { display: none }
-.strip__track:focus-visible { outline: 3px solid var(--leaf); outline-offset: -6px }
-.panel {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: min(calc(var(--h) * var(--ratio)), 84vw);
-  margin: 0;
-  scroll-snap-align: start;
-}
-.panel .write { padding-inline: 6px; font-size: 28px }
-.round {
-  width: 48px;
-  height: 48px;
-  padding: 12px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--card);
-  color: var(--ink);
-  box-shadow: #26231E24 0 0 5px, #26231E1A 0 6px 16px;
-  cursor: pointer;
-  transition: transform 420ms var(--spring), opacity 200ms ease;
-}
-.round:hover { transform: scale(1.1) rotate(-8deg) }
-.round:active { transform: scale(.9) }
-.round:disabled { opacity: .35; cursor: default; transform: none }
-.round:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px }
-.round svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
-
-/* asks: what was asked for, under what it became */
-.asks { display: flex; flex-direction: column; gap: 48px; padding-top: var(--gap) }
-.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px 32px }
-.tile { display: flex; flex-direction: column; gap: 14px; margin: 0; transition: transform 520ms var(--spring) }
-.tile:hover { transform: rotate(-1deg) translateY(-6px) }
-.tile video { aspect-ratio: 1180 / 820; object-fit: cover }
-.tile figcaption { padding-inline: 4px }
-.tile__open { position: absolute; inset: 0; border: 0; border-radius: inherit; background: none; cursor: pointer }
-.tile__open:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px }
-
-/* a tile's board, grown from its tile over the page: one at a time, laid out at the size it is shown */
-.board { --w: min(94vw, calc((100dvh - 120px) * 1180 / 820), 1400px); width: var(--w); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; background: none; overflow: visible; color: inherit }
-.board[open] { display: block }
-.board::backdrop { background: #F6F4EDE6; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: opacity 360ms ease }
-.board[open]::backdrop { animation: board-fade 360ms ease }
-.board.closing::backdrop { opacity: 0 }
-.board:focus { outline: none }
-.board__paper { transform-origin: 0 0; padding: 10px; border-radius: 28px; background: var(--card); box-shadow: #26231E29 0 0 6px, #26231E33 0 34px 80px }
-.board__box { position: relative; height: calc((var(--w) - 20px) * 820 / 1180); overflow: hidden; border-radius: 19px; background: #F9F8F4 center / cover no-repeat }
-.board__screen { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity 420ms ease }
-.board.ready .board__screen { opacity: 1 }
-
-/* crew: the agents at work on one board, and the plant they grow */
-.crew { display: flex; flex-direction: column; gap: 48px; padding-top: var(--gap) }
-.crew__row { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); align-items: start; gap: 32px }
-.crew__row figure { display: flex; flex-direction: column; gap: 14px; margin: 0; transition: transform 520ms var(--spring) }
-.crew__row figure:hover { transform: rotate(-1deg) translateY(-6px) }
-.crew__row figcaption { padding-inline: 4px }
-.crew__board video { aspect-ratio: 1560 / 1084 }
-.crew__plant video { aspect-ratio: 560 / 680 }
-
-/* lives: one list of boards, kept apart in projects */
-.lives, .pocket { display: flex; flex-direction: column; gap: 48px; padding-top: var(--gap) }
-.lives__row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 32px; max-width: 940px }
-.lives__row figure { display: flex; flex-direction: column; gap: 14px; margin: 0; transition: transform 520ms var(--spring) }
-.lives__row figure:hover { transform: rotate(-1deg) translateY(-6px) }
-.lives__row figcaption { padding-inline: 4px }
-.lives__row img { aspect-ratio: 576 / 1150 }
-/* pocket: the board on a phone, in the same row of tall cards */
-.pocket .paper > * { aspect-ratio: 786 / 1318 }
-
 /* bye */
-.bye { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding-top: calc(var(--gap) + 20px); padding-bottom: 100px }
+.bye { display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; padding-top: calc(var(--gap) + 20px); padding-bottom: 100px }
 .bye__turn { margin: 0; color: var(--green); font: 700 40px/48px Caveat, cursive; rotate: -3deg }
 .bye__title { margin: 0; font-size: clamp(64px, 7.4vw, 112px); font-weight: 900; letter-spacing: -.055em; line-height: .95 }
 .bye__title .ch { display: inline-block }
 .bye__title .whole { white-space: nowrap }
 /* the two take a row each where one row would run past the edge, and widen the whole page: it
    did on screens 641 to 779 wide, an iPad mini upright among them */
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 14px }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding-top: 14px }
 .command { white-space: normal }
-.bye__how { margin: 0; color: var(--muted); font: 500 18px/1.4 Figtree, system-ui, sans-serif }
+.bye__how { max-width: 36em; margin: 0; color: var(--muted); font: 500 18px/1.4 Figtree, system-ui, sans-serif; text-wrap: balance }
+
+/* say hi: the handle on X circled by hand, with the bird from the opening sitting on the circle */
+.hi { display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 60px; padding-bottom: 130px; text-align: center }
+.hi__title { margin: 0; font-size: clamp(56px, 5.3vw, 76px); font-weight: 900; letter-spacing: -.05em; line-height: 1 }
+.hi__line { max-width: 34em; margin: 0; color: var(--muted); font: 500 clamp(17px, calc(14.5px + .5vw), 21px)/1.45 Figtree, system-ui, sans-serif; text-wrap: balance }
+.hi__handle { position: relative; display: inline-flex; align-items: center; gap: 14px; margin-top: 76px; padding: 20px 40px; color: var(--ink); font-size: 42px; font-weight: 800; letter-spacing: -.035em; line-height: 50px; text-decoration: none; white-space: nowrap; transition: transform 420ms var(--spring) }
+.hi__handle:hover { transform: scale(1.03) rotate(-1deg) }
+.hi__handle:hover .hi__bird { animation: hi-hop 700ms var(--spring) }
+.hi__handle:focus-visible { outline: 3px solid var(--leaf); outline-offset: 10px; border-radius: 999px }
+.hi__x { flex: none; width: 30px; height: 30px; fill: currentColor }
+.hi__circle { position: absolute; left: -10px; top: -9px; width: calc(100% + 20px); height: calc(100% + 18px); overflow: visible; pointer-events: none }
+.hi__circle path { fill: none; stroke: var(--green); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.hi__bird { position: absolute; right: 52px; top: -41px; width: 78px; height: 46px; overflow: visible; transform-origin: 50% 100% }
+.hi__notes { position: absolute; right: -4px; top: -78px; color: var(--green); font: 700 27px/30px Figtree, system-ui, sans-serif; letter-spacing: 0 }
 
 /* buttons */
 .button {
@@ -337,17 +259,12 @@ a { color: inherit }
 .footer__squiggle { position: absolute; left: 66px; bottom: 6px; width: calc(100% - 80px); height: 16px; overflow: visible }
 .footer__squiggle path { fill: none; stroke: var(--green); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke }
 .footer__row { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px }
-.footer__docs { display: inline-flex; align-items: center; min-height: 44px; color: var(--body); font-size: 15px; font-weight: 600; text-decoration-color: var(--leaf); text-underline-offset: 3px }
-.footer__docs:hover { color: var(--green) }
+.footer__links { display: flex; flex-wrap: wrap; gap: 0 24px }
+.footer__link { display: inline-flex; align-items: center; min-height: 44px; color: var(--body); font-size: 15px; font-weight: 600; text-decoration-color: var(--leaf); text-underline-offset: 3px }
+.footer__link:hover { color: var(--green) }
 .footer__credit { margin: 0; color: var(--muted); font-size: 15px; line-height: 22px }
 .footer__credit a { color: var(--body); text-decoration-color: var(--leaf); text-underline-offset: 3px }
 .footer__credit a:hover { color: var(--green) }
-
-/* the pencil line that draws down the margin as you scroll */
-.thread { position: absolute; left: 0; top: 0; width: 100%; height: 0; overflow: visible; pointer-events: none; z-index: 0 }
-#thread-path { fill: none; stroke: var(--green); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: .8 }
-#pencil { opacity: 0; transition: opacity 300ms ease }
-#pencil.on { opacity: 1 }
 
 /* sound switch */
 .mute {
@@ -378,28 +295,24 @@ a { color: inherit }
 .js .ring path + path { animation-delay: 1120ms }
 .js [data-in]:not(.in) { opacity: 0 }
 .js [data-in].in { animation: rise 900ms var(--spring) var(--d, 0ms) backwards }
-.js .tile.in, .js .crew__board.in, .js .lives__list.in { animation-name: drop }
-.js .crew__plant.in, .js .footer__mark.in { animation-name: sprout }
+.js .footer__mark.in { animation-name: sprout }
 .js [data-in] svg path { stroke-dasharray: 1 1 }
 .js [data-in]:not(.in) svg path { stroke-dashoffset: 1 }
 .js [data-in].in svg path { animation: draw 720ms cubic-bezier(.6, .05, .3, 1) calc(var(--d, 0ms) + 380ms) backwards }
-.js .head__buttons svg path, .js .actions svg path { stroke-dasharray: none; animation: none }
-.js .panel.in .write { animation: write 800ms ease-out calc(var(--d, 0ms) + 300ms) backwards }
+.js .actions svg path, .js .hi__bird path { stroke-dasharray: none; animation: none }
+.js .nav__circle path { stroke-dasharray: 1 1; animation: draw 720ms cubic-bezier(.6, .05, .3, 1) 1500ms backwards }
 .js .bye__title:not(.in) { opacity: 1 }
 .js .bye__title:not(.in) .ch { opacity: 0 }
 .js .bye__title.in { animation: none }
 .js .bye__title.in .ch { animation: hop 900ms var(--spring) calc(var(--i) * 48ms) backwards }
 
 @keyframes rise { from { opacity: 0; transform: translateY(34px) rotate(-2deg) scale(.94) } }
-@keyframes drop { from { opacity: 0; transform: translateY(-60px) rotate(6deg) scale(1.04) } }
 @keyframes sprout { from { opacity: 0; transform: rotate(-2.5deg) translateY(40px) scaleY(.35) scaleX(.8) } }
 @keyframes hop { from { opacity: 0; transform: translateY(.28em) rotate(calc((var(--i) - 6) * 5deg)) scale(.5) } }
 @keyframes draw { from { stroke-dashoffset: 1 } }
-@keyframes board-fade { from { opacity: 0 } }
-@keyframes write { from { clip-path: inset(-20% 100% -20% -5%) } to { clip-path: inset(-20% -5% -20% -5%) } }
+@keyframes hi-hop { 40% { transform: translateY(-12px) rotate(-6deg) } }
 @keyframes sway { 50% { transform: rotate(-9deg) } }
 @keyframes bob { 50% { transform: translateY(7px) } }
-@keyframes spin { to { transform: rotate(360deg) } }
 @keyframes copied {
   0% { opacity: 0; transform: translateY(8px) scale(.6) rotate(-8deg) }
   20% { opacity: 1; transform: rotate(-3deg) }
@@ -407,25 +320,19 @@ a { color: inherit }
   100% { opacity: 0; transform: translateY(-8px) rotate(2deg) }
 }
 
-@media (max-width: 1100px) {
-  .thread { display: none }
-}
-
 @media (max-width: 1000px) {
   :root { --pad: 28px; --gap: 110px }
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+
+/* under 860 wide the whole pill no longer fits: the hello is the X alone, the button says Get it */
+@media (max-width: 860px) {
+  .nav__wide { display: none }
+  .nav__narrow { display: inline }
+  .nav__hi { padding: 0 }
 }
 
 @media (max-width: 640px) {
   :root { --gap: 96px }
-  .strip { padding-top: 96px }
-  .strip__track { --h: min(52vh, 420px); gap: 22px }
-  .head { flex-direction: column; align-items: flex-start }
-  .tiles { grid-template-columns: 1fr; gap: 40px }
-  .crew__row { grid-template-columns: 1fr; gap: 40px }
-  .crew__plant { width: min(260px, 70%) }
-  .lives__row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(240px, 64%); gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(var(--pad) * -1); padding: 6px var(--pad) 18px }
-  .lives__row figure { scroll-snap-align: center }
   .actions { flex-direction: column; align-items: stretch; width: min(100%, 320px) }
   .command { white-space: normal; text-align: left; border-radius: 26px; padding: 16px 22px }
   .command .mono { font-size: 14px; line-height: 20px; overflow-wrap: anywhere }
@@ -436,14 +343,24 @@ a { color: inherit }
   .brand__logo { width: 26px; height: 26px }
   .nav__link { min-height: 40px; font-size: 14px }
   .nav__get { min-height: 40px; padding: 0 16px; font-size: 14px }
+  .nav__end { gap: 6px }
+  .nav__hi { min-width: 40px; min-height: 40px }
+  .nav__x { width: 15px; height: 15px }
+  .nav__circle { left: -2px; top: -2px; width: calc(100% + 4px); height: calc(100% + 4px) }
+  .nav__circle path { stroke-width: 2.2 }
+  .hi { gap: 14px; padding-top: 40px; padding-bottom: 104px }
+  .hi__handle { gap: 10px; margin-top: 72px; padding: 16px 28px; font-size: clamp(23px, 7.4vw, 29px); line-height: 36px }
+  .hi__x { width: 22px; height: 22px }
+  .hi__circle { left: -8px; top: -7px; width: calc(100% + 16px); height: calc(100% + 14px) }
+  .hi__circle path { stroke-width: 2.8 }
+  .hi__bird { right: 29px; top: -31px; width: 60px; height: 35px }
+  .hi__notes { right: -10px; top: -56px; font-size: 20px; line-height: 22px }
   .hello { gap: 16px; padding-top: 40px }
   .hello__get { gap: 12px; padding-top: 4px }
   .hello__get .button { padding: 14px 28px; font-size: 16px }
   .hello__free { font-size: 13px; line-height: 18px }
   .cast__ground path { stroke-width: max(1.6px, calc(2.4 * var(--u))) }
   .nav__links { margin-left: auto }
-  .nav__wide { display: none }
-  .nav__narrow { display: inline }
   .stage__box { --u: calc(100cqw / 390); height: calc(345 * var(--u)); margin-top: calc(9 * var(--u)) }
   .cast--plant { --x: 21.6; --y: 239.8; --w: 73.5 }
   .easel { --x: 22; --y: 41; --w: 346; padding: calc(8 * var(--u)); border-radius: calc(10 * var(--u)) }
@@ -456,9 +373,14 @@ a { color: inherit }
   .cast--friends { --x: 309; --y: 256.6; --w: 79.8 }
 }
 
+/* a phone under 360 wide keeps the name, the hello and the button in the pill; Docs is in the footer */
+@media (max-width: 359px) {
+  .nav__links { display: none }
+  .nav__end { margin-left: auto }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important }
   .js [data-in]:not(.in) { opacity: 1 }
   .js [data-in]:not(.in) svg path, .js .bye__title:not(.in) .ch { stroke-dashoffset: 0; opacity: 1 }
-  .thread { display: none }
 }

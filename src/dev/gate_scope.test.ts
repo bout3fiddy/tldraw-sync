@@ -9,6 +9,7 @@ test('words and the gate’s own scripts ask for the unit tests alone', () => {
 test('the landing page and the docs ask for the site’s journey', () => {
   expect(gate_scope(['site/index.html'])).toBe('site')
   expect(gate_scope(['src/docs/pages/cli.ts', 'README.md', 'tests/site.e2e.ts'])).toBe('site')
+  expect(gate_scope(['src/site/worker.ts', 'wrangler.jsonc'])).toBe('site')
 })
 
 test('anything else, anything unknown, and nothing at all ask for everything', () => {

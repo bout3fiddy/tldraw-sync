@@ -1,7 +1,6 @@
 // Each part comes in as it reaches the screen; the page sounds only when pressed, and quietly; the
-// film loops on the board in the opening, silent, and plays whole, with its sound, when pressed;
-// a pencil line draws down the margin as you scroll; the strip is swiped through, or stepped with
-// Back and Next; the recordings play while on screen, and a tap on a tile grows its board to play.
+// film loops on the board in the opening, silent, while it is on screen, and plays whole, with its
+// sound, when pressed.
 const $ = (selector, root = document) => root.querySelector(selector)
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -148,198 +147,15 @@ const seen = new IntersectionObserver((entries) => {
 }, { rootMargin: '0px 0px -10% 0px', threshold: 0.15 })
 $$('[data-in]').forEach((part) => seen.observe(part))
 
-// A pencil line draws down the left margin as the page scrolls, curling once at each section.
-const thread = {
-  svg: $('#thread'),
-  path: $('#thread-path'),
-  pencil: $('#pencil'),
-  points: [],
-  total: 0,
-  queued: false,
-
-  build() {
-    if (innerWidth <= 1100 || reduce) { this.points = []; return }
-    const left = $('.hello').getBoundingClientRect().left + parseFloat(getComputedStyle($('.hello')).paddingLeft)
-    const x0 = left + scrollX - 40
-    const document_y = (selector, offset = 0) => $(selector).getBoundingClientRect().top + scrollY + offset
-    const y0 = document_y('.strip', 30)
-    const y1 = document_y('.bye', 40)
-    const loops = [document_y('.asks', 40), document_y('.crew', 40)]
-    const wave = (y) => x0 + 9 * Math.sin((y - y0) / 64) + 3.5 * Math.sin((y - y0) / 21)
-    const points = []
-    let push = 0
-    for (let y = y0; y <= y1; y += 6) {
-      points.push({ x: wave(y), y, at: y + push })
-      if (loops.length && y >= loops[0]) {
-        // A curl: down, out to the right, up and over, and back on its way.
-        loops.shift()
-        const r = 15
-        const cx = wave(y) + r
-        for (let n = 1; n <= 36; n++) {
-          const angle = Math.PI - (n / 36) * 2 * Math.PI
-          push += 2
-          points.push({ x: cx + r * Math.cos(angle), y: y + r * Math.sin(angle), at: y + push })
-        }
-      }
-    }
-    let length = 0
-    points.forEach((point, n) => {
-      if (n) length += Math.hypot(point.x - points[n - 1].x, point.y - points[n - 1].y)
-      point.length = length
-    })
-    this.points = points
-    this.total = length
-    this.svg.style.height = '0px'
-    this.svg.style.height = document.documentElement.scrollHeight + 'px'
-    this.path.setAttribute('d', 'M' + points.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' L'))
-    this.update()
-  },
-
-  update() {
-    this.queued = false
-    if (!this.points.length) return
-    const target = scrollY + innerHeight * 0.66
-    const points = this.points
-    let lo = 0
-    let hi = points.length - 1
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1
-      if (points[mid].at <= target) lo = mid
-      else hi = mid - 1
-    }
-    const point = points[lo]
-    const drawn = target < points[0].at ? 0 : point.length / this.total
-    this.path.style.strokeDashoffset = String(1 - drawn)
-    const before = points[Math.max(0, lo - 2)]
-    const angle = (Math.atan2(point.y - before.y, point.x - before.x) * 180) / Math.PI - 90
-    this.pencil.setAttribute('transform', `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) rotate(${(lo ? angle : 0).toFixed(1)})`)
-    this.pencil.classList.toggle('on', drawn > 0 && drawn < 1)
-  },
-}
-addEventListener('scroll', () => {
-  if (thread.queued) return
-  thread.queued = true
-  requestAnimationFrame(() => thread.update())
-}, { passive: true })
-let rebuild = 0
-addEventListener('resize', () => {
-  clearTimeout(rebuild)
-  rebuild = setTimeout(() => thread.build(), 160)
-})
-addEventListener('load', () => thread.build())
-thread.build()
-
-// Back and Next go a frame at a time.
-const track = $('#track')
-const panels = $$('.panel', track)
-const back = $('#back')
-const next = $('#next')
-const start_of = (panel) => panel.offsetLeft - parseFloat(getComputedStyle(track).paddingLeft)
-function at_panel() {
-  const x = track.scrollLeft
-  let index = 0
-  panels.forEach((panel, n) => { if (start_of(panel) <= x + 8) index = n })
-  return index
-}
-// A press while the strip still slides goes on from the frame it is sliding to, so quick presses
-// each move a frame. Snapping waits while the buttons slide it, since WebKit snaps a slide cut short
-// back to the nearest frame; the frame is kept a second after the last press, as a slide can go
-// that long without a scroll event in WebKit, and is let go once a finger or a wheel moves the strip.
-let heading = null
-let settle = 0
-function settled() {
-  heading = null
-  track.style.scrollSnapType = ''
-}
-function go(by) {
-  heading = Math.max(0, Math.min(panels.length - 1, (heading ?? at_panel()) + by))
-  clearTimeout(settle)
-  settle = setTimeout(settled, 1000)
-  track.style.scrollSnapType = 'none'
-  track.scrollTo({ left: start_of(panels[heading]), behavior: reduce ? 'auto' : 'smooth' })
-}
-for (const name of ['pointerdown', 'wheel']) track.addEventListener(name, () => { clearTimeout(settle); settled() }, { passive: true })
-back.addEventListener('click', () => go(-1))
-next.addEventListener('click', () => go(1))
-function strip_state() {
-  back.disabled = track.scrollLeft < 4
-  next.disabled = track.scrollLeft >= track.scrollWidth - track.clientWidth - 4
-}
-track.addEventListener('scroll', () => requestAnimationFrame(strip_state), { passive: true })
-track.addEventListener('keydown', (event) => {
-  if (event.key === 'ArrowRight') { event.preventDefault(); go(1) }
-  if (event.key === 'ArrowLeft') { event.preventDefault(); go(-1) }
-})
-addEventListener('resize', strip_state)
-strip_state()
-
-// The recordings play while they are on screen, and the film's loop on the board while the whole
-// film is not playing in its place.
+// The film's loop plays on the board while it is on screen and the whole film is not playing in
+// its place.
 const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     const video = entry.target
-    if (entry.isIntersecting && !reduce && !board.open && !video.closest('.easel.playing')) video.play().catch(() => {})
+    if (entry.isIntersecting && !reduce && !video.closest('.easel.playing')) video.play().catch(() => {})
     else video.pause()
   }
 }, { threshold: 0.35 })
-const recordings = $$('.easel__loop, .tile video, .crew video, .pocket video')
-recordings.forEach((video) => playing.observe(video))
-
-// A tap on a tile grows its board out of it, over the page; a tap outside, or Escape, shrinks it
-// back. One board is kept, laid out at the size it is shown: drawn at the iPad's size and scaled
-// down, a board held hundreds of megabytes of a phone's graphics memory, and each one kept loaded
-// added more.
-const board = $('#board')
-const screen = $('.board__screen', board)
-const board_paper = $('.board__paper', board)
-let board_tile = null
-function board_grow(reverse) {
-  const from = board_tile.getBoundingClientRect()
-  const to = board_paper.getBoundingClientRect()
-  const tile = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`
-  const frames = [{ transform: tile }, { transform: 'none' }]
-  return board_paper.animate(reverse ? frames.reverse() : frames, {
-    duration: reduce ? 0 : reverse ? 380 : 520,
-    easing: reverse ? 'cubic-bezier(.45, 0, .55, 1)' : 'cubic-bezier(.32, .72, 0, 1)',
-  }).finished
-}
-function board_open(button) {
-  const name = button.dataset.board
-  if (screen.dataset.board !== name) {
-    screen.dataset.board = name
-    board.classList.remove('ready')
-    $('.board__box', board).style.backgroundImage = `url(media/boards/${name}.webp)`
-    screen.src = `demo.html?board=${name}`
-  }
-  board_tile = button.closest('.paper')
-  recordings.forEach((video) => video.pause())
-  board.showModal()
-  board_grow(false)
-}
-async function board_shrink() {
-  if (!board.open || board.classList.contains('closing')) return
-  board.classList.add('closing')
-  await board_grow(true).catch(() => {})
-  board.close()
-  board.classList.remove('closing')
-}
-$$('.tile__open').forEach((button) => button.addEventListener('click', () => board_open(button)))
-board.addEventListener('click', (event) => {
-  const box = board_paper.getBoundingClientRect()
-  const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
-  if (outside) board_shrink()
-})
-board.addEventListener('cancel', (event) => {
-  event.preventDefault()
-  board_shrink()
-})
-board.addEventListener('close', () => recordings.forEach((video) => { playing.unobserve(video); playing.observe(video) }))
-addEventListener('message', (event) => {
-  const said = event.data
-  if (event.source !== screen.contentWindow || said?.source !== 'tldraw-sync.demo') return
-  if (said.kind === 'ready') board.classList.add('ready')
-  if (said.kind === 'escape') board_shrink()
-})
 
 // The cast plays only on screen, and each one answers a tap in its own voice.
 const cast = $('#cast')
@@ -374,6 +190,7 @@ const easel = $('.easel')
 const easel_play = $('.easel__play', easel)
 const loop = $('.easel__loop', easel)
 const film = $('.easel__film', easel)
+playing.observe(loop)
 easel_play.addEventListener('click', () => {
   easel.classList.add('playing')
   loop.pause()
