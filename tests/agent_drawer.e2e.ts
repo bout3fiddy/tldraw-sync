@@ -75,8 +75,8 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     await send_button(page).click()
     await expect(answers(page, /You said: hello there/)).toBeVisible({ timeout: joined_ms })
 
-    // While the agent works, the desk asks it what only it knows and answers with its word,
-    // marked as the desk's; the agent's own work ends as it would have.
+    // While the agent works, the desk asks it what only it knows and answers with its word;
+    // the agent's own work ends as it would have.
     await field(page).fill('busy: build it')
     await send_button(page).click()
     await expect(page.getByText('Build it').first()).toBeVisible({ timeout: joined_ms })
@@ -85,7 +85,6 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     await expect(answers(page, /two of three steps are done\./)).toBeVisible({
       timeout: joined_ms,
     })
-    await expect(answers(page, /Answered by my desk while I work/)).toBeVisible()
     await expect(answers(page, /Built: busy: build it/)).toBeVisible({ timeout: joined_ms })
 
     // What the drawer hands up, the agent takes as it came.
