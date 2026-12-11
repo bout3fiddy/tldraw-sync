@@ -635,6 +635,16 @@
   padding: 0;
 }
 
+/* Here the row opens downwards, not up from a composer: its caret points down while shut and
+   up once open, as every other fold on the page does. */
+.ask-sheet__work .chat__task-open svg {
+  transform: none;
+}
+
+.ask-sheet__work .chat__task-open[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
 /* The answer under its steps, folded as the chat folds them. */
 .ask-sheet__answer {
   display: grid;

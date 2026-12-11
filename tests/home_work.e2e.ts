@@ -102,7 +102,13 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
     await expect(sheet).not.toContainText('Then you asked')
     await shot(ipad, '2-ask-working-line')
+    // The row opens downwards here, so its caret points down while shut and up once open: the
+    // chat's tray opens up from the composer and points the other way.
+    const caret = tray.getByRole('button', { name: /1 message/ }).locator('svg')
+    const turn = () => caret.evaluate((svg) => getComputedStyle(svg).transform)
+    expect(await turn()).toBe('none')
     await tray.getByRole('button', { name: 'Show 1 message' }).click()
+    expect(await turn()).not.toBe('none')
     await tray.getByRole('button', { name: 'Show 2 steps' }).click()
     await expect(tray).toContainText('Reading the tides')
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
