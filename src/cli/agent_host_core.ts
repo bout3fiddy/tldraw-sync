@@ -839,17 +839,8 @@ export type DeskAction =
 
 const desk_answer = /^\s*ANSWER:\s*/u
 
-// The line under each of the desk's answers, so the person can tell it from the thinker's own.
-export const desk_mark = '_Answered by my desk while I work._'
-
-// It goes before any comments on shapes, which end an answer.
 function desk_said(words: string): string {
-  const said = words.replace(desk_answer, '').trim()
-  if (said === '') return said
-  const comments = said.search(/\n\s*\nComments on shapes:/u)
-  return comments === -1
-    ? `${said}\n\n${desk_mark}`
-    : `${said.slice(0, comments)}\n\n${desk_mark}${said.slice(comments)}`
+  return words.replace(desk_answer, '').trim()
 }
 const desk_draw = /^\s*DRAW\b/u
 const desk_consult = /^\s*ASK:\s*(\S[\s\S]*)$/u

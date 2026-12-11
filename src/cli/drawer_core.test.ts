@@ -5,7 +5,6 @@ import { expect, test } from 'bun:test'
 import {
   DeskCore,
   HostCore,
-  desk_mark,
   desk_word,
   record_lines,
   type DeskAction,
@@ -195,7 +194,7 @@ test('the desk asks its thinker at work, and answers the person with its word', 
   again.core.told('this')
   expect(again.core.result(said('ASK: two'), true)[0]).toEqual({ kind: 'pass', request })
   const [answer, next] = core.result(said('ANSWER: 3 of 15 jobs are left.'), true)
-  const text = `3 of 15 jobs are left.\n\n${desk_mark}`
+  const text = `3 of 15 jobs are left.`
   expect(answer).toEqual({ kind: 'answer', id: 'r1', text })
   expect(written(next)).toContain('on the board: and then?')
 })
@@ -267,14 +266,14 @@ test("the desk's brief carries the thinker's latest words", () => {
 test("the desk's answer is marked as the desk's, above any comments on shapes", () => {
   const plain = desk(false)
   expect(plain.core.result({ type: 'result', subtype: 'success', result: 'ANSWER: 3 left.' }))
-    .toEqual([{ kind: 'answer', id: 'r1', text: `3 left.\n\n${desk_mark}` }])
+    .toEqual([{ kind: 'answer', id: 'r1', text: `3 left.` }])
   const pinned = desk(false)
   const said = 'ANSWER: Here.\n\nComments on shapes:\n1. [shape:a] this one'
   expect(pinned.core.result({ type: 'result', subtype: 'success', result: said })).toEqual([
     {
       kind: 'answer',
       id: 'r1',
-      text: `Here.\n\n${desk_mark}\n\nComments on shapes:\n1. [shape:a] this one`,
+      text: `Here.\n\nComments on shapes:\n1. [shape:a] this one`,
     },
   ])
 })
@@ -322,7 +321,7 @@ test('the desk sees attached pictures (with or without words) and answers or pas
     {
       kind: 'answer',
       id: 'pic-2',
-      text: `I see the underscores in the screenshot.\n\n${desk_mark}`,
+      text: `I see the underscores in the screenshot.`,
     },
   ])
 
