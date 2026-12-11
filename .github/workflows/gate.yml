@@ -160,6 +160,7 @@ jobs:
   # The iPad's journeys in a Mac's WebKit, the nearest there is to the iPad's own. Linux's
   # WebKit is nobody's browser, so they do not run there.
   browser_mac:
+    # Left out, a job keeps its name as written here, with the braces.
     name: browser ${{ matrix.shard }} of 3, Mac WebKit
     if: github.ref == 'refs/heads/main' || inputs.mac
     strategy:

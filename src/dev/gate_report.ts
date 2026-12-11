@@ -42,13 +42,15 @@ export function gate_report(run: GateRun): GateReport {
     const text = `Gate still running for ${head}: ${run.url}\n${lines.join('\n')}`
     return { exit_code: 2, text }
   }
-  // A run counts as passed only when GitHub says so and no job says otherwise.
-  const jobs_passed = run.jobs.every((job) => job.conclusion === 'success')
-  if (run.conclusion === 'success' && jobs_passed && run.jobs.length > 0) {
+  // A run counts as passed only when GitHub says so and no job says otherwise. A job the
+  // workflow left out, as it does the Mac's on a branch, was not asked and says nothing.
+  const asked = run.jobs.filter((job) => job.conclusion !== 'skipped')
+  const jobs_passed = asked.every((job) => job.conclusion === 'success')
+  if (run.conclusion === 'success' && jobs_passed && asked.length > 0) {
     return { exit_code: 0, text: `Gate passed for ${head}: ${run.url}\n${lines.join('\n')}` }
   }
-  const failed_count = run.jobs.filter((job) => job.conclusion !== 'success').length
-  const text = `Gate FAILED for ${head}, ${failed_count} of ${run.jobs.length} jobs: ${run.url}`
+  const failed_count = asked.filter((job) => job.conclusion !== 'success').length
+  const text = `Gate FAILED for ${head}, ${failed_count} of ${asked.length} jobs: ${run.url}`
   return { exit_code: 1, text: `${text}\n${lines.join('\n')}` }
 }
 

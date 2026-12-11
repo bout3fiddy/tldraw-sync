@@ -26,6 +26,14 @@ test('a run passes only when it and every job of it passed', () => {
   expect(gate_report(run('completed', 'success', [])).exit_code).toBe(1)
 })
 
+test('a job the workflow left out neither passes nor fails the run', () => {
+  const branch = [job('unit', 'success'), job('browser, Mac WebKit', 'skipped')]
+  expect(gate_report(run('completed', 'success', branch)).exit_code).toBe(0)
+  const failed = [job('unit', 'failure'), job('browser, Mac WebKit', 'skipped')]
+  expect(gate_report(run('completed', 'failure', failed)).text).toContain('1 of 1 jobs')
+  expect(gate_report(run('completed', 'success', [job('unit', 'skipped')])).exit_code).toBe(1)
+})
+
 test('a run stopped or let go of is not a pass', () => {
   for (const conclusion of ['cancelled', 'timed_out', 'skipped', null]) {
     const report = gate_report(run('completed', conclusion, [job('unit', conclusion)]))
