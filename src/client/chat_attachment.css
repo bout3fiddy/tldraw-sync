@@ -118,8 +118,7 @@
   font: var(--text-small);
 }
 
-.attachment__menu button:disabled,
-.crop__actions button:disabled {
+.attachment__menu button:disabled {
   opacity: 0.45;
 }
 

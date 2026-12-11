@@ -6,6 +6,7 @@
     an icon      icon, disc                    44 round; a disc drawn in it is 40
     close        close                         44, a plain grey cross
     send         send                          the one green disc: it sends
+    stop         stop                          a white stone of 36, a squircle, reaching 44
     a row        row                           48, radius 14, no fill
     a switch     .button__switch               46 by 28, in the row it turns on
 
@@ -17,10 +18,11 @@
   right, both on the content edge.
 
   This is the only stylesheet that gives a button its size, shape, type or resting colour.
-  Another places it, and colours a state of it, as pressed or recording. Each kind weighs one
-  class, so a rule that places a button, which comes later, always wins. Every button is a
-  <Button kind> (button.tsx); buttons.test.ts holds it. Drawn on the Board UX board, page
-  "Buttons".
+  Another places it, colours a state of it, as pressed or recording, draws a mark inside it
+  (an icon, a tick's ring), or turns the colours of a ground it lies on, as a green slip.
+  Each kind weighs one class, so a rule that places a button, which comes later, always wins.
+  Every button is a <Button kind> (button.tsx); buttons.test.ts holds it. Drawn on the
+  Board UX board, page "Buttons".
 */
 
 .button {
@@ -144,6 +146,31 @@
 
 .button:where([data-kind='send']):disabled {
   background-color: var(--ink-quiet);
+}
+
+.button:where([data-kind='icon'], [data-kind='close']):disabled {
+  color: var(--ink-quiet);
+}
+
+/* Stop: the white stone that ends what an agent does, the evergreen square inside it. It turns
+   as a squircle, so set in the tray's corner it turns about the corner's own, as the person
+   asked; its press reaches the 44 around it. */
+.button:where([data-kind='stop']) {
+  position: relative;
+  width: var(--stone);
+  height: var(--stone);
+  min-width: var(--stone);
+  min-height: var(--stone);
+  border-radius: calc(10px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+}
+
+.button:where([data-kind='stop'])::before {
+  position: absolute;
+  inset: calc((var(--stone) - var(--control)) / 2);
+  content: '';
 }
 
 /* Rows: a line of a list or a menu, 48 tall, its name in body type. */

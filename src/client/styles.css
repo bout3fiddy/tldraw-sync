@@ -52,9 +52,11 @@
   --control: 44px;
   --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
-  /* Every button's size comes from the control (buttons.css): a disc drawn in it, a row, a
-     pill's sides, and a white pill floating over the drawing in its frame. */
+  /* Every button's size comes from the control (buttons.css): a disc drawn in it, the white
+     stone of Stop, a row, a pill's sides, and a white pill floating over the drawing in its
+     frame. */
   --disc: calc(var(--control) - 4px);
+  --stone: calc(var(--control) - 8px);
   --row: calc(var(--control) + 4px);
   --pill-side: 16px;
   --floating: calc(var(--control) + 2 * var(--frame));
@@ -2154,9 +2156,9 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Stop sits at the end of the line: a white round with the evergreen square that ends a step. */
+/* Stop sits at the end of the line: a white stone with the evergreen square that ends a step. */
 .chat__work-stop {
-  margin: -5px -2px -5px 0;
+  margin-right: -8px;
 }
 
 .chat__work-stop > span {
@@ -2594,7 +2596,7 @@ button {
 /* Stop: a squircle set inside the tray as far from its side as from its top, so its corners
    turn about the tray's own, and touched a little beyond what is seen. */
 .chat__task .chat__work-stop {
-  margin: -4px;
+  margin: 0;
 }
 
 /* Opened: the messages in hand, a line each, set under the words clear of the disc, and the
@@ -3320,6 +3322,7 @@ button {
 
 /* New board, in a list with none: a pill whose plus stands in the slot of the names' lane. */
 .rail > .rail__new {
+  justify-content: flex-start;
   gap: 12px;
 }
 
@@ -4191,8 +4194,6 @@ button {
   box-shadow: var(--lift-near);
 }
 
-
-
 .pages__title {
   display: flex;
   flex-direction: column;
@@ -4329,7 +4330,10 @@ button {
     padding: 0;
   }
 
-
+  /* The close is the row's 40 stone, its press reaching the 44 around it. */
+  .pages__stone .pages__close {
+    margin: -2px;
+  }
 
   .pages__name {
     font: var(--text-body);

@@ -164,7 +164,7 @@ export function StopButton({ stop }: { stop: () => void }) {
   const [pressed, pressed_set] = useState(false)
   return (
     <Button
-      kind="disc"
+      kind="stop"
       className="chat__work-stop"
       aria-label="Stop"
       aria-busy={pressed}

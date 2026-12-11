@@ -189,17 +189,19 @@ test('every size of a button comes from the control', () => {
       !selector.startsWith('.button__switch'),
   )
   expect(sizes.length).toBeGreaterThan(0)
-  const wrong = sizes.filter(({ value }) => !/^(var\(--(control|disc|row)\)|100%)$/.test(value))
+  const allowed = /^(var\(--(control|disc|stone|row)\)|100%)$/
+  const wrong = sizes.filter(({ value }) => !allowed.test(value))
   expect(wrong).toEqual([])
   const root = readFileSync(join(dir, 'styles.css'), 'utf8')
   expect(root).toMatch(/--control: 44px;/)
   expect(root).toMatch(/--disc: calc\(var\(--control\) - 4px\);/)
+  expect(root).toMatch(/--stone: calc\(var\(--control\) - 8px\);/)
   expect(root).toMatch(/--row: calc\(var\(--control\) \+ 4px\);/)
 })
 
 test('a word is green to do, grey to leave, rose where it cannot be undone; one switch', () => {
   const kinds = ['main', 'action', 'quiet', 'danger', 'pill', 'pill-quiet']
-  for (const kind of [...kinds, 'icon', 'disc', 'close', 'send', 'row']) {
+  for (const kind of [...kinds, 'icon', 'disc', 'close', 'send', 'stop', 'row']) {
     expect(buttons_css, kind).toContain(`[data-kind='${kind}']`)
   }
   // The last button of a footer was green whatever it did: Delete was the colour of Save.
