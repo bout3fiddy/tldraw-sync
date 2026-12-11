@@ -15,6 +15,18 @@ export const https_key_file = 'https.key'
 // The https port sits a fixed step above the board's own: 50041 listens with https on 50443.
 export const https_port_offset = 402
 
+// Whether this computer opens its own https port and keeps a Let's Encrypt certificate.
+// TLDRAW_SYNC_OWN_HTTPS=0 turns both off so devices at home use peer to peer through the
+// handshake server, like away devices.
+export function own_https_enabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  assert(typeof env === 'object' && env !== null, 'the environment is a map')
+  const value = env.TLDRAW_SYNC_OWN_HTTPS
+  assert(value === undefined || typeof value === 'string', 'an environment entry is text')
+  return value !== '0'
+}
+
 const certificate_bytes_max = 64 * 1024
 const key_bytes_max = 16 * 1024
 const name_pattern = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
