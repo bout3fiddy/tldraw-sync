@@ -21,6 +21,7 @@
 // Asked to initialize, it lists models as Claude Code does: its default alias, three it offers,
 // a small one for the desk, and an older one kept apart.
 
+import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
 const say = (line: object) => process.stdout.write(`${JSON.stringify(line)}\n`)
@@ -35,6 +36,9 @@ let told_board = false
 const system = process.argv[process.argv.indexOf('--append-system-prompt') + 1] ?? ''
 const model_at = process.argv.indexOf('--model')
 const model = model_at < 0 ? 'default' : process.argv[model_at + 1]
+const resume_at = process.argv.indexOf('--resume')
+const resumed = resume_at < 0 ? null : (process.argv[resume_at + 1] ?? null)
+const session_id = resumed ?? `fake-session-${crypto.randomUUID().slice(0, 8)}`
 const models = [
   { value: 'default', resolvedModel: 'fake-opus', displayName: 'Default', description: 'Opus' },
   { value: 'opus', resolvedModel: 'fake-opus', displayName: 'Opus', description: 'For most' },
@@ -43,7 +47,7 @@ const models = [
   { value: 'haiku', resolvedModel: 'fake-haiku', displayName: 'Haiku', description: 'Quickest' },
   { value: 'fake-opus-1', resolvedModel: 'fake-opus-1', displayName: 'Opus 1', overflow: true },
 ]
-say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none' })
+say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none', session_id })
 
 for await (const line of createInterface({ input: process.stdin })) {
   const message = JSON.parse(line)
@@ -122,6 +126,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     result(`Changed: ${changed || 'nothing'}. On now: ${now}.`)
   } else if (words.includes('Which model?')) {
     result(`I work with ${model}.`)
+  } else if (words.includes('resume?')) {
+    result(`Resumed: ${resumed ?? 'fresh'} (session ${session_id}).`)
+  } else if (words.includes('bg:')) {
+    spawn('sleep', ['60'], { stdio: 'ignore' })
+    result('Started background job.')
   } else if (words.includes('busy:')) {
     tool('Bash', { command: 'bun run build', description: 'Build it' })
     setTimeout(() => result(`Built: ${words}`), 5000)

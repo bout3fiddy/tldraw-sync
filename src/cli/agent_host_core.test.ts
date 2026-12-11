@@ -313,8 +313,10 @@ test('a listener that stops is started again unless the agent was ended on the b
   })
   // Ended on the board, its board gone, or the boards' data deleted: the agent's work is over.
   expect(relisten_after(gone(1, 'binding_rejected'), 0)).toBeNull()
+  expect(relisten_after(gone(1, 'invalid_binding'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'generation_changed'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'board_gone'), 0)).toBeNull()
+  expect(relisten_after(gone(1, 'daemon_gone'), 0)).toBeNull()
 
   // A frame its code could not read, a board upgraded under it, a crash: listen again. So for
   // a listener stopped by a signal, which exits 0: all eleven agents on this Mac were ended when

@@ -32,9 +32,11 @@ export class AgyBridge {
   private readonly begun = new Set<number>()
   private conversation_id: string | null = null
 
-  constructor(instructions: string) {
-    assert(instructions !== '', 'agy is told what the board is')
+  constructor(instructions: string | null, conversation_id: string | null = null) {
+    assert(instructions === null || instructions !== '', 'agy is told what the board is')
+    assert(conversation_id === null || conversation_id !== '', 'a conversation is named')
     this.instructions = instructions
+    this.conversation_id = conversation_id
   }
 
   // A line the host wrote for Claude, as agy takes it.

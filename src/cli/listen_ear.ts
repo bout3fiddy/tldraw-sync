@@ -11,6 +11,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { hearer_idle_ms_default } from '../shared/agent_idle'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import {
@@ -61,56 +62,90 @@ export function hearer_each(program: string, signal: AbortSignal): Hearer {
   return (file) => transcribed(program, file, signal)
 }
 
-// A transcriber that stays: started once, before anything is said, so its speech model is
-// loaded when the first recording comes. Each recording's path goes to it as a line, and each
-// line it prints is that recording's words. One that dies or stalls costs that recording its
-// words, and is started again for the next.
-export function hearer_staying(program: string, signal: AbortSignal): Hearer {
-  assert(path.isAbsolute(program), 'the transcriber is named whole')
-  let child: ChildProcess | null = null
+function staying_spawn(
+  program: string,
+  signal: AbortSignal,
+  on_line: (born: ChildProcess, words: string | null) => void,
+  on_close: (born: ChildProcess) => void,
+): ChildProcess {
+  const born = spawn(program, [], { stdio: ['pipe', 'pipe', 'ignore'], signal })
   let printed = ''
+  born.stdout!.setEncoding('utf8')
+  born.stdout!.on('data', (text: string) => {
+    printed += text
+    const end = printed.indexOf('\n')
+
+    if (end < 0 && printed.length <= transcript_bytes_max) return
+
+    const line = end < 0 ? '' : printed.slice(0, end)
+    printed = end < 0 ? '' : printed.slice(end + 1)
+    on_line(born, words_of(line))
+  })
+  born.stdin!.on('error', () => {})
+  born.on('error', () => {})
+  born.on('close', () => on_close(born))
+  return born
+}
+
+// A transcriber that stays: started on first recording and shed after a quiet stretch, so idle
+// agents keep no relay processes alive while an active conversation still reuses one process.
+export function hearer_staying(
+  program: string,
+  signal: AbortSignal,
+  idle_ms = hearer_idle_ms_default,
+): Hearer {
+  assert(path.isAbsolute(program), 'the transcriber is named whole')
+  assert(idle_ms > 0, 'transcriber idle timeout is positive')
+  let child: ChildProcess | null = null
+  let idle_timer: ReturnType<typeof setTimeout> | null = null
   let waiting: ((words: string | null) => void) | null = null
   let turn: Promise<unknown> = Promise.resolve()
+  const clear_idle = () => {
+    if (idle_timer !== null) clearTimeout(idle_timer)
+    idle_timer = null
+  }
+  const shed = () => {
+    clear_idle()
+    if (waiting !== null || child === null) return
+    const stale = child
+    child = null
+    stale.kill('SIGTERM')
+  }
   const settle = (words: string | null) => {
     waiting?.(words)
     waiting = null
+    clear_idle()
+    if (child === null || signal.aborted) return
+    idle_timer = setTimeout(shed, idle_ms)
+    idle_timer.unref()
   }
-  const start = () => {
-    const born = spawn(program, [], { stdio: ['pipe', 'pipe', 'ignore'], signal })
-    printed = ''
-    born.stdout!.setEncoding('utf8')
-    born.stdout!.on('data', (text: string) => {
-      printed += text
-      const end = printed.indexOf('\n')
-
-      if (end < 0 && printed.length <= transcript_bytes_max) return
-
-      const line = end < 0 ? '' : printed.slice(0, end)
-      printed = end < 0 ? '' : printed.slice(end + 1)
-      settle(words_of(line))
-    })
-    born.stdin!.on('error', () => {})
-    born.on('error', () => {})
-    born.on('close', () => {
-      if (child === born) child = null
-
-      settle(null)
-    })
-    return born
-  }
+  const open = () =>
+    staying_spawn(
+      program,
+      signal,
+      (born, words) => {
+        if (child === born) settle(words)
+      },
+      (born) => {
+        if (child !== born) return
+        child = null
+        clear_idle()
+        settle(null)
+      },
+    )
   const hear = (file: string) =>
     new Promise<string | null>((resolve) => {
-      const running = (child ??= start())
+      clear_idle()
+      const running = (child ??= open())
       const late = setTimeout(() => running.kill('SIGKILL'), transcriber_timeout_ms)
       waiting = (words) => {
         clearTimeout(late)
         resolve(words)
       }
-      printed = ''
       running.stdin!.write(`${file}\n`)
     })
 
-  if (!signal.aborted) child = start()
+  signal.addEventListener('abort', clear_idle, { once: true })
 
   return (file) => {
     assert(path.isAbsolute(file) && !file.includes('\n'), 'the recording is named on one line')

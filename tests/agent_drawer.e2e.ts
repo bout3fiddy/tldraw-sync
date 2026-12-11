@@ -151,8 +151,12 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     const refused = command(root, 'whiteboard-draw', '--binding', none, '--message', 'a card')
     expect(refused).toMatchObject({ status: 'failure', code: 'no_drawer' })
   } finally {
-    process.env.XDG_CONFIG_HOME = config_before
-    command(root, 'stop')
     await context.close()
+    // The agent's host and listener go with the board.
+    spawnSync('pkill', ['-f', root])
+    command(root, 'stop')
+    if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = config_before
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })

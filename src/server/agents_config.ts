@@ -193,19 +193,24 @@ export function agent_speaks(agent: AgentConfig): 'claude' | 'codex' | 'agy' {
 // Antigravity's own command, as the person runs it, then how the host talks to it: lines of
 // JSON each way. Headless agy cannot ask the person, so how it asks is set here: never, as it
 // decides, or (ask) as its default, which refuses what it would have asked about.
-export function agy_argv(agent: AgentConfig): string[] {
+export function agy_argv(agent: AgentConfig, conversation?: string): string[] {
   assert(agent_speaks(agent) === 'agy', 'only agy is started this way')
+  assert(
+    conversation === undefined || (conversation !== '' && !conversation.startsWith('-')),
+    'a conversation id is named, never an option',
+  )
   const words = agent.start.split(/\s+/u)
   const asking =
     agent.permissions === 'never-ask'
       ? ['--dangerously-skip-permissions']
       : ['--mode', agent.permissions === 'auto' ? 'auto' : 'default']
   const model = agent.model === undefined ? [] : ['--model', agent.model]
+  const resumed = conversation === undefined ? [] : ['--conversation', conversation]
   const argv = [...words, '--input-format', 'stream-json', '--output-format', 'stream-json']
   assert(argv[0] === words[0], "the program is the person's own")
   const skips = asking.includes('--dangerously-skip-permissions')
   assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
-  return [...argv, ...model, ...asking]
+  return [...argv, ...model, ...resumed, ...asking]
 }
 
 // How an agent asks before it acts: never, through the board, or as it decides.
@@ -229,13 +234,26 @@ export function claude_argv(
   agent: AgentConfig,
   system: string,
   folders: readonly string[] = [],
+  resume?: string,
 ): string[] {
   const words = agent.start.split(/\s+/u)
   assert(words.length > 0 && words[0] !== '', 'a command has a program')
+  assert(
+    resume === undefined || (resume !== '' && !resume.startsWith('-')),
+    'a resumed session id is named, never an option',
+  )
   const asking = asking_argv(agent)
   const model = agent.model === undefined ? [] : ['--model', agent.model]
+  const resumed = resume === undefined ? [] : ['--resume', resume]
   const added = folders.flatMap((folder) => ['--add-dir', folder])
-  const argv = [...stream_argv(words), '--replay-user-messages', ...model, ...added, ...asking]
+  const argv = [
+    ...stream_argv(words),
+    '--replay-user-messages',
+    ...resumed,
+    ...model,
+    ...added,
+    ...asking,
+  ]
   const skips = argv.includes('--dangerously-skip-permissions')
   assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
   return [...argv, '--append-system-prompt', system]
@@ -342,11 +360,14 @@ export function codex_thread(
   agent: AgentConfig,
   instructions: string,
   cwd = agent_folder(agent),
+  resume?: string,
 ): CodexThread {
   assert(path.isAbsolute(cwd), 'Codex works in a definite folder')
+  assert(resume === undefined || resume !== '', 'a resumed thread id is non-empty')
   const asking = codex_asking[agent.permissions]
   const model = agent.model === undefined ? {} : { model: agent.model }
-  const thread = { cwd, instructions, ...asking, ...model }
+  const resumed = resume === undefined ? {} : { resume }
+  const thread = { cwd, instructions, ...asking, ...model, ...resumed }
   assert(
     (thread.approval === 'never') === (agent.permissions === 'never-ask'),
     'it skips asking only when told to',

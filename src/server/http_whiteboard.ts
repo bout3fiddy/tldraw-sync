@@ -8,6 +8,7 @@ import { project_of } from '../shared/board_project'
 import { agents_shown_max } from '../shared/addressed'
 import type { BoardMember, ChatsRead } from '../shared/board_member'
 import { chats_heard } from '../shared/board_news'
+import { idle_verdict_route } from './http_idle'
 import { membership_route } from './http_members'
 import {
   crop_base64_max,
@@ -314,11 +315,21 @@ function take_hosted({ registry, session, url, request, action }: ScopedRequest)
     : take_host_route(action, lookup.board, url, request)
 }
 
+function idle_get_route({ registry, session, url, request }: ScopedRequest, member: string) {
+  assert(member.length > 0, 'idle check names a member')
+  assert(session.length > 0, 'idle check names a board')
+
+  if (url.search !== `?session=${session}`) return denied(request)
+
+  return idle_verdict_route(registry, session, member)
+}
+
 // What a delivered request carries, each for the member it reached.
 const carried_routes = new Map([
   ['crop', crop_route],
   ['voice', voice_route],
   [video_action, video_get_route],
+  ['idle', idle_get_route],
 ])
 
 // A picture handed to the board, a video it keeps to be shown, or a picture asked of its stage.

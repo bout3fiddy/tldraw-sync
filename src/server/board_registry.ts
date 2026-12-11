@@ -154,6 +154,7 @@ export class BoardRegistry {
   private readonly listener_activity = new Map<string, number>()
   private registry_writes = 0
   private readonly listeners = new Map<string, (detached: boolean) => void>()
+  private readonly listener_joined = new Map<string, number>()
 
   subscribe(session: string, notify: (detached: boolean) => void, member = 'initial') {
     assert(
@@ -167,6 +168,7 @@ export class BoardRegistry {
     if (this.listeners.has(id)) return null
 
     this.listeners.set(id, notify)
+    this.listener_joined.set(id, this.now_ms())
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     assert(this.listening(session, member), 'a subscriber is listening')
     this.listeners_told(session)
@@ -174,6 +176,7 @@ export class BoardRegistry {
       if (this.listeners.get(id) !== notify) return
 
       this.listeners.delete(id)
+      this.listener_joined.delete(id)
       assert(!this.listening(session, member), 'one that left is not listening')
       this.listeners_told(session)
     }
@@ -201,6 +204,7 @@ export class BoardRegistry {
     const id = `${session}:${member}`
     const notify = this.listeners.get(id)
     this.listeners.delete(id)
+    this.listener_joined.delete(id)
     notify?.(true)
     assert(!this.listeners.has(id), 'a displaced writer cannot subscribe during revocation')
 
@@ -352,6 +356,13 @@ export class BoardRegistry {
 
   listening(session: string, member: string) {
     return this.listeners.has(`${session}:${member}`)
+  }
+
+  listener_since_ms(session: string, member: string): number {
+    const since = this.listener_joined.get(`${session}:${member}`) ?? 0
+    assert(Number.isSafeInteger(since) && since >= 0, 'listener join time is valid')
+    assert(since === 0 || this.listening(session, member), 'join time matches live listener')
+    return since
   }
 
   managed(id: string) {

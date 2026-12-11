@@ -61,7 +61,13 @@ export const stopped_along_message = 'Stopped, with the message after it.'
 // keep stopping are started again less and less often.
 export const relisten_ms_first = 1000
 export const relisten_ms_max = 60_000
-const listener_reasons_final = ['binding_rejected', 'generation_changed', 'board_gone']
+const listener_reasons_final = [
+  'binding_rejected',
+  'invalid_binding',
+  'generation_changed',
+  'board_gone',
+  'daemon_gone',
+]
 
 export type ListenerGone = { code: number | null; reason: string; ran_ms: number }
 

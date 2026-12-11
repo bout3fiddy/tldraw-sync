@@ -1,6 +1,7 @@
 import { createWriteStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { daemon_gone_ms_default, hearer_idle_ms_default } from '../shared/agent_idle'
 import { AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { request_line, stream_busy, stream_detached, stream_path } from '../shared/request_stream'
@@ -165,10 +166,14 @@ async function listen(
 
   try {
     const { signal } = controller
-    const open = hears?.stays ? hearer_staying : hearer_each
+    const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
+    const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
+    const open = hears?.stays
+      ? (program: string, cancel: AbortSignal) => hearer_staying(program, cancel, idle_ms)
+      : hearer_each
     const hearer = hears === null ? null : open(hears.program, signal)
     const dial = () => attempt_stream(binding, signal, write, hearer, hears?.stays === true)
-    const result = await listen_retry(signal, dial)
+    const result = await listen_retry(signal, dial, undefined, undefined, gone_ms)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
 
@@ -198,7 +203,7 @@ async function attempt_stream(
   // on each dial; never send the binding to a different generation or via a redirect.
   const daemon = await board_find(data_directory(), signal)
 
-  if (daemon.kind !== 'running') return 'retry'
+  if (daemon.kind !== 'running') return 'daemon_absent'
 
   if (daemon.status.generation !== binding.generation) return 'generation_changed'
 
@@ -246,6 +251,14 @@ async function attempt_stream(
     signal.removeEventListener('abort', stop)
     await Promise.all([takes, early])
   }
+}
+
+// Optional bounded duration override for tests; invalid values fall back to the default.
+function env_ms(name: string, fallback: number, min: number, max: number): number {
+  const raw = process.env[name]
+  if (raw === undefined || !/^\d{1,9}$/.test(raw)) return fallback
+  const value = Number(raw)
+  return value >= min && value <= max ? value : fallback
 }
 
 // Writes into a request's line what the board keeps beside its words: a take's phrases.

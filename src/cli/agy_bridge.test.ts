@@ -156,3 +156,13 @@ test('what agy writes before a step is told as a message of its own; its answer 
   said(5, 'Next.')
   expect(tool(6)[0]).toEqual({ type: 'said', text: 'Next.' })
 })
+
+test('resuming a hibernated agy conversation omits instructions and keeps its id', () => {
+  const bridge = new AgyBridge(null, 'conv-saved-1')
+  expect(bridge.conversation()).toBe('conv-saved-1')
+  const sent = bridge.host(user('u-wake', 'welcome back'))
+  expect(JSON.parse(sent.agy[0]!)).toEqual({
+    event: 'user',
+    message: { content: [{ type: 'text', text: 'welcome back' }] },
+  })
+})

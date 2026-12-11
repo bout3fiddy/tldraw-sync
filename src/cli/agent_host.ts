@@ -11,6 +11,17 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import {
+  helper_idle_ms_default,
+  hibernate_idle_ms_default,
+  idle_decide,
+  idle_policy_default,
+  idle_tick_ms_default,
+  idle_verdict_valid,
+  retire_idle_ms_default,
+  type IdlePolicy,
+  type IdleVerdict,
+} from '../shared/agent_idle'
 import { assert } from '../shared/assert'
 import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
 import type { ChatResponse } from '../shared/board_chat'
@@ -65,6 +76,7 @@ import {
 import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
 import { model_pattern } from '../shared/agent_models'
 import { AgyBridge } from './agy_bridge'
+import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   DeskCore,
@@ -387,6 +399,19 @@ class AgentHost {
   private note: NoteRun | TidyRun | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
 
+  // Idle lifecycle: helper shedding, thinker hibernation, and safe retirement.
+  private readonly idle_policy: IdlePolicy = idle_policy_from_env()
+  private readonly idle_tick_ms = env_ms('TLDRAW_SYNC_IDLE_TICK_MS', idle_tick_ms_default, 50)
+  private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
+  private last_activity_ms = Date.now()
+  private desk_used_ms = 0
+  private drawer_used_ms = 0
+  private desk_bench: string | null = null
+  private resume_id: string | null = null
+  private hibernated = false
+  private idle_checking = false
+  private idle_timer: ReturnType<typeof setInterval> | null = null
+
   constructor(private readonly place: Place) {
     const { directory, session } = place
     this.log_fd = fs.openSync(path.join(directory, `${session}-${process.pid}.log`), 'a', 0o600)
@@ -420,11 +445,14 @@ class AgentHost {
     }
 
     this.log(`joined as ${joined}`)
-    this.drawer_start(joined)
-    this.desk_start(joined)
+    this.name = joined
+    this.last_activity_ms = Date.now()
+    if (this.draws()) this.port_open()
+    this.record_open(joined)
     await this.brief_write()
     this.listen()
     this.back_office_start()
+    this.idle_start()
     void chat_watch(
       this.place,
       () => this.ending,
@@ -484,7 +512,12 @@ class AgentHost {
     return agent.drawer !== undefined && agent_speaks(agent) === 'claude'
   }
 
-  private claude_start() {
+  private has_desk(): boolean {
+    const { agent } = this.place
+    return agent.desk !== undefined && agent_speaks(agent) !== 'agy'
+  }
+
+  private claude_start(resume?: string) {
     const { agent, session } = this.place
     const system = host_system(
       this.binding_file,
@@ -492,19 +525,22 @@ class AgentHost {
       this.folder,
       prompt_read(),
       this.draws(),
-      agent.desk !== undefined && agent_speaks(agent) !== 'agy',
+      this.has_desk(),
     )
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
-    this.log(`starting ${agent.name} in ${this.folder}`)
+    const verb = resume === undefined ? 'starting' : 'resuming'
+    this.log(`${verb} ${agent.name} in ${this.folder}`)
+    const agy_bridge =
+      speaks === 'agy' ? new AgyBridge(resume === undefined ? system : null, resume ?? null) : null
     const claude = engine_start({
       argv: codex
         ? codex_argv(agent)
         : speaks === 'agy'
-          ? agy_argv(agent)
-          : claude_argv(agent, system, this.folders_also()),
-      thread: codex ? codex_thread(agent, system, this.folder) : null,
-      agy: speaks === 'agy' ? new AgyBridge(system) : null,
+          ? agy_argv(agent, resume)
+          : claude_argv(agent, system, this.folders_also(), resume),
+      thread: codex ? codex_thread(agent, system, this.folder, resume) : null,
+      agy: agy_bridge,
       cwd: this.folder,
       log: (line) => this.log(line),
       log_fd: this.log_fd,
@@ -512,11 +548,17 @@ class AgentHost {
       read: (message) => this.claude_read(message),
     })
     this.claude = claude
-    claude.exits((code) => void this.claude_gone(code))
+    this.hibernated = false
+    claude.exits((code) => {
+      if (this.claude === claude) void this.claude_gone(code)
+    })
   }
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
+    const id = this.claude?.resume_id() ?? null
+    if (id !== null) this.resume_id = id
+
     this.recorded(record_lines(message))
     const word = desk_word(message)
 
@@ -527,7 +569,9 @@ class AgentHost {
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
-    this.quiet_since_ms = Date.now()
+    const now = Date.now()
+    this.quiet_since_ms = now
+    this.last_activity_ms = now
     void Promise.all(this.acks.values()).then(() => this.brief_write())
   }
 
@@ -587,20 +631,33 @@ class AgentHost {
     return null
   }
 
-  private desk_start(name: string) {
-    const { agent } = this.place
+  // The thinker's record file is opened at join so a lazily started desk can read it right away.
+  private record_open(name: string) {
+    if (!this.has_desk()) return
 
-    if (agent.desk === undefined || agent_speaks(agent) === 'agy') return
-
-    const codex = agent_speaks(agent) === 'codex'
-    const core = new DeskCore(() => crypto.randomUUID(), name, this.drawer !== null, uuid_v7)
-    // The desk's own place, in the board's folder: its workbench, and the thinker's record.
     const bench = path.join(this.board?.folder ?? output_directory(this.place.session), 'desk')
     fs.mkdirSync(bench, { recursive: true, mode: 0o700 })
     const record = path.join(bench, `${name}.record.md`)
     fs.writeFileSync(record, `# All ${name}, the thinker, says and does, oldest first\n`)
+    this.desk_bench = bench
     this.record = { file: record, bytes: fs.statSync(record).size }
-    const system = desk_system(name, this.binding_file, this.board?.folder ?? null, bench, record)
+  }
+
+  private desk_ensure(): { engine: Engine; core: DeskCore } | null {
+    if (!this.has_desk()) return null
+
+    this.desk_used_ms = Date.now()
+
+    if (this.desk !== null) return this.desk
+
+    const { agent } = this.place
+    const codex = agent_speaks(agent) === 'codex'
+    const core = new DeskCore(() => crypto.randomUUID(), this.name, this.draws(), uuid_v7)
+    if (this.desk_bench === null || this.record === null) this.record_open(this.name)
+    const bench = this.desk_bench!
+    const record = this.record!.file
+    const board_dir = this.board?.folder ?? null
+    const system = desk_system(this.name, this.binding_file, board_dir, bench, record)
     const folders = [...new Set([...this.folders_also(), bench])]
     const desk = engine_start({
       argv: codex ? codex_argv(agent) : desk_argv(agent, system, folders),
@@ -613,12 +670,25 @@ class AgentHost {
       read: (message) => this.desk_act(core.result(message, this.core.busy())),
     })
     this.desk = { engine: desk, core }
+    this.log('desk started')
     desk.exits((code) => {
+      if (this.desk?.engine !== desk) return
+
       this.log(`desk exited ${code}`)
       this.desk = null
       this.consult_end()
       this.desk_act(core.gone())
     })
+    return this.desk
+  }
+
+  private desk_shed() {
+    const stale = this.desk
+    if (stale === null || !stale.core.idle() || this.core.busy() || stale.core.waits()) return
+
+    this.desk = null
+    this.log('desk shed (idle)')
+    kill_group(stale.engine.process.pid)
   }
 
   // The record gains lines, each with the time it was said. Past its bound the older half goes:
@@ -684,14 +754,32 @@ class AgentHost {
     this.desk_act(desk.core.told(word))
   }
 
-  // The drawer starts once the agent has joined, in the board's folder, so it reads the board's
-  // own notes and none of the code's.
-  private drawer_start(name: string) {
-    if (!this.draws()) return
+  // The drawer starts lazily on first drawing, in the board's folder, and sheds when idle.
+  private drawer_ensure(): Lane | null {
+    if (!this.draws()) return null
 
-    this.name = name
-    this.drawer = this.lane_start(false)
-    this.port_open()
+    this.drawer_used_ms = Date.now()
+    if (this.drawer === null) this.drawer = this.lane_start(false)
+    return this.drawer
+  }
+
+  private drawer_shed() {
+    const stale = this.drawer
+    const busy =
+      stale === null ||
+      !stale.core.idle() ||
+      this.drawn_for.size > 0 ||
+      this.drawn_waiting.size > 0 ||
+      this.drawn_loose.size > 0 ||
+      this.spares.length > 0
+
+    if (busy) return
+
+    this.drawer = null
+    this.told_drawer.briefed = false
+    this.told_drawer.pages.clear()
+    this.log('drawer shed (idle)')
+    kill_group(stale.engine.process.pid)
   }
 
   // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
@@ -722,6 +810,8 @@ class AgentHost {
     const lane: Lane = { engine, core, spare, timer: null }
     this.log(`${said} started in ${cwd}`)
     engine.process.on('exit', (code) => {
+      if (this.drawer !== lane && !this.spares.includes(lane)) return
+
       this.log(`${said} exited ${code}`)
       this.lane_forget(lane)
       this.drawer_act(core.gone(), lane)
@@ -766,7 +856,7 @@ class AgentHost {
   // The drawer for a drawing of the person's: the kept one when it is free, else a spare of
   // its own while there is room for one, so a quick drawing never waits behind a long one.
   private lane_for_person(): Lane | null {
-    const kept = this.drawer
+    const kept = this.drawer_ensure()
     const pick = lane_pick(kept === null ? null : kept.core.idle(), this.spares.length)
 
     if (pick !== 'spare') return kept
@@ -778,9 +868,7 @@ class AgentHost {
 
   // A message of the person's that the desk sent to the drawer: drawn under their request.
   private draw_for(request: HostRequest) {
-    const drawer = this.drawer
-
-    if (drawer === null) return this.act(this.core.request(request))
+    if (!this.draws()) return this.act(this.core.request(request))
 
     this.drawn_for.set(request.id, request)
     this.drawn_since.set(request.id, Date.now())
@@ -850,8 +938,11 @@ class AgentHost {
     const waiting = this.drawn_waiting.get(action.id)
     this.drawn_for.delete(action.id)
     this.drawn_waiting.delete(action.id)
-    this.quiet_since_ms = Date.now()
-    const since_ms = this.drawn_since.get(action.id) ?? Date.now()
+    const now = Date.now()
+    this.quiet_since_ms = now
+    this.last_activity_ms = now
+    this.drawer_used_ms = now
+    const since_ms = this.drawn_since.get(action.id) ?? now
     this.drawn_since.delete(action.id)
     this.log(`drawer: ${action.kind} ${action.id} in ${Date.now() - since_ms} ms`)
 
@@ -920,7 +1011,7 @@ class AgentHost {
   // A drawing the agent waits on is answered to it. One it does not wait on is answered at
   // once, as handed over: the agent goes on, and the drawing is said on the board when done.
   private port_draw({ text, wait }: PortAsk, answer: (answer: PortAnswer) => void) {
-    const drawer = this.drawer
+    const drawer = this.drawer_ensure()
 
     if (drawer === null || !port_text_valid(text)) {
       return answer({ code: 'handed_up', answer: 'There is no drawer now: draw it yourself.' })
@@ -979,7 +1070,9 @@ class AgentHost {
 
   // A request goes straight to Claude when it is free, and by the desk when it is busy.
   private request(request: HostRequest) {
-    this.quiet_since_ms = Date.now()
+    const now = Date.now()
+    this.quiet_since_ms = now
+    this.last_activity_ms = now
     this.note?.stop()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
@@ -991,19 +1084,23 @@ class AgentHost {
     if (this.lanes().some((lane) => lane.core.holding().includes(request.id))) return
 
     // With a drawer the desk is the switchboard for all the person says, busy or not.
-    const routed = this.drawer !== null && request.asked_by === undefined
-    const by_desk = this.desk !== null && (this.core.busy() || routed)
+    const routed = this.draws() && request.asked_by === undefined
+    const by_desk = this.has_desk() && (this.core.busy() || routed)
 
     if (!by_desk || this.core.holding().includes(request.id)) {
       return this.act(this.core.request(request))
     }
 
+    const desk = this.desk_ensure()
+
+    if (desk === null) return this.act(this.core.request(request))
+
     if (request.state === 'queued')
       this.ack_queue({ kind: 'ack', id: request.id, state: 'received' })
 
-    this.desk_asked.set(request.id, Date.now())
+    this.desk_asked.set(request.id, now)
     const brief = this.core.brief(output_tail)
-    this.desk_act(this.desk!.core.ask({ ...request, state: 'received' }, brief))
+    this.desk_act(desk.core.ask({ ...request, state: 'received' }, brief))
   }
 
   private desk_act(actions: DeskAction[]) {
@@ -1017,6 +1114,8 @@ class AgentHost {
       else if (action.kind === 'ask') {
         void this.question_ask(action, this.desk?.core.in_hand() ?? undefined)
       } else {
+        this.last_activity_ms = Date.now()
+        this.desk_used_ms = this.last_activity_ms
         this.recorded([`My desk answered request ${action.id}: ${action.text}`])
         this.ack_queue({ kind: 'ack', id: action.id, state: 'updated', message: action.text })
       }
@@ -1056,6 +1155,13 @@ class AgentHost {
   }
 
   private write(line: string) {
+    if (this.claude === null && this.hibernated && !this.ending) {
+      const id = this.resume_id
+      assert(id !== null, 'a hibernated thinker has a saved session id')
+      this.log(`waking ${this.place.agent.name} (${id})`)
+      this.claude_start(id)
+    }
+
     this.claude?.write(line)
   }
 
@@ -1279,7 +1385,14 @@ class AgentHost {
     const drawers_idle = this.lanes().every((lane) => lane.core.idle())
     const desk_idle = (this.desk === null || this.desk.core.idle()) && drawers_idle
 
-    if (board === null || this.ending || this.note !== null || this.core.busy() || !desk_idle) {
+    if (
+      board === null ||
+      this.ending ||
+      this.hibernated ||
+      this.note !== null ||
+      this.core.busy() ||
+      !desk_idle
+    ) {
       return
     }
 
@@ -1316,8 +1429,115 @@ class AgentHost {
     })
   }
 
+  // Periodic invisible lifecycle check: shed idle helpers, hibernate thinker, or retire safely.
+  private idle_start() {
+    this.idle_timer = setInterval(() => void this.idle_tick(), this.idle_tick_ms)
+    this.idle_timer.unref()
+  }
+
+  private local_busy(): boolean {
+    const desk_busy = this.desk !== null && (!this.desk.core.idle() || this.desk.core.waits())
+    const draw_busy =
+      this.lanes().some((lane) => !lane.core.idle()) ||
+      this.drawn_for.size > 0 ||
+      this.drawn_waiting.size > 0 ||
+      this.drawn_loose.size > 0 ||
+      this.spares.length > 0
+    return (
+      this.core.busy() ||
+      this.questions.size > 0 ||
+      desk_busy ||
+      draw_busy ||
+      this.note !== null ||
+      this.brief_writing !== null
+    )
+  }
+
+  private thinker_has_jobs(now_ms: number): boolean {
+    const claude = this.claude
+    if (claude === null || claude.process.pid === undefined) return false
+
+    const listed = run_sync(['ps', '-A', '-ww', '-o', 'pid=,ppid=,etime=,args=']).stdout
+    const pid = claude.process.pid
+    const jobs = live_child_jobs(listed, pid, claude.started_ms, now_ms, this.job_grace_ms)
+    return jobs.length > 0
+  }
+
+  private async idle_verdict(): Promise<IdleVerdict | null> {
+    if (this.binding === null) return null
+
+    const route = `${whiteboard_path}idle?${board_query(this.place.session)}`
+    const answer = await api_request(this.place.port, route, null, binding_headers(this.binding))
+    if (answer.kind !== 'answer' || answer.status !== 200) return null
+
+    return idle_verdict_valid(answer.body) ? answer.body : null
+  }
+
+  private thinker_hibernate() {
+    const stale = this.claude
+    if (stale === null || this.resume_id === null || this.local_busy()) return
+
+    this.desk_shed()
+    this.drawer_shed()
+    this.claude = null
+    this.hibernated = true
+    this.log(`hibernating ${this.place.agent.name} (${this.resume_id})`)
+    kill_group(stale.process.pid)
+  }
+
+  private async idle_tick() {
+    if (this.ending || this.idle_checking || this.binding === null) return
+
+    if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
+
+    const now = Date.now()
+    if (this.desk !== null && now - this.desk_used_ms >= this.idle_policy.helper_idle_ms) {
+      this.desk_shed()
+    }
+    if (this.drawer !== null && now - this.drawer_used_ms >= this.idle_policy.helper_idle_ms) {
+      this.drawer_shed()
+    }
+
+    const idle_ms = now - this.last_activity_ms
+    const may_sleep = this.claude !== null && idle_ms >= this.idle_policy.hibernate_idle_ms
+    const may_retire = idle_ms >= this.idle_policy.retire_idle_ms
+    if ((!may_sleep && !may_retire) || this.local_busy()) return
+
+    this.idle_checking = true
+    try {
+      const verdict = await this.idle_verdict()
+      if (this.ending || this.local_busy()) return
+
+      const after_ms = Date.now()
+      const current_id = this.claude?.resume_id() ?? null
+      if (current_id !== null) this.resume_id = current_id
+
+      const decision = idle_decide(
+        {
+          now_ms: after_ms,
+          idle_ms: after_ms - this.last_activity_ms,
+          local_busy: this.local_busy(),
+          live_jobs: this.thinker_has_jobs(after_ms),
+          has_thinker: this.claude !== null,
+          can_resume: this.resume_id !== null,
+          verdict,
+        },
+        this.idle_policy,
+      )
+      if (decision === 'hibernate') this.thinker_hibernate()
+      else if (decision === 'retire') await this.leave_and_end(0, 'idle retired')
+    } finally {
+      this.idle_checking = false
+    }
+  }
+
   private async leave_and_end(code: number, why: string) {
-    await leave(this.place, this.binding)
+    try {
+      await leave(this.place, this.binding)
+    } catch {
+      // The board's data directory may already be gone; still exit cleanly.
+    }
+
     this.end(code, why)
   }
 
@@ -1325,6 +1545,8 @@ class AgentHost {
     if (this.ending) return
 
     this.ending = true
+    if (this.idle_timer !== null) clearInterval(this.idle_timer)
+    this.idle_timer = null
     this.log(`ending: ${why}`)
     this.listener?.kill('SIGTERM')
     this.note?.stop()
@@ -1580,6 +1802,8 @@ export function question_of(action: Ask, folder: string) {
 // Codex through its bridge. A Codex that cannot start a thread is ended, as a Claude that exits.
 type Engine = {
   readonly process: ChildProcess
+  readonly started_ms: number
+  readonly resume_id: () => string | null
   write: (line: string) => void
 
   // Called when the program has ended for good.
@@ -1598,6 +1822,7 @@ type EngineStart = {
 }
 
 function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: EngineStart): Engine {
+  const started_ms = Date.now()
   const child = spawn(argv[0]!, argv.slice(1), {
     cwd,
     detached: true,
@@ -1612,8 +1837,21 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
   if (agy !== null) return agy_engine(child, agy, { argv, cwd, log_fd, env, read, log })
 
   if (thread === null) {
-    lines(child.stdout!, read)
-    return { process: child, write: send, exits: (done) => child.on('exit', done) }
+    let session_id: string | null = null
+    lines(child.stdout!, (message) => {
+      if (typeof message.session_id === 'string' && message.session_id !== '') {
+        session_id = message.session_id
+      }
+
+      read(message)
+    })
+    return {
+      process: child,
+      started_ms,
+      resume_id: () => session_id,
+      write: send,
+      exits: (done) => child.on('exit', done),
+    }
   }
 
   const bridge = new CodexBridge(thread)
@@ -1637,7 +1875,13 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
 
     if (lines.some(interrupting)) commands_end(child.pid!, turn_born_ms, log)
   }
-  return { process: child, write, exits: (done) => child.on('exit', done) }
+  return {
+    process: child,
+    started_ms,
+    resume_id: () => bridge.session_id(),
+    write,
+    exits: (done) => child.on('exit', done),
+  }
 }
 
 // Codex leaves the commands of a turn it stops running: Stop ends them, with their own.
@@ -1691,6 +1935,7 @@ export function agy_engine(
   const { argv, cwd, log_fd, env, read, log } = start
   const ended: ((code: number | null) => void)[] = []
   let child = first
+  let started_ms = Date.now()
   let stopping = false
   const watch = (one: ChildProcess) => {
     lines(one.stdout!, (event) => agy.agy(event).forEach(read))
@@ -1700,8 +1945,12 @@ export function agy_engine(
       if (!stopping || conversation === null || one !== child) return ended.forEach((f) => f(code))
 
       stopping = false
+      started_ms = Date.now()
       log(`agy stopped; starting it again in conversation ${conversation}`)
-      child = spawn(argv[0]!, [...argv.slice(1), '--conversation', conversation], {
+      const clean = argv
+        .slice(1)
+        .filter((arg, i, list) => arg !== '--conversation' && list[i - 1] !== '--conversation')
+      child = spawn(argv[0]!, [...clean, '--conversation', conversation], {
         cwd,
         detached: true,
         stdio: ['pipe', 'pipe', log_fd],
@@ -1725,7 +1974,38 @@ export function agy_engine(
     get process() {
       return child
     },
+    get started_ms() {
+      return started_ms
+    },
+    resume_id: () => agy.conversation(),
     write,
     exits: (done) => void ended.push(done),
+  }
+}
+
+function kill_group(pid: number | undefined) {
+  if (pid === undefined) return
+
+  try {
+    process.kill(-pid, 'SIGTERM')
+  } catch {
+    // Gone already.
+  }
+}
+
+function env_ms(name: string, fallback: number, min: number): number {
+  const raw = process.env[name]
+  if (raw === undefined || !/^\d{1,12}$/.test(raw)) return fallback
+
+  const value = Number(raw)
+  return value >= min ? value : fallback
+}
+
+function idle_policy_from_env(): IdlePolicy {
+  return {
+    ...idle_policy_default,
+    helper_idle_ms: env_ms('TLDRAW_SYNC_IDLE_HELPER_MS', helper_idle_ms_default, 50),
+    hibernate_idle_ms: env_ms('TLDRAW_SYNC_IDLE_HIBERNATE_MS', hibernate_idle_ms_default, 50),
+    retire_idle_ms: env_ms('TLDRAW_SYNC_IDLE_RETIRE_MS', retire_idle_ms_default, 100),
   }
 }

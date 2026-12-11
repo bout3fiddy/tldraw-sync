@@ -7,11 +7,9 @@ import {
   https_key_file,
   https_port,
   own_https_check,
-  own_https_enabled,
   own_https_read,
   own_origin,
 } from './own_https'
-import { port_answers, port_any } from '../cli/board_process'
 import { test_pair } from './own_https_fixture'
 
 const one = test_pair('mac-one.example')
@@ -72,46 +70,4 @@ test('a certificate is used only between its dates', () => {
   const after = own_https_check(one_certificate, one_key, Date.parse('2127-01-01T00:00:00Z'))
   expect(before).toEqual({ kind: 'refused', reason: 'https.crt is not valid yet' })
   expect(after.kind === 'refused' && after.reason.startsWith('https.crt expired')).toBe(true)
-})
-
-test('TLDRAW_SYNC_OWN_HTTPS=0 turns off the computer own https port', async () => {
-  expect(own_https_enabled({})).toBe(true)
-  expect(own_https_enabled({ TLDRAW_SYNC_OWN_HTTPS: '1' })).toBe(true)
-  expect(own_https_enabled({ TLDRAW_SYNC_OWN_HTTPS: '' })).toBe(true)
-  expect(own_https_enabled({ TLDRAW_SYNC_OWN_HTTPS: '0' })).toBe(false)
-
-  const dir = data_directory({ cert: one_certificate, key: one_key })
-  const site = fs.mkdtempSync(path.join(os.tmpdir(), 'board-site-'))
-  const html = '<!doctype html><html lang="en"><body></body></html>'
-  fs.writeFileSync(path.join(site, 'index.html'), html)
-  const port = await port_any()
-  const mod = JSON.stringify(path.join(import.meta.dir, 'server_run.ts'))
-  const run = `import { server_run } from ${mod};
-    const r = await server_run({ port: ${port}, data_directory: ${JSON.stringify(dir)},
-      static_directory: ${JSON.stringify(site)} });
-    console.log(JSON.stringify(r));`
-  const child = Bun.spawn([process.execPath, '-e', run], {
-    env: { ...process.env, TLDRAW_SYNC_OWN_HTTPS: '0', TLDRAW_SYNC_WAY_IN: '0' },
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
-
-  try {
-    let up = false
-    for (let i = 0; i < 60 && !up; i++) {
-      up = await port_answers('127.0.0.1', port)
-      if (!up) await Bun.sleep(50)
-    }
-    expect(up).toBe(true)
-    expect(await port_answers('127.0.0.1', https_port(port))).toBe(false)
-  } finally {
-    child.kill('SIGTERM')
-    await child.exited
-    fs.rmSync(dir, { recursive: true, force: true })
-    fs.rmSync(site, { recursive: true, force: true })
-  }
-
-  const stderr = await new Response(child.stderr).text()
-  expect(stderr).toContain('https: own https off (TLDRAW_SYNC_OWN_HTTPS=0)')
 })

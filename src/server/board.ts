@@ -424,6 +424,12 @@ export class Board {
     return count
   }
 
+  viewers_count(): number {
+    assert(this.sessions.size >= 0, 'viewer count is non-negative')
+    assert(this.sessions.size <= sessions_count_max, 'viewers fit the session cap')
+    return this.sessions.size
+  }
+
   document_state(): DocumentState {
     const clock = this.room.getCurrentDocumentClock()
     const cached = this.document_state_cached

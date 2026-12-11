@@ -342,3 +342,28 @@ test('Stop ends the commands Codex began in the turn, and not its servers or any
   const now_ms = 1_000_000
   expect(commands_begun(listed, 100, now_ms - 30_000, now_ms)).toEqual([102])
 })
+
+test('resuming a hibernated Codex thread sends thread/resume and exposes thread id', () => {
+  const bridge = new CodexBridge({ ...thread, resume: 'thread-prev-1' })
+  expect(bridge.session_id()).toBeNull()
+  const opened = bridge.open().map((line) => JSON.parse(line))
+  expect(opened[2]).toMatchObject({
+    method: 'thread/resume',
+    params: { threadId: 'thread-prev-1', cwd: thread.cwd },
+  })
+  expect(opened[2].params).not.toHaveProperty('ephemeral')
+  const wake = JSON.stringify({
+    type: 'user',
+    uuid: 'u-wake',
+    message: { content: [{ type: 'text', text: 'pick up where we left off' }] },
+  })
+  const held = bridge.host(wake)
+  expect(held).toEqual([])
+  const ready = bridge.codex({ id: opened[2].id, result: { thread: { id: 'thread-prev-1' } } })
+  expect(bridge.session_id()).toBe('thread-prev-1')
+  expect(ready.codex).toHaveLength(1)
+  expect(JSON.parse(ready.codex[0]!)).toMatchObject({
+    method: 'turn/start',
+    params: { threadId: 'thread-prev-1', clientUserMessageId: 'u-wake' },
+  })
+})

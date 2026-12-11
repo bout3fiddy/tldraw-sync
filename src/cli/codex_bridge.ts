@@ -21,6 +21,9 @@ export type CodexThread = {
 
   // Kept in no history, as the desk's is.
   readonly ephemeral?: boolean
+
+  // Existing thread id to resume after hibernation instead of starting a new thread.
+  readonly resume?: string
 }
 
 export type Bridged = {
@@ -56,24 +59,30 @@ export class CodexBridge {
 
   constructor(private readonly thread: CodexThread) {}
 
+  // The active Codex thread id once started or resumed, to save before hibernation.
+  session_id(): string | null {
+    assert(this.thread_id === null || this.thread_id !== '', 'a thread is named')
+    return this.thread_id
+  }
+
   // The handshake, written as soon as Codex starts.
   open(): string[] {
     assert(this.next_id === 1, 'the handshake comes first')
-    const { cwd, approval, sandbox, reviewer, instructions, model, ephemeral } = this.thread
-    const settings = {
+    const { cwd, approval, sandbox, reviewer, instructions, model, ephemeral, resume } = this.thread
+    const base = {
       cwd,
       approvalPolicy: approval,
       ...(reviewer !== undefined && { approvalsReviewer: reviewer }),
       sandbox,
       developerInstructions: instructions,
       ...(model !== undefined && { model }),
-      ...(ephemeral === true && { ephemeral }),
     }
-    return [
-      this.call('initialize', 'initialize', { clientInfo: client, capabilities: null }),
-      JSON.stringify({ method: 'initialized' }),
-      this.call('thread', 'thread/start', settings),
-    ]
+    const init = this.call('initialize', 'initialize', { clientInfo: client, capabilities: null })
+    const start =
+      resume !== undefined
+        ? this.call('thread', 'thread/resume', { threadId: resume, ...base })
+        : this.call('thread', 'thread/start', { ...base, ...(ephemeral === true && { ephemeral }) })
+    return [init, JSON.stringify({ method: 'initialized' }), start]
   }
 
   // A line the host wrote for Claude, as Codex takes it.

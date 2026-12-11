@@ -26,13 +26,7 @@ import { agents_model_save } from './agents_config'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
 import { acme_production } from './acme'
-import {
-  https_port,
-  own_https_enabled,
-  own_https_read,
-  own_origin,
-  type OwnHttps,
-} from './own_https'
+import { https_port, own_https_read, own_origin, type OwnHttps } from './own_https'
 import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
 import { home_address, names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
@@ -173,17 +167,10 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     return { kind: 'port_busy' }
   }
 
-  // TLDRAW_SYNC_OWN_HTTPS=0 skips the computer's own https port and Let's Encrypt keeper so
-  // devices at home connect peer to peer through the handshake server.
-  const https = own_https_enabled() ? await https_handshake(options, shared, own) : null
-  if (https !== null) https_keep(options, https, on_fatal)
-  else console.error('https: own https off (TLDRAW_SYNC_OWN_HTTPS=0)')
+  const https = await https_handshake(options, shared, own)
+  https_keep(options, https, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared, devices) : null
-  const servers = () => [
-    server,
-    ...(https?.servers() ?? []),
-    ...(handshake.keep?.servers() ?? []),
-  ]
+  const servers = () => [server, ...https.servers(), ...(handshake.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
