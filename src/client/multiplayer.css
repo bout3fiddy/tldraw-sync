@@ -10,7 +10,7 @@
 .mp-pill {
   position: fixed;
   top: var(--edge);
-  right: calc(var(--edge) + var(--floating) + 10px);
+  right: calc(var(--edge) + 116px);
   z-index: 40;
   display: inline-flex;
   align-items: center;
@@ -19,6 +19,10 @@
   border-radius: var(--round);
   background: var(--sheet);
   box-shadow: var(--lift-near);
+}
+
+.board[data-chat='true'] .mp-pill {
+  display: none;
 }
 
 .mp-disc {

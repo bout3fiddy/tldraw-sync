@@ -2,7 +2,7 @@
 // guest badge + slate color + locked owner shapes + people chat + Draft & Approve submission).
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Editor } from 'tldraw'
+import { DefaultColorStyle, DefaultSizeStyle, type Editor } from 'tldraw'
 import { shape_guest_stamp, type GuestDraftView, type PeopleMessage } from '../shared/multiplayer'
 import { use_board_store } from './board_store'
 import { Button } from './button'
@@ -188,6 +188,10 @@ export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProp
           store={board.store}
           initial_tool="draw"
           onMount={(ed) => {
+            ed.user.updateUserPreferences({ colorScheme: 'light', isDynamicSizeMode: true })
+            ed.updateInstanceState({ isGridMode: true })
+            ed.setStyleForNextShapes(DefaultSizeStyle, 's')
+            ed.setStyleForNextShapes(DefaultColorStyle, 'blue')
             ed.getInitialMetaForShape = () => ({ guest: { id: guest.id, name: guest.name } })
             set_editor(ed)
           }}
