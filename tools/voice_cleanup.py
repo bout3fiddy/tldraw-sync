@@ -43,7 +43,8 @@ MODEL_SHA256 = "e8e468e3e36b45a0c62f6aab136a49ecb0de451e43690f02bffe5303140c42ce
 MODEL_FILES = ("runtime.json", "tokenizer.json", "cleanup_tagger_v3.int8.onnx")
 
 INPUT_CHARS_MAX = 16_384
-PROMPT_CHARS_MAX = 220
+PROMPT_CHARS_MAX = 140
+PROMPT_TERMS_MAX = 8
 VOCAB_TERMS_MAX = 48
 WINDOW_OVERLAP_ATOMS = 16
 ONNX_MAX_SEQ_LEN = 256
@@ -1225,13 +1226,18 @@ def is_prompt_echo(transcript: str, prompt: str) -> bool:
 class Vocabulary:
     terms: tuple[str, ...]
     sounds_like: tuple[tuple[re.Pattern[str], str], ...]
+    prompt_terms: tuple[str, ...] = ()
 
     def whisper_prompt(self) -> str:
-        if not self.terms:
+        # Whisper treats initial_prompt as prior transcript text: automatic board names hurt
+        # punctuation and can drop opening words, so only user-configured vocab terms go here.
+        if not self.prompt_terms:
             return ""
         parts: list[str] = []
         used = 0
-        for term in self.terms:
+        for term in self.prompt_terms:
+            if len(parts) >= PROMPT_TERMS_MAX:
+                break
             add = len(term) + (2 if parts else 0)
             if used + add + 1 > PROMPT_CHARS_MAX:
                 break
@@ -1263,8 +1269,9 @@ def build_vocabulary(
     """Merges voice.toml vocabulary with automatic board/agent names from brief.md."""
     seen: set[str] = set()
     ordered: list[str] = []
+    prompt_ordered: list[str] = []
 
-    def add(term: str) -> None:
+    def add(term: str, for_prompt: bool = True) -> None:
         cleaned = " ".join(term.split()).strip()
         if not cleaned or len(cleaned) > 64 or len(ordered) >= VOCAB_TERMS_MAX:
             return
@@ -1273,11 +1280,13 @@ def build_vocabulary(
             return
         seen.add(key)
         ordered.append(cleaned)
+        if for_prompt:
+            prompt_ordered.append(cleaned)
 
-    add("tldraw-sync")
+    add("tldraw-sync", for_prompt=False)
     for term in user_terms:
         if isinstance(term, str):
-            add(term)
+            add(term, for_prompt=True)
 
     compiled: list[tuple[re.Pattern[str], str]] = []
     if sounds_like:
@@ -1289,7 +1298,7 @@ def build_vocabulary(
         # Longest phrase first so multi-word corrections match before single words.
         pairs.sort(key=lambda item: len(item[0]), reverse=True)
         for heard, target in pairs:
-            add(target)
+            add(target, for_prompt=False)
             pattern = re.compile(rf"(?<!\w){re.escape(heard)}(?!\w)", re.IGNORECASE)
             compiled.append((pattern, target))
 
@@ -1315,12 +1324,12 @@ def build_vocabulary(
 
         if target_brief is not None:
             for term in _extract_brief_terms(target_brief):
-                add(term)
+                add(term, for_prompt=False)
         for brief in other_briefs:
             for term in _extract_brief_terms(brief):
-                add(term)
+                add(term, for_prompt=False)
 
-    return Vocabulary(tuple(ordered), tuple(compiled))
+    return Vocabulary(tuple(ordered), tuple(compiled), tuple(prompt_ordered))
 
 
 class BoardVocabCache:

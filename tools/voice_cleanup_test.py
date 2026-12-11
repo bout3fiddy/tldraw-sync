@@ -159,7 +159,11 @@ class VocabularyTest(unittest.TestCase):
             self.assertIn("Heron", vocab.terms)
             self.assertIn("Flint", vocab.terms)
             self.assertIn("Sage", vocab.terms)
-            self.assertLessEqual(len(vocab.whisper_prompt()), vc.PROMPT_CHARS_MAX + 1)
+            # Only explicit user vocab goes to Whisper's initial_prompt; board names stay protected.
+            self.assertEqual(vocab.whisper_prompt(), "Hex.")
+            empty_prompt_vocab = vc.build_vocabulary(boards_dir=boards, session_id="acc4ecca1f00000c")
+            self.assertEqual(empty_prompt_vocab.whisper_prompt(), "")
+            self.assertIn("Heron", empty_prompt_vocab.terms)
 
             fixed = vocab.apply_sounds_like("Optional heck back and with hyco, check backend.")
             self.assertEqual(fixed, "Optional Hex backend with Haiku, check backend.")
