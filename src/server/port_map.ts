@@ -56,6 +56,7 @@ const renew_again_ms = 30_000
 // one back by then is not this computer's router any more, or keeps nothing that long.
 const settle_rest_ms = 30_000
 const owed_keep_ms = 24 * 60 * 60_000
+const settle_at_once = 4
 // The router is looked for again this often: it may have been changed, or the network.
 export const look_rest_ms = 10 * 60_000
 // And this soon after one that answered before answered nothing: it may only have been busy.
@@ -69,6 +70,9 @@ export type Route = {
   // The router this computer's traffic leaves by, and this computer's address toward it.
   readonly gateway: string
   readonly local: string
+  // The router's address on the wire, where it can be told: at home and elsewhere a router
+  // is often at the very same address, and by this the two are told apart.
+  readonly mac?: string
 }
 
 export type PortMapDeps = {
@@ -116,6 +120,8 @@ export type Way = {
   readonly nonce: string
   // When to ask again, should the meeting still live.
   renew_at_ms: number
+  // Since when it is owed back, as the record has it of a way a stopped computer left.
+  readonly since_ms?: number
 }
 
 const hex = (bytes: Uint8Array) =>
@@ -136,6 +142,7 @@ export class PortMap {
   // Givings back the router has not yet answered: a computer that stops waits on them a moment.
   private readonly giving = new Set<Promise<unknown>>()
   private stopped = false
+  private settling: ReturnType<typeof setTimeout> | null = null
   // When each of the last ways was asked for (`asks_per_minute_max`).
   private asked_ms: number[] = []
 
@@ -155,10 +162,12 @@ export class PortMap {
   look(): Promise<void> {
     const now_ms = this.deps.now_ms()
     assert(Number.isFinite(now_ms), 'a looking happens at a time')
-    if (this.settled_ms === null || now_ms - this.settled_ms >= settle_rest_ms) {
+    // Rested, or the clock was put back.
+    const settled_ms = this.settled_ms
+    if (settled_ms === null || Math.abs(now_ms - settled_ms) >= settle_rest_ms) {
       void this.waited(this.settle())
     }
-    const rested = this.looked_ms === null || now_ms - this.looked_ms >= look_rest_ms
+    const rested = this.looked_ms === null || Math.abs(now_ms - this.looked_ms) >= look_rest_ms
     if (!rested) return this.looking ?? Promise.resolve()
     this.looked_ms = now_ms
     this.looking = this.find()
@@ -187,6 +196,8 @@ export class PortMap {
 
   private async find_at(route: Route): Promise<Speaks | null> {
     assert(route.gateway.length > 0 && route.local.length > 0, 'a route names both ends')
+    // A router is at home: what this computer leaves by at an address of the internet's is none.
+    if (address_public(route.gateway)) return null
     const found = (await this.find_pcp(route)) ?? (await this.find_pmp(route))
     const speaks = found ?? (await this.find_upnp(route))
     if (speaks === null || speaks.address === null || address_public(speaks.address)) return speaks
@@ -241,22 +252,40 @@ export class PortMap {
 
   // A way in to this computer's port `internal`, at `seen`, the address a server outside saw
   // this computer come from. Null: no router known, it gave none, or it is not at `seen`.
-  async open(internal: number, seen: string): Promise<Way | null> {
+  open(internal: number, seen: string): Promise<Way | null> {
     assert(Number.isInteger(internal) && internal > 0 && internal <= 0xffff, 'a port to reach')
     const via = this.speaks
-    if (this.stopped || via === null || !address_public(seen)) return null
-    if (this.held >= ways_max || (via.address !== null && via.address !== seen)) return null
-    if (!this.budget()) return null
-    // The network may have changed since the router was found: a way is asked only of the
-    // router this computer leaves by now, for the address it has now.
-    if (!same(await this.deps.route(), via.route)) {
-      this.forget(via)
-      return null
-    }
+    const none = Promise.resolve(null)
+    if (this.stopped || via === null || !address_public(seen)) return none
+    if (via.address !== null && via.address !== seen) return none
+    if (this.open_ways.size + this.asking.size >= ways_max || !this.budget()) return none
     const nonce = hex(this.deps.nonce())
     const way: Way = { address: seen, port: internal, internal, via, nonce, renew_at_ms: 0 }
+    // Written down before the router is asked, and not asked where it cannot be written. A
+    // way owed at the same port is this one now: giving the old back would take the new.
     this.asking.add(way)
-    this.keep()
+    for (const old of this.owed.keys()) if (shared(old, way)) this.owed.delete(old)
+    if (!this.keep()) {
+      this.asking.delete(way)
+      return none
+    }
+    const asked = this.ask(way)
+    void this.waited(asked.then(() => undefined))
+    return asked
+  }
+
+  private async ask(way: Way): Promise<Way | null> {
+    assert(this.asking.has(way), 'a way asked for is written down first')
+    const { via, nonce, internal } = way
+    // The network may have changed since the router was found: a way is asked only of the
+    // router this computer leaves by now, for the address it has now.
+    const route = await this.deps.route().catch(() => null)
+    if (this.stopped || !same(route, via.route)) {
+      if (route !== null && !this.stopped) this.forget(via)
+      this.asking.delete(way)
+      this.keep()
+      return null
+    }
     const got = await this.map(via, nonce, internal, internal, way_lifetime_s).catch(() => null)
     this.asking.delete(way)
     return this.opened(way, got)
@@ -278,8 +307,7 @@ export class PortMap {
       // the meeting does not wait on that. A router that answered nothing may be another now.
       if (got === null) this.forget(way.via)
       else way.port = got.port || way.port
-      this.owed.set(way, now_ms)
-      void this.close_owed(way)
+      this.owe(way)
       return null
     }
     way.port = got.port
@@ -287,13 +315,6 @@ export class PortMap {
     this.open_ways.add(way)
     this.keep()
     return way
-  }
-
-  // The ways this computer has on the router, or may have.
-  private get held(): number {
-    const held = this.open_ways.size + this.asking.size + this.owed.size
-    assert(held >= this.open_ways.size, 'the ways open are among those held')
-    return held
   }
 
   // Whether the router may be asked for one more way this minute.
@@ -327,14 +348,20 @@ export class PortMap {
     way.renew_at_ms = this.deps.now_ms() + renew_again_ms
     // A computer that has since moved, or been given another address, has a way that leads
     // to where it no longer is: given back rather than kept alive.
-    const route = await this.deps.route()
+    const route = await this.deps.route().catch(() => null)
     if (route === null) return false
     if (!same(route, way.via.route)) {
       await this.close(way)
       return false
     }
+    if (!this.open_ways.has(way)) return false
     const life_s = way_lifetime_s
     const got = await this.map(way.via, way.nonce, way.internal, way.port, life_s).catch(() => null)
+    // Given back while the router was asked: the asking may have made it anew, so it is owed.
+    if (!this.open_ways.has(way)) {
+      if (!shared_any(way, [...this.open_ways, ...this.asking])) this.owe(way)
+      return false
+    }
     if (got === null || got === 'refused') return false
     if (got.port !== way.port || got.lifetime_s === 0) return false
     if ((got.address ?? way.address) !== way.address) return false
@@ -349,20 +376,25 @@ export class PortMap {
     assert(way.port > 0 && way.internal > 0, 'a way has its two ports')
     assert(way.address.length > 0, 'a way is at an address')
     if (!this.open_ways.delete(way)) return
-    this.owed.set(way, this.deps.now_ms())
-    this.keep()
-    await this.close_owed(way)
+    await this.owe(way)
   }
 
-  private close_owed(way: Way): Promise<void> {
-    assert(this.owed.has(way), 'what is given back is owed')
+  // `way` is owed back from now, and offered back at once.
+  private owe(way: Way): Promise<void> {
+    assert(!this.open_ways.has(way) && !this.asking.has(way), 'what is owed is no longer held')
+    this.owed.set(way, this.deps.now_ms())
+    // No more are owed than could have been open: the longest owed is let go.
+    if (this.owed.size > ways_max) this.owed.delete(this.owed.keys().next().value!)
+    this.keep()
     const route = this.deps.route().catch(() => null)
-    return this.waited(route.then((now) => this.give_back(way, now)))
+    const given = this.waited(route.then((now) => this.give_back(way, now)))
+    void given.then(() => this.settle_later())
+    return given
   }
 
   // A giving back under way, which a computer that stops waits on a moment.
   private waited(giving: Promise<void>): Promise<void> {
-    assert(this.giving.size <= 4 * ways_max, 'the givings back under way are few')
+    assert(this.giving.size <= 8 * ways_max, 'the givings back under way are few')
     const given = giving.catch(() => undefined)
     this.giving.add(given)
     void given.then(() => this.giving.delete(given))
@@ -370,39 +402,66 @@ export class PortMap {
   }
 
   // One way owed is offered back to the router that gave it, when this computer still leaves
-  // by that router: on another network the same address is someone else's, and is not asked.
+  // by that router: on another network the same address is someone else's, and is not asked
+  // (a router is known by its address on the wire as well, where that can be told).
+  // Nor is it offered while a newer way is at the same port, which the router would take.
   private async give_back(way: Way, route: Route | null): Promise<void> {
     assert(way.internal > 0 && way.port > 0, 'a way has its two ports')
-    if (route === null || route.gateway !== way.via.route.gateway) return
+    if (route === null || !router_same(route, way.via.route)) return
+    if (!this.owed.has(way) || shared_any(way, [...this.open_ways, ...this.asking])) return
     const got = await this.map(way.via, way.nonce, way.internal, way.port, 0).catch(() => null)
     // Gone when the router says so: any other answer leaves it owed.
     if (got === null || got === 'refused' || got.lifetime_s !== 0) return
-    assert(this.owed.size <= 2 * ways_max, 'the ways owed are few')
+    assert(this.owed.size <= ways_max, 'the ways owed are few')
     if (this.owed.delete(way)) this.keep()
   }
 
-  // Every way still owed is offered back again, and one owed too long is let go.
+  // The ways still owed are offered back again, a few at a time, those longest untried first;
+  // one owed too long is let go. PCP and NAT-PMP let a way lapse by themselves: only UPnP,
+  // which may keep one for good, is asked for a day.
   private async settle(): Promise<void> {
     const now_ms = this.deps.now_ms()
     this.settled_ms = now_ms
-    assert(this.owed.size <= 2 * ways_max, 'the ways owed are few')
-    if (this.owed.size === 0) return
+    assert(this.owed.size <= ways_max, 'the ways owed are few')
     for (const [way, since_ms] of [...this.owed]) {
-      if (now_ms - since_ms >= owed_keep_ms) this.owed.delete(way)
+      const keep_ms = way.via.by === 'upnp' ? owed_keep_ms : 2 * way_lifetime_s * 1000
+      if (now_ms - since_ms >= keep_ms) this.owed.delete(way)
     }
-    const route = await this.deps.route().catch(() => null)
-    await Promise.all([...this.owed.keys()].map((way) => this.give_back(way, route)))
+    const some = [...this.owed].slice(0, settle_at_once)
+    if (some.length > 0) {
+      const route = await this.deps.route().catch(() => null)
+      await Promise.all(some.map(([way]) => this.give_back(way, route)))
+    }
+    // Those tried and still owed go to the back of the line.
+    for (const [way, since_ms] of some) {
+      if (this.owed.delete(way)) this.owed.set(way, since_ms)
+    }
     this.keep()
+    this.settle_later()
   }
 
-  // Every way open is given back, and every giving back under way is heard out: asked when
-  // the computer stops, which waits on it a moment. No way is opened after.
+  // While anything is owed it is offered back now and then, whether or not a device asks to
+  // be met meanwhile.
+  private settle_later(): void {
+    assert(this.owed.size <= ways_max, 'the ways owed are few')
+    if (this.owed.size === 0 || this.settling !== null || this.stopped) return
+    this.settling = setTimeout(() => {
+      this.settling = null
+      void this.waited(this.settle())
+    }, settle_rest_ms)
+    this.settling.unref?.()
+  }
+
+  // Every way open is given back, and every asking and giving back under way is heard out:
+  // asked when the computer stops, which waits on it a moment. No way is opened after.
   async close_all(): Promise<void> {
     assert(this.open_ways.size <= ways_max, 'the ways open are few')
     this.stopped = true
+    if (this.settling !== null) clearTimeout(this.settling)
+    this.settling = null
     for (const way of [...this.open_ways]) void this.close(way)
-    await Promise.all([...this.giving])
-    assert(this.open_ways.size === 0, 'no way is left open')
+    while (this.giving.size > 0) await Promise.all([...this.giving])
+    assert(this.open_ways.size === 0 && this.asking.size === 0, 'no way is left open')
   }
 
   // The ways a computer that stopped or fell left on the router are owed back: asked when it
@@ -411,20 +470,30 @@ export class PortMap {
     const text = this.deps.kept?.read() ?? null
     assert(text === null || typeof text === 'string', 'what was kept is text')
     const left = text === null ? [] : ways_read(text)
+    const now_ms = this.deps.now_ms()
     if (left.length > 0) this.deps.log(`way in: ${left.length} left open are given back`)
-    for (const way of left) this.owed.set(way, this.deps.now_ms())
+    // Owed since it was first owed, as far as that was written and is not ahead of now.
+    for (const way of left) {
+      const since_ms = way.since_ms
+      const written = typeof since_ms === 'number' && since_ms <= now_ms
+      this.owed.set(way, written ? since_ms : now_ms)
+    }
     await this.settle()
     if (this.owed.size > 0) this.deps.log(`way in: ${this.owed.size} not yet given back`)
   }
 
-  private keep(): void {
-    assert(this.held <= 4 * ways_max, 'the ways held are few')
+  // Whether the ways held were written down.
+  private keep(): boolean {
+    assert(this.open_ways.size + this.asking.size + this.owed.size <= 4 * ways_max, 'few')
+    if (this.deps.kept === undefined) return true
     try {
-      const all = [...this.open_ways, ...this.asking, ...this.owed.keys()]
-      this.deps.kept?.write(JSON.stringify(all))
+      const owed = [...this.owed].map(([way, since_ms]) => ({ ...way, since_ms }))
+      this.deps.kept.write(JSON.stringify([...this.open_ways, ...this.asking, ...owed]))
+      return true
     } catch (error) {
       const why = (error as Error).message.slice(0, 120)
       this.deps.log(`way in: the ways open were not written: ${why}`)
+      return false
     }
   }
 
@@ -525,8 +594,19 @@ export class PortMap {
 // What a router said over http, and whether it said so gladly.
 type Said = { readonly status: number; readonly text: string }
 
+// Whether the router this computer leaves by now is the one it left by then.
+const router_same = (now: Route, then: Route) =>
+  now.gateway === then.gateway && (then.mac === undefined || now.mac === then.mac)
 const same = (now: Route | null, then: Route) =>
-  now !== null && now.gateway === then.gateway && now.local === then.local
+  now !== null && router_same(now, then) && now.local === then.local
+
+// Whether two ways are at the same port of the same router's, or lead to the same port of the
+// computer's: the router knows them as one, and giving one back takes the other.
+const shared = (one: Way, other: Way) =>
+  one !== other &&
+  one.via.route.gateway === other.via.route.gateway &&
+  (one.port === other.port || one.internal === other.internal)
+const shared_any = (way: Way, others: readonly Way[]) => others.some((other) => shared(way, other))
 
 async function text_bounded(body: ReadableStream<Uint8Array>, max: number): Promise<string | null> {
   assert(Number.isInteger(max) && max > 0, 'a bound on what is read')
@@ -581,6 +661,8 @@ function way_ok(value: unknown): value is Way {
   const route = via.route as Record<string, unknown> | null
   if (route === null || typeof route !== 'object') return false
   if (!ipv4(route.gateway) || !ipv4(route.local) || !ipv4(way.address)) return false
+  const mac = route.mac
+  if (mac !== undefined && (typeof mac !== 'string' || !/^[0-9a-f:]{17}$/.test(mac))) return false
   // A router is at home: one written down at an address of the internet's is not asked.
   if (address_public(route.gateway as string)) return false
   if (!port_ok(way.port) || !port_ok(way.internal)) return false
@@ -589,6 +671,8 @@ function way_ok(value: unknown): value is Way {
   if (via.by !== 'upnp' || typeof via.control !== 'string') return false
   if (!URL.canParse(via.control)) return false
   const control = new URL(via.control)
+  // As this computer wrote it, and no other way of writing the same.
+  if (control.href !== via.control || via.control.length > 2048) return false
   const service = upnp_services.some((one) => one === via.service)
   return service && control.protocol === 'http:' && control.hostname === route.gateway
 }

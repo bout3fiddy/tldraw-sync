@@ -67,8 +67,10 @@ nothing: the connection is attempted exactly as before.</li>
 renewed while the connection lives (2 minute lifetime, renewed every minute), and removed when the
 connection ends. A mapping is recorded in <code>ways_open.json</code> in the data directory before
 the router is asked for it, and stays there until the router confirms it is removed. A removal the
-router did not hear is retried, at the next start too, for up to a day and only while your computer
-is behind that same router; meanwhile the router drops the mapping when its 2 minutes run out.</li>
+router did not hear is retried every 30 seconds, and at the next start, only while your computer
+is behind that same router (told by its hardware address, since many routers share
+<code>192.168.1.1</code>). PCP and NAT-PMP routers drop the mapping themselves when its 2 minutes
+run out; a UPnP router is asked for up to a day.</li>
 <li>A mapping is requested only at the public address a STUN server saw your computer at. If the
 router reports another address, it is not used.</li>
 <li>Three protocols are tried in order, and the first your router answers is used: PCP (RFC 6887),

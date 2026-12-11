@@ -52,7 +52,24 @@ export async function route_read(platform: string = process.platform): Promise<R
   const gateway = route_gateway(out)
   if (gateway === null) return null
   const local = await local_toward(gateway)
-  return local === null ? null : { gateway, local }
+  if (local === null) return null
+  const mac = mac_read(
+    platform === 'darwin'
+      ? await said('/usr/sbin/arp', ['-n', gateway])
+      : await said('/sbin/ip', ['neigh', 'show', gateway]),
+  )
+  return mac === null ? { gateway, local } : { gateway, local, mac }
+}
+
+// The router's address on the wire, as `arp -n` (macOS) or `ip neigh show` (Linux) says it:
+// written one way, whichever said it.
+export function mac_read(out: string): string | null {
+  assert(typeof out === 'string', 'what a program said is text')
+  const found = /(?:^|\s)((?:[0-9a-f]{1,2}:){5}[0-9a-f]{1,2})(?:\s|$)/i.exec(out)?.[1]
+  if (found === undefined) return null
+  const mac = found.toLowerCase().split(':').map((part) => part.padStart(2, '0')).join(':')
+  assert(mac.length === 17, 'six pairs and five colons')
+  return mac
 }
 
 // The router named by `route -n get default` (macOS) or `ip route show default` (Linux).

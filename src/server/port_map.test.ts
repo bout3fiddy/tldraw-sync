@@ -11,6 +11,7 @@ import {
   ways_max,
   ways_read,
 } from './port_map'
+import { mac_read } from './port_ask'
 import { Router, type Kind } from './port_router_fixture'
 import {
   address_public,
@@ -28,6 +29,8 @@ import {
 } from './port_words'
 
 const seen = '8.8.4.4'
+// Long enough for what was asked of the test's router, and not waited on, to be done.
+const tick = () => new Promise((done) => setTimeout(done, 0))
 const ways = (router: Router) => [...router.ways].map(([port, way]) => [port, way.internal])
 
 for (const kind of ['pcp', 'nat-pmp', 'upnp'] as Kind[]) {
@@ -168,7 +171,7 @@ for (const kind of ['pcp', 'nat-pmp', 'upnp'] as Kind[]) {
     expect(router.ways.size).toBe(1)
 
     // Another address on the same network: the way led to the old one, and is given back.
-    router.moved = { gateway: router.gateway, local: '192.168.1.99' }
+    router.moved = { gateway: router.gateway, local: '192.168.1.99', mac: router.mac }
     router.now_ms += (way_lifetime_s / 2) * 1000 + 1
     expect(await map.renew(way!)).toBe(false)
     expect(router.ways.size).toBe(0)
@@ -191,6 +194,70 @@ for (const kind of ['pcp', 'nat-pmp', 'upnp'] as Kind[]) {
     await map.close_all()
     expect(router.ways.size).toBe(0)
     expect(await map.open(50_001, seen)).toBeNull()
+  })
+
+  test(`${kind}: a router elsewhere at the same address is not taken for ours`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const way = await map.open(50_000, seen)
+    // A cafe's router: the same address, the same address given to the computer, another box.
+    const cafe = '66:77:88:99:aa:bb'
+    router.moved = { gateway: router.gateway, local: router.local, mac: cafe }
+    const asked = router.asked.length
+    router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+    expect(await map.renew(way!)).toBe(false)
+    await map.close(way!)
+    await map.look()
+    // Asked for nothing: it holds no way of this computer's, and the one at home is still owed.
+    const since = router.asked.slice(asked)
+    expect(since.filter((ask) => !/announce|address/.test(ask))).toEqual([])
+    expect(JSON.parse(router.kept!).length).toBe(1)
+
+    router.moved = null
+    await new PortMap(router.deps()).recover()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
+  })
+
+  test(`${kind}: an old way owed is not given back over a newer at the same port`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const old = await map.open(50_000, seen)
+    router.silent = true
+    await map.close(old!)
+    router.silent = false
+    router.now_ms += 60_000
+    await map.look()
+    await tick()
+
+    // A later meeting comes to listen at the same port: its way is the one at that port now.
+    const newer = await map.open(50_000, seen)
+    expect(newer).not.toBeNull()
+    router.now_ms += 60_000
+    await map.look()
+    await tick()
+    expect(ways(router)).toEqual([[50_000, 50_000]])
+    expect(JSON.parse(router.kept!).length).toBe(1)
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
+  })
+
+  test(`${kind}: a way renewed as its meeting ends is not left behind`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const way = await map.open(50_000, seen)
+    router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+    const renewing = map.renew(way!)
+    const closing = map.close(way!)
+    expect(await renewing).toBe(false)
+    await closing
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
   })
 
   test(`${kind}: a computer that stops gives back every way it holds`, async () => {
@@ -368,6 +435,94 @@ test('a port the router has given another is left as it is', async () => {
   expect(map.known).toBe(true)
 })
 
+test('what is owed back does not stand in the way of new ways, nor wait for ever', async () => {
+  const router = new Router(['upnp'])
+  const day_ms = 24 * 60 * 60_000
+  const map = new PortMap(router.deps())
+  await map.look()
+  const way = await map.open(50_000, seen)
+  router.silent = true
+  await map.close(way!)
+  router.silent = false
+  // Owed to a router this computer is no longer beside: started again and again within a
+  // day, the day is still counted from when the way was first owed.
+  router.moved = { gateway: '10.0.0.1', local: '10.0.0.7' }
+  for (let start = 0; start < 3; start++) {
+    router.now_ms += day_ms / 2 - 1
+    await new PortMap(router.deps()).recover()
+    expect(JSON.parse(router.kept!).length).toBe(start < 2 ? 1 : 0)
+  }
+
+  // And many owed elsewhere leave a router that is here free to give ways.
+  const route = { gateway: '10.0.0.1', local: '10.0.0.7' }
+  const left = Array.from({ length: ways_max }, (_, at) => ({
+    address: seen, port: 40_000 + at, internal: 40_000 + at, nonce: 'ab'.repeat(12),
+    via: { by: 'nat-pmp', route, address: seen }, renew_at_ms: 0,
+  }))
+  router.moved = null
+  router.kept = JSON.stringify(left)
+  const started = new PortMap(router.deps())
+  await started.recover()
+  await started.look()
+  expect(await started.open(50_001, seen)).not.toBeNull()
+  // What lapses by itself is not asked after for long.
+  router.now_ms += 5 * 60_000
+  await started.look()
+  await tick()
+  expect(JSON.parse(router.kept!).length).toBe(1)
+})
+
+test('a route that cannot be told for a moment costs one way, not the router', async () => {
+  const router = new Router(['pcp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  router.lost = true
+  expect(await map.open(50_000, seen)).toBeNull()
+  expect(map.known).toBe(true)
+  expect(router.kept).toBe('[]')
+  router.lost = false
+  expect(await map.open(50_000, seen)).not.toBeNull()
+})
+
+test('a router is told on the wire by its address there, however a program writes it', () => {
+  const mac = '0a:01:2c:3d:4e:05'
+  expect(mac_read('? (192.168.68.1) at a:1:2c:3d:4e:5 on en1 ifscope [ethernet]')).toBe(mac)
+  expect(mac_read('192.168.1.1 dev eth0 lladdr 0A:01:2C:3D:4E:05 REACHABLE')).toBe(mac)
+  expect(mac_read('? (192.168.68.1) at (incomplete) on en1 ifscope [ethernet]')).toBeNull()
+  expect(mac_read('')).toBeNull()
+})
+
+test('a way that cannot be written down is not asked for', async () => {
+  const router = new Router(['pcp'])
+  const deps = router.deps()
+  let full = false
+  const kept = {
+    read: () => null,
+    write: () => {
+      if (full) throw new Error('no room')
+    },
+  }
+  const map = new PortMap({ ...deps, kept })
+  await map.look()
+  full = true
+  const asked = router.asked.length
+  expect(await map.open(50_000, seen)).toBeNull()
+  expect(router.asked.length).toBe(asked)
+  expect(router.ways.size).toBe(0)
+})
+
+test('a computer that stops waits on a way still being asked for', async () => {
+  const router = new Router(['upnp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  const opening = map.open(50_000, seen)
+  // Stopped once, as the computer does it: the asking is heard out, and what it made given back.
+  await map.close_all()
+  expect(await opening).toBeNull()
+  expect(router.ways.size).toBe(0)
+  expect(router.kept).toBe('[]')
+})
+
 test('a device met over and over has the router asked only so often', async () => {
   const router = new Router(['pcp'])
   const map = new PortMap(router.deps())
@@ -484,6 +639,9 @@ test('ways written down are read as anyone could have written them', () => {
     // Orders that would go elsewhere than the router, or to no service known.
     { ...way, via: { ...good[1]!.via, control: 'http://192.168.1.66/ctl' } },
     { ...way, via: { ...good[1]!.via, control: 'https://192.168.1.1/ctl' } },
+    { ...way, via: { ...good[1]!.via, control: ' http://192.168.1.1:5000/ctl' } },
+    { ...way, via: { ...good[1]!.via, control: 'HTTP://192.168.1.1:5000/ctl' } },
+    { ...way, via: { by: 'pcp', route: { ...route, mac: 'not one' } } },
     { ...way, via: { ...good[1]!.via, service: 'urn:x' } },
   ]
   expect(ways_read(JSON.stringify(bad))).toEqual([])

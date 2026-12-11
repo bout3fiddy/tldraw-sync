@@ -31,7 +31,10 @@ export class Router {
   readonly strangers: string[] = []
   kept: string | null = null
   // Where the computer finds itself now, when that is no longer beside this router.
-  moved: { gateway: string; local: string } | null = null
+  moved: { gateway: string; local: string; mac?: string } | null = null
+  // The route cannot be told just now.
+  lost = false
+  mac = '0a:1b:2c:3d:4e:5f'
   private nonce_next = 1
 
   constructor(readonly kinds: readonly Kind[]) {
@@ -42,7 +45,10 @@ export class Router {
     assert(Array.isArray(log), 'what is said is kept in a list')
     assert(this.kinds.every((kind) => kind.length > 0), 'each way it speaks is named')
     return {
-      route: async () => this.moved ?? { gateway: this.gateway, local: this.local },
+      route: async () => {
+        if (this.lost) return null
+        return this.moved ?? { gateway: this.gateway, local: this.local, mac: this.mac }
+      },
       udp: async (host, port, bytes, _wait_ms, read) => {
         const answers = [...this.junk, this.udp(host, port, bytes)]
         for (const answer of answers) {
