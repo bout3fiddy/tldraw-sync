@@ -68,7 +68,6 @@ a { color: inherit }
 /* pictures sit on a white card */
 .paper { position: relative; padding: 8px; border-radius: 22px; background: var(--card); box-shadow: var(--shadow) }
 .paper img, .paper video { display: block; width: 100%; height: auto; border-radius: 15px; background: #F9F8F4 }
-.paper--big { padding: 12px; border-radius: 30px }
 
 /* hello: a line that names the itch, its words ringed in a hand-drawn box, and one way in */
 .hello { display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: clamp(44px, 8vh, 76px); text-align: center }

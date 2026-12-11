@@ -620,5 +620,3 @@ const term: WordsAnswer = {
 }
 
 export const answers: readonly Answer[] = [term, loom, shadows]
-
-export const frame_size = { w: frame_w, h: frame_h }

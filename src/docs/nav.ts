@@ -1,6 +1,6 @@
 // The documentation's pages, in the order their lists show them. A page's words are in
 // pages/<slug>.html; the CLI's pages are made from its own help, so they cannot fall behind it.
-import { commands, type Command } from '../cli/help'
+import type { Command } from '../cli/help'
 
 export type Tab = 'Get started' | 'Guides' | 'CLI reference' | 'Architecture' | 'Security'
 export type Page = { readonly slug: string; readonly title: string }
@@ -147,4 +147,3 @@ export const groups: Group[] = [
 
 export const pages_all: Page[] = groups.flatMap((group) => group.pages)
 export const cli_commands_listed: Command[] = Object.values(cli_groups).flat()
-export const cli_commands_all: readonly Command[] = commands

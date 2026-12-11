@@ -8,7 +8,6 @@ import { ArrowClockwise } from '@phosphor-icons/react/dist/csr/ArrowClockwise'
 import { Asterisk } from '@phosphor-icons/react/dist/csr/Asterisk'
 import { ArrowDown } from '@phosphor-icons/react/dist/csr/ArrowDown'
 import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
-import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
 import { Stack } from '@phosphor-icons/react/dist/csr/Stack'
@@ -31,7 +30,6 @@ import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { Stop } from '@phosphor-icons/react/dist/csr/Stop'
 import { PushPin } from '@phosphor-icons/react/dist/csr/PushPin'
 import { QrCode } from '@phosphor-icons/react/dist/csr/QrCode'
-import { Scribble } from '@phosphor-icons/react/dist/csr/Scribble'
 import { SlidersHorizontal } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
 import { X } from '@phosphor-icons/react/dist/csr/X'
@@ -141,7 +139,6 @@ export const icon_fold = glyph(CaretDown, 14)
 export const icon_done = glyph(Check, 14)
 export const icon_copy = glyph(Copy, 20)
 export const icon_copied = glyph(Check, 20)
-export const icon_close = glyph(X)
 export const icon_close_small = glyph(X, 20)
 export const icon_pin = glyph(PushPin)
 export const icon_delete = glyph(Trash, 20)
@@ -165,10 +162,7 @@ export const icon_tablet = glyph(DeviceTablet, 22)
 export const icon_computer = glyph(Desktop, 22)
 
 // The chat's: adding the sketch, a sent sketch's place, sending again, opening the canvas.
-export const icon_sketch = glyph(Scribble)
-export const icon_sketch_small = glyph(Scribble, 20)
 export const icon_retry = glyph(ArrowClockwise, 20)
-export const icon_open = glyph(ArrowUpRight, 20)
 export const icon_newest = glyph(ArrowDown, 20)
 
 // The send arrow keeps one small size whatever the message grows to. It is set on solid ink,
