@@ -3739,6 +3739,8 @@ button.chat__asked-head {
   display: flex;
   flex: 0 0 100%;
   flex-direction: column;
+  /* Apart from its row and the next, its line touching neither (2026-12-11). */
+  margin: 4px 0;
   padding: 4px;
 }
 
