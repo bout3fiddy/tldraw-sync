@@ -1,7 +1,15 @@
-# The whole gate, away from the computer the agents share: every push of any branch runs every
-# test here, at once, on Linux and on a Mac. An agent runs only the tests of what it changed
-# where it works, then `bun run gate` pushes its branch and waits for this. `bun run gate main`
-# says how main stands.
+# The gate, away from the computer the agents share. An agent runs only the tests of what it
+# changed where it works, then `bun run gate` pushes its branch and waits for this.
+# `bun run gate main` says how main stands.
+#
+#   a branch   every test that runs on Linux, at once
+#   main       those and the Mac's: its unit tests and the iPad's journeys in WebKit
+#
+# A Mac minute is priced at ten of Linux's and GitHub lends few Macs at once: in two days of
+# every push running everything, the Mac's four jobs were 2,025 of 5,672 minutes and six
+# sevenths of the list price (11 December). So a Mac tests only what reached main, and what a
+# release ships. To try a branch on a Mac all the same:
+#   gh workflow run gate.yml --ref <branch> -f mac=true
 #
 # Nothing here holds a secret or may write: the token only reads the repository, and the
 # actions are pinned to the commits that were read.
@@ -13,16 +21,26 @@ on:
     # own, and is never merged: the gate leaves it alone.
     branches-ignore: ['probe-**']
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Run the Mac's jobs too
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# A branch pushed again lets go of the run of what it was. Main keeps every run, so each commit
-# of main has its own answer: its runs are grouped by commit, since of runs that wait in one
-# group GitHub keeps only the newest, and a commit of main pushed soon after another lost its
-# run that way (11 December, 02:02 UTC).
+# A branch pushed again lets go of the run of what it was. Main is a queue of one: a run that
+# has begun is finished, and of the commits pushed while it runs only the newest is tested,
+# which holds the others, since of runs that wait in one group GitHub keeps only the newest.
+# When such a run fails, it is for whoever pushed it to find which commit it was. A release's
+# commit (`bun run release` writes "Release <version>") is in a group of its own, so it is
+# always tested as itself: release.yml publishes only a commit this passed.
 concurrency:
-  group: gate-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: >-
+    gate-${{ github.ref == 'refs/heads/main'
+      && startsWith(github.event.head_commit.message, 'Release ')
+      && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -31,7 +49,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: >-
+          ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.mac)
+            && '["ubuntu-24.04", "macos-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -141,6 +161,7 @@ jobs:
   # WebKit is nobody's browser, so they do not run there.
   browser_mac:
     name: browser ${{ matrix.shard }} of 3, Mac WebKit
+    if: github.ref == 'refs/heads/main' || inputs.mac
     strategy:
       fail-fast: false
       matrix:

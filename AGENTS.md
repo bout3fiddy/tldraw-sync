@@ -16,10 +16,15 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
 - While you work, run only the tests of what you changed: `bun test <file>`,
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
 - When the work is committed on a branch, `bun run gate` pushes it and waits while GitHub runs
-  everything at once on Linux and a Mac: unit, typecheck, simulation, the handshake server, every
-  journey. It prints what failed and exits 0 only when all passed. Merge to main only what passed.
-- After a push to main, `bun run gate main` says how main stands. Check it before you say you are
-  done, and tell the person when main is failing.
+  everything Linux can at once: unit, typecheck, simulation, the handshake server, every journey
+  in Chromium. It prints what failed and exits 0 only when all passed. Merge to main only what
+  passed.
+- Main runs those and the Mac's (unit, the iPad's journeys in WebKit), one run at a time: commits
+  pushed while one runs are tested together, as the newest. After a push to main,
+  `bun run gate main` says how main stands. Check it before you say you are done, and tell the
+  person when main is failing; when a run that held several commits fails, find which it was.
+- A Mac for a branch, only when chasing what fails on a Mac:
+  `gh workflow run gate.yml --ref <branch> -f mac=true`.
 - Wait for a run with `bun run gate`, not `gh run watch`: every agent shares one GitHub account's
   5,000 requests an hour, and `watch` asks every three seconds.
 - Do not run the whole unit suite, the 1000 seeds or every journey here. Browser runs on this
@@ -28,7 +33,7 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
 ```
 bun test <file>
 bun run typecheck
-bun run gate            # the whole gate, on GitHub
+bun run gate            # this branch on GitHub, Linux's tests
 bun run gate main       # how main stands
 ```
 
