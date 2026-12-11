@@ -3,7 +3,6 @@ import type { Ask, AskState } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
 import {
-  ask_after,
   ask_latest,
   asks_now,
   asks_squares,
@@ -110,13 +109,6 @@ test('a project’s boards come busiest first, and the quiet apart', () => {
       [board_a, 0, 0, 1],
     ])
   expect(quiet.map((one) => one.id)).toEqual([board_c])
-})
-
-test('the ask after one is the next the person sent on its board', () => {
-  const first = ask(board_a, 'done', 10)
-  const asks = [ask(board_a, 'working', 30), ask(board_b, 'working', 15), ask(board_a, 'check', 20)]
-  expect(ask_after(first, asks)?.at_ms).toBe(20)
-  expect(ask_after(asks[0]!, asks)).toBeNull()
 })
 
 test('a board’s latest ask is its newest, wherever it stands', () => {

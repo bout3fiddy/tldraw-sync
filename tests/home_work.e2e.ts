@@ -93,13 +93,17 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const top = async (name: string) => (await home.getByRole('region', { name }).boundingBox())!.y
     expect(await top('Now')).toBeLessThan(await top('Carry on'))
 
-    // Opened, the agent's card shows its ask and where it stands, without its steps: the
-    // person found them not needed there.
+    // Opened, the agent's card shows its ask, then the work as the chat shows it: the person
+    // asked for the chat's own line, its latest step and count, opening into every step, with
+    // Stop, in place of what they asked next.
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
-    await expect(sheet).toContainText('Working')
-    await expect(sheet).not.toContainText('How it went')
+    await expect(sheet.getByRole('status')).toHaveAccessibleName('Running bun tides.ts')
+    await expect(sheet.getByRole('button', { name: 'Stop' })).toBeVisible()
+    await expect(sheet).not.toContainText('Then you asked')
     await expect(sheet).not.toContainText('Reading the tides')
+    await sheet.getByRole('button', { name: 'Show 2 steps' }).click()
+    await expect(sheet).toContainText('Reading the tides')
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
     await shot(ipad, '2-ask-working')
     await sheet.getByRole('button', { name: 'Close' }).click()
@@ -119,6 +123,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const answered = ipad.getByRole('group', { name: 'Tide table' })
     await expect(answered).toContainText('Drawn the table.')
     await expect(answered).not.toContainText('Title:')
+    await expect(answered.getByRole('button', { name: /^Show 2 steps/ })).toBeVisible()
     await shot(ipad, '4-ask-to-check')
 
     // Ticked checked, the sheet goes down, as the person asked, and it is done for every

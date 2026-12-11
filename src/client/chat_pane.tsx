@@ -620,7 +620,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
 
 // The live line types its words plainly: a step's code is shown as words there, and as code
 // once the steps are opened.
-const status_plain = (status: string | undefined) =>
+export const status_plain = (status: string | undefined) =>
   status === undefined
     ? undefined
     : inline_parse(status)

@@ -1,20 +1,24 @@
 // One ask, opened from Home or a project's page: who has it and where, what it is and where it
-// stands, the person's own words, the answer, and what they asked next there. It opens in its
-// agent's chat on the board, and an answer is ticked checked here, which puts the sheet away.
-// The request's words are read from its board's chat, as the chat itself reads them.
+// stands, the person's own words, then the work as the chat shows it: the agent's line while it
+// works, which opens into its steps and can be stopped, and once answered the steps folded over
+// the answer. It opens in its agent's chat on the board, and an answer is ticked checked here,
+// which puts the sheet away. The request is read from its board's chat, as the chat reads it,
+// and read again as it changes while it is open.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { ChatItem } from '../shared/board_chat'
 import type { BoardSession } from '../shared/board_session'
 import { BottomSheet } from './bottom_sheet'
-import { chat_fetch } from './chat_delivery'
+import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
 import { chat_lane_keep } from './chat_state'
-import { ask_after, state_words, took_words } from './home_asks'
+import { state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
-import { AskCard, Disc } from './home_work'
+import { Disc } from './home_work'
+import { status_plain, time_of } from './chat_pane'
+import { Typed, WorkDone, WorkLine } from './chat_work'
 import { icon_done, icon_microphone } from './icons'
 import { use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
@@ -51,14 +55,14 @@ export function AskSheet(props: Props) {
   if (one === null) return null
 
   const board = list.find((each) => each.id === one.board)
-  const next = ask_after(one, asks)
+  const at_work = item !== null && item.reply === null && one.state === 'working'
   return (
     <div className="ask-sheet">
       <BottomSheet
         open={ask !== null}
         title={one.title}
         lead={<By ask={one} board={board} onClose={() => onOpen(null)} />}
-        line={<StateLine ask={one} />}
+        line={at_work ? null : <StateLine ask={one} />}
         close={() => onOpen(null)}
         foot={<Foot {...props} ask={one} />}
         pull={!side}
@@ -67,18 +71,16 @@ export function AskSheet(props: Props) {
         {item?.question !== undefined && (
           <p className="ask-sheet__question">{item.question.text}</p>
         )}
+        {item !== null && at_work && <Work item={item} ask={one} />}
         {item?.reply && (
           <div className="ask-sheet__answer">
+            <WorkDone
+              steps={item.steps ?? no_steps}
+              ended_ms={item.answered_at_ms ?? one.ended_ms ?? one.at_ms}
+              time_of={time_of}
+            />
             <AnswerText text={item.reply} />
           </div>
-        )}
-        {next !== null && (
-          <>
-            <h3 className="ask-sheet__head">Then you asked</h3>
-            <ul className="work__cards" data-chips>
-              <AskCard ask={next} board={null} onOpen={onOpen} onTick={null} />
-            </ul>
-          </>
         )}
       </BottomSheet>
     </div>
@@ -87,8 +89,37 @@ export function AskSheet(props: Props) {
 
 const same = (a: Ask, b: Ask) => a.board === b.board && a.id === b.id
 
+const no_steps: readonly never[] = []
+
+// While the agent works: the chat's own line, its latest step and how many, opening into every
+// step, with Stop at its end.
+function Work({ item, ask }: { item: ChatItem; ask: Ask }) {
+  const waiting = item.question !== undefined && item.question.chosen === undefined
+  const status = waiting ? 'Waiting for you' : status_plain(item.status ?? undefined)
+  return (
+    <div className="ask-sheet__work">
+      <WorkLine
+        steps={item.steps ?? no_steps}
+        time_of={time_of}
+        who={
+          <>
+            <Disc who={ask.who} />
+            {ask.who ?? 'Agent'}
+          </>
+        }
+        stop={() => void event_stop(ask.board, ask.id).catch(() => false)}
+      >
+        <p className="chat__status" role="status" aria-label={status ?? 'Thinking'}>
+          <Typed text={status ?? ''} />
+        </p>
+      </WorkLine>
+    </div>
+  )
+}
+
 // The request as its board's chat has it, once read; null until then, or when the board has no
-// agent to chat with now.
+// agent to chat with now. Until it is answered the board is asked to hold each question until
+// the chat changes, so its steps arrive as the chat's do.
 function use_item(ask: Ask | null): ChatItem | null {
   const [item, item_set] = useState<ChatItem | null>(null)
   const board = ask?.board ?? null
@@ -98,13 +129,33 @@ function use_item(ask: Ask | null): ChatItem | null {
     if (board === null || id === null) return
 
     const gone = new AbortController()
-    void chat_fetch(board, null, gone.signal)
-      .then((chat) => {
-        if (chat === null || 'denied' in chat || gone.signal.aborted) return
+    const read = async () => {
+      let since: number | null = null
+      for (let round = 0; round < item_rounds_max && !gone.signal.aborted; round++) {
+        const chat: Awaited<ReturnType<typeof chat_fetch>> = await chat_fetch(
+          board,
+          since,
+          gone.signal,
+        ).catch(() => null)
 
-        item_set(chat.items?.find((one) => one.id === id) ?? null)
-      })
-      .catch(() => {})
+        if (gone.signal.aborted) return
+
+        if (chat === null || 'denied' in chat) {
+          if (since === null) return
+
+          await new Promise((done) => window.setTimeout(done, item_retry_ms))
+          continue
+        }
+
+        const found = chat.items?.find((one: ChatItem) => one.id === id) ?? null
+        item_set(found)
+
+        if (found === null || found.reply !== null) return
+
+        since = chat.changes_count
+      }
+    }
+    void read()
     return () => {
       gone.abort()
       item_set(null)
@@ -112,6 +163,11 @@ function use_item(ask: Ask | null): ChatItem | null {
   }, [board, id, state])
   return item
 }
+
+// A held question ends when the chat changes or its time runs out; this many are asked at most
+// while one sheet stays open, and after a refusal the next waits a little.
+const item_rounds_max = 10_000
+const item_retry_ms = 3_000
 
 // Whose it is and where: the agent's disc, "Fern in Board UX, Home Page", and the way out.
 function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: () => void }) {

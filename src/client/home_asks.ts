@@ -228,13 +228,6 @@ export function ask_latest(asks: readonly Ask[], board: string): Ask | null {
   return latest
 }
 
-// The ask the person sent on the same board after this one, if any.
-export function ask_after(ask: Ask, asks: readonly Ask[]): Ask | null {
-  const later = asks.filter((one) => one.board === ask.board && one.at_ms > ask.at_ms)
-  const first = (next: Ask | null, one: Ask) => (next && next.at_ms < one.at_ms ? next : one)
-  return later.reduce<Ask | null>(first, null)
-}
-
 // The person's ticks, shown at once: each ask ticked here stands as ticked until the Mac says
 // the same. A tick the Mac refused is taken back.
 export function use_ticks() {
