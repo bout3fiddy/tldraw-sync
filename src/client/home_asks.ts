@@ -14,6 +14,7 @@ import {
   type BoardProject,
 } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
+import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import { event_check } from './chat_delivery'
 import { answer_seen } from './chat_state'
 
@@ -278,4 +279,13 @@ export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
   const open = asks.filter((ask) => ask.board === agent.board && ask.ended_ms === null)
   const held = open.find((ask) => ask.at_ms === agent.since_ms)
   return held ?? open.find((ask) => ask.who === agent.name) ?? null
+}
+
+// An ask's request in its board's chat, as a sheet reads it while open: undefined when the
+// board answered a held question with nothing new (items null), which keeps what is shown;
+// null when the request is not there. Taking nothing new for gone blanked the open sheet.
+export function ask_item_read(chat: ChatResponse, id: string): ChatItem | null | undefined {
+  if (chat.items === null) return undefined
+
+  return chat.items.find((one) => one.id === id) ?? null
 }
