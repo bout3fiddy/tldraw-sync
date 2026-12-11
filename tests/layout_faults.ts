@@ -32,7 +32,7 @@ export async function layout_faults(page: Page, scope = 'main, .bottom-sheet, .c
         rect.height > 1 &&
         style.visibility !== 'hidden' &&
         Number(style.opacity) > 0 &&
-        node.closest('[data-leaving], .tl-container, [aria-hidden="true"]') === null
+        node.closest('[data-leaving], [data-held], .tl-container, [aria-hidden="true"]') === null
       )
     }
 
@@ -97,9 +97,18 @@ export async function layout_faults(page: Page, scope = 'main, .bottom-sheet, .c
           faults.push(`${name(box)} runs past ${name(root)}`)
       }
 
+      // What scrolls passes under what stays, as a thread under the chat's head: only boxes
+      // that scroll together are held apart.
+      const scroller = (box: Element) => {
+        for (let node = box.parentElement; node !== null; node = node.parentElement)
+          if (node === root || /auto|scroll/.test(getComputedStyle(node).overflowY)) return node
+
+        return root
+      }
+
       for (const [i, a] of boxes.entries()) {
         for (const b of boxes.slice(i + 1)) {
-          if (a.contains(b) || b.contains(a)) continue
+          if (a.contains(b) || b.contains(a) || scroller(a) !== scroller(b)) continue
 
           const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()]
           const gap = Math.max(p.left - q.right, q.left - p.right, p.top - q.bottom, q.top - p.bottom)
@@ -130,6 +139,26 @@ export async function layout_faults(page: Page, scope = 'main, .bottom-sheet, .c
 // A picture of the screen for the record, once nothing on it lies over or runs past anything
 // else: every journey that pictures a screen checks it so.
 export async function shot_checked(page: Page, file: string) {
+  await settled(page)
   expect.soft(await layout_faults(page), file).toEqual([])
   await page.screenshot({ path: test.info().outputPath(file) })
+}
+
+// Once whatever glides has come to rest, as a fold opening or rows making room; what moves for
+// as long as an agent works never rests, so it is not waited on. What a finger holds is left
+// out of the check: it lies over the rest on purpose.
+async function settled(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState === 'running' &&
+              animation.effect?.getTiming().iterations !== Infinity,
+          ),
+      ),
+    )
+    .toBe(false)
 }
