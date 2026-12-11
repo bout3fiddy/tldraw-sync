@@ -17,6 +17,7 @@ import {
   pack_remove,
   packs_kept,
   packs_list_repo,
+  packs_now_said,
   packs_on,
   packs_said,
   packs_shown,
@@ -171,6 +172,49 @@ test('a board is given packs by name, and its agents are told those on the shelf
 
   expect(board_pack_set(board, 'design', false)).toEqual([])
   expect(packs_on(home, board)).toEqual([])
+})
+
+test('an agent already running is told a pack switched on, renewed or off', async () => {
+  const board = path.join(home, 'boards', 'Board (ef9c147c3f000012)')
+  const folder = path.join(home, 'packs', 'design')
+  fs.mkdirSync(board, { recursive: true })
+  release('0.1.0', 'Look first.')
+  await pack_get(home, listed(), git)
+
+  // Nothing on, nothing told: a board without packs adds no words to a message.
+  const none = packs_now_said(new Map(), packs_on(home, board))
+  expect(none).toEqual({ said: [], told: new Map() })
+
+  // Switched on while the agent runs: the page whole, then the line that names what is on.
+  board_pack_set(board, 'design', true)
+  const on = packs_now_said(none.told, packs_on(home, board))
+  expect(on.said).toHaveLength(2)
+  expect(on.said[0]).toStartWith('The pack "design" 0.1.0 is switched on for this board now')
+  expect(on.said[0]).toEndWith(`It is in ${folder}:\nLook first.`)
+  const line = `Packs on for this board now: design 0.1.0 (${folder}/PACK.md).`
+  expect(on.said[1]).toBe(`${line} A pack not named here is off.`)
+  expect(on.told).toEqual(new Map([['design', '0.1.0']]))
+
+  // Nothing changed: only the line, each time.
+  expect(packs_now_said(on.told, packs_on(home, board)).said).toEqual([on.said[1]!])
+
+  // A newer release fetched: its page replaces the old one.
+  release('0.2.0', 'Look first, then draw.')
+  await pack_get(home, listed(), git)
+  const newer = packs_now_said(on.told, packs_on(home, board))
+  expect(newer.said[0]).toStartWith('The pack "design" is 0.2.0 now, and this page replaces')
+  expect(newer.said[0]).toEndWith('Look first, then draw.')
+  expect(newer.told).toEqual(new Map([['design', '0.2.0']]))
+
+  // Switched off, or removed from the computer: taken back, and no line, as none is on.
+  board_pack_set(board, 'design', false)
+  const off = packs_now_said(newer.told, packs_on(home, board))
+  expect(off.said).toHaveLength(1)
+  expect(off.said[0]).toStartWith('The pack "design" is switched off for this board now: stop')
+  expect(off.told).toEqual(new Map())
+  board_pack_set(board, 'design', true)
+  pack_remove(home, 'design')
+  expect(packs_now_said(newer.told, packs_on(home, board)).said).toEqual(off.said)
 })
 
 test('what a board keeps of its packs is read as names only', () => {

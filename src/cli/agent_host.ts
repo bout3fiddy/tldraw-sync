@@ -53,7 +53,7 @@ import {
   type Project,
   type SceneRecord,
 } from './board_context'
-import { packs_on, packs_said, type PackKept } from './packs'
+import { packs_now_said, packs_on, packs_said, type PackKept } from './packs'
 import {
   note_run,
   notes_per_hour_max,
@@ -332,8 +332,9 @@ class AgentHost {
   // The board's folder, and what the agent has been told from it.
   private board: BoardPlace | null = null
   private pages: PageSeen[] = []
-  private readonly told_agent: Told = { briefed: false, pages: new Set() }
-  private readonly told_drawer: Told = { briefed: false, pages: new Set() }
+  private home: string | null = null
+  private readonly told_agent: Told = { briefed: false, pages: new Set(), packs: new Map() }
+  private readonly told_drawer: Told = { briefed: false, pages: new Set(), packs: null }
   private brief_writing: Promise<void> | null = null
   private brief_again = false
 
@@ -401,6 +402,8 @@ class AgentHost {
       const opened = folder_ensure(home, session, title, code)
       this.log(`board folder ${opened.folder}${opened.created ? ', new' : ''}`)
       const packs = this.packs_open(home, opened.folder)
+      this.home = home
+      this.told_agent.packs = new Map(packs.map((pack) => [pack.name, pack.version]))
       return { ...opened, parts: parts_ensure(home), title: title ?? session, packs }
     } catch (error) {
       this.log(`no board folder: ${String(error)}`)
@@ -1051,7 +1054,29 @@ class AgentHost {
       if (note !== null) told.push(`The note of page "${page}", from the board's pages/:`, note)
     }
 
+    told.push(...this.packs_now(board, said))
+
     return told.length === 0 ? null : told.join('\n\n')
+  }
+
+  // The board's packs as they are when a message is sent: what was switched on, released anew
+  // or switched off since this agent was last told, so a switch holds at any time. A shelf
+  // that cannot be read changes nothing the agent was told.
+  private packs_now(board: BoardPlace, said: Told): string[] {
+    if (this.home === null || said.packs === null) return []
+
+    try {
+      const now = packs_now_said(said.packs, packs_on(this.home, board.folder))
+      const changed = now.said.length > 1 || now.told.size !== said.packs.size
+
+      if (changed) this.log(`packs now: ${[...now.told.keys()].join(', ') || 'none'}`)
+
+      said.packs = now.told
+      return now.said
+    } catch (error) {
+      this.log(`packs not read: ${String(error)}`)
+      return []
+    }
   }
 
   // The brief, written from the board itself: one at a time, and once more if asked meanwhile.
@@ -1237,7 +1262,8 @@ type Lane = {
 const spare_ms_max = 180_000
 
 // What an agent or its drawer has been told of the board so far.
-type Told = { briefed: boolean; pages: Set<string> }
+// `packs` is each pack it was last told, with its version: none for a drawer, which is told none.
+type Told = { briefed: boolean; pages: Set<string>; packs: Map<string, string> | null }
 
 type ChatSeen = {
   id: string

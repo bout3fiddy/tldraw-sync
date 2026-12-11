@@ -7,6 +7,7 @@
 //   "ask:"           -> asks before running a command, then runs it or not
 //   "Which model?"   -> answers with the model it was started with, or "default"
 //   "What were you told?" -> whether it was told the board and given the primer
+//   "Which packs?"   -> what this message told it of the board's packs
 //   anything else    -> reads a file, then answers with the words
 //
 // Started as a desk it replies DRAW to a message with "draw:" and PASS to any other; started as
@@ -98,6 +99,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (words.includes('What were you told?')) {
     const primed = system.includes('whiteboard-edit --binding')
     result(`Told the board: ${told_board ? 'yes' : 'no'}. Primed: ${primed ? 'yes' : 'no'}.`)
+  } else if (words.includes('Which packs?')) {
+    const changes = [...text.matchAll(/The pack "([a-z-]+)" (?:\S+ )?is switched (on|off)/g)]
+    const now = /Packs on for this board now: ([^(]+) \(/.exec(text)?.[1] ?? 'none'
+    const changed = changes.map((change) => `${change[1]} ${change[2]}`).join(', ')
+    result(`Changed: ${changed || 'nothing'}. On now: ${now}.`)
   } else if (words.includes('Which model?')) {
     result(`I work with ${model}.`)
   } else if (words.includes('slow:')) {
