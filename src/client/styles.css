@@ -515,9 +515,9 @@ button {
   white-space: nowrap;
 }
 
-/* The pen's row folds into one stone, Menu: the list's icon and a caret saying it opens
-   sideways. Folded, the drawing's views and pages fold with it, and the board's name stays the
-   page's heading for a screen reader alone. */
+/* The pen's row folds into one stone, Menu: the list's icon alone, a round stone the size of
+   every other on the page. Folded, the drawing's views and pages fold with it, and the board's
+   name stays the page's heading for a screen reader alone. */
 .headline > .title--strip[data-folded='true'] {
   flex: none;
   min-width: 0;
@@ -535,17 +535,6 @@ button {
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
-}
-
-.title__menu {
-  grid-auto-flow: column;
-  gap: 2px;
-  width: auto;
-  padding: 0 10px 0 12px;
-}
-
-.title__menu svg + svg {
-  color: var(--lead);
 }
 
 /* Open: Boards, Home, then the name. The project's name is a way to its page; where the name
@@ -1053,11 +1042,6 @@ button {
   .headline .title--strip .rail-toggle {
     background: none;
     box-shadow: none;
-  }
-
-  .headline .title--strip .title__menu {
-    width: auto;
-    padding: 0 8px 0 10px;
   }
 
   .headline > .title--strip:not([data-folded='true']) {

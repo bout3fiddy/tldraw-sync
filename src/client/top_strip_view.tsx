@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from 'react'
 import type { BoardProject } from '../shared/board_project'
-import { icon_boards, icon_home, icon_row_opens } from './icons'
+import { icon_boards, icon_home } from './icons'
 import { path_home, place_path, type Place } from './home_place'
 import { motion_ease, motion_ms } from './motion'
 import { strip_folds, strip_open, type StripPress } from './top_strip'
@@ -121,7 +121,6 @@ export function TopStrip({ toggle, open, title, project, rail, ...moves }: Strip
           onClick={moves.onUnfold}
         >
           {icon_boards}
-          {icon_row_opens}
         </button>
       )}
       {title !== null && (
