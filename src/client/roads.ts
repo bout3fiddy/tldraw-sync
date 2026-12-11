@@ -87,9 +87,9 @@ export function roads_install(): void {
     timeout,
     wait,
     last_away: () => kept_read() === 'handshake',
+    looked: kept_write,
     noted: (now) => {
       document.documentElement.dataset.boardRoad = now
-      kept_write(now)
       if (now === 'home') line.rest()
       // Whoever shows what the line says looks again: at home it is not what matters.
       window.dispatchEvent(new CustomEvent('board-line', { detail: line.now }))

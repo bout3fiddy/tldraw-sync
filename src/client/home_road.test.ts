@@ -405,22 +405,38 @@ test('a page\'s first request waits a moment to learn it is at home, and goes ho
   expect(fresh.sent.map((one) => one.url)).toEqual(['/api/devices'])
 })
 
-test('the wait for the first look is short, and a page last seen away does not wait', async () => {
-  // A handshake server slow to say where home is: the request goes on after the wait, by the
-  // handshake server.
-  const hung = new HomeRoad({
-    fetch: (input) =>
-      String(input) === '/api/road'
-        ? new Promise<Response>(() => undefined)
-        : Promise.resolve(new Response(JSON.stringify({ by: 'handshake' }))),
+// Found on a slow Mac of the gate's: the first look was raced against a clock (600 ms for a
+// request, 300 ms for the live connection), and a computer at home that answered a moment
+// later had a line met for all the same. The look is waited for whole.
+test('the first look is waited for whole, however slow; one last seen away is not', async () => {
+  let say: (answer: Response) => void = () => undefined
+  const sent: string[] = []
+  const looked: string[] = []
+  const slow = new HomeRoad({
+    fetch: (input) => {
+      sent.push(String(input))
+      if (String(input) === '/api/road') return new Promise<Response>((done) => (say = done))
+      const by = String(input).startsWith(home) ? 'home' : 'handshake'
+      return Promise.resolve(new Response(JSON.stringify({ by })))
+    },
     origin: handshake,
     now_ms: () => 0,
     timeout: () => new AbortController().signal,
-    wait: () => new Promise((done) => setTimeout(done, 20)),
+    // Any wait chosen is over long before the handshake server says where home is.
+    wait: async () => undefined,
+    looked: (road) => looked.push(road),
   })
-  const began = performance.now()
-  expect(await by(await hung.fetch('/api/status?session=1'))).toBe('handshake')
-  expect(performance.now() - began).toBeGreaterThanOrEqual(15)
+  const through = `${handshake.replace('https', 'wss')}/sync`
+  const read = slow.fetch('/api/status?session=1')
+  const live = slow.socket(through)
+  await new Promise((done) => setTimeout(done, 30))
+  expect(sent).toEqual(['/api/road'])
+
+  say(Response.json({ home, ticket }))
+  expect(await by(await read)).toBe('home')
+  expect(await live).toStartWith(`${home.replace('https', 'wss')}/sync?road=`)
+  expect(sent.includes('/api/status?session=1')).toBe(false)
+  expect(looked).toEqual(['home'])
 
   const waits: number[] = []
   const away = new HomeRoad({
@@ -438,5 +454,6 @@ test('the wait for the first look is short, and a page last seen away does not w
     last_away: () => true,
   })
   expect(await by(await away.fetch('/api/status?session=1'))).toBe('handshake')
+  expect(await away.socket(`${handshake.replace('https', 'wss')}/sync`)).toStartWith('wss://a2b3')
   expect(waits).toEqual([])
 })

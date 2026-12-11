@@ -25,12 +25,9 @@ const probe_fresh_ms = 2000
 const ask_again_ms = 30_000
 const ticket_renew_ms = 6 * 3600 * 1000
 
-// How long a live connection waits to learn its road before it is made: at home the computer
-// answers well within it, and a page away is not kept from the handshake server by a silent
-// address.
+// How long a live connection waits for a look at home made again before it is made by the
+// road last found open. The first look of all is waited for whole, below.
 const socket_wait_ms = 300
-// How long a page's first requests wait to learn whether it is at home.
-const first_wait_ms = 600
 
 // Through the handshake server for good: pairing sets the device's cookie at the handshake server's
 // own address.
@@ -48,6 +45,8 @@ export type RoadDeps = {
   readonly noted?: (road: 'home' | 'handshake') => void
   // Whether this page was last seen away from home: its first requests then wait for nothing.
   readonly last_away?: () => boolean
+  // What each look at home found, the first too: kept for the page's next visit.
+  readonly looked?: (road: 'home' | 'handshake') => void
 }
 
 type Probed = 'open' | 'closed' | 'silent'
@@ -106,6 +105,7 @@ export class HomeRoad {
 
     this.probed_ms = this.deps.now_ms()
     this.set(probed === 'open')
+    this.deps.looked?.(this.road)
     return this.open
   }
 
@@ -176,12 +176,7 @@ export class HomeRoad {
 
   // A request of the page's, sent by whichever road is open.
   async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    // Before the first look at home has come back, a request that could go home waits a
-    // moment for it: sent on at once, it would have a line met for that home makes needless.
-    const unlooked = !Number.isFinite(this.probed_ms) && this.deps.last_away?.() !== true
-    if (unlooked && road_bound(input) !== null) {
-      await Promise.race([this.check().catch(() => false), this.deps.wait(first_wait_ms)])
-    }
+    if (road_bound(input) !== null) await this.first_look()
 
     const path = this.open ? road_bound(input) : null
     const known = this.known
@@ -226,6 +221,16 @@ export class HomeRoad {
     return this.deps.fetch(input, init)
   }
 
+  // Before the first look at home has come back, what could go home waits for it: sent on
+  // sooner, it would have a line met for that home makes needless. The look is waited for
+  // whole, not raced against a clock: a slow device at home answered a moment after any wait
+  // chosen, and met for a line all the same. It ends by its own limits (`ask_timeout_ms`,
+  // `probe_timeout_ms`), and a page last seen away does not wait for it at all.
+  private async first_look(): Promise<void> {
+    if (Number.isFinite(this.probed_ms) || this.deps.last_away?.() === true) return
+    await this.check().catch(() => false)
+  }
+
   // Where a request of the page's is sent while the home road is open, and the ticket it shows
   // there: for what the page must send by other means than fetch, as an upload that says how
   // far it has gone. Null when the road is closed, or the request is not one it carries.
@@ -241,10 +246,12 @@ export class HomeRoad {
   // A page last seen away is not kept waiting: it takes the handshake server, and the connection is
   // made again if the computer turns out to be near.
   async socket(href: string): Promise<string> {
-    const away = Number.isFinite(this.probed_ms) && !this.open
+    const looked = Number.isFinite(this.probed_ms)
+    const away = looked && !this.open
+    await this.first_look()
     const checking = this.check().catch(() => false)
 
-    if (!away) await Promise.race([checking, this.deps.wait(socket_wait_ms)])
+    if (looked && !away) await Promise.race([checking, this.deps.wait(socket_wait_ms)])
 
     const known = this.known
     const reached = this.open && known !== null
