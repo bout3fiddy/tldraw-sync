@@ -24,8 +24,6 @@ export const frame = {
   app: 12,
 } as const
 
-export type FrameType = (typeof frame)[keyof typeof frame]
-
 // Bounds, the same on both sides. A body piece fits one WebSocket message with room to spare.
 export const piece_bytes_max = 64 * 1024
 export const head_bytes_max = 16 * 1024

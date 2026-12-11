@@ -20,7 +20,6 @@ export type App = {
   readonly generation: string | null
   readonly direct?: boolean
 }
-export type AppFiles = ReadonlyMap<string, Uint8Array>
 
 export const app_id_pattern = /^[0-9a-f]{64}$/
 export const app_files_max = 1024

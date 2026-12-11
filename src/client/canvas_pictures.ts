@@ -239,20 +239,3 @@ export function canvas_pictures_install(
     }
   }
 }
-
-// Ask the person for a picture, as the menu does where nothing can be pasted or dropped.
-export function picture_choose(
-  editor: Editor,
-  session: string,
-  notice_show: (text: string) => void,
-): void {
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = 'image/*'
-  input.onchange = () => {
-    const file = input.files?.[0]
-
-    if (file) void picture_add(editor, session, file, notice_show)
-  }
-  input.click()
-}

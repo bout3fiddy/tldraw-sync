@@ -20,7 +20,6 @@ type BunHere = {
 const bun = (globalThis as { Bun?: BunHere }).Bun
 
 export const runtime: 'bun' | 'node' = bun === undefined ? 'node' : 'bun'
-export const runtime_version = bun?.version ?? process.versions.node
 
 export function sleep(ms: number): Promise<void> {
   assert(Number.isFinite(ms) && ms >= 0, 'a wait is a time')

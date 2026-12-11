@@ -1926,24 +1926,6 @@ button {
   padding-top: 0;
 }
 
-/* The pictures a message went with, small, where this device still has them. */
-.chat__thumbs {
-  box-sizing: content-box;
-  flex-wrap: wrap;
-  /* Five to a line, so ten lie as two even lines. */
-  max-width: calc(5 * 48px + 4 * 6px);
-}
-
-.chat__thumbs img {
-  width: 48px;
-  height: 48px;
-  background: var(--sheet);
-  object-fit: cover;
-  border-radius: calc(8px * var(--turn));
-  corner-shape: var(--corner);
-  box-shadow: var(--lift-low);
-}
-
 .chat__receipt {
   display: flex;
   flex-wrap: wrap;
@@ -3104,11 +3086,6 @@ button {
   object-fit: cover;
   border-radius: 0;
   box-shadow: none;
-}
-
-.chat__filmed .chat__film {
-  width: 48px;
-  height: 48px;
 }
 
 /* How far a video has gone to the Mac: a thin line, filled in evergreen. */

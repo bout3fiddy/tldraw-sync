@@ -129,26 +129,3 @@ export function scene_controlled(
     ] as Array<Record<string, any>>,
   }
 }
-
-// A scene with a title and two shapes joined by a labelled, bound arrow, for one board.
-export function scene_example(
-  snapshot: string,
-  base_revision: number,
-  title = 'Checkout',
-  session: string = board_default_id,
-) {
-  return {
-    format: scene_format,
-    session,
-    snapshot,
-    base_revision,
-    agent: 'test-agent',
-    summary: 'Two services and a title.',
-    elements: [
-      { type: 'text', id: 'title', x: 0, y: -80, text: title, size: 'l' },
-      { type: 'geo', id: 'api', x: 0, y: 0, w: 160, h: 80, text: 'API' },
-      { type: 'geo', id: 'db', geo: 'ellipse', x: 300, y: 0, w: 120, h: 80, text: 'DB' },
-      { type: 'arrow', id: 'writes', from: 'api', to: 'db', text: 'writes' },
-    ] as Array<Record<string, unknown>>,
-  }
-}

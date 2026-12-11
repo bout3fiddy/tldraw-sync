@@ -68,10 +68,6 @@ export function shape_view_read(meta: unknown, controls: readonly SceneControl[]
   return view
 }
 
-export function shape_view_marked(view: ShapeView): boolean {
-  return view.when.length > 0 || view.tap !== null
-}
-
 // Whether a shape's own conditions hold in this view. Its groups and an arrow's ends are
 // judged by the canvas, which hides what a hidden group holds.
 export function shape_view_shown(view: ShapeView, effect: ViewInEffect): boolean {
