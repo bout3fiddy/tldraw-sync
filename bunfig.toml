@@ -1,0 +1,3 @@
+[test]
+# Each run keeps its temporary files in one folder and removes it at the end.
+preload = ["./src/dev/test_preload.ts"]

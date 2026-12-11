@@ -19,16 +19,19 @@ import { pen_take } from './whiteboard_board'
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
 const bun = process.env.BUN ?? 'bun'
-const data_directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-ink-e2e-'))
 
 // The narrowest ink either page may show, in CSS pixels, with room for rounding.
 const ink_width_min_px = 1.4
 const zoom_floor_tldraw = 0.05
 
+// Made when the journey runs, not when the file loads: Playwright loads every file to list its
+// tests, and a folder made then was never removed.
+let data_directory = ''
 let port = 0
 let server: ChildProcess | null = null
 
 test.beforeAll(async () => {
+  data_directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-ink-e2e-'))
   fs.writeFileSync(path.join(data_directory, 'native.generation'), `n1-${'2'.repeat(32)}`, {
     flag: 'wx',
   })
@@ -45,7 +48,7 @@ test.afterAll(async () => {
   try {
     if (server !== null) await child_stop(server)
   } finally {
-    fs.rmSync(data_directory, { recursive: true, force: true })
+    if (data_directory !== '') fs.rmSync(data_directory, { recursive: true, force: true })
   }
 })
 
