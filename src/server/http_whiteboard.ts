@@ -463,8 +463,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const notifying = posting && (crop || action === 'event/v2' || action === 'event')
   const reading = action === 'chat' && request.method === 'GET'
   const reverting = action === native_route_revert && request.method === 'POST'
-  const stopping =
-    posting && (action === 'event/stop' || action === 'event/choose' || action === 'event/check')
+  const checking = posting && action === 'event/check'
+  const stopping = posting && (action === 'event/stop' || action === 'event/choose')
 
   const early = posting && action === 'voice/early'
   const taking = early || take_page_actions.some((known) => known === action)
@@ -473,7 +473,7 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
 
   // A video is sent ahead of the message that names it, as anyone who may send one does.
   const filming = posting && action === video_action
-  const visiting = notifying || reading || reverting || taking || stopping || agenting
+  const visiting = notifying || reading || reverting || taking || stopping || checking || agenting
 
   if (!visiting && !filming) return null
 
@@ -488,6 +488,10 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   if (taking) return page_sound(visit, early)
 
   if (reading) return chat_visit(visit)
+
+  // A tick is the person's record of having read an answer: it is kept on a board whose agents
+  // have all gone, as the chat it ticks is still read there.
+  if (checking) return check_route(request, registry, session)
 
   if (!registry.members(session).length) return unlinked(request)
 
@@ -506,7 +510,7 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
       return body_discard(request).then(unpaired)
     }
 
-    const route = choosing ? choose_route : action === 'event/check' ? check_route : stop_route
+    const route = choosing ? choose_route : stop_route
     return route(request, registry, session, current)
   }
 
@@ -676,12 +680,7 @@ async function stop_route(
 }
 
 // The person ticks an answer as checked, or takes the tick back: see `BoardEvents.check`.
-async function check_route(
-  request: Request,
-  registry: BoardRegistry,
-  session: string,
-  current: () => boolean,
-) {
+async function check_route(request: Request, registry: BoardRegistry, session: string) {
   const value = await event_named(request, ['checked'])
 
   if (value instanceof Response) return value
@@ -691,8 +690,6 @@ async function check_route(
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
-
-  if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
   const result = lookup.board.event_check(value.id, value.checked)
   assert(result === 'missing' || result === 'open' || result.id === value.id, 'ticks the named')

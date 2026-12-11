@@ -796,6 +796,30 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   registry.close()
 })
 
+// An agent shut down leaves its answers to check: the Issues board's last answer stayed on Home's
+// To check however often it was ticked, as every tick on a board with no agent was refused.
+test('an answer is ticked after the board’s last agent has gone', async () => {
+  const { pad, host, poll, board, registry, session, env } = await linked()
+  const words = { kind: 'sketch_notify', request_id: request_id(4), include_sketch: false }
+  const { id } = await (await pad('event/v2', { ...words, text: 'Shut it down' })).json()
+  expect((await poll()).events).toMatchObject([{ id }])
+  expect((await host('ack', { event: id, state: 'received' })).status).toBe(200)
+  expect((await host('ack', { event: id, state: 'updated', message: 'Done.' })).status).toBe(200)
+
+  const revision = registry.membership_revision(key, session)
+  registry.change_members(key, session, null, 'initial', revision)
+  expect(registry.members(session)).toEqual([])
+
+  // Sending still needs an agent; ticking what was answered does not.
+  expect((await pad('event/v2', { ...words, request_id: request_id(5), text: 'More' })).status)
+    .toBe(403)
+  expect((await pad('event/check', { id, checked: true })).status).toBe(200)
+  expect(board.events.latest()).toMatchObject({ checked_at_ms: env.time.now_ms() })
+  expect((await pad('event/check', { id, checked: false })).status).toBe(200)
+  expect(board.events.latest()).not.toHaveProperty('checked_at_ms')
+  registry.close()
+})
+
 test('an answer’s title is kept apart from its words; its tick is shared, undone', async () => {
   const { env, pad, host, poll, board, registry, session } = await linked()
   const words = { kind: 'sketch_notify', request_id: request_id(3), include_sketch: false }
