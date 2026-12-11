@@ -276,7 +276,8 @@
 
 .work__project-name {
   overflow: hidden;
-  font: var(--text-heading);
+  font: var(--text-body);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
