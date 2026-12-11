@@ -153,5 +153,6 @@ for await (const line of console) {
   }
 
   const lines = direct_peers().lines()
-  console.log(JSON.stringify({ carried: stand_in.carried, refused: stand_in.refused, lines }))
+  const live = direct_peers().live_streams()
+  console.log(JSON.stringify({ carried: stand_in.carried, refused: stand_in.refused, lines, live }))
 }
