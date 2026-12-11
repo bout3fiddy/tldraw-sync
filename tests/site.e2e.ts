@@ -131,7 +131,8 @@ for (const [name, width, height] of [
 // the wider font a Linux computer falls back to, and on any narrower phone, its ring ran past
 // the edge and widened the whole page. It is set as small as keeps it on the screen, here in the
 // font the page falls back to, its own not loaded. Found beside it: the row of two buttons at
-// the foot did the same on screens 641 to 779 wide.
+// the foot did the same on screens 641 to 779 wide, and on a phone 320 wide, in Linux's wider
+// font, the name at the foot and the nav's pill did too.
 test.describe('on a small phone', () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true })
 
