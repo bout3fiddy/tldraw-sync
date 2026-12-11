@@ -3665,11 +3665,13 @@ button.chat__asked-head {
   scale: 1.02;
 }
 
-/* The board on screen is set in solid ink, like the chosen tool and the chosen view, the whole
-   width of its row. */
+/* The board on screen lies on a pale moss wash with soft square ends, its name in dark ink:
+   a solid round pill grew into a slab when a row had more than one line (2026-12-11). */
 .rail__item[data-active='true'] > .rail__row {
-  background: var(--green);
-  color: var(--sheet);
+  border-radius: calc(14px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--moss);
+  color: var(--ink);
 }
 
 .rail__link {
@@ -3680,8 +3682,8 @@ button.chat__asked-head {
   user-select: none;
   display: flex;
   flex: 1;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  gap: 8px;
   align-self: stretch;
   min-width: 0;
   padding: 4px var(--rail-inset) 4px var(--rail-lane);
@@ -3693,7 +3695,7 @@ button.chat__asked-head {
 }
 
 .rail__link[aria-current='page'] {
-  font-weight: 500;
+  font-weight: 700;
 }
 
 /* An agent is there, at work or waiting for words: a green dot in the slot before the name,
@@ -3711,11 +3713,6 @@ button.chat__asked-head {
   border-radius: 50%;
   background: #5f9a45;
   pointer-events: none;
-}
-
-/* The board on screen is evergreen itself: there the dot is as pale as the plant. */
-.rail__item[data-active='true'] .rail__listening {
-  background: #d9ebc4;
 }
 
 /* What waits on a board, in one place in every row: a stone, a ring, or the one in the other. */
@@ -3760,25 +3757,29 @@ button.chat__asked-head {
   white-space: nowrap;
 }
 
+.rail__name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* When an untitled board was made, at the end of its one line. */
 .rail__meta {
-  margin-top: 2px;
+  flex: none;
+  max-width: 45%;
   color: var(--lead);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   font-weight: 400;
 }
 
-.rail__item[data-active='true'] .rail__meta {
-  color: var(--paper-quiet);
-}
-
-.rail__meta--problem {
-  color: inherit;
+/* What went wrong with a board, under its row, so the row keeps one line. */
+.rail__problem--board {
+  padding: 2px var(--rail-inset) 6px var(--rail-lane);
+  color: var(--rose);
   font-weight: 600;
 }
 
 /* On solid ink the focus ring is drawn inside, in paper. */
-.rail__item[data-active='true'] > .rail__row > :focus-visible,
 .chat-toggle__button[aria-expanded='true']:focus-visible,
 .strip__button[aria-pressed='true']:focus-visible {
   outline-color: var(--vellum);

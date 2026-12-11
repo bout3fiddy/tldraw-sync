@@ -155,16 +155,22 @@ export function road_preflight(request: Request, url: URL, origins: RoadOrigins)
 }
 
 // The same request as the routes expect one from this address's own page: with the device's
-// token, and named as written from here. The ticket goes no further.
+// token, and named as written from here. The ticket goes no further. What the browser says of the
+// request goes too, as on a direct line: from the handshake server's page to this name it says
+// "same-site", which the routes that delete would read as another site's page.
 export function road_request(request: Request, url: URL, token: string): Request {
   assert(token_pattern.test(token), 'a road request stands for a device')
   assert(request.headers.get('upgrade') === null, 'a live connection is upgraded as it came')
   const headers = new Headers(request.headers)
   headers.delete(road_header)
+
+  for (const name of [...headers.keys()]) if (name.startsWith('sec-fetch-')) headers.delete(name)
+
   headers.set('x-board-device', token)
   headers.set('origin', url.origin)
   const whole = { method: request.method, headers, body: request.body, signal: request.signal }
   assert(!headers.has(road_header), 'a ticket is read once, at the gate')
+  assert(!headers.has('sec-fetch-site'), 'the page is named here, not by its browser')
   return new Request(request.url, { ...whole, duplex: 'half' } as RequestInit)
 }
 
