@@ -4,6 +4,11 @@
 // `user` event, and each event agy prints becomes the line Claude Code would have printed. It
 // has no process of its own, so the same HostCore drives Claude, Codex or agy.
 //
+// Unlike Claude Code and Codex, agy runs one turn per user event rather than folding a mid-turn
+// message into the turn in hand. The bridge therefore holds any message that arrives mid-turn (or
+// during a Stop restart) and hands it to agy — and replays it to HostCore — only when its own
+// turn starts, so an earlier turn's result never closes a later request early.
+//
 // agy's headless mode has no way to ask the person before acting (a control request makes it
 // exit 2), so how it asks is decided when it starts: see agy_argv.
 
@@ -22,10 +27,6 @@ export type Bridged = {
   readonly interrupt?: boolean
 }
 
-const queue_max = 64
-
-type Queued = { readonly uuid: string; readonly text: string }
-
 export class AgyBridge {
   // What agy is told of the board, said once before the first message: it has no flag for it.
   private instructions: string | null
@@ -36,11 +37,11 @@ export class AgyBridge {
   private readonly begun = new Set<number>()
   private conversation_id: string | null = null
 
-  // agy runs each user message as its own turn (no mid-turn steering). Hold messages that arrive
-  // while a turn is active until that turn's result arrives, so HostCore pairs each answer with
-  // the exact request that produced it.
+  // One turn runs in agy at a time; later messages wait here until that turn (or Stop) ends.
   private busy = false
-  private readonly queued: Queued[] = []
+  private interrupting = false
+  private interrupted_result = false
+  private readonly queued: { uuid: string; line: string }[] = []
 
   constructor(instructions: string | null, conversation_id: string | null = null) {
     assert(instructions === null || instructions !== '', 'agy is told what the board is')
@@ -53,42 +54,33 @@ export class AgyBridge {
   host(line: string): Bridged {
     const message = JSON.parse(line) as Message
 
-    if (message.type === 'control_request') return { host: [], agy: [], interrupt: true }
+    if (message.type === 'control_request') {
+      if (!this.interrupting) {
+        this.interrupting = true
+        this.interrupted_result = false
+      }
+      return { host: [], agy: [], interrupt: true }
+    }
 
     if (message.type !== 'user') return { host: [], agy: [] }
 
-    const item: Queued = { uuid: String(message.uuid), text: user_text(message) }
+    const uuid = String(message.uuid ?? '')
+    assert(uuid !== '', 'a user message carries a uuid')
+    const text = user_text(message)
+    const told = this.instructions === null ? text : `${this.instructions}\n\n${text}`
+    this.instructions = null
+    const sent = JSON.stringify({
+      event: 'user',
+      message: { content: [{ type: 'text', text: told }] },
+    })
 
-    if (this.busy) {
-      if (this.queued.length < queue_max) this.queued.push(item)
+    if (this.busy || this.interrupting) {
+      this.queued.push({ uuid, line: sent })
       return { host: [], agy: [] }
     }
 
-    return this.dispatch(item)
-  }
-
-  // Start the next queued turn once the current turn has ended and the child is ready.
-  drain(): Bridged {
-    if (this.busy || this.queued.length === 0) return { host: [], agy: [] }
-
-    return this.dispatch(this.queued.shift()!)
-  }
-
-  // Clear in-flight turn state after agy is stopped and restarted in the same conversation.
-  reset(): void {
-    this.words = ''
-    this.told = 0
-    this.begun.clear()
-    this.busy = false
-  }
-
-  private dispatch(item: Queued): Bridged {
-    assert(!this.busy, 'only one agy turn runs at a time')
     this.busy = true
-    const told = this.instructions === null ? item.text : `${this.instructions}\n\n${item.text}`
-    this.instructions = null
-    const sent = { event: 'user', message: { content: [{ type: 'text', text: told }] } }
-    return { host: [replay(item.uuid)], agy: [JSON.stringify(sent)] }
+    return { host: [replay(uuid)], agy: [sent] }
   }
 
   // The conversation agy works in, to start it again in when it has been stopped.
@@ -97,26 +89,69 @@ export class AgyBridge {
     return this.conversation_id
   }
 
-  // An event agy printed: what the host reads of it.
-  agy(event: Message): Message[] {
+  // An event agy printed: what the host reads of it, and the next queued message when a turn ends.
+  agy(event: Message): Bridged {
     if (event.event === 'init' && typeof event.conversation_id === 'string') {
       this.conversation_id = event.conversation_id
     }
 
-    if (event.event === 'step_update') return this.stepped((event.step_update ?? {}) as Message)
+    if (event.event === 'step_update') {
+      return { host: this.stepped((event.step_update ?? {}) as Message), agy: [] }
+    }
 
-    if (event.event !== 'result') return []
+    if (event.event !== 'result') return { host: [], agy: [] }
 
-    const done = (event.result ?? {}) as Message
+    const ended = this.ended((event.result ?? {}) as Message)
+    if (this.interrupting) {
+      this.interrupted_result = true
+      return { host: [ended], agy: [] }
+    }
+
+    const next = this.next()
+    return { host: [ended, ...next.host], agy: next.agy }
+  }
+
+  // Called once agy has been restarted after Stop: closes any turn that died before printing a
+  // result, then starts the next queued message on the fresh process.
+  resumed(): Bridged {
+    assert(this.interrupting, 'resumed follows a stop')
+    const host: Message[] = []
+    if (!this.interrupted_result) {
+      host.push({ type: 'result', subtype: 'error', is_error: true, result: 'interrupted' })
+    }
+    this.reset_turn()
+    this.interrupting = false
+    this.interrupted_result = false
+    const next = this.next()
+    return { host: [...host, ...next.host], agy: next.agy }
+  }
+
+  private reset_turn(): void {
+    this.words = ''
+    this.told = 0
+    this.begun.clear()
+    this.busy = false
+  }
+
+  private ended(done: Message): Message {
     const status = String(done.status ?? 'SUCCESS')
     const error = (done.error as { message?: unknown } | string | undefined) ?? ''
     const why = typeof error === 'string' ? error : String(error.message ?? '')
     const response = typeof done.response === 'string' ? done.response : ''
     const words = response !== '' ? response : this.words !== '' ? this.words : why
-    this.reset()
+    this.reset_turn()
     const failed = status === 'ERROR' || status === 'INVALID'
     const subtype = status === 'SUCCESS' ? 'success' : status.toLowerCase()
-    return [{ type: 'result', subtype, is_error: failed, result: words }]
+    return { type: 'result', subtype, is_error: failed, result: words }
+  }
+
+  private next(): Bridged {
+    assert(!this.busy && !this.interrupting, 'the next turn starts only when idle')
+    const waiting = this.queued.shift()
+    if (waiting === undefined) return { host: [], agy: [] }
+
+    this.busy = true
+    return { host: [replay(waiting.uuid)], agy: [waiting.line] }
   }
 
   // What agy wrote since the last step, told as a message of its own when a step follows it:

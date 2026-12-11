@@ -1,6 +1,5 @@
-// names.tldraw-sync.com: the phone book (worker.ts), a Worker of its own beside the landing
-// page's. Its one secret, DNS_TOKEN, edits DNS records in tldraw-sync.com only:
-//   wrangler secret put DNS_TOKEN -c src/names/wrangler.jsonc
+// names.tldraw-sync.com: computer identity and handshake registry (worker.ts), a Worker of its
+// own beside the landing page's. Holds only its KV namespace; no DNS token or secrets.
 // Deploy: wrangler deploy -c src/names/wrangler.jsonc
 {
   "name": "tldraw-sync-names",
@@ -9,5 +8,5 @@
   "workers_dev": false,
   "routes": [{ "pattern": "names.tldraw-sync.com/*", "zone_name": "tldraw-sync.com" }],
   "kv_namespaces": [{ "binding": "NAMES", "id": "5e75088284c04a09befa7d263323dbbf" }],
-  "vars": { "ZONE_ID": "7f7c56909da159fc6ea274ed9e9486c9", "ZONE_NAME": "tldraw-sync.com" },
+  "vars": { "ZONE_NAME": "tldraw-sync.com" },
 }

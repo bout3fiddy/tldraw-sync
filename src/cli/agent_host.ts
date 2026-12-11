@@ -75,7 +75,7 @@ import {
 } from './page_notes'
 import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
 import { model_pattern } from '../shared/agent_models'
-import { AgyBridge } from './agy_bridge'
+import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
@@ -1937,14 +1937,15 @@ export function agy_engine(
   let child = first
   let started_ms = Date.now()
   let stopping = false
-  const emit = (bridged: { readonly host: Record<string, unknown>[]; readonly agy: string[] }) => {
+  const apply = (bridged: AgyBridged) => {
     bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
     bridged.host.forEach(read)
   }
   const watch = (one: ChildProcess) => {
     lines(one.stdout!, (event) => {
-      agy.agy(event).forEach(read)
-      if (!stopping && one === child) emit(agy.drain())
+      if (one !== child) return
+
+      apply(agy.agy(event))
     })
     one.on('exit', (code) => {
       const conversation = agy.conversation()
@@ -1953,7 +1954,6 @@ export function agy_engine(
 
       stopping = false
       started_ms = Date.now()
-      agy.reset()
       log(`agy stopped; starting it again in conversation ${conversation}`)
       const clean = argv
         .slice(1)
@@ -1965,13 +1965,13 @@ export function agy_engine(
         env,
       })
       watch(child)
-      emit(agy.drain())
+      apply(agy.resumed())
     })
   }
   watch(child)
   const write = (line: string) => {
     const bridged = agy.host(line)
-    emit(bridged)
+    apply(bridged)
 
     if (bridged.interrupt === true && !stopping) {
       stopping = true

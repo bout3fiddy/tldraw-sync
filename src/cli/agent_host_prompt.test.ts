@@ -81,7 +81,9 @@ test('Claude Code, Codex and agy are each told the prompt', () => {
   expect(first).toContain('Hello')
 
   // Said once: the next message is the person's words alone.
+  agy.agy({ event: 'result', result: { status: 'SUCCESS' } })
   const second = agy.host(JSON.stringify({ ...user, uuid: 'u2' })).agy.join('\n')
+  expect(second).toContain('Hello')
   expect(second).not.toContain('standing instructions')
 })
 
