@@ -421,3 +421,45 @@ export function packs_said(packs: readonly PackKept[]): string[] {
   })
   return [head, ...pages]
 }
+
+// What an agent already running is told with a message, so that the board's switches hold at
+// any time and not only at its start. `told` is each pack it was last told, with the version;
+// `now` is what the board is given as the message is sent. A pack switched on, or released
+// anew, is told whole; one switched off is taken back; and while any is on, one line names
+// them, so an agent whose memory was cut short can still say what it has and find the page.
+export function packs_now_said(
+  told: ReadonlyMap<string, string>,
+  now: readonly PackKept[],
+): { said: string[]; told: Map<string, string> } {
+  assert(now.length <= board_packs_count_max, 'a board has a bounded number of packs')
+  const said: string[] = []
+
+  for (const pack of now) {
+    const was = told.get(pack.name)
+
+    if (was === pack.version) continue
+
+    const what =
+      was === undefined
+        ? `The pack "${pack.name}" ${pack.version} is switched on for this board now`
+        : `The pack "${pack.name}" is ${pack.version} now, and this page replaces the one of ${was}`
+    const how = 'follow its page whenever the work is of its kind, and read it, never write to it'
+    said.push(`${what}: ${how}. It is in ${pack.folder}:\n${pack.page}`)
+  }
+
+  for (const name of told.keys()) {
+    if (now.some((pack) => pack.name === name)) continue
+
+    const stop = 'stop following its page, and do not read or run anything of its folder'
+    said.push(`The pack "${name}" is switched off for this board now: ${stop}.`)
+  }
+
+  if (now.length > 0) {
+    const on = now.map((pack) => `${pack.name} ${pack.version} (${pack.folder}/PACK.md)`)
+    said.push(`Packs on for this board now: ${on.join(', ')}. A pack not named here is off.`)
+  }
+
+  const next = new Map(now.map((pack) => [pack.name, pack.version]))
+  assert(next.size === now.length, 'each pack is on once')
+  return { said, told: next }
+}

@@ -43,7 +43,7 @@ export function BoardPacks({ session, onClose }: Props) {
     >
       <div className="board-packs__sheet">
         <h3 id={id}>{board_label(session)}</h3>
-        <p className="packs__lede">What its agents learn when they start</p>
+        <p className="packs__lede">What this board's agents are taught</p>
         <ul className="settings__list board-packs__list" aria-label="Packs">
           {kept.map((pack) => (
             <li key={pack.name} className="packs__pack">
