@@ -47,6 +47,12 @@ alone:</p>
 <li>This device has too many pages of the board open. Close one and this one connects.</li>
 <li>This browser cannot connect straight to your computer.</li>
 </ul>
+<p>To learn where it is seen from outside, your computer asks a STUN server (Cloudflare’s, by
+default). If that server does not answer, it holds up one meeting, and is then left unasked for
+five minutes.</p>
+<p>How each meeting ended, its channel opened or the reason its person was told, is counted in
+<code>direct_tally.json</code> in the data folder. Counts only: no address, no device, no time.
+Read it with <code>cat</code> to see how often devices away get through.</p>
 <p>Traffic is never carried through Cloudflare as a fallback. The page tries again on its own, after
 1, 3, 8, 20 and 60 seconds, and when it comes back into view or the network returns.</p>
 <h2 id="lines">Lines</h2>
@@ -55,6 +61,11 @@ open page of that device. A page too many is told <em>This device has too many p
 of the board open. Close one and this one connects.</em> A meeting that is
 not opened within 20 s is closed. A line is pinged every 10 s and closed after 35 s of silence. The
 frames are the relay’s frames, cut into parts of at most 16 KiB.</p>
+<p>A line has two channels: live connections (WebSockets, such as <code>/sync</code>) go on the second, everything else
+on the first. Each keeps its own messages in order and waits on no other, so a picture on its way
+holds up no stroke. A stream keeps to one channel from start to end
+(<code>shared/line_lanes.ts</code>). The page opens the second only when your computer says it takes
+one, and goes on by the first alone when it does not open.</p>
 <h2 id="app">The app comes from the handshake server</h2>
 <p>The handshake server serves the page and its files from builds of its own. Your computer names the
 build it runs by an <em>app id</em>, a digest of the app’s files; every push to main publishes that

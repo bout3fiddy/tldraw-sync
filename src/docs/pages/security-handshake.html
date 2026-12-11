@@ -34,6 +34,13 @@ and <code>default-src 'none'; sandbox</code>. No redirects, no SVG, no HTML. The
 device cookie itself, keeping only the name, a 64-digit value and its own flags, so your computer
 cannot add a domain or <code>SameSite=None</code>. Every response sets HSTS and blocks framing, and
 <code>Cross-Origin-Resource-Policy</code> is same-origin.</p>
+<h2 id="probes">What a page may name</h2>
+<p>To meet a device away, your computer sends a probe to each place the page says it can be
+reached. So a page may not name a place no page is ever at: your computer itself
+(<code>127.x</code>, <code>::1</code>), a link’s own addresses (<code>169.254.x</code>,
+<code>fe80:</code>), an address for many (multicast) or none (<code>0.0.0.0</code>). An offer that
+names one is refused whole. Addresses on your home network stay, since a device at home is found
+there. A video sent down the line is handed on as it comes, never read whole into memory.</p>
 <h2 id="names">Your name</h2>
 <p>The names Worker answers a claim with a name and a secret, shown once; claims are limited to ten
 an hour for each address, and bodies to 1 KiB. It will point a name only at a private address

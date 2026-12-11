@@ -6,24 +6,29 @@ and devices behave. Both are in the list of boards.</p>
 <section class="part"><div>
 <h2 id="home">Home</h2>
 <p>Open Home from the list of boards: it is beside the boards on an iPad, and within them on a
-phone. It has two parts.</p>
+phone. It is a work tracker for every board at once, in three parts, top to bottom.</p>
 <dl class="rows">
+<div><dt>Now</dt><dd>Two columns. <b>Working</b>: the agents at work, each with what it is doing and where. <b>To check</b>: answers that wait on you, each with a tick. Ticking one marks it checked, and its answer read in the chat, on every device. Past the first few, the rest fold under a line that says how many more.</dd></div>
 <div><dt>Carry on</dt><dd>The boards you touched last, as cards of words: the board’s name, one line saying what it is for, who is at work on it or when it was last touched, and how many pages it has. No picture is loaded.</dd></div>
-<div><dt>Latest</dt><dd>The latest answers from every board, newest first. Answers this device has not read are marked.</dd></div>
-<div><dt>Agents</dt><dd>Every board’s agents in one list, so you needn’t go from board to board to find which are busy. It is in groups: <b>Needs attention</b>, agents waiting on an answer from you; <b>Finished</b>, agents that are done and whose answer this device has not opened yet; and <b>Working</b>, the longest at it first. Each row has the agent’s words, or how its answer begins, its board and page, and how long ago. Once you have read a finished agent’s answer, it is idle. Idle agents fold into one line that opens to name them. A row opens the agent’s board.</dd></div>
+<div><dt>Projects</dt><dd>A row for each project: who works there, a line of up to 24 squares for the week’s asks (done, to check, needs attention, working, each drawn to its share), and how many were done this week. A row opens the project’s page.</dd></div>
 </dl>
-<p>Latest and Agents are tabs. The one you looked at last is the one Home opens on, on that device.
-Beside Agents, from either tab, a number counts the agents that need your attention or have
-finished. A board’s card on Carry on names an agent that finished there.</p>
+<p>A request is named on Home by what was asked: a typed message by its title, a talk while
+sketching by the words that were heard.</p>
 <p>The line saying what a board is for is the one after <code>About:</code> in its
 <code>AGENTS.md</code>. The board’s agents keep it, and each is told to write it when it is missing or
 no longer true. Until a board has one, its card names its first pages.</p>
+<h2 id="project">A project’s page</h2>
+<p>Opened from Projects on Home, or from a project’s name in the list of boards. It is laid out as
+Home is: what waits on you across the project, with its ticks, beside who is at work, then a line
+for each busy board with its latest ask, two weeks of asks in bars, and how many it finished this
+week. On a phone the columns stand one under the other and a line leaves out its latest ask.</p>
 <p>Home is at <code>/draw</code> on the computer’s address. The code and link that pair a device open
 Home too, so a pairing address never leads to a board that happens to be first.</p>
 <h2 id="settings">Settings</h2>
 <dl class="rows">
 <div><dt>Your words to agents</dt><dd>One prompt passed to every agent when it starts: Claude, ChatGPT and Antigravity. It is kept in <code>prompt.md</code>.</dd></div>
 <div><dt>How agents ask</dt><dd>Whether each agent asks before it acts: <code>ask</code>, <code>auto</code> or <code>never-ask</code>, as in <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
+<div><dt>This Mac</dt><dd>The version it runs. When a newer release is out, <b>Update to</b> its number shows here, with a dot on Settings in the list of boards. See <a href="installation.html#update">Update</a>.</dd></div>
 <div><dt>Paired devices</dt><dd>Each by name, with a button to forget it.</dd></div>
 <div><dt>Pair another</dt><dd>A code and link that pair one more device, from a device that is already paired.</dd></div>
 <div><dt>Voice</dt><dd>Where speech is transcribed. See <a href="voice.html">Voice</a>.</dd></div>

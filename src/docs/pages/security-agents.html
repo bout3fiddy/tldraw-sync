@@ -23,9 +23,17 @@ Whoever is paired can answer Allow or Deny on the board, so pair only devices yo
 <p>The drawer has only shell and file tools (Bash, Read, Write, Edit, Glob and Grep) and no MCP servers. It starts in the
 board’s folder, asks before it acts as its agent does, and reaches the board through its host.
 A spare drawer ends with its drawing, with a limit of two at once and three minutes each.</p>
-<h2 id="desk">The desk is read-only</h2>
-<p>The small model beside an agent has Read, Grep and Glob, no MCP, and never skips permissions.
-Codex’s desk runs read-only with no approvals.</p>
+<h2 id="desk">The desk reads, and writes nothing</h2>
+<p>The small model beside an agent reads and searches any file, so it can tell you how its
+agent’s work is going. Its shell runs only what reads: <code>git status</code> and
+<code>log</code>, the board’s reading commands (<code>whiteboard-map</code>, <code>-scene</code>,
+<code>-render</code>), <code>whiteboard-ask</code>, and <code>gh</code>’s run, pr and issue
+<code>view</code>, <code>list</code> and <code>checks</code>, never <code>gh api</code>, which can
+write. A command that writes is refused, and no one can approve it: what it cannot find out goes
+to its agent, never to you as a question. It has no MCP, never skips permissions, and does not
+read a project’s own allowed commands. Codex’s desk runs read-only with no approvals.</p>
+<p>Because it reads any file the account can, keep secrets out of reach of the account that runs
+your agents, as for the agents themselves.</p>
 <h2 id="folder">Where it works</h2>
 <p>An agent starts in its board’s folder, or in the code that folder links to. It is not confined
 there by tldraw-sync: confinement is the program’s own sandbox and the mode you chose.</p>

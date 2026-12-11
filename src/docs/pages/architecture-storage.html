@@ -14,6 +14,11 @@ new agent doesn’t have to rediscover the board.</p>
 <h2 id="registry">The registry</h2>
 <p><code>sessions.registry</code> lists boards, projects and members. It is written before a change
 to it is served.</p>
+<h2 id="beside">Beside the boards</h2>
+<dl class="rows">
+<div><dt><code>update.json</code></dt><dd>What became of the last update, so a failed one shows the installer’s last words in Settings.</dd></div>
+<div><dt><code>direct_tally.json</code></dt><dd>How meetings with devices away ended, as counts.</dd></div>
+</dl>
 <h2 id="simulation">Tested by simulation</h2>
 <p>The real board and sync clients run against a simulated network, disk and clock, with
 disconnects, failed writes and crashes drawn from a seed. A failing run replays exactly.</p>
