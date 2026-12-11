@@ -5,7 +5,7 @@
 // which puts the sheet away. The request is read from its board's chat, as the chat reads it,
 // and read again as it changes while it is open.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { ChatItem } from '../shared/board_chat'
 import type { BoardSession } from '../shared/board_session'
@@ -21,6 +21,7 @@ import { time_of } from './chat_pane'
 import { WorkDone } from './chat_work'
 import { work_split } from './chat_dock'
 import { thread_entries } from './chat_thread'
+import { open_into_view } from './motion'
 import { icon_done, icon_microphone } from './icons'
 import { use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
@@ -105,7 +106,21 @@ function Work({ item, ask }: { item: ChatItem; ask: Ask }) {
   const entries = thread_entries([item], [], null)
   const agents = ask.who === null ? [] : [ask.who]
   const stop = (id: string) => void event_stop(ask.board, id).catch(() => false)
-  return <div className="ask-sheet__work">{work_split(entries, agents, stop, time_of).tray}</div>
+  return (
+    <div className="ask-sheet__work" onClickCapture={follow_open}>
+      {work_split(entries, agents, stop, time_of).tray}
+    </div>
+  )
+}
+
+// What the row opens stays in sight, as a project opened in the list of boards does: the steps
+// opened under the panel's edge and the person scrolled for them. A press on a shut caret or
+// count follows the row's foot into view while it grows.
+function follow_open(event: MouseEvent<HTMLDivElement>) {
+  const press = (event.target as Element).closest('[aria-expanded="false"]')
+  const row = press?.closest<HTMLElement>('.chat__task')
+
+  if (row) open_into_view(row)
 }
 
 // The request as its board's chat has it, once read; null until then, or when the board has no

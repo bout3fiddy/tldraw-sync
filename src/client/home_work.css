@@ -630,9 +630,18 @@
   margin-top: 12px;
 }
 
-/* The chat's tray stands here without the room it keeps over the composer. */
+/* The chat's tray stands here without the room it keeps over the composer, and grows whole:
+   the panel scrolls it, not a window of its own. */
 .ask-sheet__work .chat__dock {
   padding: 0;
+}
+
+.ask-sheet__work .chat__tray {
+  max-height: none;
+}
+
+.ask-sheet__work .chat__tray-window {
+  overflow: visible;
 }
 
 /* Here the row opens downwards, not up from a composer: its caret points down while shut and

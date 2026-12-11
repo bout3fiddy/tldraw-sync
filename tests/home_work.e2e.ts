@@ -109,8 +109,14 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     expect(await turn()).toBe('none')
     await tray.getByRole('button', { name: 'Show 1 message' }).click()
     expect(await turn()).not.toBe('none')
+    // What opens stays in sight: on a short screen the steps opened under the panel's edge and
+    // the person scrolled for them. The panel follows them into view, as the list of boards does.
+    await ipad.setViewportSize({ width: ipad_landscape.width, height: 460 })
     await tray.getByRole('button', { name: 'Show 2 steps' }).click()
     await expect(tray).toContainText('Reading the tides')
+    await expect(tray.locator('.chat__task-steps li').last()).toBeInViewport({ ratio: 1 })
+    await shot(ipad, '2-steps-short')
+    await ipad.setViewportSize(ipad_landscape)
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
     await shot(ipad, '2-ask-working')
     await sheet.getByRole('button', { name: 'Close' }).click()
