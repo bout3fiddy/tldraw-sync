@@ -265,9 +265,7 @@ class FollowHub {
     this.since = next.version
     this.state = next
 
-    if (Object.keys(next.reads).length > 0) {
-      for (const listener of this.reads_listeners) listener(next.reads)
-    }
+    for (const listener of this.reads_listeners) listener(next.reads)
 
     for (const [key, entry] of Object.entries(next.drafts)) {
       if (entry.seq <= (this.applied_draft_seq.get(key) ?? 0)) continue
