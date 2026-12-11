@@ -23,6 +23,7 @@ export const cli_groups: Record<string, Command[]> = {
     'project-create',
     'project-move',
   ],
+  'Packs': ['pack-list', 'pack-get', 'pack-remove', 'pack-give', 'pack-take'],
   'Take requests': [
     'whiteboard-directives',
     'whiteboard-join',
@@ -93,6 +94,7 @@ export const groups: Group[] = [
       page('several-agents', 'Several agents'),
       page('home-settings', 'Home and Settings'),
       page('boards', 'Boards, projects and pages'),
+      page('packs', 'Packs'),
     ],
   },
   { tab: 'Guides', name: 'Build on it', pages: [page('your-own-agent', 'Connect your own agent')] },
