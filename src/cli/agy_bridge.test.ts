@@ -15,6 +15,9 @@ test('a message goes to agy told of the board once, and is replayed to the host'
   const sent = JSON.parse(first.agy[0]!)
   expect(sent.event).toBe('user')
   expect(sent.message.content[0].text).toBe('You are on a board.\n\nhello')
+  expect(bridge.agy({ event: 'result', result: { status: 'SUCCESS', response: 'hi' } })).toEqual([
+    { type: 'result', subtype: 'success', is_error: false, result: 'hi' },
+  ])
   const second = JSON.parse(bridge.host(user('u2', 'again')).agy[0]!)
   expect(second.message.content[0].text).toBe('again')
 })
@@ -165,4 +168,105 @@ test('resuming a hibernated agy conversation omits instructions and keeps its id
     event: 'user',
     message: { content: [{ type: 'text', text: 'welcome back' }] },
   })
+})
+
+test('a mid-turn message queues until turn 1 ends, so answers never shift', async () => {
+  const { HostCore } = await import('./agent_host_core')
+  let next_id = 1
+  const core = new HostCore(() => `u${next_id++}`)
+  const bridge = new AgyBridge('You are on a board.')
+  const acks: Record<string, unknown>[] = []
+  const to_agy: string[] = []
+  const run = (actions: ReturnType<InstanceType<typeof HostCore>['request']>) => {
+    for (const action of actions) {
+      if (action.kind === 'ack') acks.push(action)
+      if (action.kind === 'write') {
+        const bridged = bridge.host(action.line)
+        to_agy.push(...bridged.agy)
+        for (const msg of bridged.host) run(core.claude(msg))
+      }
+    }
+  }
+  const finish = (response: string) => {
+    for (const msg of bridge.agy({ event: 'result', result: { status: 'SUCCESS', response } })) {
+      run(core.claude(msg))
+    }
+    const drained = bridge.drain()
+    to_agy.push(...drained.agy)
+    for (const msg of drained.host) run(core.claude(msg))
+  }
+
+  run(core.request({ id: 'req-1', state: 'queued', text: 'first ask' }))
+  run(core.request({ id: 'req-2', state: 'queued', text: 'second ask' }))
+  expect(to_agy).toHaveLength(1)
+
+  finish('answer one')
+  expect(to_agy).toHaveLength(2)
+  expect(acks).toContainEqual({ kind: 'ack', id: 'req-1', state: 'updated', message: 'answer one' })
+  expect(acks.some((a) => a.id === 'req-2' && a.state === 'updated')).toBe(false)
+
+  finish('answer two')
+  expect(acks).toContainEqual({ kind: 'ack', id: 'req-2', state: 'updated', message: 'answer two' })
+})
+
+test('a queued message runs cleanly after Stop restarts agy', async () => {
+  const { spawn } = await import('node:child_process')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { agy_engine } = await import('./agent_host')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-agy-queue-'))
+  const program = path.join(dir, 'fake_agy.ts')
+  fs.writeFileSync(
+    program,
+    [
+      `import { createInterface } from 'node:readline'`,
+      `console.log(JSON.stringify({ event: 'init', conversation_id: 'conv-q' }))`,
+      `process.on('SIGINT', () => {`,
+      `  const stopped = { event: 'result', result: { status: 'ERROR', error: 'stop' } }`,
+      `  console.log(JSON.stringify(stopped))`,
+      `  process.exit(1)`,
+      `})`,
+      `for await (const line of createInterface({ input: process.stdin })) {`,
+      `  const text = JSON.parse(line).message.content[0].text`,
+      `  if (text.includes('slow')) continue`,
+      `  const ok = { event: 'result', result: { status: 'SUCCESS', response: 'got:' + text } }`,
+      `  console.log(JSON.stringify(ok))`,
+      `}`,
+    ].join('\n'),
+  )
+  const argv = ['bun', program]
+  const read: Record<string, unknown>[] = []
+  const first = spawn(argv[0]!, argv.slice(1), {
+    cwd: dir,
+    detached: true,
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const engine = agy_engine(first, new AgyBridge('sys'), {
+    argv,
+    cwd: dir,
+    log_fd: 'ignore' as never,
+    env: process.env,
+    read: (m) => read.push(m),
+    log: () => {},
+  })
+  const waited = async (until: () => boolean) => {
+    for (let i = 0; i < 100 && !until(); i++) await new Promise((r) => setTimeout(r, 50))
+  }
+
+  try {
+    await new Promise((r) => setTimeout(r, 300))
+    engine.write(user('u1', 'slow first'))
+    engine.write(user('u2', 'queued second'))
+    expect(read.filter((m) => m.isReplay === true).map((m) => m.uuid)).toEqual(['u1'])
+    engine.write(JSON.stringify({ type: 'control_request', request_id: 'r1' }))
+    await waited(() => read.some((m) => m.result === 'got:queued second'))
+    expect(read.filter((m) => m.isReplay === true).map((m) => m.uuid)).toEqual(['u1', 'u2'])
+    expect(read.some((m) => m.result === 'got:queued second')).toBe(true)
+  } finally {
+    try {
+      if (engine.process.pid !== undefined) process.kill(-engine.process.pid, 'SIGTERM')
+    } catch {}
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

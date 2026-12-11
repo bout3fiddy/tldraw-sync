@@ -1937,8 +1937,15 @@ export function agy_engine(
   let child = first
   let started_ms = Date.now()
   let stopping = false
+  const emit = (bridged: { readonly host: Record<string, unknown>[]; readonly agy: string[] }) => {
+    bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
+    bridged.host.forEach(read)
+  }
   const watch = (one: ChildProcess) => {
-    lines(one.stdout!, (event) => agy.agy(event).forEach(read))
+    lines(one.stdout!, (event) => {
+      agy.agy(event).forEach(read)
+      if (!stopping && one === child) emit(agy.drain())
+    })
     one.on('exit', (code) => {
       const conversation = agy.conversation()
 
@@ -1946,6 +1953,7 @@ export function agy_engine(
 
       stopping = false
       started_ms = Date.now()
+      agy.reset()
       log(`agy stopped; starting it again in conversation ${conversation}`)
       const clean = argv
         .slice(1)
@@ -1957,13 +1965,13 @@ export function agy_engine(
         env,
       })
       watch(child)
+      emit(agy.drain())
     })
   }
   watch(child)
   const write = (line: string) => {
     const bridged = agy.host(line)
-    bridged.agy.forEach((sent) => child.stdin?.write(`${sent}\n`))
-    bridged.host.forEach(read)
+    emit(bridged)
 
     if (bridged.interrupt === true && !stopping) {
       stopping = true
