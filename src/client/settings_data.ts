@@ -37,7 +37,7 @@ export const asks_words: Readonly<Record<Asks, string>> = {
   'never-ask': 'Never asks',
 }
 export const hear_words: Readonly<Record<Hear, string>> = {
-  here: 'This Mac',
+  here: 'This computer',
   openai: 'OpenAI',
   groq: 'Groq',
 }

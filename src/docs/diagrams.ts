@@ -38,8 +38,8 @@ const overview: Diagram = {
   zones: [
     zone('Your devices', [0, 0, 204, 480], [
       card('draw', 'device', [12, 70, 180, 110], 'Draw page',
-        'iPad or phone: the canvas, the chat, pen and voice.'),
-      card('stage', 'device', [12, 270, 180, 110], 'Mac stage',
+        'Tablet or phone: the canvas, the chat, pen and voice.'),
+      card('stage', 'device', [12, 270, 180, 110], 'Stage',
         'The computer’s own view. Renders the pictures agents ask for.'),
     ]),
     zone('Your computer', [256, 0, 484, 480], [

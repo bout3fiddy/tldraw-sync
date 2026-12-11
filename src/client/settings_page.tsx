@@ -209,7 +209,7 @@ function MacSection({ settings, onVoice }: MacProps) {
     if (link !== null && (await text_copy(link))) copied_set(true)
   }
   return (
-    <Section name="This Mac">
+    <Section name="This computer">
       <div className="settings__list">
         <OpenRow
           name="Voice heard by"

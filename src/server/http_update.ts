@@ -25,7 +25,7 @@ const latest_fresh_ms = 6 * 60 * 60 * 1000
 // An update the board was told of but never heard end of, ended in no new board.
 const updating_ms_max = 10 * 60 * 1000
 
-// "Updated" is said for a while after, then This Mac shows the version alone.
+// "Updated" is said for a while after, then This computer shows the version alone.
 const done_shown_ms = 60 * 60 * 1000
 const failed_shown_ms = 24 * 60 * 60 * 1000
 

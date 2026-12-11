@@ -134,10 +134,10 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       const kept = path.join(config.home, 'tldraw-sync', 'prompt.md')
       expect(fs.readFileSync(kept, 'utf8').trim()).toBe('Answer in few words.')
 
-      // A newer release is out: a dot on Settings, and under This Mac the version and the
+      // A newer release is out: a dot on Settings, and under This computer the version and the
       // press that updates the Mac to it (drawn on Board UX, page Updating, 2026-12-11).
       await expect(rail.getByRole('link', { name: 'Settings, an update is out' })).toBeVisible()
-      const mac = settings.getByRole('region', { name: 'This Mac' })
+      const mac = settings.getByRole('region', { name: 'This computer' })
       await expect(mac).toContainText('Version')
       await expect(mac.getByRole('button', { name: /^Update to 9\.9\.9/ })).toContainText(
         'The board restarts. Agents carry on.',
@@ -202,7 +202,7 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
 
       // Pressed on the phone, the Mac updates: the row says what it is doing until the board
       // comes back on the new version.
-      const phone_mac = phone_settings.getByRole('region', { name: 'This Mac' })
+      const phone_mac = phone_settings.getByRole('region', { name: 'This computer' })
       await phone_mac.getByRole('button', { name: /^Update to 9\.9\.9/ }).click()
       await expect(phone_mac).toContainText('Updating to 9.9.9')
       await expect(phone_mac).toContainText('Getting it, then restarting the board.')
