@@ -7,6 +7,8 @@
     close        close                         44, a plain grey cross
     send         send                          the one green disc: it sends
     stop         stop                          a white stone of 36, a squircle, reaching 44
+                 stop-edged                    on a line, no stone: a squircle of 28 edged
+                                               in a line, reaching 44
     a row        row                           48, radius 14, no fill
     a switch     .button__switch               46 by 28, in the row it turns on
 
@@ -173,6 +175,26 @@
   content: '';
 }
 
+/* Stop on a line of the thread, where no tray holds a stone: on the page a white stone is a
+   tile with no edge. The square stands in a squircle drawn in a line, no fill and no shadow,
+   small enough for the line it ends, its press reaching the 44 around it. */
+.button:where([data-kind='stop-edged']) {
+  position: relative;
+  width: var(--mark);
+  height: var(--mark);
+  min-width: var(--mark);
+  min-height: var(--mark);
+  border: 1.5px solid var(--ink-quiet);
+  border-radius: calc(8px * var(--turn));
+  corner-shape: var(--corner);
+}
+
+.button:where([data-kind='stop-edged'])::before {
+  position: absolute;
+  inset: calc((var(--mark) - var(--control)) / 2);
+  content: '';
+}
+
 /* Rows: a line of a list or a menu, 48 tall, its name in body type. */
 .button:where([data-kind='row']) {
   justify-content: flex-start;
@@ -192,7 +214,12 @@
 
 @media (hover: hover) {
   /* A hover weighs nothing more, so a chosen row stays chosen under the pointer. */
-  .button:where([data-kind='icon'], [data-kind='close'], [data-kind='row']):where(:enabled:hover) {
+  .button:where(
+      [data-kind='icon'],
+      [data-kind='close'],
+      [data-kind='row'],
+      [data-kind='stop-edged']
+    ):where(:enabled:hover) {
     background-color: var(--wash);
   }
 

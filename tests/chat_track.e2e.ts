@@ -26,6 +26,9 @@ test('an answer in several messages reads as stops on a line, the work between',
       'will merge once the gate is green.'
     ack('--state', 'received')
     ack('--state', 'working', '--message', 'Running `bun test src/cli/voice`')
+    // Before it says anything, the work stands in the tray, its Stop the white stone.
+    await expect(ipad.locator('.chat__task').getByRole('button', { name: 'Stop' })).toBeVisible()
+    await shot_checked(ipad, 'tray.png')
     ack('--state', 'working', '--message', 'Editing `voice.toml`')
     ack('--state', 'working', '--said', `Title: Board names heard right\n\n${first}`)
     ack('--state', 'working', '--message', 'Running `bun run gate`')
@@ -38,8 +41,21 @@ test('an answer in several messages reads as stops on a line, the work between',
     await expect(track.getByText('Merged the fix to')).toBeVisible()
     const now = track.locator('.chat__stop--now')
     await expect(now).toContainText('Waiting for main’s gate')
-    await expect(now.getByRole('button', { name: 'Stop' })).toBeVisible()
+    const stop = now.getByRole('button', { name: 'Stop' })
+    await expect(stop).toBeVisible()
     await shot_checked(ipad, 'at-work.png')
+    const at = ipad.viewportSize()!
+    await ipad.setViewportSize({ width: 390, height: 844 })
+    await stop.scrollIntoViewIfNeeded()
+    await shot_checked(ipad, 'phone-at-work.png')
+    await ipad.setViewportSize(at)
+    // On the line there is no tray to set a stone in: the white stone and its shadow read as a
+    // tile with no edge on the page (2026-12-11). Stop there is edged: no fill, no shadow.
+    const look = await stop.evaluate((button) => {
+      const style = getComputedStyle(button)
+      return { shadow: style.boxShadow, fill: style.backgroundColor }
+    })
+    expect(look).toEqual({ shadow: 'none', fill: 'rgba(0, 0, 0, 0)' })
 
     // Answered with all it wrote, as a bridge gives it: only what is new is the last stop.
     const all = `Title: Board names heard right\n\n${first}\n\nMerged the fix to \`main\` and ` +

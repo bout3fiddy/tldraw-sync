@@ -84,7 +84,7 @@ export function AnswerTrack({ answer, said, time_of, stop }: TrackProps) {
               <Typed text={answer.status ?? 'At work'} />
               <span className="visually-hidden">{answer.status ?? 'At work'}</span>
             </span>
-            {stop && request !== undefined && <StopButton stop={() => stop(request)} />}
+            {stop && request !== undefined && <StopButton edged stop={() => stop(request)} />}
           </p>
         </li>
       )}

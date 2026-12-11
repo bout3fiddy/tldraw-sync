@@ -53,10 +53,11 @@
   --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
   /* Every button's size comes from the control (buttons.css): a disc drawn in it, the white
-     stone of Stop, a row, a pill's sides, and a white pill floating over the drawing in its
-     frame. */
+     stone of Stop, Stop's edged mark on a line, a row, a pill's sides, and a white pill floating
+     over the drawing in its frame. */
   --disc: calc(var(--control) - 4px);
   --stone: calc(var(--control) - 8px);
+  --mark: calc(var(--control) - 16px);
   --row: calc(var(--control) + 4px);
   --pill-side: 16px;
   --floating: calc(var(--control) + 2 * var(--frame));
@@ -2119,12 +2120,13 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Stop: a white stone with the evergreen square that ends a step. */
+/* Stop: the rose square that ends a step, in its stone or its edged mark. Rose, not green:
+   green is the one thing to do, and Stop ends what was begun. */
 .chat__work-stop > span {
   width: 11px;
   height: 11px;
   border-radius: 2px;
-  background: var(--green);
+  background: var(--rose);
 }
 
 .chat__work-stop:disabled {
