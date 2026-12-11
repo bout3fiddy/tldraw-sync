@@ -8,7 +8,7 @@ const workflow = 'gate.yml'
 const run_fields = 'databaseId,status,conclusion,url,headSha,headBranch,jobs'
 const run_appears_ms_max = 90_000
 const run_ends_ms_max = 60 * 60_000
-const poll_ms = 10_000
+const poll_ms = 20_000
 
 export function command(name: string, args: string[]): { ok: boolean; out: string } {
   const done = spawnSync(name, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })

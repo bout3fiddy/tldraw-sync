@@ -20,6 +20,8 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
   journey. It prints what failed and exits 0 only when all passed. Merge to main only what passed.
 - After a push to main, `bun run gate main` says how main stands. Check it before you say you are
   done, and tell the person when main is failing.
+- Wait for a run with `bun run gate`, not `gh run watch`: every agent shares one GitHub account's
+  5,000 requests an hour, and `watch` asks every three seconds.
 - Do not run the whole unit suite, the 1000 seeds or every journey here. Browser runs on this
   computer wait for one another (tests/browser_queue.ts), so a long one holds everyone up.
 

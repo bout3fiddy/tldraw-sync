@@ -22,7 +22,7 @@ import { gate_report } from './gate_report'
 import { release_notes, release_too_soon, version_next } from './release_plan'
 
 const published_ms_max = 15 * 60_000
-const poll_ms = 10_000
+const poll_ms = 20_000
 
 type Plan = { version: string; bump: boolean; notes: string }
 type Flags = { dry_run: boolean; urgent: boolean }
