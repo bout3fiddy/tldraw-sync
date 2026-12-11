@@ -121,7 +121,8 @@ function board_new(name: string): string {
 test('a pack is listed, fetched, given to a board, updated and taken back', async () => {
   const id = board_new('Posters')
   const address = `/api/packs?session=${id}`
-  const design = { name: 'design', about, version: null, latest: null, on: false }
+  const none = { version: null, latest: null, on: false, boards: 0 }
+  const design = { name: 'design', title: 'Design', about, ...none }
   expect(await json(await fetch(`${origin}${address}`))).toEqual({ packs: [], checked_ms: null })
 
   release('0.1.0', 'Look first.')
@@ -134,16 +135,19 @@ test('a pack is listed, fetched, given to a board, updated and taken back', asyn
   expect(await packs(post(`/api/packs/get?session=${id}`, { name: 'design' }))).toEqual([kept])
   expect(folder_find(home, id)).toBeNull()
 
-  expect(await packs(post(address, { name: 'design', on: true }))).toEqual([{ ...kept, on: true }])
+  const given = { ...kept, on: true, boards: 1 }
+  expect(await packs(post(address, { name: 'design', on: true }))).toEqual([given])
   const folder = folder_find(home, id)!
   expect(fs.readFileSync(path.join(folder, 'packs.json'), 'utf8')).toBe('["design"]\n')
 
   // Another board is given nothing by that.
   const other = board_new('Tides')
-  expect(await packs(fetch(`${origin}/api/packs?session=${other}`))).toEqual([kept])
+  expect(await packs(fetch(`${origin}/api/packs?session=${other}`))).toEqual([
+    { ...kept, boards: 1 },
+  ])
 
   release('0.2.0', 'Look first, then draw.')
-  const newer = { ...kept, latest: '0.2.0', on: true }
+  const newer = { ...given, latest: '0.2.0' }
   expect(await packs(post(`/api/packs/check?session=${id}`, {}))).toEqual([newer])
   expect(await packs(post(`/api/packs/get?session=${id}`, { name: 'design' }))).toEqual([
     { ...newer, version: '0.2.0' },
@@ -152,9 +156,18 @@ test('a pack is listed, fetched, given to a board, updated and taken back', asyn
   expect(fs.readFileSync(page, 'utf8')).toBe('Look first, then draw.')
 
   expect(await packs(post(address, { name: 'design', on: false }))).toEqual([
-    { ...newer, version: '0.2.0', on: false },
+    { ...newer, version: '0.2.0', on: false, boards: 0 },
   ])
   expect(fs.readFileSync(path.join(folder, 'packs.json'), 'utf8')).toBe('[]\n')
+
+  // Removed, it is off this computer, and the list still names it.
+  await post(address, { name: 'design', on: true })
+  expect(await packs(post(`/api/packs/remove?session=${id}`, { name: 'design' }))).toEqual([
+    { ...design, latest: '0.2.0' },
+  ])
+  expect(fs.existsSync(path.join(home, 'packs', 'design'))).toBe(false)
+  await refused(await post('/api/packs/remove', { name: 'design' }), 404, 'unknown_pack')
+  await refused(await post('/api/packs/remove', { name: 'design' }, {}), 403, 'unpaired')
 })
 
 test('two fetches of one pack at once leave one whole pack', async () => {
@@ -195,7 +208,8 @@ test('a list or a pack that cannot be reached says so, and changes nothing', asy
   await refused(await post('/api/packs/get', { name: 'design' }), 502, 'pack_unreached')
   process.env.TLDRAW_SYNC_PACKS = path.join(directory, 'nowhere')
   await refused(await post('/api/packs/check', {}), 502, 'pack_unreached')
-  const design = { name: 'design', about, version: '0.1.0', latest: '0.1.0', on: false }
+  const kept = { version: '0.1.0', latest: '0.1.0', on: false, boards: 0 }
+  const design = { name: 'design', title: 'Design', about, ...kept }
   expect(await packs(fetch(`${origin}/api/packs`))).toEqual([design])
 })
 

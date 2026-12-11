@@ -58,7 +58,8 @@
   cursor: pointer;
 }
 
-/* Beside the list of boards, Settings is a row of the list: the button is for a narrow screen. */
+/* Beside the list of boards, Packs and Settings are rows of the list: the buttons are for a
+   narrow screen. */
 .shell:not([data-rail='inline']) .home__settings {
   display: none;
 }

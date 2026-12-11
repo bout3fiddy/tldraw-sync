@@ -1,7 +1,8 @@
-// Packs, from the iPad: a board's menu holds Packs, a sheet of the packs there are. One the
-// computer does not keep says Get, which fetches it and gives it to the board; a newer release
-// is taken with one tap; the tick takes the pack back. The list and the pack are real git
-// repositories in a temporary folder, released as a pack on GitHub is: by a tag.
+// Packs, from the iPad and a phone: Packs is a place of its own in the list of boards, where a
+// pack the computer does not keep says Get, a newer release is taken with one tap, and a pack
+// is removed; a board's menu holds Packs, a sheet with a switch for each pack kept and Get
+// for each that is not. The list and the pack
+// are real git repositories in a temporary folder, released as a pack on GitHub is: by a tag.
 //
 // Run: bun run build && npx playwright test tests/packs.e2e.ts
 
@@ -42,11 +43,14 @@ function commit(repo: string, files: Record<string, string>, tag: string | null)
   if (tag !== null) sh(repo, 'tag', tag)
 }
 
-// A list of two packs: one released, and one, long-named, that has no release yet.
+// A list of three packs: one released, one released that gives itself a title, and one,
+// long-named, that has no release yet.
 function packs_own() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'packs-e2e-')))
   const design = repo_make(root, 'pack-design')
   const unreleased = repo_make(root, 'pack-unreleased')
+  const ship = repo_make(root, 'pack-ship')
+  const ship_json = { name: 'ship', title: 'Ship it', about: 'Releases, gated', version: '1.0.0' }
   const list = repo_make(root, 'list')
   const release = (version: string, page: string) => {
     const pack_json = JSON.stringify({ name: 'design', about, version })
@@ -54,9 +58,11 @@ function packs_own() {
   }
   const packs = [
     { name: 'design', about, repo: design },
+    { name: 'ship', title: 'Ship it', about: 'Releases, gated', repo: ship },
     { name: 'a-pack-with-a-very-long-name-ok', about: about.repeat(2), repo: unreleased },
   ]
   commit(unreleased, { 'README.md': 'Nothing yet.' }, null)
+  commit(ship, { 'pack.json': JSON.stringify(ship_json), 'PACK.md': 'Gate first.' }, 'v1.0.0')
   commit(list, { 'packs.json': JSON.stringify({ packs }) }, null)
   release('0.1.0', 'Look at the real screen first.')
   const before = process.env.TLDRAW_SYNC_PACKS
@@ -90,7 +96,13 @@ async function fits(page: Page) {
   expect(wide).toBe(0)
 }
 
-test('a board is given a pack from its menu, takes its new release, and gives it back', async ({
+// Nothing on the page runs past the screen's edge.
+async function fits_page(page: Page) {
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(wide).toBeLessThanOrEqual(0)
+}
+
+test('a pack is got, switched on for a board, updated, switched off and removed', async ({
   browser,
 }) => {
   const own = packs_own()
@@ -105,67 +117,117 @@ test('a board is given a pack from its menu, takes its new release, and gives it
       await ipad.goto(`${origin}/draw`)
       const rail = ipad.getByRole('complementary', { name: 'Boards' })
       const sheet = ipad.getByRole('dialog')
+      const page = ipad.getByRole('main', { name: 'Packs' })
       const open = async () => {
         await rail.getByRole('link', { name: /Posters/ }).click({ button: 'right' })
         await ipad.getByRole('menuitem', { name: 'Packs' }).click()
         await expect(sheet.getByRole('heading', { name: 'Posters' })).toBeVisible()
       }
 
-      // The list is read when the sheet opens: both packs, neither kept here yet.
+      // Packs is a row of the list of boards, above Settings, with an address of its own. The
+      // list is read when the page opens: three packs, none kept here yet.
+      await rail.getByRole('link', { name: 'Packs' }).click()
+      await expect(ipad).toHaveURL(`${origin}/draw?at=packs`)
+      await expect(ipad).toHaveTitle('Packs · Board')
+      const kept = page.getByRole('region', { name: 'On this computer' })
+      const more = page.getByRole('region', { name: 'More packs' })
+      await expect(kept).toContainText('None yet.')
+      await expect(more.getByRole('listitem')).toHaveCount(3)
+      await expect(more.getByRole('button', { name: 'Get Design' })).toContainText(about)
+      await expect(more.getByRole('button', { name: 'Get Ship it' })).toBeVisible()
+      await shot(ipad, '1-packs-page')
+
+      // Get fetches the pack: it is on this computer now, with its version, given to no board.
+      await more.getByRole('button', { name: 'Get Design' }).click()
+      await expect(kept.getByRole('listitem')).toContainText(['Design'])
+      await expect(kept.getByRole('listitem')).toContainText(['0.1.0'])
+      await expect(kept.getByRole('listitem')).toContainText(['No board'])
+      await expect(more.getByRole('listitem')).toHaveCount(2)
+
+      // A pack with no release says so at its own line, and nothing is kept of it.
+      await more.getByRole('button', { name: /^Get A pack/ }).click()
+      await expect(more.getByRole('alert')).toContainText('No release')
+      await expect(kept.getByRole('listitem')).toHaveCount(1)
+      await fits_page(ipad)
+      await shot(ipad, '2-pack-kept')
+
+      // The board's menu holds its packs: a switch for each pack the computer keeps, off
+      // until the person turns it on. A pack not kept yet says Get: it is fetched and
+      // switched on for this board in the one tap.
       await open()
-      const get = sheet.getByRole('button', { name: 'Get design' })
-      await expect(get).toContainText(about)
-      await expect(sheet.getByRole('listitem')).toHaveCount(2)
-      await expect(sheet.getByRole('checkbox')).toHaveCount(0)
-      await fits(ipad)
-      await shot(ipad, '1-packs-listed')
-
-      // Get fetches the pack and gives it to this board: its line now has the tick.
-      await get.click()
-      const design = sheet.getByRole('checkbox', { name: /^design/ })
+      await expect(ipad.locator('.rail__menu')).toHaveCount(0)
+      const design = sheet.getByRole('switch', { name: 'Design' })
+      await expect(sheet.getByRole('switch')).toHaveCount(1)
+      await expect(design).not.toBeChecked()
+      await design.click()
       await expect(design).toBeChecked()
-      await expect(design).toContainText('0.1.0')
-      await expect(sheet.locator('[role=status]')).toBeEmpty()
-      await shot(ipad, '2-pack-given')
-
-      // A pack with no release says so, and nothing is kept of it.
-      await sheet.getByRole('button', { name: /^Get a-pack/ }).click()
-      await expect(sheet.getByRole('status')).toContainText('No release')
-      await expect(sheet.getByRole('checkbox')).toHaveCount(1)
+      await sheet.getByRole('button', { name: 'Get Ship it' }).click()
+      await expect(sheet.getByRole('switch', { name: 'Ship it' })).toBeChecked()
+      await fits(ipad)
+      await shot(ipad, '3-board-packs')
       await sheet.getByRole('button', { name: 'Done' }).click()
       await expect(sheet).toHaveCount(0)
 
-      // A release is a tag in the pack's own repository; the sheet offers it when next opened.
-      own.release('0.2.0', 'Look at the real screen first, then draw the phone.')
+      // A touch outside the sheet puts it away too.
       await open()
-      const update = sheet.getByRole('button', { name: 'Update to 0.2.0' })
-      await expect(update).toBeVisible()
-      await expect(ipad.locator('.rail__menu')).toHaveCount(0)
-      await shot(ipad, '3-pack-newer')
+      await ipad.mouse.click(8, 8)
+      await expect(sheet).toHaveCount(0)
+      await expect(kept.getByRole('listitem')).toHaveCount(1)
+
+      // A release is a tag in the pack's own repository; the page offers it when next opened.
+      own.release('0.2.0', 'Look at the real screen first, then draw the phone.')
+      await ipad.reload()
+      await expect(kept.getByRole('listitem')).toContainText(['1 board', '1 board'])
+      const update = kept.getByRole('button', { name: 'Update to 0.2.0' })
       await update.click()
-      await expect(design).toContainText('0.2.0')
+      await expect(kept.getByRole('listitem')).toContainText(['0.2.0', '1.0.0'])
       await expect(update).toHaveCount(0)
+
+      // On a phone Home has Packs at its head, beside Settings; the board's sheet rises from
+      // the foot of the screen, as wide as it, and leads to Packs for more.
+      await ipad.setViewportSize(phone)
+      await ipad.goto(`${origin}/draw`)
+      await ipad.getByRole('button', { name: 'Packs' }).click()
+      await expect(page.getByRole('heading', { name: 'Packs' })).toBeVisible()
+      await expect(kept.getByRole('listitem')).toContainText(['0.2.0', '1.0.0'])
+      await expect(more.getByRole('listitem')).toHaveCount(1)
+      await fits_page(ipad)
+      await shot(ipad, '4-packs-page-phone')
+      const row_packs = async () => {
+        await page.getByRole('button', { name: 'Home' }).click()
+        const row = ipad.locator('.rail__row').getByRole('link', { name: /Posters/ })
+        await row.click({ button: 'right' })
+        await ipad.getByRole('menuitem', { name: 'Packs' }).click()
+      }
+      await row_packs()
       await expect(design).toBeChecked()
+      await fits(ipad)
+      const box = (await sheet.boundingBox())!
+      expect(box.x).toBe(0)
+      expect(box.width).toBe(phone.width)
+      expect(Math.round(box.y + box.height)).toBe(phone.height)
+      await shot(ipad, '5-board-packs-phone')
 
-
-      // The tick takes the pack back from this board; the computer still keeps it.
+      // The switch takes the pack back from this board; the computer still keeps it.
       await design.click()
       await expect(design).not.toBeChecked()
-      await expect(design).toContainText('0.2.0')
-      await design.click()
-      await expect(design).toBeChecked()
-      await sheet.getByRole('button', { name: 'Done' }).click()
+      await sheet.getByRole('link', { name: 'All packs' }).click()
+      await expect(sheet).toHaveCount(0)
+      await expect(ipad).toHaveURL(`${origin}/draw?at=packs`)
+      await expect(kept.getByRole('listitem')).toContainText(['No board', '1 board'])
 
-      // On a phone the list of boards is part of Home, and the sheet is the same lines,
-      // within the screen.
-      await ipad.setViewportSize(phone)
-      const row = ipad.locator('.rail__row').getByRole('link', { name: /Posters/ })
-      await row.click({ button: 'right' })
-      await ipad.getByRole('menuitem', { name: 'Packs' }).click()
-      await expect(design).toBeChecked()
-      await expect(sheet.getByRole('listitem')).toHaveCount(2)
-      await fits(ipad)
-      await shot(ipad, '4-packs-phone')
+      // Remove asks once more, at the pack's own line, then takes it off this computer and
+      // from the board that had it: it is among the packs to get again.
+      await kept.getByRole('button', { name: 'Remove Ship it' }).click()
+      await expect(kept).toContainText('Remove Ship it?')
+      await fits_page(ipad)
+      await shot(ipad, '6-remove-phone')
+      await kept.getByRole('button', { name: 'Remove Ship it from this computer' }).click()
+      await expect(kept.getByRole('listitem')).toHaveCount(1)
+      await expect(more.getByRole('button', { name: 'Get Ship it' })).toBeVisible()
+      await row_packs()
+      await expect(sheet.getByRole('switch')).toHaveCount(1)
+      await expect(sheet.getByRole('button', { name: 'Get Ship it' })).toBeVisible()
     })
   } finally {
     own.restore()

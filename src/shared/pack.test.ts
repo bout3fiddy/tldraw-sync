@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import {
   list_parse,
   pack_json_parse,
+  pack_title,
   repo_plain,
   version_compare,
   version_latest,
@@ -74,4 +75,18 @@ test('the latest release is the highest v tag, whatever else is tagged', () => {
   expect(version_latest(tags)).toBe('0.10.0')
   expect(version_latest('')).toBeNull()
   expect(version_latest('aaa\trefs/tags/draft\n')).toBeNull()
+})
+
+test('a pack is called by its title, or by its name as words', () => {
+  const named = { name: 'music-lab', about: 'Hum a tune', version: '0.1.0' }
+  expect(pack_title(named)).toBe('Music lab')
+  expect(pack_title({ ...named, title: 'Music Lab' })).toBe('Music Lab')
+  expect(pack_json_parse(JSON.stringify({ ...named, title: 'Music Lab' }))?.title).toBe('Music Lab')
+  expect(pack_json_parse(JSON.stringify({ ...named, title: '' }))).toBeNull()
+  expect(pack_json_parse(JSON.stringify({ ...named, title: 'x'.repeat(41) }))).toBeNull()
+  expect(pack_json_parse(JSON.stringify({ ...named, title: 'two\nlines' }))).toBeNull()
+
+  const listed = { ...design, title: 'Design Studio' }
+  expect(list_parse(JSON.stringify({ packs: [listed] }))).toEqual([listed])
+  expect(list_parse(JSON.stringify({ packs: [{ ...design, title: 7 }] }))).toBeNull()
 })

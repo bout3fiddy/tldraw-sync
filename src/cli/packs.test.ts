@@ -183,24 +183,26 @@ test('what a board keeps of its packs is read as names only', () => {
 })
 
 test('the sheet shows the shelf and the list together', async () => {
-  const board = path.join(home, 'board')
+  const board = path.join(home, 'boards', 'Board (ef9c147c3f000012)')
   fs.mkdirSync(board, { recursive: true })
   release('0.1.0', 'Look first.')
   await list_check(home, git, list)
-  const shown = { name: 'design', about: 'Designs true to the app', latest: '0.1.0' }
+  const about = 'Designs true to the app'
+  const shown = { name: 'design', title: 'Design', about, latest: '0.1.0', boards: 0 }
   expect(packs_shown(home, board)).toEqual([{ ...shown, version: null, on: false }])
 
   await pack_get(home, listed(), git)
   board_pack_set(board, 'design', true)
   release('0.2.0', 'Look first, then draw.')
   await list_check(home, git, list)
-  const newer = { ...shown, version: '0.1.0', latest: '0.2.0' }
+  const newer = { ...shown, version: '0.1.0', latest: '0.2.0', boards: 1 }
   expect(packs_shown(home, board)).toEqual([{ ...newer, on: true }])
   expect(packs_shown(home, null)).toEqual([{ ...newer, on: false }])
 
   expect(pack_remove(home, 'design')).toBe(true)
   expect(pack_remove(home, 'design')).toBe(false)
-  expect(packs_shown(home, board)).toEqual([{ ...newer, version: null, on: false }])
+  expect(board_packs(board)).toEqual([])
+  expect(packs_shown(home, board)).toEqual([{ ...newer, version: null, on: false, boards: 0 }])
 })
 
 test('the list is ours unless someone names their own, plainly', () => {

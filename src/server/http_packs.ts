@@ -7,6 +7,7 @@
 //   POST /api/packs?session=<board>      { name, on }: give the board a pack, or take it back
 //   POST /api/packs/check                read the list again, with each pack's latest release
 //   POST /api/packs/get                  { name }: fetch that pack's latest release
+//   POST /api/packs/remove               { name }: take that pack off this computer
 
 import path from 'node:path'
 import { folder_bare, folder_find } from '../cli/board_context'
@@ -16,6 +17,7 @@ import {
   list_check,
   list_kept,
   pack_get,
+  pack_remove,
   packs_kept,
   packs_shown,
   type Git,
@@ -31,7 +33,8 @@ import { json_no_store } from './http_sessions'
 const path_packs = '/api/packs'
 const path_check = '/api/packs/check'
 const path_get = '/api/packs/get'
-export const packs_paths = [path_packs, path_check, path_get]
+const path_remove = '/api/packs/remove'
+export const packs_paths = [path_packs, path_check, path_get, path_remove]
 const request_size_bytes_max = 1024
 
 export type PacksOptions = {
@@ -114,6 +117,8 @@ async function packs_answer(
 
   if (url.pathname === path_get) return get(home, session, name, options)
 
+  if (url.pathname === path_remove) return removed(home, session, name, options)
+
   return given(home, session, name, on, options)
 }
 
@@ -166,6 +171,23 @@ async function get(
 
   assert(got.name === name, 'the pack fetched is the one asked for')
   console.error(`packs: ${got.name} ${got.version} fetched by ${options.who}`)
+  return shown(home, session)
+}
+
+// Taken in turn with the fetches, so a pack is never removed from under one being put there.
+async function removed(
+  home: string,
+  session: string | null,
+  name: string,
+  options: PacksOptions,
+): Promise<Response> {
+  assert(pack_name_pattern.test(name), 'a pack is named plainly')
+  assert(path.isAbsolute(home), 'the shelf is in a definite place')
+  const gone = await in_turn(async () => pack_remove(home, name))
+
+  if (!gone) return json_error(404, 'unknown_pack', 'No pack on this computer has that name.')
+
+  console.error(`packs: ${name} removed by ${options.who}`)
   return shown(home, session)
 }
 

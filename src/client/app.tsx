@@ -22,6 +22,7 @@ import { Notice } from './notice'
 import { ProjectPage } from './project_page'
 import { use_stand } from './rail_stand'
 import { SessionShell } from './session_rail'
+import { PacksPage } from './packs_page'
 import { SettingsPage } from './settings_page'
 import { StagePage } from './stage_page'
 
@@ -58,7 +59,8 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
   const project = filed?.name ?? null
   const within = project === null ? '' : `${project} · `
   const named = session === null ? 'Board' : `${board_label(session)} · ${within}Board`
-  const titles = { home: 'Home', settings: 'Settings', project: opened?.name ?? 'Project' }
+  const project_title = opened?.name ?? 'Project'
+  const titles = { home: 'Home', settings: 'Settings', packs: 'Packs', project: project_title }
   const title = screen === 'board' ? named : `${titles[screen]} · Board`
   useEffect(() => {
     window.document.title = title
@@ -89,6 +91,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
         />
       )}
       {screen === 'settings' && <SettingsPage onHome={() => go('home')} />}
+      {screen === 'packs' && <PacksPage onHome={() => go('home')} />}
       <LineNotice />
     </SessionShell>
   )

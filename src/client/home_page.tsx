@@ -24,7 +24,7 @@ import {
 import { RailSlotContext, type Place } from './home_place'
 import { opens } from './home_rows'
 import { NowPart, ProjectsPart } from './home_work'
-import { icon_done, icon_settings } from './icons'
+import { icon_done, icon_packs, icon_settings } from './icons'
 import './home_page.css'
 
 type Props = {
@@ -104,6 +104,15 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
   return (
     <header className="home__top">
       <h1 className="home__title">Home</h1>
+      <button
+        type="button"
+        className="home__settings"
+        aria-label="Packs"
+        title="Packs"
+        onClick={() => onGo('packs')}
+      >
+        {icon_packs}
+      </button>
       <button
         type="button"
         className="home__settings"

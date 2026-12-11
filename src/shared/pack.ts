@@ -11,6 +11,7 @@ import { assert } from './assert'
 export const pack_name_pattern = /^[a-z][a-z0-9-]{0,31}$/
 export const pack_version_pattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/
 export const pack_about_chars_max = 200
+export const pack_title_chars_max = 40
 export const pack_page_chars_max = 8000
 export const packs_count_max = 64
 // The pages of a board's packs are all told to its agents at once: few enough to be read.
@@ -19,20 +20,58 @@ const repo_chars_max = 200
 // More than git prints within the megabyte its answer is held to.
 const tags_count_max = 100_000
 
-// A pack as the list names it.
-export type PackListed = { readonly name: string; readonly about: string; readonly repo: string }
+// A pack as the list names it. Its title is what a person reads; its name is its folder.
+export type PackListed = {
+  readonly name: string
+  readonly about: string
+  readonly repo: string
+  readonly title?: string
+}
 
 // A pack as its own pack.json names it.
-export type PackNamed = { readonly name: string; readonly about: string; readonly version: string }
+export type PackNamed = {
+  readonly name: string
+  readonly about: string
+  readonly version: string
+  readonly title?: string
+}
 
 // A pack as a board's sheet shows it: the version kept here, if any, the latest known release,
 // if the list was read, and whether this board's agents are told it.
 export type PackShown = {
   readonly name: string
+  readonly title: string
   readonly about: string
   readonly version: string | null
   readonly latest: string | null
   readonly on: boolean
+
+  // How many boards are given it.
+  readonly boards: number
+}
+
+// What a person reads for a pack: its title, or its name as words when it gives none.
+export function pack_title(pack: { readonly name: string; readonly title?: string }): string {
+  assert(pack_name_pattern.test(pack.name), 'a pack is named plainly')
+  const words = pack.name.replaceAll('-', ' ').trim()
+  const title = pack.title ?? `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+  assert(title.length > 0, 'a pack has something to be called')
+  return title
+}
+
+// A title, when one is given, is a few plain words on one line.
+function title_read(title: unknown): { ok: boolean; title?: string } {
+  if (title === undefined) return { ok: true }
+
+  const plain =
+    typeof title === 'string' &&
+    title.trim() === title &&
+    title.length > 0 &&
+    title.length <= pack_title_chars_max &&
+    !/[\0-\x1f\x7f]/u.test(title)
+  assert(!plain || typeof title === 'string', 'a plain title is words')
+  assert(pack_title_chars_max > 0, 'a title has room')
+  return plain ? { ok: true, title } : { ok: false }
 }
 
 // Where a pack is fetched from: an https address, or a folder on this computer for a pack
@@ -69,10 +108,13 @@ export function list_parse(text: string): PackListed[] | null {
 
   const listed: PackListed[] = []
 
-  for (const pack of packs as { name?: unknown; about?: unknown; repo?: unknown }[]) {
+  for (const pack of packs as Record<'name' | 'about' | 'repo' | 'title', unknown>[]) {
     if (typeof pack !== 'object' || pack === null) return null
 
     const { name, about, repo } = pack
+    const titled = title_read(pack.title)
+
+    if (!titled.ok) return null
 
     if (typeof name !== 'string' || !pack_name_pattern.test(name)) return null
 
@@ -80,7 +122,8 @@ export function list_parse(text: string): PackListed[] | null {
 
     if (listed.some((other) => other.name === name)) return null
 
-    listed.push({ name, about, repo })
+    const plain = { name, about, repo }
+    listed.push(titled.title === undefined ? plain : { ...plain, title: titled.title })
   }
 
   assert(listed.length === packs.length, 'every listed pack was read')
@@ -89,7 +132,10 @@ export function list_parse(text: string): PackListed[] | null {
 }
 
 export function pack_json_parse(text: string): PackNamed | null {
-  const { name, about, version } = json_object(text) ?? {}
+  const { name, about, version, title } = json_object(text) ?? {}
+  const titled = title_read(title)
+
+  if (!titled.ok) return null
 
   if (typeof name !== 'string' || !pack_name_pattern.test(name)) return null
 
@@ -98,7 +144,9 @@ export function pack_json_parse(text: string): PackNamed | null {
   if (!about_plain(about)) return null
 
   assert(name.length <= 32 && about.length <= pack_about_chars_max, 'a named pack is short')
-  return { name, about, version }
+  return titled.title === undefined
+    ? { name, about, version }
+    : { name, about, version, title: titled.title }
 }
 
 // Which of two versions is the later: below zero when `a` is the earlier, zero when the same.

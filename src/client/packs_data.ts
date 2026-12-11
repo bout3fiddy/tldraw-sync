@@ -1,6 +1,7 @@
-// What a board's Packs sheet reads from the computer and asks of it: the packs there are, the
-// list read again, a pack fetched, a pack given to the board or taken back. Every answer is
-// the packs as the board then has them, or the computer's own words for why not.
+// What the Packs page and a board's Packs sheet read from the computer and ask of it: the
+// packs there are, the list read again, a pack fetched or removed, a pack given to the board
+// or taken back. Every answer is the packs as the board then has them, or the computer's own words
+// for why not.
 
 import { assert } from '../shared/assert'
 import type { PackShown } from '../shared/pack'
@@ -15,9 +16,11 @@ const unanswered = 'The computer did not answer.'
 
 type Answer = Promise<Packs | string>
 
-async function ask(pathname: string, session: string, body: object | null): Answer {
+// `session` is the board whose packs are asked after, or null for the computer's alone.
+async function ask(pathname: string, session: string | null, body: object | null): Answer {
   assert(pathname.startsWith('/api/packs'), 'packs are asked of this computer')
-  const address = `${pathname}?session=${encodeURIComponent(session)}`
+  const board = session === null ? '' : `?session=${encodeURIComponent(session)}`
+  const address = `${pathname}${board}`
   const signal = AbortSignal.timeout(request_timeout_ms)
 
   try {
@@ -40,8 +43,11 @@ async function ask(pathname: string, session: string, body: object | null): Answ
   }
 }
 
-export const packs_read = (session: string) => ask('/api/packs', session, null)
-export const packs_check = (session: string) => ask('/api/packs/check', session, {})
-export const pack_get = (session: string, name: string) => ask('/api/packs/get', session, { name })
+export const packs_read = (session: string | null) => ask('/api/packs', session, null)
+export const packs_check = (session: string | null) => ask('/api/packs/check', session, {})
+export const pack_get = (session: string | null, name: string) =>
+  ask('/api/packs/get', session, { name })
+export const pack_remove = (session: string | null, name: string) =>
+  ask('/api/packs/remove', session, { name })
 export const pack_give = (session: string, name: string, on: boolean) =>
   ask('/api/packs', session, { name, on })

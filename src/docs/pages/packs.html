@@ -3,15 +3,17 @@
 <p class="lede">A pack teaches a board's agents a craft. It is a folder with one page,
 <code>PACK.md</code>, that every agent of a board given the pack is told when it starts, and
 beside it the scripts and examples that page names.</p>
-<p>Hold a board in the list, choose <strong>Packs</strong>, and tick the packs its agents should
-have. <strong>Get</strong> fetches a pack the computer does not keep yet and gives it to the
-board. An agent started from then on is told the pack's page, after your own instructions, and
+<p>Hold a board in the list, choose <strong>Packs</strong>, and switch on the packs its agents
+should have. <strong>Get</strong> fetches a pack the computer does not keep yet and switches it
+on for that board. <strong>Packs</strong>, under the list of boards and at the head of Home on a
+phone, shows every pack: how many boards have each, a newer release to take, and
+<strong>Remove</strong>. An agent started from then on is told the pack's page, after your own instructions, and
 may read its folder. Agents already running keep what they were told.</p>
 <h2 id="where">Where packs live</h2>
 <p>Each pack is a git repository of its own. A release is a tag there, <code>v0.2.0</code>, so
 the latest tag is the latest release: releasing a pack changes nothing anywhere else. The list
 of packs is another repository, holding only each pack's name, one line about it and where it
-lives. When a pack has a newer release, its line in the sheet says <strong>Update to
+lives. When a pack has a newer release, its line on Packs says <strong>Update to
 0.2.0</strong>; one tap takes it.</p>
 <p>Fetched packs are kept in <code>~/tldraw-sync/packs</code>, and the names a board is given in
 <code>packs.json</code> in the board's folder. A new release replaces the kept one whole, and a
@@ -30,13 +32,14 @@ and push.</li>
 program, with the permissions you gave that agent, so give boards only packs you trust.</p>
 </div><div class="beside">
 <code-block title="A pack">
-pack.json     name, about, version
+pack.json     name, about, version, and a title if you like
 PACK.md       the page agents are told
 scripts/      programs the page names
 </code-block>
 <code-block title="pack.json">
 {
   "name": "design",
+  "title": "Design",
   "about": "Interface designs true to the app",
   "version": "0.1.0"
 }

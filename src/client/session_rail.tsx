@@ -54,6 +54,7 @@ import {
   icon_pin,
   icon_plus,
   icon_project_new,
+  icon_packs,
   icon_settings,
   icon_step_back,
 } from './icons'
@@ -68,6 +69,7 @@ import { Fold, use_presence } from './motion'
 import { pull_listen } from './pull'
 import {
   path_home,
+  path_packs,
   path_settings,
   RailSlotContext,
   type Place as HomePlace,
@@ -327,24 +329,38 @@ function Rail(props: RailProps) {
         onProblem={problem_set}
         onRising={rising_set}
       />
-      {places && <PlaceRow to="settings" here={screen === 'settings'} onGo={onScreen} />}
+      {places && <PlacesUnder screen={screen} onGo={onScreen} />}
     </aside>
   )
 }
 
-type PlaceProps = {
-  to: 'home' | 'settings'
-  here: boolean
-  onGo: (to: 'home' | 'settings') => void
+type Fixed = 'home' | 'packs' | 'settings'
+
+// The places under the boards: what the computer keeps for them, and how it is set up.
+function PlacesUnder({ screen, onGo }: { screen: Screen; onGo: (to: Fixed) => void }) {
+  return (
+    <>
+      <PlaceRow to="packs" here={screen === 'packs'} onGo={onGo} />
+      <PlaceRow to="settings" here={screen === 'settings'} onGo={onGo} />
+    </>
+  )
 }
 
-// Home, above the boards, and Settings, under them: each a row as a board's is, and a real
-// link, so either opens in a tab of its own.
+type PlaceProps = { to: Fixed; here: boolean; onGo: (to: Fixed) => void }
+
+const places_said = {
+  home: { name: 'Home', path: path_home, icon: icon_home },
+  packs: { name: 'Packs', path: path_packs, icon: icon_packs },
+  settings: { name: 'Settings', path: path_settings, icon: icon_settings },
+}
+
+// Home, above the boards, and Packs and Settings, under them: each a row as a board's is, and
+// a real link, so any opens in a tab of its own.
 function PlaceRow({ to, here, onGo }: PlaceProps) {
   return (
     <a
       className="rail__place"
-      href={to === 'home' ? path_home : path_settings}
+      href={places_said[to].path}
       draggable={false}
       aria-current={here ? 'page' : undefined}
       onClick={(event) => {
@@ -356,8 +372,8 @@ function PlaceRow({ to, here, onGo }: PlaceProps) {
         onGo(to)
       }}
     >
-      {to === 'home' ? icon_home : icon_settings}
-      <span>{to === 'home' ? 'Home' : 'Settings'}</span>
+      {places_said[to].icon}
+      <span>{places_said[to].name}</span>
     </a>
   )
 }

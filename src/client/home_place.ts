@@ -1,22 +1,24 @@
-// Where the pen is when it is on no board: Home, where the app opens, its Settings, or a
-// project's page of work. All are at the pen's own address, so a saved icon opens on Home, and
-// the others are told apart by a word in the query, which every way to this Mac carries as it is.
+// Where the pen is when it is on no board: Home, where the app opens, its Settings, the packs
+// this computer keeps, or a project's page of work. All are at the pen's own address, so a
+// saved icon opens on Home, and the others are told apart by a word in the query, which every
+// way to this Mac carries as it is.
 
 import { createContext } from 'react'
 import { assert } from '../shared/assert'
 import { project_id_pattern } from '../shared/board_project'
 import { path_draw } from '../shared/constants'
 
-export type Screen = 'board' | 'home' | 'settings' | 'project'
+export type Screen = 'board' | 'home' | 'settings' | 'packs' | 'project'
 
 // A place on no board. A project's page is named by the project's id.
-export type Place = 'home' | 'settings' | `project-${string}`
+export type Place = 'home' | 'settings' | 'packs' | `project-${string}`
 
 export const path_home = path_draw
 export const path_settings = `${path_draw}?at=settings`
+export const path_packs = `${path_draw}?at=packs`
 const project_word = 'project-'
 
-// The project a place is the page of, or null for Home and Settings.
+// The project a place is the page of, or null for Home, Settings and Packs.
 export function place_project(place: Place): string | null {
   return place.startsWith(project_word) ? place.slice(project_word.length) : null
 }
@@ -27,7 +29,7 @@ export function place_named(search: string): Place {
   assert(search === '' || search.startsWith('?'), 'a query begins with its mark')
   const at = new URLSearchParams(search).get('at') ?? ''
 
-  if (at === 'settings') return 'settings'
+  if (at === 'settings' || at === 'packs') return at
 
   const project = at.startsWith(project_word) ? at.slice(project_word.length) : ''
   return project_id_pattern.test(project) ? `project-${project}` : 'home'

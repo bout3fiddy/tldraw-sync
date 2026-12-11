@@ -23,6 +23,7 @@ import {
   pack_version_pattern,
   board_packs_count_max,
   packs_count_max,
+  pack_title,
   repo_plain,
   version_compare,
   version_latest,
@@ -36,6 +37,7 @@ export const packs_list_repo = 'https://github.com/bout3fiddy/tldraw-sync-packs'
 const git_timeout_ms = 45_000
 const scratch_age_ms_max = 10 * 60_000
 const pack_entries_max = 10_000
+const boards_count_max = 1024
 const git_output_bytes_max = 1024 * 1024
 const list_bytes_max = 256 * 1024
 
@@ -310,8 +312,23 @@ export function pack_remove(home: string, name: string): boolean {
 
   if (!fs.existsSync(place)) return false
 
+  // No board is left given a pack that is gone: fetched again, it comes back given to none.
+  for (const folder of board_folders(home)) {
+    if (board_packs(folder).includes(name)) board_pack_set(folder, name, false)
+  }
+
   fs.rmSync(place, { recursive: true, force: true })
+  assert(!fs.existsSync(place), 'a pack removed is gone')
   return true
+}
+
+// Every board's folder there may be, bounded.
+function board_folders(home: string): string[] {
+  assert(path.isAbsolute(home), 'the boards are in a definite place')
+  const boards = path.join(home, 'boards')
+  const entries = fs.existsSync(boards) ? fs.readdirSync(boards).slice(0, boards_count_max) : []
+  assert(entries.length <= boards_count_max, 'the boards are bounded')
+  return entries.map((entry) => path.join(boards, entry))
 }
 
 const board_file = (folder: string) => path.join(folder, 'packs.json')
@@ -360,13 +377,31 @@ export function packs_shown(home: string, folder: string | null): PackShown[] {
   const kept = new Map(packs_kept(home).map((pack) => [pack.name, pack]))
   const known = new Map((list_kept(home)?.packs ?? []).map((pack) => [pack.name, pack]))
   const names = [...new Set([...kept.keys(), ...known.keys()])].sort()
+  const used = boards_using(home)
   return names.map((name) => ({
     name,
+    title: pack_title(kept.get(name) ?? known.get(name)!),
     about: kept.get(name)?.about ?? known.get(name)!.about,
     version: kept.get(name)?.version ?? null,
     latest: known.get(name)?.latest ?? null,
     on: given.has(name) && kept.has(name),
+    boards: kept.has(name) ? (used.get(name) ?? 0) : 0,
   }))
+}
+
+// How many boards are given each pack, from what their folders say.
+function boards_using(home: string): Map<string, number> {
+  assert(path.isAbsolute(home), 'the boards are in a definite place')
+  const used = new Map<string, number>()
+
+  for (const folder of board_folders(home)) {
+    for (const name of board_packs(folder)) {
+      used.set(name, (used.get(name) ?? 0) + 1)
+    }
+  }
+
+  assert(used.size <= boards_count_max * board_packs_count_max, 'the count is bounded')
+  return used
 }
 
 // What an agent is told of its board's packs when it starts: each one's page, whole, and
