@@ -102,6 +102,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(sheet.getByRole('button', { name: 'Stop' })).toBeVisible()
     await expect(sheet).not.toContainText('Then you asked')
     await expect(sheet).not.toContainText('Reading the tides')
+    await shot(ipad, '2-ask-working-line')
     await sheet.getByRole('button', { name: 'Show 2 steps' }).click()
     await expect(sheet).toContainText('Reading the tides')
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
