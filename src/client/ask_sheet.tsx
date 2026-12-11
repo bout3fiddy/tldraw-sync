@@ -17,6 +17,7 @@ import { place_words } from './home_latest'
 import { AskCard, Disc } from './home_work'
 import { icon_close, icon_done, icon_microphone } from './icons'
 import { use_media } from './use_media'
+import { take_named, take_words } from '../shared/take'
 
 // From this width the sheet stands at the right, the whole height, and the page beside it makes
 // room for it (home_work.css).
@@ -139,14 +140,17 @@ function StateLine({ ask }: { ask: Ask }) {
   )
 }
 
-// What the person said, as their chat shows it: spoken, with the microphone beside it.
+// What the person said, as their chat shows it: spoken, with the microphone beside it, and
+// for takes the words typed under them.
 function Said({ item }: { item: ChatItem }) {
   if (item.heard === undefined && item.text === null) return null
 
+  const typed = item.text !== null && take_named(item.text) !== null ? take_words(item.text) : ''
   return (
     <div className="ask-sheet__said">
       {item.heard !== undefined && <span aria-label="Said">{icon_microphone}</span>}
       {item.heard !== undefined ? <p>{item.heard}</p> : <SlipText text={item.text!} />}
+      {item.heard !== undefined && typed !== '' && <p>{typed}</p>}
     </div>
   )
 }

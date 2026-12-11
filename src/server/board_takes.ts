@@ -393,6 +393,19 @@ export class BoardTakes {
     return view
   }
 
+  // What was said in a take, once it has stopped and every phrase is settled: the words of
+  // those heard, in order. Null while it is still said or heard, and once it is gone.
+  said(id: string): string | null {
+    const take = this.load().find((candidate) => candidate.id === id)
+
+    if (take === undefined || !take.stopped) return null
+
+    if (take.phrases.some((p) => p.state === 'open' || p.state === 'closed')) return null
+
+    assert(take.phrases.every((p) => p.state !== 'heard' || p.text !== undefined), 'heard has words')
+    return take.phrases.flatMap((p) => (p.text === undefined ? [] : [p.text])).join(' ')
+  }
+
   // The take a page is recording, as it stands: the newest not stopped whose page has sent a
   // piece lately (`take_live_quiet_ms`).
   now(): TakeNow {

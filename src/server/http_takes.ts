@@ -187,7 +187,11 @@ export async function take_host_route(
 
   // A listener started before it said whether it heard the whole is taken at its count.
   const of_whole = whole ?? true
-  return settled(board.takes.heard(take, phrase as number, pieces as number, words, of_whole))
+  const outcome = board.takes.heard(take, phrase as number, pieces as number, words, of_whole)
+
+  if (outcome === 'kept') board.takes_words_keep()
+
+  return settled(outcome)
 }
 
 // A take as an agent reads it, with the shapes its phrases name as they are on the board

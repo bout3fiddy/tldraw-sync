@@ -73,7 +73,18 @@ test('an ask goes by its title, else the opening of what the person said', () =>
   )
   expect(ask_title({ text: 'Line one,\nline\ttwo' })).toBe('Line one, line two')
   expect(ask_title({ text: `${'a'.repeat(80)} more` })).toHaveLength(60)
-  expect(ask_title({ text: 'Talked while sketching: take 1234' })).toBe('A drawing')
+  // A take is named by what was heard of it, else the words typed under it: never its line,
+  // even after the name of the agent it is for.
+  const take = 'Talked while sketching: take 0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  expect(ask_title({ text: take })).toBe('A drawing')
+  expect(ask_title({ text: `@Hazel ${take}` })).toBe('A drawing')
+  expect(ask_title({ text: `@Hazel ${take}\n\nMake it green` })).toBe('Make it green')
+  expect(ask_title({ text: `@Hazel ${take}`, heard: 'This box goes here' })).toBe(
+    'This box goes here',
+  )
+  expect(ask_title({ text: 'Talked while sketching: take 1234' })).toBe(
+    'Talked while sketching: take 1234',
+  )
   expect(ask_title({})).toBe('A drawing')
 })
 

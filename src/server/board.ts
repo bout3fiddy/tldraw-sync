@@ -37,7 +37,8 @@ import {
 } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import type { Time, TimerHandle } from '../shared/time'
-import type { EventRequest, EventState } from '../shared/whiteboard'
+import { text_code_points_max, type EventRequest, type EventState } from '../shared/whiteboard'
+import { takes_named } from '../shared/take'
 import {
   picture_asset,
   picture_asset_proper,
@@ -630,7 +631,29 @@ export class Board {
       context,
     )
     assert(this.native.revision === context.revision_sent, 'a Send is never an edit')
+
+    if (typeof result !== 'string') this.takes_words_keep()
+
     return result
+  }
+
+  // A request that sends takes is given their words once every take it names has been heard,
+  // so the chat and Home show what was said, not the take's line. A take already gone gives
+  // nothing: its request keeps its line.
+  takes_words_keep(): void {
+    assert(!this.closed, 'board is open')
+
+    for (const event of this.events.takes_unheard()) {
+      const said = takes_named(event.text).map((id) => this.takes.said(id))
+
+      if (said.some((words) => words === null)) continue
+
+      const all = [...said.join(' ').replace(/\s+/gu, ' ').trim()]
+      const words = all.slice(0, text_code_points_max).join('').trim()
+      assert([...words].length <= text_code_points_max, 'the words fit a request')
+
+      if (words !== '') this.events.takes_heard(event.id, words)
+    }
   }
 
   // One agent asks another, in words alone: the request waits for that agent, as the person's do.

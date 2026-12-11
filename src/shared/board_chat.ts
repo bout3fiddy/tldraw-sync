@@ -14,6 +14,7 @@ import {
 } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
+import { takes_named } from './take'
 import { board_name_length_max, document_hash_pattern } from './constants'
 import {
   event_kinds_stored,
@@ -101,7 +102,7 @@ export type ChatItem = {
   // What the agent said it was doing, step by step, with when.
   readonly steps?: readonly WorkStep[]
 
-  // What the person said in their recording, as the agent heard it.
+  // What the person said in their recording or takes, as it was heard.
   readonly heard?: string
 
   // The place of the answer in the board's count of answers, and the Agent canvas revision
@@ -350,7 +351,9 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       (typeof reply === 'string' &&
         (reply.length <= message_length_max || reply_text_valid(reply)))) &&
     (item.heard === undefined ||
-      (item.voiced !== undefined && request_text_valid(item.heard) && item.heard !== '')) &&
+      ((item.voiced !== undefined || takes_named(item.text as string | null).length > 0) &&
+        request_text_valid(item.heard) &&
+        item.heard !== '')) &&
     (item.draft === undefined ||
       (item.state === 'working' && reply_text_valid(item.draft) && item.draft !== '')) &&
     (item.steps === undefined || (item.state !== 'queued' && work_steps_valid(item.steps))) &&

@@ -12,7 +12,7 @@ import { answers_latest, type Joined } from './board_news'
 import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
-import { page_id_pattern } from './take'
+import { page_id_pattern, take_words, takes_named } from './take'
 import { carried_message, event_state_terminal, type BoardEvent } from './whiteboard'
 
 // Working: an agent has it. Attention: the agent asks the person something on it. Check: it is
@@ -48,16 +48,17 @@ export const asks_max = 160
 // Answers given before asks could be ticked count as checked: nobody could tick them.
 export const asks_tracked_from_ms = Date.UTC(2026, 11, 10, 14)
 
-const sketch_marker = /^Talked while sketching: take /u
 const title_words_max = 8
 
-// The few words an ask goes by: the agent's title, else the opening of what the person said.
+// The few words an ask goes by: the agent's title, else the opening of what the person said:
+// what was heard of it, else their words, never a take's line.
 export function ask_title(event: Pick<BoardEvent, 'title' | 'heard' | 'text'>): string {
   assert(event.title === undefined || title_valid(event.title), 'a kept title is a title')
 
   if (event.title !== undefined) return event.title
 
-  const said = event.heard ?? (sketch_marker.test(event.text ?? '') ? undefined : event.text)
+  const text = event.text ?? ''
+  const said = event.heard ?? (takes_named(text).length > 0 ? take_words(text) : text)
   const words = (said ?? '').replace(/[\s\x00-\x1f\x7f]+/gu, ' ').trim().split(' ').filter(Boolean)
 
   if (words.length === 0) return 'A drawing'

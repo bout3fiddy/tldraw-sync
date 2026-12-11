@@ -50,6 +50,7 @@ import {
 
 import { initial_member, member_valid, type BoardMember } from '../shared/board_member'
 import { board_id_pattern } from '../shared/board_session'
+import { takes_named } from '../shared/take'
 
 // Before explicit claims, a polled event could only have reached the initial binding.
 const lane = (event: BoardEvent) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
@@ -980,6 +981,34 @@ export class BoardEvents {
     return ticked
   }
 
+  // A request that sends takes keeps what was heard of them, as a recording does: Home and the
+  // chat name it by the words after the board has let the take go. Told once, open or ended.
+  takes_heard(id: string, words: string): BoardEvent | 'missing' | 'kept' {
+    assert(request_text_valid(words) && words.length > 0, 'heard words are words')
+    const prior = this.events.find((event) => event.id === id)
+
+    if (!prior || prior.asked !== undefined || takes_named(prior.text).length === 0) {
+      return 'missing'
+    }
+
+    if (prior.heard !== undefined) return 'kept'
+
+    const heard: BoardEvent = { ...prior, heard: words }
+    assert(event_valid(heard), 'heard words are replayable')
+    const next = this.events.map((item) => (item === prior ? heard : item))
+    assert(next.length === this.events.length, 'words never remove a request')
+    this.commit(next)
+    assert(this.events.includes(heard), 'the words are durable')
+    return heard
+  }
+
+  // The person's requests that send takes and have no words of them yet.
+  takes_unheard(): BoardEvent[] {
+    const unheard = (event: BoardEvent) =>
+      event.asked === undefined && event.heard === undefined && takes_named(event.text).length > 0
+    return this.events.filter(unheard)
+  }
+
   // The agent holding an open request asks the person something on it, in place of any question
   // before. Asked again the same, it stays as it is.
   question(id: string, member: string, asked: Question): BoardEvent | 'missing' | 'transition' {
@@ -1324,7 +1353,10 @@ function event_valid(value: unknown): value is BoardEvent {
         e.revision_answered === undefined)) &&
     stopped_valid(e) &&
     (e.question === undefined || (!terminal(e.state) && question_valid(e.question))) &&
-    (e.heard === undefined || (!!e.voice && request_text_valid(e.heard) && e.heard.length > 0)) &&
+    (e.heard === undefined ||
+      ((!!e.voice || takes_named(e.text).length > 0) &&
+        request_text_valid(e.heard) &&
+        e.heard.length > 0)) &&
     (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&

@@ -50,6 +50,7 @@ import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
 import { inline_parse } from './chat_markup'
 import { keyboard_covered_px } from './screen_keyboard'
+import { take_named } from '../shared/take'
 
 export type ChatProps = {
   role: Role
@@ -464,7 +465,9 @@ function MineMessage({ mine, composer, composer_props, named, room, lane }: Mine
     mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
   const media = mine.cropped === true || mine.filmed === true
   const sketched = mine.include_sketch || mine.selected_count !== undefined
-  const heard = mine.heard !== undefined || mine.hearing === true
+  // A take's words are shown with its strokes, in its card: only a recording's are shown here.
+  const recorded = mine.heard !== undefined && take_named(mine.text) === null
+  const heard = recorded || mine.hearing === true
   const said = words !== null && words !== ''
   return (
     <li className="chat__mine" data-state={mine.state} data-local={mine.local}>

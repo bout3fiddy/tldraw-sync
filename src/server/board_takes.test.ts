@@ -10,6 +10,8 @@ import {
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import type { Time } from '../shared/time'
 import { BoardTakes } from './board_takes'
+import { BoardEvents } from './board_events'
+import { take_text } from '../shared/take'
 
 const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
 const sound = (bytes = 14) => Buffer.concat([webm, Buffer.alloc(bytes - webm.length, 7)])
@@ -319,4 +321,43 @@ test('the take being recorded is the newest whose page still sends, until it sto
 
   // After a restart nothing is being recorded until a page sends again.
   expect(open().now().take).toBeNull()
+})
+
+test('a take says what was said once it has stopped and every phrase is settled', () => {
+  const { open } = board()
+  const takes = open()
+  expect(takes.hear_next()).toBeNull()
+  expect(takes.said(id(1))).toBeNull()
+  expect(takes.piece(piece(1, 0, { closed: true }))).toBe('kept')
+  expect(takes.piece(piece(2, 0, { closed: true }))).toBe('kept')
+  expect(takes.stop(id(1), 6000)).toBe('kept')
+  expect(takes.said(id(1))).toBeNull()
+  takes.hear_next()
+  expect(takes.heard(id(1), 1, 1, 'this box', true)).toBe('kept')
+  expect(takes.said(id(1))).toBeNull()
+  takes.hear_next()
+  expect(takes.heard(id(1), 2, 1, 'goes here', true)).toBe('kept')
+  expect(takes.said(id(1))).toBe('this box goes here')
+})
+
+test('a request that sends a take keeps its words once, and they last', () => {
+  const disk = new SimulatedDisk()
+  const events = BoardEvents.open(disk)
+  const hash = 'f'.repeat(16)
+  const event = 'e'.repeat(36)
+  const text = `@Hazel ${take_text(id(1))}`
+  const request = { request_id: '00000000-0001-7000-8000-000000000000', text }
+  expect(events.queue('sketch_notify', hash, 1000, event, request)).toMatchObject({ id: event })
+  expect(events.takes_unheard().map((one) => one.id)).toEqual([event])
+  expect(events.takes_heard(event, 'this box goes here')).toMatchObject({
+    heard: 'this box goes here',
+  })
+  expect(events.takes_heard(event, 'again')).toBe('kept')
+  expect(events.takes_unheard()).toEqual([])
+  expect(BoardEvents.open(disk).chat().events[0]).toMatchObject({ heard: 'this box goes here' })
+
+  const plain = 'd'.repeat(36)
+  const words = { request_id: '00000000-0002-7000-8000-000000000000', text: 'Words alone' }
+  expect(events.queue('sketch_notify', hash, 1001, plain, words)).toMatchObject({ id: plain })
+  expect(events.takes_heard(plain, 'said')).toBe('missing')
 })
