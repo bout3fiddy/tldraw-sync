@@ -18,9 +18,11 @@ permissions:
   contents: read
 
 # A branch pushed again lets go of the run of what it was. Main keeps every run, so each commit
-# of main has its own answer.
+# of main has its own answer: its runs are grouped by commit, since of runs that wait in one
+# group GitHub keeps only the newest, and a commit of main pushed soon after another lost its
+# run that way (11 December, 02:02 UTC).
 concurrency:
-  group: gate-${{ github.ref }}
+  group: gate-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
