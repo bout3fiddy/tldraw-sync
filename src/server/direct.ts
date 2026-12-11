@@ -335,6 +335,7 @@ export class DirectPeers {
   // carrying none is simply gone.
   private live_take(peer: Peer, channel: Channel): void {
     assert(channel.label === lane_label.live, 'the second channel is named as one')
+    assert(peer.early.length <= early_parts_max, 'what waits for the line is little')
     if (peer.live !== null) return channel.close()
     peer.live = channel
     channel.onMessage.subscribe((data) => {
@@ -357,6 +358,7 @@ export class DirectPeers {
 
   private live_heard(peer: Peer, part: Uint8Array): void {
     assert(peer.line !== null, 'what the second channel brings is heard by the line')
+    assert(part instanceof Uint8Array, 'a message is bytes')
     // As on the first channel: nothing thrown here would be seen.
     try {
       peer.line.heard(part, 'live')
@@ -390,6 +392,7 @@ export class DirectPeers {
   // the page. The page may know more of itself than it said here: it tells the rest only once.
   private unopened(peer: Peer): void {
     assert(peer.line === null, 'only a meeting that never opened is asked why')
+    assert(peer.page.length <= 2 * candidates_max, 'what the page said is bounded')
     const read = peer.found.map((one) => found_read(one.candidate))
     const computer = read.filter((one) => one !== null)
     const why = direct_why(peer.page, computer)

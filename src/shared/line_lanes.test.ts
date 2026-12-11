@@ -69,44 +69,40 @@ function seeded(seed: number): () => number {
 }
 
 type Crossing = { bytes: Uint8Array; id: number; n: number; ends: boolean; opens: boolean }
+// For each stream and each end: whether it may still speak, and what it has sent and heard.
+type Side = { speaks: boolean; sent: number; heard: number }
+type Stream = { live: boolean; lane: Lane; sides: [Side, Side] }
 
-function run(seed: number, steps: number): void {
-  const random = seeded(seed)
-  const pick = (n: number) => Math.floor(random() * n)
-  const ends = [new Lanes(), new Lanes()] as const // the page, the computer
-  // What is on its way to each end, by channel.
-  const wires = [
-    { board: [] as Crossing[], live: [] as Crossing[] },
-    { board: [] as Crossing[], live: [] as Crossing[] },
-  ] as const
-  // For each stream and each end: whether it may still speak, and what it has sent and heard.
-  type Side = { speaks: boolean; sent: number; heard: number }
-  const streams = new Map<number, { live: boolean; lane: Lane; sides: [Side, Side] }>()
-  let next = 1
-  let second = true
+// The two ends (the page, the computer), what is on its way to each by each channel, and
+// whether the page's second channel is there.
+function world() {
+  const ends = [new Lanes(), new Lanes()] as const
+  const wire = () => ({ board: [] as Crossing[], live: [] as Crossing[] })
+  const wires = [wire(), wire()] as const
+  const streams = new Map<number, Stream>()
+  const state = { second: true }
 
-  const send = (from: 0 | 1, f: Frame, id: number, ending: boolean, opens = false) => {
-    const stream = streams.get(id)!
+  const send = (from: 0 | 1, f: Frame, ending: boolean, opens = false) => {
+    const stream = streams.get(f.id)!
     const side = stream.sides[from]
     const bytes = frame_encode(f)
-    const lane = ends[from].sent(bytes, second)
+    const lane = ends[from].sent(bytes, state.second)
     if (opens) stream.lane = lane
     // The whole of the law: a stream's frames, from either end, all go by one channel.
     if (stream.live) expect(lane).toBe(stream.lane)
     else expect(lane).toBe('board')
-    wires[from === 0 ? 1 : 0][lane].push({ bytes, id, n: side.sent, ends: ending, opens })
+    wires[from === 0 ? 1 : 0][lane].push({ bytes, id: f.id, n: side.sent, ends: ending, opens })
     side.sent += 1
     if (ending) side.speaks = false
   }
 
-  const arrive = (to: 0 | 1) => {
+  const arrive = (to: 0 | 1, pick: (n: number) => number) => {
     const lanes = (['board', 'live'] as const).filter((lane) => wires[to][lane].length > 0)
     if (lanes.length === 0) return
     const lane = lanes[pick(lanes.length)]!
     const crossing = wires[to][lane].shift()!
     ends[to].heard(crossing.bytes, lane)
-    const stream = streams.get(crossing.id)!
-    const side = stream.sides[to]
+    const side = streams.get(crossing.id)!.sides[to]
     // In the order its sender sent it: nothing of a stream overtakes what went before.
     expect(crossing.n).toBe(side.heard)
     side.heard += 1
@@ -114,57 +110,64 @@ function run(seed: number, steps: number): void {
     if (crossing.ends) side.speaks = false
   }
 
+  const crossing = () => wires.some((one) => one.board.length + one.live.length > 0)
+  return { ends, streams, state, send, arrive, crossing }
+}
+
+type World = ReturnType<typeof world>
+
+// One end says something of a stream it may still speak of: a piece, or its end.
+function speak(w: World, random: () => number, pick: (n: number) => number): void {
+  const from = pick(2) as 0 | 1
+  const speaking = [...w.streams].filter(([, s]) => {
+    // The computer speaks of a stream only once it has heard it opened.
+    return s.sides[from].speaks && (from === 0 || s.sides[1].heard > 0)
+  })
+  if (speaking.length === 0) return
+  const [id, stream] = speaking[pick(speaking.length)]!
+  const ending = random() < 0.2
+  const bytes = new Uint8Array([1])
+  const aborts = ending && (!stream.live || random() < 0.5)
+  if (aborts) return w.send(from, { type: frame.abort, id }, true)
+  if (ending) return w.send(from, { type: frame.ws_close, id, code: 1000, reason: '' }, true)
+  if (!stream.live) return w.send(from, { type: frame.body, id, bytes }, false)
+  w.send(from, { type: frame.ws_data, id, binary: true, more: false, bytes }, false)
+}
+
+function run(seed: number, steps: number): void {
+  const random = seeded(seed)
+  const pick = (n: number) => Math.floor(random() * n)
+  const w = world()
+  let next = 1
+
   for (let step = 0; step < steps; step++) {
     const roll = random()
-    if (roll < 0.03) second = !second
-    else if (roll < 0.15 && streams.size < 200) {
+    if (roll < 0.03) w.state.second = !w.state.second
+    else if (roll < 0.15 && w.streams.size < 200) {
       const id = next++
       const live = random() < 0.6
       const side = (): Side => ({ speaks: true, sent: 0, heard: 0 })
-      streams.set(id, { live, lane: 'board', sides: [side(), side()] })
-      if (live) send(0, { type: frame.ws_open, id, path: '/sync', headers: [] }, id, false, true)
-      else send(0, { type: frame.request, id, method: 'POST', path: '/', headers: [] }, id, false)
-    } else if (roll < 0.6) {
-      const from = pick(2) as 0 | 1
-      const speaking = [...streams].filter(([, s]) => {
-        // The computer speaks of a stream only once it has heard it opened.
-        return s.sides[from].speaks && (from === 0 || s.sides[1].heard > 0)
-      })
-      if (speaking.length === 0) continue
-      const [id, stream] = speaking[pick(speaking.length)]!
-      const ending = random() < 0.2
-      if (!stream.live) {
-        const f: Frame = ending
-          ? { type: frame.abort, id }
-          : { type: frame.body, id, bytes: new Uint8Array([1]) }
-        send(from, f, id, ending)
-      } else if (ending) {
-        const f: Frame =
-          random() < 0.5
-            ? { type: frame.abort, id }
-            : { type: frame.ws_close, id, code: 1000, reason: '' }
-        send(from, f, id, true)
-      } else {
-        const bytes = new Uint8Array([1])
-        send(from, { type: frame.ws_data, id, binary: true, more: false, bytes }, id, false)
-      }
-    } else arrive(pick(2) as 0 | 1)
+      w.streams.set(id, { live, lane: 'board', sides: [side(), side()] })
+      if (live) w.send(0, { type: frame.ws_open, id, path: '/sync', headers: [] }, false, true)
+      else w.send(0, { type: frame.request, id, method: 'POST', path: '/', headers: [] }, false)
+    } else if (roll < 0.6) speak(w, random, pick)
+    else w.arrive(pick(2) as 0 | 1, pick)
   }
 
-  while (wires.some((wire) => wire.board.length + wire.live.length > 0)) {
-    arrive(0)
-    arrive(1)
+  while (w.crossing()) {
+    w.arrive(0, pick)
+    w.arrive(1, pick)
   }
-  for (const [, stream] of streams) {
+  for (const [, stream] of w.streams) {
     expect(stream.sides[0].heard).toBe(stream.sides[1].sent)
     expect(stream.sides[1].heard).toBe(stream.sides[0].sent)
   }
   // A stream both ends have finished is kept by neither.
-  const open_live = [...streams.values()].filter((s) => {
+  const open_live = [...w.streams.values()].filter((s) => {
     return s.live && s.lane === 'live' && s.sides[0].speaks && s.sides[1].speaks
   })
-  expect(ends[0].live_streams).toBe(open_live.length)
-  expect(ends[1].live_streams).toBe(open_live.length)
+  expect(w.ends[0].live_streams).toBe(open_live.length)
+  expect(w.ends[1].live_streams).toBe(open_live.length)
 }
 
 test('whatever the channels do, a stream is heard in the order it was sent', () => {
