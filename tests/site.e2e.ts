@@ -4,7 +4,8 @@
 // frames, each read from where the strip was while it still slid. A tile opens its board over the
 // page: one board at a time, laid out at the size it is shown, since a board drawn at the iPad's
 // size and scaled down held hundreds of megabytes of a phone's graphics memory. The tile is the
-// button, and a tap outside the board, or Escape, puts it away: there is no other control.
+// button, and a tap outside the board, or Escape, puts it away: there is no other control. The
+// opening's board plays a short loop of the film, silent; Play shows the whole film, with sound.
 
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -128,12 +129,13 @@ for (const [name, width, height] of [
 
 // The opening title's least size once fitted only the page's own font on a phone 390 wide: in
 // the wider font a Linux computer falls back to, and on any narrower phone, its ring ran past
-// the edge and widened the whole page. It is now set as small as keeps it on the screen.
-// Found beside it: the row of two buttons at the foot did the same on screens 641 to 779 wide.
+// the edge and widened the whole page. It is set as small as keeps it on the screen, here in the
+// font the page falls back to, its own not loaded. Found beside it: the row of two buttons at
+// the foot did the same on screens 641 to 779 wide.
 test.describe('on a small phone', () => {
-  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true })
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true })
 
-  test('the title is set smaller, and it and its ring keep to the screen', async ({ page }) => {
+  test('the title and its ring keep to the screen', async ({ page }) => {
     const server = await serve()
     const errors: string[] = []
 
@@ -141,37 +143,78 @@ test.describe('on a small phone', () => {
       await visit(page, server.origin, errors)
       const fit = () =>
         page.evaluate(() => {
-          const right = (selector: string) =>
-            Math.ceil(document.querySelector(selector)!.getBoundingClientRect().right)
-          const title = document.querySelector('.hello__title')!
+          const boxes = [...document.querySelectorAll('.hello__title > .word, .ring')].map((element) =>
+            element.getBoundingClientRect(),
+          )
           return {
             page: document.documentElement.scrollWidth,
             view: innerWidth,
-            ring: right('.ring'),
-            words: Math.max(right('.ringed'), right('.hello__title > .word')),
-            size_px: parseFloat(getComputedStyle(title).fontSize),
+            left: Math.floor(Math.min(...boxes.map((box) => box.left))),
+            right: Math.ceil(Math.max(...boxes.map((box) => box.right))),
           }
         })
       const small = await fit()
       expect(small.page).toBe(small.view)
-      expect(small.ring).toBeLessThanOrEqual(small.view)
-      expect(small.words).toBeLessThan(small.ring)
-      expect(small.size_px).toBeLessThan(52)
-      // No smaller than it need be: the ring reaches the edge, within a size's rounding.
-      expect(small.ring).toBeGreaterThan(small.view - 10)
+      expect(small.left).toBeGreaterThanOrEqual(0)
+      expect(small.right).toBeLessThanOrEqual(small.view)
 
-      // Turned on its side there is room again, and the title is its own size. The two buttons
-      // at the foot ran past the edge at this width, 780 across in one row: they take two.
+      // Turned on its side, the two buttons at the foot ran past the edge at this width, 700
+      // across in one row: they take two.
       await page.setViewportSize({ width: 700, height: 360 })
-      await expect.poll(async () => (await fit()).size_px).toBe(52)
       const turned = await fit()
       expect(turned.page).toBe(turned.view)
+      expect(turned.right).toBeLessThanOrEqual(turned.view)
       const buttons = await page.locator('.actions .button').evaluateAll((all) =>
         all.map((one) => one.getBoundingClientRect()).map((box) => [box.top, box.right]),
       )
       expect(buttons).toHaveLength(2)
       expect(buttons[1]![0]).toBeGreaterThan(buttons[0]![0])
       expect(Math.max(buttons[0]![1], buttons[1]![1])).toBeLessThanOrEqual(turned.view)
+      expect(errors).toEqual([])
+    } finally {
+      await server.close()
+    }
+  })
+})
+
+// The film loops on the board in the opening, silent and with no controls; a press of Play puts
+// the whole film there, from the start, with its sound and controls, and its end brings the loop
+// back. Decoding is left out: the end is told to the page as the browser tells it.
+test.describe('on the iPad, the film', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true })
+
+  test('plays whole on a press, and gives the board back to its loop at the end', async ({ page }) => {
+    const server = await serve()
+    const errors: string[] = []
+
+    try {
+      await visit(page, server.origin, errors)
+      const state = () =>
+        page.evaluate(() => {
+          const loop = document.querySelector<HTMLVideoElement>('.easel__loop')!
+          const film = document.querySelector<HTMLVideoElement>('.easel__film')!
+          return {
+            loop: { muted: loop.muted, controls: loop.controls, shown: loop.checkVisibility() },
+            film: { muted: film.muted, controls: film.controls, shown: film.checkVisibility() },
+            play: document.querySelector('.easel__play')!.checkVisibility(),
+          }
+        })
+      expect(await state()).toEqual({
+        loop: { muted: true, controls: false, shown: true },
+        film: { muted: false, controls: true, shown: false },
+        play: true,
+      })
+
+      await page.getByRole('button', { name: 'Play the film, with sound' }).tap()
+      expect(await state()).toEqual({
+        loop: { muted: true, controls: false, shown: false },
+        film: { muted: false, controls: true, shown: true },
+        play: false,
+      })
+
+      await page.locator('.easel__film').dispatchEvent('ended')
+      expect((await state()).play).toBe(true)
+      expect((await state()).film.shown).toBe(false)
       expect(errors).toEqual([])
     } finally {
       await server.close()

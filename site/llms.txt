@@ -1,0 +1,28 @@
+# tldraw-sync
+
+> A shared whiteboard where you and your AI think together. Sketch, circle and talk out loud on a tablet or phone; your agent answers right on the board.
+
+tldraw-sync is a shared whiteboard, built on the tldraw SDK, between you on a tablet or phone and the AI agents on your own computer.
+
+- You sketch with a finger or a pencil and talk while you draw. What you say is written down on your computer and tied to the shapes you drew while saying it.
+- Your agent reads the shapes themselves, not a screenshot, and answers on the same board: it marks what you circled and draws back diagrams, flows, interactive models, clickable prototypes and notes that open a line of your code.
+- Undo takes back a whole agent edit in one step. You can erase what it drew, or ask it to tidy what you drew.
+- Several agents can work on one board and ask one another. A board has named pages, and boards are kept in projects.
+- Agents: Claude or ChatGPT (Codex), started from the board.
+- Runs on a Mac or a Linux computer. The board opens in the browser of a tablet or phone.
+- Free.
+
+## Install
+
+```sh
+curl -fsSL https://tldraw-sync.com/install | sh
+```
+
+Run it in a terminal, then scan the code it prints with your tablet or phone.
+
+## Links
+
+- [Docs](https://tldraw-sync.com/docs/): install, the command line, how it works
+- [Code](https://github.com/bout3fiddy/tldraw-sync)
+- [Film, 52 seconds](https://tldraw-sync.com/media/film/promo.mp4)
+- [tldraw SDK](https://tldraw.dev)

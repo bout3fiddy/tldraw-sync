@@ -40,12 +40,18 @@ a { color: inherit }
 
 .wrap { max-width: 1440px; margin-inline: auto; padding-inline: var(--pad) }
 
-/* nav */
-.nav { display: flex; align-items: center; justify-content: space-between; padding-block: clamp(20px, 3.4vh, 32px) }
-.nav__docs { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 12px; margin-right: -12px; color: var(--body); font-size: 16px; font-weight: 600; text-decoration: none }
-.nav__docs:hover { color: var(--green) }
-.nav__docs:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; border-radius: 8px }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; line-height: 24px; text-decoration: none }
+/* nav: one pill in the middle: the name, the links, and the way to get it */
+.top { display: flex; justify-content: center; padding: 24px var(--pad) 0 }
+.nav { display: flex; align-items: center; gap: 44px; padding: 7px 7px 7px 18px; border: 1px solid #E6E1D6; border-radius: 999px; background: var(--card) }
+.nav__links { display: flex; align-items: center; gap: 30px }
+.nav__link { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--body); font-size: 15px; font-weight: 600; line-height: 20px; text-decoration: none }
+.nav__link:hover { color: var(--green) }
+.nav__out { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.nav__get { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: var(--green); color: #FBFAF6; font-size: 15px; font-weight: 700; line-height: 20px; text-decoration: none; white-space: nowrap; transition: transform 420ms var(--spring) }
+.nav__get:hover { transform: scale(1.04) rotate(-.6deg) }
+.nav__link:focus-visible, .nav__get:focus-visible, .brand:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; border-radius: 999px }
+.nav__narrow { display: none }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; letter-spacing: -.03em; line-height: 24px; text-decoration: none; white-space: nowrap }
 /* the logo: the quill sways about its nib, as the leaf did about its stem */
 .brand__logo { flex: none }
 .brand__logo .logo__quill, .footer__logo .logo__quill { transform-origin: 96px 124px; animation: sway 3.4s ease-in-out infinite }
@@ -64,41 +70,85 @@ a { color: inherit }
 .paper img, .paper video { display: block; width: 100%; height: auto; border-radius: 15px; background: #F9F8F4 }
 .paper--big { padding: 12px; border-radius: 30px }
 
-/* hello: the title, ringed as you would on the board, with one line under it */
-.hello { display: flex; flex-direction: column; align-items: flex-start; gap: 30px; padding-top: clamp(48px, 9vh, 110px) }
-.hello__title { --title: clamp(52px, 7.4vw, 120px); margin: 0; font-size: var(--title); font-weight: 900; letter-spacing: -.055em; line-height: .92 }
+/* hello: a line that names the itch, its words ringed in a hand-drawn box, and one way in */
+.hello { display: flex; flex-direction: column; align-items: center; gap: 22px; padding-top: clamp(44px, 8vh, 76px); text-align: center }
+.hello__title { --title: clamp(44px, calc(37px + 3.24vw), 84px); max-width: 9.4em; margin: 0; font-size: var(--title); font-weight: 900; letter-spacing: -.05em; line-height: 1 }
 .word { display: inline-block; white-space: nowrap; transform-origin: 50% 80% }
-.ringed { position: relative; display: inline-block }
-.ring { position: absolute; left: -.42em; top: -.3em; width: calc(100% + 1.06em); height: 1.52em; overflow: visible; pointer-events: none }
+.ringed { position: relative; margin-left: .1em }
+.ring { position: absolute; left: -.2em; top: -.07em; width: calc(100% + .46em); height: 1.2em; overflow: visible; pointer-events: none }
 .ring path {
   fill: none;
   stroke: var(--green);
-  stroke-width: calc(var(--title) * .042);
+  stroke-width: calc(var(--title) * .048);
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 1 1;
 }
-.hello__lede { margin: 0; color: var(--green); font: 700 clamp(28px, 2.9vw, 42px)/1.1 Caveat, cursive; rotate: -1.5deg; transform-origin: 0 50% }
+.hello__lede { max-width: 22em; margin: 0; color: var(--green); font: 700 clamp(25px, calc(20px + 1.25vw), 38px)/1.1 Caveat, cursive; rotate: -1.4deg; text-wrap: balance }
+.hello__sub { max-width: 600px; margin: 0; color: var(--muted); font: 500 clamp(16px, calc(14.5px + .38vw), 20px)/1.5 Figtree, system-ui, sans-serif; text-wrap: balance }
+.hello__get { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 6px }
+.hello__get .button { padding: 16px 30px; font-size: 17px }
+.hello__free { margin: 0; color: var(--muted); font: 500 15px/20px Figtree, system-ui, sans-serif; text-wrap: balance }
 
-/* the cast: a plant sketches and talks, the agent's green draws back, and everyone loves it */
-.cast { --loop: 10s; width: min(100%, 440px); height: auto; overflow: visible; pointer-events: none }
+/* the stage: the film on the doodles' own whiteboard, with the cast about it. It is laid out as
+   drawn, 1440 wide, and scales with the page: --u is one unit of that drawing. A phone has its own. */
+.stage { --loop: 10s; container-type: inline-size; width: min(100%, 1440px); margin: clamp(24px, 5vh, 48px) auto 0 }
+.stage__box { --u: calc(100cqw / 1440); position: relative; height: calc(730 * var(--u)) }
+.stage__box > * { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)) }
+.stage__box > svg { height: auto }
+.cast--plant { --x: 103; --y: 443.5; --w: 218.75 }
+.easel { --x: 268; --y: 90; --w: 903; padding: calc(14 * var(--u)); border-radius: calc(14 * var(--u)); background: #F1EEE4 }
+.stand--wide { --x: 0; --y: 596; --w: 1440 }
+.stand--narrow { --x: 0; --y: 237; --w: 390; display: none }
+.cast--bird { --x: 980; --y: 7.5; --w: 117.5 }
+.cast--friends { --x: 1177; --y: 493.5; --w: 237.5 }
+.stand { pointer-events: none }
+
+/* the board: a short loop of the film plays on it, silent; Play shows the whole film, with its sound */
+.easel video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: calc(8 * var(--u)); background: #F9F8F4 }
+.easel video[hidden] { display: none }
+.easel__film:focus { outline: none }
+.easel__film:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px }
+.easel.playing .easel__loop, .easel.playing .easel__play, .easel.playing .easel__length { display: none }
+.easel__edge { position: absolute; left: calc(-7 * var(--u)); top: calc(-7 * var(--u)); width: calc(100% + 14 * var(--u)); height: calc(100% + 14 * var(--u)); overflow: visible; pointer-events: none }
+.easel__edge path { fill: none; stroke: var(--ink); stroke-width: max(2px, calc(3.6 * var(--u))); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.easel__play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: max(48px, calc(88 * var(--u)));
+  height: max(48px, calc(88 * var(--u)));
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--green);
+  color: #FBFAF6;
+  cursor: pointer;
+  translate: -50% -50%;
+  transition: transform 420ms var(--spring);
+  -webkit-tap-highlight-color: transparent;
+}
+.easel__play svg { width: 36%; margin-left: 8%; fill: currentColor; stroke: currentColor; stroke-width: 3; stroke-linejoin: round }
+.easel__play:hover { transform: scale(1.08) rotate(-4deg) }
+.easel__play:active { transform: scale(.94); transition-duration: 120ms }
+.easel__play:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px }
+.easel__length { position: absolute; right: calc(28 * var(--u)); bottom: calc(28 * var(--u)); padding: 5px 11px; border-radius: 999px; background: #26231EC7; color: #FBFAF6; font: 700 13px/16px Figtree, system-ui, sans-serif; pointer-events: none }
+
+/* the cast: the fern sketches on the board and talks, the bird sings on its edge, the cat and the
+   person love it; each one answers a tap in its own voice */
+.cast { overflow: visible; pointer-events: none }
 .cast__who { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; transform-box: fill-box; transform-origin: 50% 100% }
 .cast__hit { fill: transparent }
 .cast__who:focus { outline: none }
 .cast__who:focus-visible .cast__hit { stroke: var(--leaf); stroke-width: 3; stroke-dasharray: 8 7 }
 @media (hover: hover) { .cast__who:hover { translate: 0 -4px } }
 .cast__who.poke { animation: cast-poke 560ms var(--spring) }
-.cast__ln { stroke: var(--ink); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round }
-.cast__ink, .cast__green { fill: none; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1 }
-.cast__ink { stroke: var(--ink) }
-.cast__green { stroke: var(--green) }
-.cast__spark { fill: var(--green); transform-box: fill-box; transform-origin: center }
-.cast__say text { font: 700 25px Caveat, cursive; fill: var(--ink) }
 .cast__note { font: 700 22px/1 Figtree, sans-serif; fill: var(--green); transform-box: fill-box }
 .cast__heart { fill: #E07A66; translate: var(--x) var(--y); transform-box: fill-box; transform-origin: 50% 100% }
-.cast__say, .cast__happy, .cast__up, .cast__note, .cast__heart { opacity: 0 }
-.cast__say { transform-origin: 92px 180px }
+.cast__happy, .cast__up, .cast__note, .cast__heart { opacity: 0 }
 .cast__mouth { transform-origin: 104px 353px; transform: scaleY(.4) }
 .cast__arm { transform-origin: 104px 282px }
 .cast__leaves { transform-origin: 105px 238px }
@@ -107,13 +157,6 @@ a { color: inherit }
 .cast__bird { transform-origin: 318px 104px }
 .cast__cat, .cast__person { transform-box: fill-box; transform-origin: 50% 100% }
 
-.cast__k1 { animation: cast-k1 var(--loop) infinite }
-.cast__k2 { animation: cast-k2 var(--loop) infinite }
-.cast__k3 { animation: cast-k3 var(--loop) infinite }
-.cast__k4 { animation: cast-k4 var(--loop) infinite }
-.cast__k5 { animation: cast-k5 var(--loop) infinite }
-.cast__spark { animation: cast-spark var(--loop) infinite }
-.cast__say { animation: cast-say var(--loop) infinite }
 .cast__mouth { animation: cast-talk var(--loop) infinite }
 .cast__arm { animation: cast-arm var(--loop) infinite }
 .cast__leaves { animation: cast-sway 3.2s ease-in-out infinite }
@@ -127,15 +170,8 @@ a { color: inherit }
 .cast__note { animation: cast-note var(--loop) infinite }
 .cast__note--two { animation-delay: 240ms }
 .cast__heart { animation: cast-heart var(--loop) infinite var(--late, 0ms) }
-.cast.off * { animation-play-state: paused }
+.stage.off * { animation-play-state: paused }
 
-@keyframes cast-k1 { 0%, 6% { stroke-dashoffset: 1; opacity: 1 } 22%, 88% { stroke-dashoffset: 0; opacity: 1 } 95% { stroke-dashoffset: 0; opacity: 0 } 100% { stroke-dashoffset: 1; opacity: 0 } }
-@keyframes cast-k2 { 0%, 22% { stroke-dashoffset: 1; opacity: 1 } 29%, 88% { stroke-dashoffset: 0; opacity: 1 } 95% { stroke-dashoffset: 0; opacity: 0 } 100% { stroke-dashoffset: 1; opacity: 0 } }
-@keyframes cast-k3 { 0%, 38% { stroke-dashoffset: 1; opacity: 1 } 45%, 88% { stroke-dashoffset: 0; opacity: 1 } 95% { stroke-dashoffset: 0; opacity: 0 } 100% { stroke-dashoffset: 1; opacity: 0 } }
-@keyframes cast-k4 { 0%, 45% { stroke-dashoffset: 1; opacity: 1 } 56%, 88% { stroke-dashoffset: 0; opacity: 1 } 95% { stroke-dashoffset: 0; opacity: 0 } 100% { stroke-dashoffset: 1; opacity: 0 } }
-@keyframes cast-k5 { 0%, 56% { stroke-dashoffset: 1; opacity: 1 } 61%, 88% { stroke-dashoffset: 0; opacity: 1 } 95% { stroke-dashoffset: 0; opacity: 0 } 100% { stroke-dashoffset: 1; opacity: 0 } }
-@keyframes cast-spark { 0%, 61% { transform: scale(0) } 64% { transform: scale(1.4) rotate(30deg) } 67%, 86% { transform: scale(1) rotate(45deg) } 92%, 100% { transform: scale(0) rotate(90deg) } }
-@keyframes cast-say { 0%, 3% { opacity: 0; transform: scale(.4) } 6% { opacity: 1; transform: scale(1.08) } 8%, 32% { opacity: 1; transform: scale(1) } 36%, 100% { opacity: 0; transform: scale(.7) } }
 @keyframes cast-talk {
   0%, 4%, 31%, 62%, 87%, 100% { transform: scaleY(.4) }
   7%, 13%, 19%, 25% { transform: scaleY(1) }
@@ -165,15 +201,6 @@ a { color: inherit }
 @keyframes cast-note { 0%, 64% { opacity: 0; transform: none } 68% { opacity: 1; transform: translate(2px, -4px) } 82%, 100% { opacity: 0; transform: translate(12px, -28px) rotate(12deg) } }
 @keyframes cast-heart { 0%, 63% { opacity: 0; transform: translateY(6px) scale(.3) } 67% { opacity: 1; transform: scale(1.2) } 70% { transform: scale(1) } 84% { opacity: 1; transform: translateY(-22px) } 90%, 100% { opacity: 0; transform: translateY(-30px) scale(.9) } }
 @keyframes cast-poke { 30% { transform: translateY(-14px) scale(1.04, .96) } 62% { transform: translateY(0) scale(.97, 1.04) } }
-
-@media (min-width: 1000px) {
-  .hello { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(24px, 4vw, 72px); row-gap: 30px; align-items: start }
-  .hello__title { grid-area: 1 / 1 }
-  .hello__lede { grid-area: 2 / 1; align-self: start }
-  /* Two lines beside the doodle, no wider than one was */
-  .hello__lede span { display: block }
-  .cast { grid-area: 1 / 2 / 3 / 3; align-self: center; justify-self: end; width: min(100%, 560px) }
-}
 
 /* the strip: one doodle, in frames you swipe through */
 .strip { padding-top: 120px }
@@ -346,7 +373,8 @@ a { color: inherit }
 
 /* things come in as they reach the screen: a springy rise, lines drawn, words written */
 .js .in-a { animation: rise 900ms var(--spring) var(--d, 0ms) backwards }
-.js .ring path { animation: draw 760ms cubic-bezier(.6, .05, .3, 1) 560ms backwards }
+.js .ring path { animation: draw 620ms cubic-bezier(.6, .05, .3, 1) 600ms backwards }
+.js .ring path + path { animation-delay: 1120ms }
 .js [data-in]:not(.in) { opacity: 0 }
 .js [data-in].in { animation: rise 900ms var(--spring) var(--d, 0ms) backwards }
 .js .tile.in, .js .crew__board.in, .js .lives__list.in { animation-name: drop }
@@ -401,6 +429,21 @@ a { color: inherit }
   .command { white-space: normal; text-align: left; border-radius: 26px; padding: 16px 22px }
   .command .mono { font-size: 14px; line-height: 20px; overflow-wrap: anywhere }
   .footer__word { font-size: 38px }
+  .top { padding: 16px 16px 0 }
+  .nav { flex: 1; gap: 12px; padding: 7px 7px 7px 14px }
+  .nav__links { margin-left: auto }
+  .nav__wide { display: none }
+  .nav__narrow { display: inline }
+  .stage__box { --u: calc(100cqw / 390); height: calc(345 * var(--u)) }
+  .cast--plant { --x: 21.6; --y: 239.8; --w: 73.5 }
+  .easel { --x: 22; --y: 41; --w: 346; padding: calc(8 * var(--u)); border-radius: calc(10 * var(--u)) }
+  .easel__edge path { stroke-width: max(2px, calc(2.8 * var(--u))) }
+  .easel__play { width: max(48px, calc(52 * var(--u))); height: max(48px, calc(52 * var(--u))) }
+  .easel__length { right: calc(16 * var(--u)); bottom: calc(16 * var(--u)); padding: 3px 8px; font-size: 11px; line-height: 14px }
+  .stand--wide { display: none }
+  .stand--narrow { display: block }
+  .cast--bird { --x: 233; --y: 7; --w: 47 }
+  .cast--friends { --x: 309; --y: 256.6; --w: 79.8 }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -408,5 +451,4 @@ a { color: inherit }
   .js [data-in]:not(.in) { opacity: 1 }
   .js [data-in]:not(.in) svg path, .js .bye__title:not(.in) .ch { stroke-dashoffset: 0; opacity: 1 }
   .thread { display: none }
-  .cast__ink, .cast__green { stroke-dashoffset: 0 }
 }
