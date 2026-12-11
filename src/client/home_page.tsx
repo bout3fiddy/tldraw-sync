@@ -30,7 +30,7 @@ import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
 import { use_update_waiting } from './update_data'
 import { Button } from './button'
-import { TodoSheets } from './todo_sheet'
+import { TodoDetailSheet } from './todo_sheet'
 import { TodoTabs, TodoView, use_todo_page } from './todo_view'
 
 type Props = {
@@ -116,12 +116,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
       <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
         {todo.enabled && (
-          <TodoTabs
-            tab={todo.tab}
-            count={todo.open_count}
-            onTab={todo.set_tab}
-            onNew={todo.open_new}
-          />
+          <TodoTabs tab={todo.tab} count={todo.open_count} onTab={todo.set_tab} />
         )}
         {todo.tab === 'todo' ? (
           <TodoView
@@ -149,18 +144,16 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
       <AskSheet
         {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
       />
-      <TodoSheets
-        enabled={todo.enabled}
-        selected={todo.selected}
-        adding={todo.adding}
-        default_project={null}
-        projects={sessions.projects}
-        boards={list}
-        muted_boards={todo.snapshot.state?.muted_boards ?? []}
-        onCloseDetail={todo.close_detail}
-        onCloseNew={todo.close_new}
-        onChooseBoard={onChoose}
-      />
+      {todo.enabled && (
+        <TodoDetailSheet
+          item={todo.selected}
+          projects={sessions.projects}
+          boards={list}
+          muted_boards={todo.snapshot.state?.muted_boards ?? []}
+          onClose={todo.close_detail}
+          onChooseBoard={onChoose}
+        />
+      )}
     </>
   )
 }

@@ -3,6 +3,7 @@
 // explicitly asked in a verified human turn).
 
 import { board_query } from '../shared/board_session'
+import { generation_headers } from '../shared/generation'
 import {
   path_todos,
   todo_date_valid,
@@ -20,7 +21,9 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 
 const help_of = (command: string) => `tldraw-sync ${command} --help`
 
-async function daemon_port(): Promise<number | Outcome> {
+async function daemon_find(): Promise<
+  { readonly port: number; readonly generation: string | undefined } | Outcome
+> {
   const found = await board_find(data_directory())
   if (found.kind !== 'running') {
     return failure('not_running', 'No board is running on this computer.', {
@@ -28,7 +31,7 @@ async function daemon_port(): Promise<number | Outcome> {
       command: 'tldraw-sync start',
     })
   }
-  return found.status.port
+  return { port: found.status.port, generation: found.status.generation }
 }
 
 function binding_load(binding_path: string, command: string) {
@@ -47,10 +50,10 @@ function line_of(item: TodoItem): string {
 }
 
 export async function todo_list(options: Options): Promise<Outcome> {
-  const port = await daemon_port()
-  if (typeof port !== 'number') return port
+  const daemon = await daemon_find()
+  if ('kind' in daemon) return daemon
 
-  const answer = await api_request(port, path_todos, null, machine_headers())
+  const answer = await api_request(daemon.port, path_todos, null, machine_headers())
   if (answer.kind === 'unreachable') {
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',
@@ -121,8 +124,8 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
   if (typeof title !== 'string') return title
   const binding = binding_load(options.binding, command)
   if ('kind' in binding) return binding
-  const port = await daemon_port()
-  if (typeof port !== 'number') return port
+  const daemon = await daemon_find()
+  if ('kind' in daemon) return daemon
 
   const payload = {
     action: 'suggest',
@@ -134,7 +137,7 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
     ...(options.replace !== undefined ? { replace: options.replace } : {}),
   }
   const answer = await api_request(
-    port,
+    daemon.port,
     `${path_todos}?${board_query(binding.session)}`,
     JSON.stringify(payload),
     binding_headers(binding),
@@ -184,11 +187,14 @@ export async function todo_add(options: Options): Promise<Outcome> {
     })
   }
 
-  const port = await daemon_port()
-  if (typeof port !== 'number') return port
+  const daemon = await daemon_find()
+  if ('kind' in daemon) return daemon
 
   let query = path_todos
-  let headers: Record<string, string> = machine_headers()
+  let headers: Record<string, string> = {
+    ...machine_headers(),
+    ...generation_headers(daemon.generation),
+  }
   if (options.binding) {
     const binding = binding_load(options.binding, command)
     if ('kind' in binding) return binding
@@ -205,7 +211,7 @@ export async function todo_add(options: Options): Promise<Outcome> {
     ...(options.project !== undefined ? { project: options.project } : {}),
     ...(options['requested-by'] !== undefined ? { requested_by: options['requested-by'] } : {}),
   }
-  const answer = await api_request(port, query, JSON.stringify(payload), headers)
+  const answer = await api_request(daemon.port, query, JSON.stringify(payload), headers)
   if (answer.kind === 'unreachable') {
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',

@@ -16,7 +16,7 @@ import {
 } from '../shared/todos'
 import { Button } from './button'
 import { Disc } from './home_work'
-import { icon_offline, icon_plus, icon_row_opens, icon_tick } from './icons'
+import { icon_offline, icon_row_opens, icon_tick } from './icons'
 import { Fold } from './motion'
 import {
   todo_keep,
@@ -37,12 +37,9 @@ export type TodoPageState = {
   readonly items: readonly TodoItem[]
   readonly open_count: number
   readonly selected: TodoItem | null
-  readonly adding: boolean
   readonly set_tab: (next: PageTab) => void
-  readonly open_new: () => void
   readonly open_item: (item: TodoItem) => void
   readonly close_detail: () => void
-  readonly close_new: () => void
 }
 
 export function use_todo_page(
@@ -53,7 +50,6 @@ export function use_todo_page(
   const snapshot = use_todos(enabled)
   const [tab, tab_set] = useState<PageTab>('overview')
   const [todo_id, todo_id_set] = useState<string | null>(null)
-  const [adding, adding_set] = useState(false)
   const active_tab: PageTab = enabled ? tab : 'overview'
   const items = filter(snapshot.state?.items ?? [])
   const open_count = items.filter((one) => one.status === 'open').length
@@ -66,28 +62,16 @@ export function use_todo_page(
     items,
     open_count,
     selected,
-    adding,
     set_tab: (next) => {
       tab_set(next)
-      if (next === 'overview') {
-        todo_id_set(null)
-        adding_set(false)
-      } else {
-        on_close_ask()
-      }
-    },
-    open_new: () => {
-      todo_id_set(null)
-      on_close_ask()
-      adding_set(true)
+      if (next === 'overview') todo_id_set(null)
+      else on_close_ask()
     },
     open_item: (item) => {
-      adding_set(false)
       on_close_ask()
       todo_id_set(item.id)
     },
     close_detail: () => todo_id_set(null),
-    close_new: () => adding_set(false),
   }
 }
 
@@ -95,10 +79,9 @@ type TabsProps = {
   tab: PageTab
   count: number
   onTab: (tab: PageTab) => void
-  onNew: () => void
 }
 
-export function TodoTabs({ tab, count, onTab, onNew }: TabsProps) {
+export function TodoTabs({ tab, count, onTab }: TabsProps) {
   return (
     <div className="todo__tabs" role="tablist" aria-label="View">
       <Button
@@ -120,12 +103,6 @@ export function TodoTabs({ tab, count, onTab, onNew }: TabsProps) {
         To do
         {count > 0 && <span className="todo__tab-count">{count}</span>}
       </Button>
-      {tab === 'todo' && (
-        <Button kind="action" className="todo__new" onClick={onNew}>
-          {icon_plus}
-          New
-        </Button>
-      )}
     </div>
   )
 }
@@ -391,8 +368,8 @@ function TodoEmpty({ place }: { place: string | null }) {
       <h2>Nothing to do</h2>
       <p>
         {place !== null
-          ? `Add one above, or keep a suggestion from an agent in ${place}.`
-          : 'Add one above, or keep a suggestion from an agent.'}
+          ? `When an agent in ${place} leaves something for you to do, it shows up here.`
+          : 'When an agent leaves something for you to do, it shows up here.'}
       </p>
     </section>
   )

@@ -31,7 +31,7 @@ import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
 import { Button } from './button'
 import { use_features } from './features_data'
-import { TodoSheets } from './todo_sheet'
+import { TodoDetailSheet } from './todo_sheet'
 import { todos_for_project, TodoTabs, TodoView, use_todo_page } from './todo_view'
 
 type Props = {
@@ -71,12 +71,7 @@ function ProjectBody(props: {
           `, ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} working`}
       </p>
       {todo.enabled && (
-        <TodoTabs
-          tab={todo.tab}
-          count={todo.open_count}
-          onTab={todo.set_tab}
-          onNew={todo.open_new}
-        />
+        <TodoTabs tab={todo.tab} count={todo.open_count} onTab={todo.set_tab} />
       )}
       {todo.tab === 'todo' ? (
         <TodoView
@@ -157,18 +152,16 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
       <AskSheet
         {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
       />
-      <TodoSheets
-        enabled={todo.enabled && project !== null}
-        selected={todo.selected}
-        adding={todo.adding}
-        default_project={project?.id ?? null}
-        projects={sessions.projects}
-        boards={list}
-        muted_boards={todo.snapshot.state?.muted_boards ?? []}
-        onCloseDetail={todo.close_detail}
-        onCloseNew={todo.close_new}
-        onChooseBoard={onChoose}
-      />
+      {todo.enabled && project !== null && (
+        <TodoDetailSheet
+          item={todo.selected}
+          projects={sessions.projects}
+          boards={list}
+          muted_boards={todo.snapshot.state?.muted_boards ?? []}
+          onClose={todo.close_detail}
+          onChooseBoard={onChoose}
+        />
+      )}
     </>
   )
 }

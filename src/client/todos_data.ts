@@ -160,13 +160,6 @@ async function post_action(payload: Record<string, unknown>): Promise<MutationRe
   }
 }
 
-export const todo_add = (input: {
-  title: string
-  note?: string | null
-  due_date?: string | null
-  project?: string | null
-}) => post_action({ action: 'add', ...input })
-
 export const todo_keep = (id: string) => post_action({ action: 'keep', id })
 
 export const todo_skip = (id: string) => post_action({ action: 'skip', id })

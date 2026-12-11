@@ -34,11 +34,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.todo__new {
-  justify-content: flex-end;
-  margin-left: auto;
-}
-
 .todo__lane {
   margin-bottom: 36px;
 }
@@ -368,35 +363,11 @@
   gap: 4px 16px;
 }
 
-.todo-sheet__form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.todo-sheet__field-label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--lead);
-  font: var(--text-small);
-}
-
-.todo-sheet__form .settings__field {
-  background: var(--vellum);
-  box-shadow: none;
-}
-
 /* BottomSheet's foot is a flex row; let .sheet-foot span full width so quiet sits left and
    main sits right. */
 .ask-sheet .bottom-sheet__foot > .sheet-foot {
   flex: 1;
   width: 100%;
-}
-
-.todo-sheet__form textarea.settings__field {
-  min-height: 96px;
-  resize: none;
 }
 
 /* Narrow view (phone, iPad upright, or beside an open detail panel): due date moves cleanly to

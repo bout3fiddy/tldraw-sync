@@ -127,13 +127,19 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await suggested.getByRole('button', { name: 'Keep' }).first().click()
       await expect(todo_tab).toHaveText('To do1')
 
-      // Add a personal to-do via + New sheet.
-      await tablist.getByRole('button', { name: 'New' }).click()
-      const new_sheet = ipad.getByRole('group', { name: 'Add a to do' })
-      await expect(new_sheet).toBeVisible()
-      await new_sheet.getByLabel('What needs doing').fill('Order birthday cake for Saturday dinner')
-      await new_sheet.getByLabel('Due date').fill(yesterday)
-      await new_sheet.getByRole('button', { name: 'Add' }).click()
+      // To-do is one-way from agents: no manual New button in the tab bar.
+      await expect(tablist.getByRole('button', { name: 'New' })).toHaveCount(0)
+
+      // Add a second item via CLI (outside tldraw-sync) so Home has 2 and tldraw-sync has 1.
+      expect(
+        cli(
+          'todo-add',
+          '--title',
+          'Order birthday cake for Saturday dinner',
+          '--due',
+          yesterday,
+        ),
+      ).toMatchObject({ status: 'success' })
       await expect(todo_tab).toHaveText('To do2')
 
       // Visual + layout check: Home To do at iPad wide.
@@ -159,10 +165,6 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await expect(detail).toBeVisible()
       await check_shot(ipad, '5-detail-phone')
       await detail.getByRole('button', { name: 'Close' }).click()
-      await tablist.getByRole('button', { name: 'New' }).click()
-      await expect(new_sheet).toBeVisible()
-      await check_shot(ipad, '5b-new-phone')
-      await new_sheet.getByRole('button', { name: 'Cancel' }).click()
 
       // Project page (tldraw-sync): scoped to 1 open item (personal cake is not in tldraw-sync).
       await ipad.setViewportSize(ipad_landscape)
