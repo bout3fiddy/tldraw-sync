@@ -72,7 +72,15 @@ export function AskSheet(props: Props) {
         lead={<By ask={one} board={board} onClose={() => onOpen(null)} />}
         line={at_work ? null : <StateLine ask={one} />}
         close={() => onOpen(null)}
-        foot={<Foot {...props} ask={one} reply={reply} live={ask !== null} />}
+        foot={
+          reply ? (
+            <div className="ask-sheet__foot" data-reply="true">
+              {ask !== null && <Reply key={`${one.board} ${one.who ?? ''}`} {...props} ask={one} />}
+            </div>
+          ) : (
+            <Foot {...props} ask={one} />
+          )
+        }
         pull={!side}
       >
         {item !== null && <Said item={item} />}
@@ -95,6 +103,7 @@ export function AskSheet(props: Props) {
             <AnswerText text={item.reply} />
           </div>
         )}
+        {reply && <Words {...props} ask={one} />}
       </BottomSheet>
     </div>
   )
@@ -225,10 +234,9 @@ function Said({ item }: { item: ChatItem }) {
 }
 
 // Open in its agent's chat, on the board; and for an answer, ticked checked, which puts the
-// sheet away, or the tick taken back. With the reply, both are words over the chat's composer,
-// which reads the board's chat only while the sheet is open, not as it goes down.
-function Foot(props: Props & { ask: Ask; reply: boolean; live: boolean }) {
-  const { ask, reply, live, untickable, onTick, onOpen, onChoose } = props
+// sheet away, or the tick taken back.
+function use_foot(props: Props & { ask: Ask }) {
+  const { ask, untickable, onTick, onOpen, onChoose } = props
   const ticked = untickable(ask)
   const open = () => {
     onOpen(null)
@@ -243,27 +251,11 @@ function Foot(props: Props & { ask: Ask; reply: boolean; live: boolean }) {
 
     if (!ticked) onOpen(null)
   }
-  const checkable = ask.state === 'check' || ticked
+  return { open, tick, ticked, checkable: ask.state === 'check' || ticked }
+}
 
-  if (reply) {
-    return (
-      <div className="ask-sheet__foot" data-reply="true">
-        <div className="ask-sheet__words">
-          <Button kind="quiet" onClick={open}>
-            Open in chat
-          </Button>
-          {checkable && (
-            <Button kind="action" aria-pressed={ticked} onClick={tick}>
-              {icon_done}
-              Checked
-            </Button>
-          )}
-        </div>
-        {live && <Reply key={`${ask.board} ${ask.who ?? ''}`} {...props} />}
-      </div>
-    )
-  }
-
+function Foot(props: Props & { ask: Ask }) {
+  const { open, tick, ticked, checkable } = use_foot(props)
   return (
     <div className="ask-sheet__foot">
       <Button kind="pill-quiet" className="ask-sheet__pill" onClick={open}>
@@ -279,10 +271,31 @@ function Foot(props: Props & { ask: Ask; reply: boolean; live: boolean }) {
   )
 }
 
+// With the reply, the same two are words after what the sheet says, under the answer they are
+// about, and only the composer stands at its foot, as in the chat: a short screen keeps its
+// room for the ask, where the steps opened under the words.
+function Words(props: Props & { ask: Ask }) {
+  const { open, tick, ticked, checkable } = use_foot(props)
+  return (
+    <div className="ask-sheet__words">
+      <Button kind="quiet" onClick={open}>
+        Open in chat
+      </Button>
+      {checkable && (
+        <Button kind="action" aria-pressed={ticked} onClick={tick}>
+          {icon_done}
+          Checked
+        </Button>
+      )}
+    </div>
+  )
+}
+
 // Words for the ask's agent, in the chat's own composer, from its board's own chat: the draft
 // is the one that chat keeps, and what is sent goes as the chat sends it, to this agent. Sent
 // while it works, the words steer it; after its answer, they are a new ask, and the sheet turns
-// to it once Home has it. The chat is turned to the agent before it is read, as Open in chat
+// to it once Home has it. It reads the board's chat only while the sheet is open, not as it goes
+// down. The chat is turned to the agent before it is read, as Open in chat
 // turns it; with the agent gone from the board, nothing is sent to another in its place. An ask
 // no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
 // board of several, there is no telling which, and the chat is the place for it.

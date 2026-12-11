@@ -1,8 +1,9 @@
 // The person answers an agent from the ask's sheet on Home, as they asked on 2026-12-11: they
 // looked at a task and wanted to reply to it, and could only by opening the board's chat first.
-// Behind the `ask_reply` flag the chat's own composer stands at the sheet's foot: its draft is
-// the board chat's own, what is sent reaches the ask's agent as the chat sends it, and the sheet
-// turns to the new ask. Switched off, the sheet shows nothing of it.
+// Behind the `ask_reply` flag, on for everyone since the person tried it on 2026-12-11, the
+// chat's own composer stands at the sheet's foot: its draft is the board chat's own, what is
+// sent reaches the ask's agent as the chat sends it, and the sheet turns to the new ask.
+// Switched off, the sheet shows nothing of it.
 //
 // Run: bun run build && npx playwright test tests/ask_reply.e2e.ts
 
@@ -63,6 +64,7 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
     await expect.poll(there, { timeout: navigation_ms }).toBe(1)
 
     // Switched off, the sheet is as it was: Open in chat, and no composer.
+    expect(cli('feature-off', '--name', 'ask_reply')).toMatchObject({ code: 'feature_off' })
     await ipad.goto(`${origin}/draw`)
     const home = ipad.getByRole('main', { name: 'Home' })
     const now = home.getByRole('region', { name: 'Now' })

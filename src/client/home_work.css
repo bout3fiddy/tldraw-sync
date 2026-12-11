@@ -739,11 +739,10 @@
   }
 }
 
-/* Behind the `ask_reply` flag, the sheet's foot is its words, then the chat's own composer, as
-   wide as the sheet: the sheet's margins stand for the chat panel's. */
+/* Behind the `ask_reply` flag, the sheet's foot is the chat's own composer, as wide as the
+   sheet: the sheet's margins stand for the chat panel's. */
 .ask-sheet__foot[data-reply='true'] {
   flex-direction: column;
-  gap: 4px;
 }
 
 .ask-sheet__words {
