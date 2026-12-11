@@ -27,7 +27,12 @@ import { member_label_valid, member_valid, type BoardMember } from '../shared/bo
 import type { ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
-import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
+import {
+  type Binding,
+  event_state_terminal,
+  whiteboard_path,
+  whiteboard_protocol,
+} from '../shared/whiteboard'
 import {
   agent_folder,
   agent_speaks,
@@ -123,6 +128,16 @@ const record_bytes_max = 2 * 1024 * 1024
 const passed_message = 'Passed to the thinker, who reads it when the step in hand ends'
 const said_tail_chars = 400
 const ack_tries = 3
+const hand_over_wait_ms = 60_000
+
+// The longest line a thinker, desk or drawer may print that the host reads. A picture the
+// agent looks at comes back to it whole, base64 in one line of 2 MB and more: kept whole, such
+// lines left the host holding 150 MB more after days (2026-12-11), and the host reads no
+// picture. A longer line is passed over to its end, unread.
+const engine_line_chars_max = 256 * 1024
+
+// A resumed session's id, as each engine names it, handed to a host taking over.
+const resume_pattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
@@ -279,17 +294,20 @@ const membership_options = (fields: Record<string, string>): Options => ({
   ...fields,
 })
 
+const host_options = {
+  session: { type: 'string' },
+  agent: { type: 'string' },
+  chat: { type: 'string' },
+  model: { type: 'string' },
+  adopt: { type: 'string' },
+  resume: { type: 'string' },
+} as const
+
 export async function agent_host_main(args: string[]): Promise<number> {
-  let values: { session?: string; agent?: string; chat?: string; model?: string }
+  let values: { [name in keyof typeof host_options]?: string }
 
   try {
-    const options = {
-      session: { type: 'string' },
-      agent: { type: 'string' },
-      chat: { type: 'string' },
-      model: { type: 'string' },
-    } as const
-    values = parseArgs({ args, options }).values
+    values = parseArgs({ args, options: host_options }).values
   } catch {
     values = {}
   }
@@ -309,6 +327,14 @@ export async function agent_host_main(args: string[]): Promise<number> {
   // A model chosen on a board, for this start; else the agent's own, or its program's.
   if (values.model !== undefined && !model_pattern.test(values.model)) {
     return refused('usage_error: name the model as its program does, such as fable')
+  }
+
+  // A host taking over from one on older code: the board place it holds, and the session to
+  // resume on the next request. Both, or neither.
+  const adopt = adopt_valid(session, values.adopt, values.resume)
+
+  if (adopt === 'invalid') {
+    return refused('usage_error: --adopt <binding> and --resume <id> go together, for this board')
   }
 
   const agents = agents_read()
@@ -331,8 +357,39 @@ export async function agent_host_main(args: string[]): Promise<number> {
 
   const directory = path.join(data_directory(), 'agents')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const host = new AgentHost({ port, generation, session, agent, directory, chat: values.chat })
+  const host = new AgentHost({
+    port,
+    generation,
+    session,
+    agent,
+    directory,
+    chat: values.chat,
+    model: values.model,
+    adopt: adopt ?? undefined,
+  })
   return host.run()
+}
+
+// A binding of this board's, in the agents' folder, with a session id to resume; null for none.
+function adopt_valid(
+  session: string,
+  binding_file: string | undefined,
+  resume: string | undefined,
+): Adopt | null | 'invalid' {
+  if (binding_file === undefined && resume === undefined) return null
+
+  if (binding_file === undefined || resume === undefined || !resume_pattern.test(resume)) {
+    return 'invalid'
+  }
+
+  const directory = path.join(data_directory(), 'agents')
+  const file = path.resolve(binding_file)
+  const named = path.basename(file)
+  const ours = path.dirname(file) === directory && named.startsWith(`${session}-`)
+
+  if (!ours || !named.endsWith('.binding') || !fs.existsSync(file)) return 'invalid'
+
+  return { binding_file: file, resume }
 }
 
 function refused(line: string): number {
@@ -350,7 +407,15 @@ type Place = {
   // The earlier chat the agent carries on, by the id of the agent that began it; none for a new
   // chat.
   chat: string | undefined
+
+  // The model chosen on the board for this start, handed on with the place.
+  model: string | undefined
+
+  // The place on the board this host takes over, and the session it resumes; none for a join.
+  adopt: Adopt | undefined
 }
+
+type Adopt = { binding_file: string; resume: string }
 
 class AgentHost {
   private readonly log_fd: number
@@ -419,10 +484,17 @@ class AgentHost {
   private idle_checking = false
   private idle_timer: ReturnType<typeof setInterval> | null = null
 
+  // The code this host runs, as main's commit when it started: a quiet host on older code hands
+  // its place to one on the new.
+  private readonly code_at_start = code_stamp()
+  private handing_over = false
+  private hand_over_failed: string | null = null
+
   constructor(private readonly place: Place) {
     const { directory, session } = place
     this.log_fd = fs.openSync(path.join(directory, `${session}-${process.pid}.log`), 'a', 0o600)
-    this.binding_file = path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+    this.binding_file =
+      place.adopt?.binding_file ?? path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
     this.folder = agent_folder(place.agent)
   }
 
@@ -439,19 +511,25 @@ class AgentHost {
     const earlier = await earlier_read(this.place, roster?.members ?? [])
     this.board = this.board_open(listing, title)
     this.folder = this.board?.code ?? this.board?.folder ?? this.folder
-    this.claude_start()
+    const adopt = this.place.adopt
+
+    if (adopt === undefined) this.claude_start()
 
     for (const signal of signals) process.on(signal, () => void this.leave_and_end(0, signal))
 
-    const name = await this.name_chosen(taken, title, earlier, elsewhere)
-    const joined = await this.join(name, taken)
+    const joined =
+      adopt === undefined
+        ? await this.join(await this.name_chosen(taken, title, earlier, elsewhere), taken)
+        : this.adopted(adopt, roster?.members ?? [])
 
+    // A place not taken over stays the handing host's: it goes on with it.
     if (joined === null) {
-      this.end(1, 'could not join')
+      if (adopt === undefined) this.end(1, 'could not join')
+      else this.end(1, 'could not take over', 'kept')
       return 1
     }
 
-    this.log(`joined as ${joined}`)
+    this.log(`${adopt === undefined ? 'joined' : 'took over'} as ${joined}`)
     this.name = joined
     this.last_activity_ms = Date.now()
     if (this.draws()) this.port_open()
@@ -636,6 +714,28 @@ class AgentHost {
     }
 
     return null
+  }
+
+  // The place a host on older code handed over: its binding, and its thinker's session, which
+  // wakes on the next request as a hibernated one does. Null when the place is gone.
+  private adopted(adopt: Adopt, members: readonly BoardMember[]): string | null {
+    let binding: Binding
+
+    try {
+      binding = binding_read(adopt.binding_file)
+    } catch (error) {
+      this.log(`no binding to take over: ${String(error)}`)
+      return null
+    }
+
+    const member = members.find((one) => one.id === binding.owner)
+
+    if (binding.session !== this.place.session || member === undefined) return null
+
+    this.binding = binding
+    this.resume_id = adopt.resume
+    this.hibernated = true
+    return member.label
   }
 
   // The thinker's record file is opened at join so a lazily started desk can read it right away.
@@ -1060,7 +1160,7 @@ class AgentHost {
   }
 
   private listener_gone(gone: ListenerGone) {
-    if (this.ending) return
+    if (this.ending || this.handing_over) return
 
     const after_ms = relisten_after(gone, this.relisten_waited_ms)
     const why = `listener exited ${gone.code} ${gone.reason}`.trim()
@@ -1182,10 +1282,16 @@ class AgentHost {
   // person stopped the request, or it ended otherwise.
   private ack_queue(action: Ack) {
     const prior = this.acks.get(action.id) ?? Promise.resolve()
-    this.acks.set(
-      action.id,
-      prior.then(() => this.ack_send(action)),
-    )
+    const sent = prior.then(() => this.ack_send(action))
+    this.acks.set(action.id, sent)
+
+    // Kept only until sent: one for each request ever answered grew for the host's life.
+    const settled = () => {
+      if (this.acks.get(action.id) === sent) this.acks.delete(action.id)
+    }
+    sent.then(settled, settled)
+
+    if (event_state_terminal(action.state)) this.questions_drop(action.id, 'its request ended')
   }
 
   private async ack_send(action: Ack) {
@@ -1215,6 +1321,7 @@ class AgentHost {
   private async question_ask(action: Ask, event = this.core.in_hand().at(-1)) {
     if (event === undefined) return this.question_answered(action.key, false)
 
+    this.questions_drop(event, 'a newer question took its place')
     this.questions.set(action.key, event)
     const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
 
@@ -1222,6 +1329,19 @@ class AgentHost {
       this.log(`question refused ${status}`)
       this.questions.delete(action.key)
       this.question_answered(action.key, false)
+    }
+  }
+
+  // Questions on a request the board no longer asks them on: when it ends, is stopped, or takes
+  // a newer question. Each is answered no, so whoever asked goes on; kept, the person could
+  // never answer it, and the host never slept again.
+  private questions_drop(event: string, why: string) {
+    for (const [key, on] of this.questions) {
+      if (on !== event) continue
+
+      this.questions.delete(key)
+      this.log(`question ${key} dropped: ${why}`)
+      this.question_answered(key, false)
     }
   }
 
@@ -1270,6 +1390,8 @@ class AgentHost {
       if (item.stopped === true && this.core.holding().includes(item.id)) {
         this.act(this.core.stop(item.id))
       }
+
+      if (item.stopped === true) this.questions_drop(item.id, 'its request was stopped')
 
       const lane = this.lanes().find((lane) => lane.core.holding().includes(item.id))
 
@@ -1499,9 +1621,13 @@ class AgentHost {
   }
 
   private async idle_tick() {
-    if (this.ending || this.idle_checking || this.binding === null) return
+    if (this.ending || this.idle_checking || this.handing_over || this.binding === null) return
 
     if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
+
+    if (this.hibernated && this.claude === null && !this.local_busy() && this.code_changed()) {
+      return void this.hand_over()
+    }
 
     const now = Date.now()
     if (this.desk !== null && now - this.desk_used_ms >= this.idle_policy.helper_idle_ms) {
@@ -1544,6 +1670,61 @@ class AgentHost {
     }
   }
 
+  // Whether main has moved on since this host started, to a commit not already tried: the host
+  // runs the code it began with.
+  private code_changed(): boolean {
+    const now = code_stamp()
+    const moved = this.code_at_start !== null && now !== null && now !== this.code_at_start
+    return moved && now !== this.hand_over_failed
+  }
+
+  // A sleeping host on older code starts one on the new in its place, on the same binding and
+  // session, and goes without leaving the board once that one has taken over: the agent keeps
+  // its name, its chat and what it knew, and wakes on the next request as it would have. A
+  // successor that does not take over in time is ended, and this host listens again.
+  private async hand_over() {
+    const id = this.resume_id
+    const asleep = this.hibernated && this.claude === null
+    assert(id !== null && asleep, 'only a sleeping host hands over')
+
+    const { session, agent, model, directory } = this.place
+    const commit = code_stamp()
+    this.handing_over = true
+    this.log(`handing over to new code ${commit} (${id})`)
+    this.listener?.kill('SIGTERM')
+    this.listener = null
+
+    const chosen = model === undefined ? [] : ['--model', model]
+    const successor = spawn(
+      process.execPath,
+      [
+        ...[cli_entry, 'agent-host', '--session', session, '--agent', agent.name, ...chosen],
+        ...['--adopt', this.binding_file, '--resume', id],
+      ],
+      { cwd: repo_root, detached: true, stdio: 'ignore', env: process.env },
+    )
+    successor.unref()
+    let exited = false
+    successor.on('exit', () => (exited = true))
+    successor.on('error', () => (exited = true))
+    const log = path.join(directory, `${session}-${successor.pid}.log`)
+
+    for (let waited_ms = 0; waited_ms < hand_over_wait_ms && !exited; waited_ms += 500) {
+      await sleep(500)
+
+      if (text_read(log, 64 * 1024)?.includes(' took over as ') === true) {
+        return this.end(0, `handed over to ${successor.pid}`, 'kept')
+      }
+    }
+
+    if (!exited && successor.pid !== undefined) kill_group(successor.pid)
+
+    this.log(`hand over failed: ${exited ? 'it ended' : 'no word in time'}; listening again`)
+    this.hand_over_failed = commit
+    this.handing_over = false
+    if (!this.ending) this.listen()
+  }
+
   private async leave_and_end(code: number, why: string) {
     try {
       await leave(this.place, this.binding)
@@ -1554,7 +1735,8 @@ class AgentHost {
     this.end(code, why)
   }
 
-  private end(code: number, why: string) {
+  // The binding goes with the host, unless it is kept for the host taking over.
+  private end(code: number, why: string, binding: 'removed' | 'kept' = 'removed') {
     if (this.ending) return
 
     this.ending = true
@@ -1579,7 +1761,7 @@ class AgentHost {
       }
     }
 
-    fs.rmSync(this.binding_file, { force: true })
+    if (binding === 'removed') fs.rmSync(this.binding_file, { force: true })
     setTimeout(() => process.exit(code), 300).unref()
   }
 }
@@ -1672,6 +1854,15 @@ async function chat_watch(
       await sleep(1000)
     }
   }
+}
+
+// Main's commit in the checkout hosts run from, or null when git cannot say. A journey names a
+// checkout of its own, to move it on.
+function code_stamp(): string | null {
+  const checkout = process.env.TLDRAW_SYNC_CODE_DIR ?? repo_root
+  const head = run_sync(['git', '-C', checkout, 'rev-parse', 'HEAD'], { timeout_ms: 5_000 })
+  const commit = head.stdout.trim()
+  return head.exit_code === 0 && /^[0-9a-f]{40}$/.test(commit) ? commit : null
 }
 
 async function members(place: Place) {
@@ -1851,13 +2042,14 @@ function engine_start({ argv, thread, agy, cwd, log, log_fd, env, read }: Engine
 
   if (thread === null) {
     let session_id: string | null = null
-    lines(child.stdout!, (message) => {
+    const message_read = (message: Record<string, unknown>) => {
       if (typeof message.session_id === 'string' && message.session_id !== '') {
         session_id = message.session_id
       }
 
       read(message)
-    })
+    }
+    lines(child.stdout!, message_read, engine_line_chars_max)
     return {
       process: child,
       started_ms,
@@ -1916,23 +2108,46 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
   }
 }
 
-// Each JSON line a child prints, parsed; a line that is not JSON is skipped.
-function lines(stream: NodeJS.ReadableStream, each: (message: Record<string, unknown>) => void) {
+// Each JSON line a child prints, parsed; a line that is not JSON is skipped, and so is one
+// longer than chars_max, unread, to its end.
+export function lines(
+  stream: NodeJS.ReadableStream,
+  each: (message: Record<string, unknown>) => void,
+  chars_max = Number.POSITIVE_INFINITY,
+) {
   let buffered = ''
+  let passing = false
   stream.setEncoding('utf8')
   stream.on('data', (chunk: string) => {
-    buffered += chunk
+    let fresh = chunk
+
+    if (passing) {
+      const end = fresh.indexOf('\n')
+      if (end < 0) return
+
+      fresh = fresh.slice(end + 1)
+      passing = false
+    }
+
+    buffered += fresh
 
     for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
       const line = buffered.slice(0, end).trim()
       buffered = buffered.slice(end + 1)
 
       try {
-        if (line !== '') each(JSON.parse(line))
+        if (line !== '' && line.length <= chars_max) each(JSON.parse(line))
       } catch {
         // Not a message.
       }
     }
+
+    if (buffered.length > chars_max) {
+      buffered = ''
+      passing = true
+    }
+
+    assert(buffered.length <= chars_max, 'an unfinished line is held only up to its bound')
   })
 }
 

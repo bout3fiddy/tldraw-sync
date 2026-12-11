@@ -41,6 +41,7 @@ bun run gate main       # how main stands
 
 Replay a simulation failure with `SEED=<seed> STEPS=<steps> bun test simulation`. Use temporary
 board data for tests. A cold host needs `bunx playwright install chromium --only-shell`.
+The Linux VM holds 6 GB while it runs: `limactl stop tsl` when your Linux run is done.
 
 ## Flags
 

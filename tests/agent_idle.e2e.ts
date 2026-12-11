@@ -233,3 +233,124 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a sleeping agent on older code hands its place to a host on the new, and keeps its session', async ({
+  browser,
+}) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-handover-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
+  const agents = [
+    '[Claude]',
+    `start = "${fake}"`,
+    'permissions = "never-ask"',
+    `folder = "${root}"`,
+    '',
+  ].join('\n')
+  fs.writeFileSync(path.join(config, 'agents.toml'), agents)
+
+  // The checkout the hosts take as theirs: main moves on when this one gains a commit.
+  const code = path.join(root, 'code')
+  fs.mkdirSync(code)
+  const git = (...args: string[]) =>
+    spawnSync('git', ['-C', code, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+  git('init', '-q')
+  git('commit', '-q', '--allow-empty', '-m', 'one')
+
+  const env_keys = [
+    'XDG_CONFIG_HOME',
+    'TLDRAW_SYNC_CODE_DIR',
+    'TLDRAW_SYNC_WARM_AGENTS',
+    'TLDRAW_SYNC_KEPT_AGENTS',
+    'TLDRAW_SYNC_IDLE_HIBERNATE_MS',
+    'TLDRAW_SYNC_IDLE_RETIRE_MS',
+    'TLDRAW_SYNC_IDLE_TICK_MS',
+    'TLDRAW_SYNC_JOB_GRACE_MS',
+    'TLDRAW_SYNC_DAEMON_GONE_MS',
+  ] as const
+  const saved = Object.fromEntries(env_keys.map((k) => [k, process.env[k]]))
+
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  process.env.TLDRAW_SYNC_CODE_DIR = code
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  process.env.TLDRAW_SYNC_KEPT_AGENTS = '1'
+  process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '900'
+  process.env.TLDRAW_SYNC_IDLE_RETIRE_MS = '600000'
+  process.env.TLDRAW_SYNC_IDLE_TICK_MS = '300'
+  process.env.TLDRAW_SYNC_JOB_GRACE_MS = '0'
+  process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '1200'
+
+  const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+  const page = await context.newPage()
+  let session = ''
+  const fake_procs = () =>
+    spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter((line) => line.includes('fake_claude.ts') && line.includes(root)).length
+  // The hosts for this journey's board, by pid.
+  const hosts = (session: string) =>
+    spawnSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter((line) => line.includes(' agent-host ') && line.includes(session))
+      .map((line) => line.trim().split(/\s+/)[0])
+
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Handover')
+    session = String(created.session.id)
+    const port = new URL(String(created.stage_url)).port
+    const board_url = `http://127.0.0.1:${port}/s/${session}/draw`
+
+    await page.goto(board_url)
+    await chat_open(page)
+    await page.getByRole('button', { name: 'Start Claude' }).click()
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    const named = (await chat_pill(page).textContent()) ?? ''
+
+    await field(page).fill('resume?')
+    await send_button(page).click()
+    const fresh = answers(page, /Resumed: fresh \(session fake-session-[a-f0-9]+\)\./)
+    await expect(fresh).toBeVisible({ timeout: joined_ms })
+    const session_id = /fake-session-[a-f0-9]+/.exec((await fresh.textContent()) ?? '')![0]
+
+    // Quiet and closed: the thinker sleeps. On the same code, the host stays.
+    await page.goto('about:blank')
+    await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
+    const first = hosts(session)
+    expect(first).toHaveLength(1)
+    await page.waitForTimeout(1500)
+    expect(hosts(session)).toEqual(first)
+
+    // Main moves on: a host on the new code takes the place, and the old one goes.
+    git('commit', '-q', '--allow-empty', '-m', 'two')
+    const one_new = () => {
+      const now = hosts(session)
+      return now.length === 1 && now[0] !== first[0]
+    }
+    await expect.poll(one_new, { timeout: joined_ms }).toBe(true)
+    const members = command(root, 'whiteboard-members', '--session', session).members as unknown[]
+    expect(members).toHaveLength(1)
+
+    // The agent is still there by its name, and the next message wakes the same session.
+    await page.goto(board_url)
+    await chat_open(page)
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    expect((await chat_pill(page).textContent()) ?? '').toBe(named)
+    await field(page).fill('resume?')
+    await send_button(page).click()
+    await expect(
+      answers(page, `Resumed: ${session_id} (session ${session_id}).`),
+    ).toBeVisible({ timeout: joined_ms })
+  } finally {
+    await context.close()
+    spawnSync('pkill', ['-f', root])
+    if (session !== '') for (const pid of hosts(session)) spawnSync('kill', [pid!])
+    command(root, 'stop')
+    for (const k of env_keys) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

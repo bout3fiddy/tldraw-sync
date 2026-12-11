@@ -41,6 +41,8 @@ from voice_cleanup import (
 HOME = os.environ.get("TLDRAW_SYNC_EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
 IDLE_S = 30 * 60
+CACHE_BYTES = 1 << 30  # what MLX may keep of the GPU buffers it frees
+REST_S = 10  # a quiet spell, after which it keeps none
 QUICK = "mlx-community/whisper-base-mlx"
 GOOD = "mlx-community/whisper-large-v3-turbo"
 FASTER_GPU = {QUICK: "base", GOOD: "large-v3-turbo"}
@@ -115,8 +117,9 @@ def packages_stamp():
         return None
 
 
-# The two models, and what hears with them: (sample rate, load_audio(path), heard(sound, name)).
-# Both are used from the one thread that loaded them: MLX keeps its GPU stream per thread.
+# The two models, and what hears with them: (sample rate, load_audio(path), heard(sound, name),
+# rest()). Both are used from the one thread that loaded them: MLX keeps its GPU stream per thread.
+# rest() gives back what the models held only while hearing; it is called after a quiet spell.
 def models_mlx():
     import mlx.core as mx, mlx_whisper
     from mlx_whisper.audio import SAMPLE_RATE, load_audio
@@ -124,6 +127,11 @@ def models_mlx():
     from mlx_whisper.transcribe import ModelHolder
 
     models = {name: load_model(name, dtype=mx.float16) for name in (QUICK, GOOD)}
+    # MLX keeps the GPU buffers it frees, to reuse them, up to a limit as large as the
+    # computer's memory. Each recording is a new length, so each needs buffers of new sizes,
+    # and the kept ones only grew: 4.4 GB beside 1.8 GB of models after 8 hours (2026-12-11).
+    # Keep at most CACHE_BYTES, and none after REST_S with nothing to hear.
+    mx.set_cache_limit(CACHE_BYTES)
 
     def heard(sound, name, prompt=""):
         ModelHolder.model, ModelHolder.model_path = models[name], name  # no reload
@@ -140,7 +148,7 @@ def models_mlx():
         text = " ".join(words["text"].split())
         return "" if is_prompt_echo(text, prompt) else text
 
-    return SAMPLE_RATE, load_audio, heard
+    return SAMPLE_RATE, load_audio, heard, mx.clear_cache
 
 
 # The same models for faster-whisper, which reads the recording itself (no ffmpeg needed).
@@ -169,7 +177,7 @@ def models_faster():
         text = " ".join(" ".join(part.text for part in said).split())
         return "" if is_prompt_echo(text, prompt) else text
 
-    return 16000, lambda path: decode_audio(path, sampling_rate=16000), heard
+    return 16000, lambda path: decode_audio(path, sampling_rate=16000), heard, lambda: None
 
 
 # A service hears what it is sent: a recording as it came, a stretch of one as a WAV. Here only
@@ -218,7 +226,7 @@ def models_service(service):
             text = " ".join(answer.read().decode("utf-8").split())
             return "" if is_prompt_echo(text, prompt) else text
 
-    return SAMPLE_RATE, load_audio, heard
+    return SAMPLE_RATE, load_audio, heard, lambda: None
 
 
 def models():
@@ -309,7 +317,7 @@ def ear():
 
     stamp, packages = config_stamp(), packages_stamp()
     settings = chosen()
-    SAMPLE_RATE, load_audio, heard = models()
+    SAMPLE_RATE, load_audio, heard, rest = models()
     vocab_cache = BoardVocabCache()
     cleanup_box: dict[str, CleanupTagger | None] = {"tagger": None}
 
@@ -455,8 +463,15 @@ def ear():
 
     threading.Thread(target=leave_when_idle, daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
+    rested = True
     while True:
-        _, _, path, reply = jobs.get()
+        try:  # quiet for REST_S since the last recording: rest, then wait as long as it takes
+            _, _, path, reply = jobs.get(timeout=None if rested else REST_S)
+        except queue.Empty:
+            rest()
+            rested = True
+            continue
+        rested = False
         if packages_stamp() != packages:  # each listener's ear asks again, of an ear made anew
             print("ear: its packages changed; going", file=sys.stderr, flush=True)
             os.unlink(SOCKET)
