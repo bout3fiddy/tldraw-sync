@@ -40,7 +40,7 @@ import {
 } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
-import { Typed, WorkDone, WorkLine } from './chat_work'
+import { WorkDone } from './chat_work'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
 import { Grow, rise_in } from './motion'
 import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
@@ -48,7 +48,6 @@ import { ChatSwitch, ChatsSheet, room_name, room_when } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
-import { inline_parse } from './chat_markup'
 import { keyboard_covered_px } from './screen_keyboard'
 import { take_named } from '../shared/take'
 import { Button } from './button'
@@ -450,7 +449,6 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
           answer={entry}
           agents={props.named}
           onOpenCanvas={props.onOpenCanvas}
-          stop={props.stop}
           {...(props.actions && { actions: props.actions })}
         />
       )}
@@ -545,17 +543,13 @@ type AnswerProps = {
   answer: Answer
   agents: readonly string[]
   onOpenCanvas: () => void
-  stop: (id: string) => void
   actions?: AgentActions
 }
 
-function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerProps) {
+function AnswerMessage({ answer, agents, onOpenCanvas, actions }: AnswerProps) {
   const request = answer.request
   const question = answer.question
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
-  // While it waits on what it asked, the line says so, over its last step.
-  const waiting = question !== undefined && question.chosen === undefined
-  const status = waiting ? 'Waiting for you' : status_plain(answer.status)
 
   return (
     <li
@@ -579,25 +573,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
         {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}
         {answer.unread && <span className="chat__new">New</span>}
       </p>
-      {work_docked(answer) ? null : answer.text === '' ? (
-        <WorkLine
-          steps={answer.steps ?? no_steps}
-          time_of={time_of}
-          who={
-            <>
-              <AgentDisc name={answer.author} agents={agents} />
-              {answer.author ?? 'Agent'}
-            </>
-          }
-          {...(request !== undefined && { stop: () => stop(request) })}
-        >
-          <p className="chat__status" role="status" aria-label={status ?? 'Thinking'}>
-            <Typed text={status ?? ''} />
-          </p>
-        </WorkLine>
-      ) : (
-        <AnswerText text={answer.text} />
-      )}
+      {work_docked(answer) ? null : <AnswerText text={answer.text} />}
       {question && request !== undefined && actions && (
         <QuestionCard
           question={question}
@@ -617,13 +593,3 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
     </li>
   )
 }
-
-// The live line types its words plainly: a step's code is shown as words there, and as code
-// once the steps are opened.
-export const status_plain = (status: string | undefined) =>
-  status === undefined
-    ? undefined
-    : inline_parse(status)
-        .flatMap((one) => ('children' in one ? one.children : [one]))
-        .map((leaf) => leaf.text)
-        .join('')

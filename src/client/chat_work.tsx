@@ -1,10 +1,8 @@
-// The work line: what an agent says it is doing, under the request it is doing it for. One
-// line, replaced by the next. Touched, it opens in place into every step with its time, and
-// touched again it closes. When no step has come for a while the line stops and says for how
-// long, so quiet reads as quiet. Once the request is answered the steps fold to a count over
-// the answer, and still open. Every word here is the agent's own: the board adds only times.
+// The work's pieces the tray and the answers share: an agent's steps with their times, how long
+// it has been silent, Stop, and, once a request is answered, its steps folded to a count over
+// the answer, which still opens. Every word here is the agent's own: the board adds only times.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
 import { StepWords } from './chat_message'
@@ -101,62 +99,6 @@ export function StepsList({ steps, time_of }: Pick<StepsProps, 'steps' | 'time_o
         </li>
       ))}
     </ol>
-  )
-}
-
-type LineProps = {
-  steps: readonly WorkStep[]
-  time_of: (ms: number) => string
-  // Who is working: the agent's disc and name, which head the line in place of a heading.
-  who: ReactNode
-  children: ReactNode
-
-  // Stops the request, from the end of the line. Without it the line has no Stop.
-  stop?: () => void
-}
-
-// While the agent works: its line with the count beside it, or the list when opened. A line
-// that can be stopped is shown as a line from the first moment, before any step is told.
-export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
-  const [open, open_set] = useState(false)
-  const now_ms = use_now(steps.length > 0)
-  const silent = work_silence(steps, now_ms)
-
-  if (steps.length === 0 && stop === undefined) return <>{children}</>
-
-  if (open && steps.length > 0) {
-    return (
-      <Grow className="grow--column">
-        <Steps steps={steps} time_of={time_of} live close={() => open_set(false)} />
-      </Grow>
-    )
-  }
-
-  return (
-    <Grow className="grow--column">
-      <div
-        className="chat__work"
-        data-quiet={silent !== null}
-        data-stop={stop !== undefined}
-        onClick={() => steps.length > 0 && open_set(true)}
-      >
-        <span className="chat__work-who">{who}</span>
-        {children}
-        {steps.length > 0 && (
-          <Button
-            kind="quiet"
-            className="chat__work-count"
-            aria-expanded="false"
-            aria-label={`Show ${counted(steps)}`}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            {counted(steps)} {icon_fold}
-          </Button>
-        )}
-        {stop !== undefined && <StopButton stop={stop} />}
-      </div>
-      {silent !== null && <p className="chat__quiet">No word for {silent} min</p>}
-    </Grow>
   )
 }
 

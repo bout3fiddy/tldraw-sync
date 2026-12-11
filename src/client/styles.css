@@ -2107,32 +2107,6 @@ button {
   font: var(--text-body);
 }
 
-/* The work line: the agent's line and, beside it, how many steps there have been. Touching
-   either opens the steps in its place. */
-.chat__work {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  min-height: 40px;
-  padding: 0 12px 0 7px;
-  border-radius: var(--round);
-  background: var(--moss);
-}
-
-.chat__work .chat__status {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat__work[data-quiet='true'] .chat__status::after {
-  animation: none;
-  background: var(--ink-quiet);
-}
-
 /* How many steps: a fold word, whose 44 reaches over the line's 20. */
 .chat__work-count {
   gap: 4px;
@@ -2140,18 +2114,7 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Stop sits at the end of the line: a white stone with the evergreen square that ends a step.
-   It stands 2 in from the line's top, end and foot, and the line's end turns about the stone's
-   corners, as the tray's do: a round end around a squircle let its corners poke out. The start
-   stays round about the disc: half the line's 40, since a larger radius scales every corner. */
-.chat__work-stop {
-  margin-right: -10px;
-}
-
-.chat__work[data-stop='true'] {
-  border-radius: 20px calc(12px * var(--turn)) calc(12px * var(--turn)) 20px;
-}
-
+/* Stop: a white stone with the evergreen square that ends a step. */
 .chat__work-stop > span {
   width: 11px;
   height: 11px;
@@ -2161,20 +2124,6 @@ button {
 
 .chat__work-stop:disabled {
   opacity: 0.5;
-}
-
-/* The line names its agent itself, so the heading above it steps aside. */
-.chat__answer:has(> .grow > .grow__in > .chat__work) > .chat__from {
-  display: none;
-}
-
-.chat__work-who {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink);
-  font: var(--text-label);
 }
 
 /* Finished, the steps fold to a quiet line over the answer, ticked. */
@@ -2192,12 +2141,6 @@ button {
   border-radius: 50%;
   background: var(--moss);
   color: var(--green);
-}
-
-.chat__quiet {
-  margin: 0;
-  color: var(--lead);
-  font: var(--text-small);
 }
 
 .chat__steps {
