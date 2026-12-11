@@ -188,7 +188,7 @@ test('a pack is got, switched on for a board, updated, switched off and removed'
       await ipad.setViewportSize(phone)
       await ipad.goto(`${origin}/draw`)
       await ipad.getByRole('button', { name: 'Packs' }).click()
-      await expect(page.getByRole('heading', { name: 'Packs' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Packs', exact: true })).toBeVisible()
       await expect(kept.getByRole('listitem')).toContainText(['0.2.0', '1.0.0'])
       await expect(more.getByRole('listitem')).toHaveCount(1)
       await fits_page(ipad)
