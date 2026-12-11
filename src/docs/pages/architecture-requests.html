@@ -7,7 +7,10 @@ appears.</p>
 <section class="part"><div>
 <h2 id="states">States</h2>
 <p><code>queued → received → working → updated</code> (or <code>failed</code>). Each board keeps
-the 64 most recent requests and drops the oldest completed one when full.</p>
+the 64 most recent requests and drops the oldest completed one when full. While working, an agent
+can also attach mid-turn progress messages with <code>--said</code> (up to 12 per request, each
+timestamped); chat renders them as stops on a track, and the final answer keeps only what is new
+beyond what was already said.</p>
 <h2 id="steering">Steering and stopping</h2>
 <p>Messages sent while a hosted agent is working are injected into the active turn. Tapping
 <strong>Stop</strong> ends the request immediately and interrupts the agent.</p>

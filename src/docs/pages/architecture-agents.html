@@ -17,8 +17,9 @@ old keys immediately.</p>
 receives each request as a JSON frame, transcribes voice recordings before forwarding them, and
 posts status updates as the agent works. If the listener exits unexpectedly, the host restarts it
 and the board replays any unfinished requests.</p>
-<p>An agent only terminates when you tap <strong>End</strong>, delete the board, or remove its
-data. Stopping or restarting the listener process does not remove the agent.</p>
+<p>Stopping or restarting the listener process does not remove the agent. An agent leaves the board
+when you tap <strong>End</strong>, delete the board, remove its data, or after an extended idle
+period (see <a href="#idle">Idle lifecycle</a>).</p>
 <h2 id="context">Initial agent context</h2>
 <p>The server maintains <code>brief.md</code> containing every page’s text in reading order, active
 agents, and recent chat. The first request includes this brief, and the first request on each page
@@ -42,8 +43,9 @@ folders and permission mode; only the model differs. It keeps a workbench in the
 (<code>desk/</code>) for code and notes of its own, and is told to leave what the thinker is making
 to the thinker.</p>
 <p>The host writes everything the thinker says and does, with the time, to
-<code>desk/&lt;name&gt;.record.md</code>, and gives the desk the latest steps and the thinker’s
-latest words with each message. The desk then replies in one of three ways: it answers; it asks the
+<code>desk/&lt;name&gt;.record.md</code>, and gives the desk the latest steps, the thinker’s
+latest words, and any attached pictures or media with each message (including image-only messages).
+The desk then replies in one of three ways: it answers; it asks the
 thinker a question, which the thinker reads between two steps and answers in a line that begins
 <code>Desk:</code>, without ending its turn (the desk waits up to 90 seconds); or it passes the
 message on, and the board shows that the thinker reads it when its current step ends. Desk replies
@@ -63,11 +65,23 @@ posted under the agent’s name. Anything it cannot handle is handed back to the
 Small edits and complex visual work (such as music notation, charts, or custom diagrams) stay with
 the main agent. If the main drawer is busy, incoming quick drawing requests spawn a temporary spare
 drawer (up to two concurrently, each capped at three minutes).</p>
+<h2 id="idle">Idle lifecycle</h2>
+<p>Idle agents free memory automatically in the background without changing how they appear on the
+board:</p>
+<dl class="rows">
+<div><dt>Helper shedding</dt><dd>The speech transcriber starts on the first voice recording and exits after 5 minutes idle. The desk and drawer start on demand and exit after 10 minutes idle.</dd></div>
+<div><dt>Thinker hibernation</dt><dd>After 30 minutes idle, a thinker that supports session resume (Claude Code via <code>--resume</code>, Codex via thread resume, Antigravity via <code>--conversation</code>) shuts down its engine process while its listener stays connected. When the next message arrives, the host resumes the saved session transparently.</dd></div>
+<div><dt>Safe retirement</dt><dd>After 48 hours idle, an agent leaves the board cleanly.</dd></div>
+<div><dt>Active-work guards</dt><dd>An agent never hibernates or retires while a device has its board open, while it has queued or active requests or an unanswered question, or while it has live background child processes (builds, dev servers, or watchers started after the 30-second boot grace; internal helpers such as MCP servers, git’s <code>fsmonitor--daemon</code>, <code>codex-code-mode-host</code>, and <code>node_repl</code> are ignored).</dd></div>
+<div><dt>Recency floors</dt><dd>Across all boards, the 3 most recently active agents stay warm (never hibernated) and the 5 most recently active are kept (never retired). An unread reply keeps an agent warm for 2 hours and blocks retirement for 7 days.</dd></div>
+<div><dt>Orphan reaping</dt><dd>If the board server stays unreachable for 5 minutes, orphaned listener processes exit on their own.</dd></div>
+</dl>
 <h2 id="programs">Three providers, one host</h2>
 <p>Claude Code is driven via its <code>stream-json</code> interface, Codex via
-<code>codex app-server</code>, and Antigravity via a small adapter that translates its events to
-Claude Code’s format. The host handles all three identically: requests in, progress and replies
-out.</p>
+<code>codex app-server</code>, and Antigravity via an adapter that translates its events to
+Claude Code’s format, queuing mid-turn messages and Stop restarts so replies stay aligned with
+requests. The host handles all three identically: requests in, progress updates (including mid-turn
+messages recorded via <code>--said</code>) and final replies out.</p>
 <p class="next"><a href="security-agents.html">What an agent may do →</a>
 <a href="architecture-requests.html">A request →</a></p>
 </div></section>

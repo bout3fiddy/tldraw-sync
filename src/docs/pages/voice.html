@@ -10,7 +10,8 @@ agents:</p>
 <div><dt>OpenAI or Groq</dt><dd>Sends audio to the chosen API using your API key.</dd></div>
 </dl>
 <p>Transcription currently supports English only. Local transcription requires <code>uv</code>, which
-is not available on Intel Macs.</p>
+is not available on Intel Macs. The transcriber process starts on the first voice recording and
+exits after 5 minutes of inactivity so idle agents do not keep extra processes running.</p>
 </div><div class="beside">
 <code-block title="~/.config/tldraw-sync/voice.toml">
 # "here", "openai" or "groq"

@@ -9,7 +9,9 @@ to select a model.</li>
 </ol>
 <p>You can type, speak, or sketch to the agent. Messages sent while it is busy steer the active
 turn. <strong>Stop</strong> interrupts the current turn; <strong>End</strong> removes the agent from
-the board.</p>
+the board. Idle agents automatically shed helpers and hibernate in the background to save memory,
+resuming their conversation on the next message (see
+<a href="architecture-agents.html#idle">Idle lifecycle</a>).</p>
 <p>ChatGPT appears when <code>codex</code> is installed and uses your ChatGPT plan. Antigravity
 appears when <code>agy</code> is installed and signed in with Google. Antigravity runs without a
 desk and cannot show approval prompts in headless mode, so under <code>ask</code> it rejects any
@@ -40,8 +42,8 @@ in a single step.</li>
 <section class="part"><div>
 <h2 id="desk">While it is busy</h2>
 <p>If the agent has a <a href="agents-toml.html">desk</a> configured, the same agent on a small, fast
-model answers at once from what the main agent has said and done, asks it what only it knows, and
-passes anything else on to it.</p>
+model answers at once from what the main agent has said and done (including any attached pictures or
+media), asks it what only it knows, and passes anything else on to it.</p>
 <h2 id="folder">The board’s folder</h2>
 <p>Every board has a working directory under <code>~/tldraw-sync/boards</code> named after the board.
 Agents start in that directory so their notes stay scoped to the board and they receive its context

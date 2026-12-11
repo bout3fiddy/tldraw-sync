@@ -64,19 +64,19 @@ Agents can attach sandboxed scripts to regular shapes to build live simulations,
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/#asks-title">
+      <a href="https://tldraw-sync.com/docs/interactive">
         <img src="site/media/boards/alerts.webp" alt="Interactive alert queue simulation with sliders" />
       </a><br />
       <sub>“what if we get twice the alerts?”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/#asks-title">
+      <a href="https://tldraw-sync.com/docs/interactive">
         <img src="site/media/boards/proto.webp" alt="Clickable room-booking UI prototype" />
       </a><br />
       <sub>“mock up room booking, so I can tap through it”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/#asks-title">
+      <a href="https://tldraw-sync.com/docs/code-references">
         <img src="site/media/boards/code.webp" alt="Source code placed on the canvas with pinned line comments" />
       </a><br />
       <sub>“where do we check if the link has expired?”</sub>
@@ -84,19 +84,19 @@ Agents can attach sandboxed scripts to regular shapes to build live simulations,
   </tr>
   <tr>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/#asks-title">
+      <a href="https://tldraw-sync.com/docs/interactive">
         <img src="site/media/boards/choose.webp" alt="Apartment ranker with weighted sliders" />
       </a><br />
       <sub>“help me choose a flat”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/#asks-title">
+      <a href="https://tldraw-sync.com/docs/interactive">
         <img src="site/media/boards/week.webp" alt="Draggable weekly schedule board" />
       </a><br />
       <sub>“Tuesday’s too full”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/#asks-title">
+      <a href="https://tldraw-sync.com/docs/interactive">
         <img src="site/media/boards/slides.webp" alt="Slides laid out on the whiteboard" />
       </a><br />
       <sub>“turn this into a talk”</sub>

@@ -28,7 +28,8 @@ tldraw-sync whiteboard-listen \
 <h2 id="answer">3. Answer</h2>
 <p>Acknowledge each request as it moves through <code>received</code> and <code>working</code>, then
 finish with <code>updated</code> or <code>failed</code>. The <code>--message</code> text is shown
-directly to the user in chat.</p>
+directly to the user in chat. Pass <code>--said</code> on a <code>working</code> acknowledgement to
+post a visible mid-turn update as a stop on the request’s track.</p>
 </div><div class="beside">
 <code-block title="Answer">
 tldraw-sync whiteboard-ack \
