@@ -275,7 +275,7 @@ textarea.settings__field {
    a word in green, never a filled button. */
 .board-packs {
   width: min(30rem, calc(100vw - 32px));
-  font-family: var(--type);
+  font-family: var(--face-app);
 }
 
 .board-packs__about {
@@ -298,13 +298,13 @@ textarea.settings__field {
 
 .board-packs__says {
   color: var(--lead);
-  font-size: 0.875rem;
+  font: var(--text-small);
 }
 
 .board-packs__act {
   flex: none;
   color: var(--green);
-  font-weight: 600;
+  font: var(--text-label);
 }
 
 button.board-packs__newer {
@@ -314,8 +314,6 @@ button.board-packs__newer {
   padding: 0;
   border: 0;
   background: transparent;
-  font: inherit;
-  font-weight: 600;
   cursor: pointer;
 }
 
