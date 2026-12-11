@@ -2140,9 +2140,16 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Stop sits at the end of the line: a white stone with the evergreen square that ends a step. */
+/* Stop sits at the end of the line: a white stone with the evergreen square that ends a step.
+   It stands 2 in from the line's top, end and foot, and the line's end turns about the stone's
+   corners, as the tray's do: a round end around a squircle let its corners poke out. The start
+   stays round about the disc: half the line's 40, since a larger radius scales every corner. */
 .chat__work-stop {
-  margin-right: -8px;
+  margin-right: -10px;
+}
+
+.chat__work:has(> .chat__work-stop) {
+  border-radius: 20px calc(12px * var(--turn)) calc(12px * var(--turn)) 20px;
 }
 
 .chat__work-stop > span {
