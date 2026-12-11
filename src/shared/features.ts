@@ -56,6 +56,16 @@ export const features = {
     commands: ['todo-list', 'todo-suggest', 'todo-add'],
     places: [],
   },
+  // The chat's own composer at the foot of an ask's sheet, on Home and a project's page.
+  ask_reply: {
+    on: false,
+    asked: '2026-12-11',
+    decide_by: '2027-01-11',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: [],
+  },
 } as const satisfies Record<string, Flag>
 
 export type Feature = keyof typeof features

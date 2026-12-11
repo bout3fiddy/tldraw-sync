@@ -3,7 +3,8 @@
 // works, which opens into its steps and can be stopped, and once answered the steps folded over
 // the answer. It opens in its agent's chat on the board, and an answer is ticked checked here,
 // which puts the sheet away. The request is read from its board's chat, as the chat reads it,
-// and read again as it changes while it is open.
+// and read again as it changes while it is open. Behind the `ask_reply` flag, the chat's own
+// composer stands at its foot, so the person answers the agent without going to the board.
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Ask } from '../shared/board_asks'
@@ -13,7 +14,10 @@ import { BottomSheet } from './bottom_sheet'
 import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
-import { chat_lane_keep } from './chat_state'
+import { chat_lane_keep, use_board_chat } from './chat_state'
+import { ChatComposer } from './chat_composer'
+import { use_features } from './features_data'
+import { use_linked } from './use_linked'
 import { ask_item_read, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { Disc } from './home_work'
@@ -53,6 +57,7 @@ export function AskSheet(props: Props) {
   const shown = ask === null ? null : (asks.find((one) => same(one, ask)) ?? ask)
   const item = use_item(shown)
   const side = use_media(ask_side_query)
+  const reply = use_features()?.ask_reply === true
   const one = shown ?? kept.current
 
   if (one === null) return null
@@ -67,7 +72,7 @@ export function AskSheet(props: Props) {
         lead={<By ask={one} board={board} onClose={() => onOpen(null)} />}
         line={at_work ? null : <StateLine ask={one} />}
         close={() => onOpen(null)}
-        foot={<Foot {...props} ask={one} />}
+        foot={<Foot {...props} ask={one} reply={reply} live={ask !== null} />}
         pull={!side}
       >
         {item !== null && <Said item={item} />}
@@ -220,40 +225,123 @@ function Said({ item }: { item: ChatItem }) {
 }
 
 // Open in its agent's chat, on the board; and for an answer, ticked checked, which puts the
-// sheet away, or the tick taken back.
-function Foot({ ask, untickable, onTick, onOpen, onChoose }: Props & { ask: Ask }) {
+// sheet away, or the tick taken back. With the reply, both are words over the chat's composer,
+// which reads the board's chat only while the sheet is open, not as it goes down.
+function Foot(props: Props & { ask: Ask; reply: boolean; live: boolean }) {
+  const { ask, reply, live, untickable, onTick, onOpen, onChoose } = props
   const ticked = untickable(ask)
+  const open = () => {
+    onOpen(null)
+    chat_open_keep('draw', true)
+
+    if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
+
+    onChoose(ask.board)
+  }
+  const tick = () => {
+    onTick(ask, !ticked)
+
+    if (!ticked) onOpen(null)
+  }
+  const checkable = ask.state === 'check' || ticked
+
+  if (reply) {
+    return (
+      <div className="ask-sheet__foot" data-reply="true">
+        <div className="ask-sheet__words">
+          <Button kind="quiet" onClick={open}>
+            Open in chat
+          </Button>
+          {checkable && (
+            <Button kind="action" aria-pressed={ticked} onClick={tick}>
+              {icon_done}
+              Checked
+            </Button>
+          )}
+        </div>
+        {live && <Reply key={`${ask.board} ${ask.who ?? ''}`} {...props} />}
+      </div>
+    )
+  }
+
   return (
     <div className="ask-sheet__foot">
-      <Button
-        kind="pill-quiet"
-        className="ask-sheet__pill"
-        onClick={() => {
-          onOpen(null)
-          chat_open_keep('draw', true)
-
-          if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
-
-          onChoose(ask.board)
-        }}
-      >
+      <Button kind="pill-quiet" className="ask-sheet__pill" onClick={open}>
         Open in chat
       </Button>
-      {(ask.state === 'check' || ticked) && (
-        <Button
-          kind="pill"
-          className="ask-sheet__pill"
-          aria-pressed={ticked}
-          onClick={() => {
-            onTick(ask, !ticked)
-
-            if (!ticked) onOpen(null)
-          }}
-        >
+      {checkable && (
+        <Button kind="pill" className="ask-sheet__pill" aria-pressed={ticked} onClick={tick}>
           {icon_done}
           Checked
         </Button>
       )}
     </div>
   )
+}
+
+// Words for the ask's agent, in the chat's own composer, from its board's own chat: the draft
+// is the one that chat keeps, and what is sent goes as the chat sends it, to this agent. Sent
+// while it works, the words steer it; after its answer, they are a new ask, and the sheet turns
+// to it once Home has it. The chat is turned to the agent before it is read, as Open in chat
+// turns it; with the agent gone from the board, nothing is sent to another in its place. An ask
+// no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
+// board of several, there is no telling which, and the chat is the place for it.
+function Reply({ ask, asks, onOpen }: Props & { ask: Ask }) {
+  const { who } = ask
+  useState(() => who !== null && chat_lane_keep(ask.board, who))
+  const linked = use_linked(ask.board)
+  const chat = { session: ask.board, linked, online: true, editor: null, viewing: false }
+  const talk = use_board_chat(chat)
+  const only = talk.joined.length === 1 ? talk.joined[0]!.label : null
+  const to = talk.lane ?? only
+  use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)
+
+  if (talk.chat.items === null) return null
+
+  if (who === null && (only === null || to !== only)) return null
+
+  if (who !== null && to !== who) {
+    return (
+      <p className="ask-sheet__gone" role="status">
+        {who} has left this chat
+      </p>
+    )
+  }
+
+  return (
+    <ChatComposer role="draw" title="" linked={linked} online {...talk} onOpenCanvas={no_canvas} />
+  )
+}
+
+const no_canvas = () => undefined
+
+// Once a message sent from the sheet is a request its board's chat holds, and Home lists it as
+// an ask that can be answered in turn, the sheet turns to that ask: one an agent has taken, or
+// any on a board of one agent.
+function use_turn_to_sent(
+  talk: ReturnType<typeof use_board_chat>,
+  board: string,
+  asks: readonly Ask[],
+  onOpen: (ask: Ask | null) => void,
+  alone: boolean,
+) {
+  const sent = useRef<string | null>(null)
+  const pending = talk.composer.pending?.request_id ?? null
+  const { items } = talk.chat
+  useEffect(() => {
+    if (pending !== null) sent.current = pending
+  }, [pending])
+  useEffect(() => {
+    const id = sent.current
+
+    if (id === null || items === null) return
+
+    const item = items.find((one) => one.request_id === id)
+    const next = asks.find((one) => one.board === board && one.id === item?.id)
+
+    if (item === undefined || next === undefined || (next.who === null && !alone)) return
+
+    sent.current = null
+    onOpen(next)
+  }, [items, asks, board, onOpen, alone])
 }
