@@ -366,7 +366,11 @@ def ear():
     drafts = {}  # draft: where its next stretch starts, the words before it, when last heard
     sent = {}  # draft: when its message was heard whole; later sound of it is not heard
     frame = SAMPLE_RATE // 50  # 20 ms
-    pause = 25  # frames of quiet, half a second, that end a stretch
+    # A 0.7 s pause after at least 15 s of speech: short clips are heard whole so Whisper keeps
+    # full sentence context (and the cleanup tagger sees whole clauses), while long clips still
+    # finish early chunks before Send.
+    pause = 35
+    min_stretch = SAMPLE_RATE * 15
 
     # Which 20 ms frames are quiet. Quiet is measured against the recording's own floor, so a
     # loud room cuts as a still one.
@@ -377,7 +381,7 @@ def ear():
         loud = np.sqrt((sound[: count * frame].reshape(count, frame) ** 2).mean(axis=1))
         return loud < max(float(np.percentile(loud, 10)) * 3, 0.004)
 
-    # Where the speaker paused after `start`: the middle of each half second of quiet.
+    # Where the speaker paused after `start`: the middle of each quiet pause.
     def pauses(quiet, start):
         cuts, run = [], 0
         for at in range(start // frame, len(quiet)):
@@ -385,6 +389,12 @@ def ear():
             if run == pause:
                 cuts.append((at - pause // 2) * frame)
         return cuts
+
+    def chunk_prompt(prompt, prior_words):
+        if not prior_words:
+            return prompt
+        tail = " ".join(prior_words)[-160:].strip()
+        return f"{prompt} {tail}".strip() if prompt else tail
 
     def hear_voice(path, draft, whole, prompt=""):
         now = time.time()
@@ -399,15 +409,19 @@ def ear():
         kept = drafts.setdefault(draft, {"start": 0, "words": [], "at": 0})
         kept["at"] = now
         sound = load_audio(path)
+        if not whole and len(sound) - kept["start"] < min_stretch:
+            return ""
         quiet = quiet_frames(sound)
         for cut in pauses(quiet, kept["start"]):
-            if cut - kept["start"] >= SAMPLE_RATE:  # a stretch is a second at least
-                kept["words"].append(heard(sound[kept["start"] : cut], GOOD, prompt))
+            if cut - kept["start"] >= min_stretch:
+                hint = chunk_prompt(prompt, kept["words"])
+                kept["words"].append(heard(sound[kept["start"] : cut], GOOD, hint))
                 kept["start"] = cut
         if whole:
             # The last words, unless what follows the last pause is quiet: heard already.
             if not quiet[kept["start"] // frame :].all():
-                kept["words"].append(heard(sound[kept["start"] :], GOOD, prompt))
+                hint = chunk_prompt(prompt, kept["words"])
+                kept["words"].append(heard(sound[kept["start"] :], GOOD, hint))
             del drafts[draft]
             sent[draft] = now
         return " ".join(words for words in kept["words"] if words)
