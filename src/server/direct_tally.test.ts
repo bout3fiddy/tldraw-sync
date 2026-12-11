@@ -38,7 +38,8 @@ test('a tally that cannot be read begins again; one that cannot be written is sa
   const at = directory()
   fs.writeFileSync(path.join(at, tally_name), '{"opened": -4, "web_only": "many", "other": 1')
   expect(tally_read(at).opened).toBe(0)
-  fs.writeFileSync(path.join(at, tally_name), '{"opened": -4, "web_only": "many", "turned_away": 3}')
+  const odd = '{"opened": -4, "web_only": "many", "turned_away": 3}'
+  fs.writeFileSync(path.join(at, tally_name), odd)
   expect(tally_read(at)).toMatchObject({ opened: 0, web_only: 0, turned_away: 3 })
 
   const said: string[] = []
@@ -55,13 +56,14 @@ async function offer(place: string) {
   closing.push(() => void peer.close())
   peer.createDataChannel('board')
   await peer.setLocalDescription(await peer.createOffer())
-  const lines = peer.localDescription!.sdp.split('\r\n').filter((l) => !l.startsWith('a=candidate:'))
+  const said = peer.localDescription!.sdp.split('\r\n')
+  const lines = said.filter((line) => !line.startsWith('a=candidate:'))
   const at = lines.findIndex((line) => line.startsWith('a=mid:'))
   lines.splice(at, 0, `a=candidate:${place}`)
   return { type: 'offer', sdp: lines.join('\r\n') }
 }
 
-test('a meeting that never opens is counted once, by why; a stopped computer counts none', async () => {
+test('a meeting that never opens is counted once, by why; stopping counts none', async () => {
   let now_ms = 1_000_000
   const ended: Ended[] = []
   const said: string[] = []

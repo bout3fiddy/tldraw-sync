@@ -327,7 +327,8 @@ export class DirectPeers {
   // the page. The page may know more of itself than it said here: it tells the rest only once.
   private unopened(peer: Peer): void {
     assert(peer.line === null, 'only a meeting that never opened is asked why')
-    const computer = peer.found.map((one) => found_read(one.candidate)).filter((one) => one !== null)
+    const read = peer.found.map((one) => found_read(one.candidate))
+    const computer = read.filter((one) => one !== null)
     const why = direct_why(peer.page, computer)
     this.deps.log(`direct: a meeting did not open (${why})`)
     this.deps.tallied?.(why)
