@@ -41,6 +41,7 @@ import {
 import { ChatComposer } from './chat_composer'
 import { AnswerText, SlipText } from './chat_message'
 import { WorkDone } from './chat_work'
+import { AnswerTrack } from './chat_track'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
 import { Grow, rise_in } from './motion'
 import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
@@ -449,6 +450,7 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
           answer={entry}
           agents={props.named}
           onOpenCanvas={props.onOpenCanvas}
+          stop={props.stop}
           {...(props.actions && { actions: props.actions })}
         />
       )}
@@ -543,10 +545,11 @@ type AnswerProps = {
   answer: Answer
   agents: readonly string[]
   onOpenCanvas: () => void
+  stop: (id: string) => void
   actions?: AgentActions
 }
 
-function AnswerMessage({ answer, agents, onOpenCanvas, actions }: AnswerProps) {
+function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerProps) {
   const request = answer.request
   const question = answer.question
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
@@ -562,7 +565,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, actions }: AnswerProps) {
       aria-busy={answer.writing === true}
       style={agent_tint(answer.author, agents)}
     >
-      {!answer.writing && (
+      {!answer.writing && answer.said === undefined && (
         <WorkDone steps={answer.steps ?? no_steps} ended_ms={answer.at_ms} time_of={time_of} />
       )}
       <p className="chat__from">
@@ -573,7 +576,11 @@ function AnswerMessage({ answer, agents, onOpenCanvas, actions }: AnswerProps) {
         {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}
         {answer.unread && <span className="chat__new">New</span>}
       </p>
-      {work_docked(answer) ? null : <AnswerText text={answer.text} />}
+      {answer.said !== undefined ? (
+        <AnswerTrack answer={answer} said={answer.said} time_of={time_of} stop={stop} />
+      ) : work_docked(answer) ? null : (
+        <AnswerText text={answer.text} />
+      )}
       {question && request !== undefined && actions && (
         <QuestionCard
           question={question}

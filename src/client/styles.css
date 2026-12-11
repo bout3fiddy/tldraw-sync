@@ -2177,6 +2177,120 @@ button {
   color: var(--ink);
 }
 
+/* An answer in several messages: a stop on a line for each, the work between them folded on
+   the line. The line runs from each stop's mark to the edges of its stop, so it joins one stop
+   to the next and ends at the last; it never runs behind a mark. */
+.chat__track {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat__stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 0 18px 30px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.chat__stop[data-last='true'],
+.chat__stop--now {
+  padding-bottom: 0;
+}
+
+/* Each stop is whole when it is told: no dot trails its words while the agent works on. */
+.chat__answer[data-writing='true'] .chat__track .chat-text > :last-child::after {
+  content: none;
+}
+
+.chat__stop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat__stop-mark {
+  position: absolute;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--agent);
+  border-radius: 50%;
+}
+
+.chat__stop-mark::before,
+.chat__stop-mark::after {
+  position: absolute;
+  left: 5px;
+  width: 2px;
+  height: 100vh;
+  background: var(--rule);
+  content: '';
+}
+
+.chat__stop-mark::before {
+  bottom: calc(100% + 2px);
+}
+
+.chat__stop-mark::after {
+  top: calc(100% + 2px);
+}
+
+.chat__track > .chat__stop:first-child > .chat__stop-head > .chat__stop-mark::before,
+.chat__stop[data-last='true'] .chat__stop-mark::after,
+.chat__stop--now .chat__stop-mark::after {
+  display: none;
+}
+
+/* The first stop's line begins at the work that led to it, when there was some. */
+.chat__track > .chat__stop:first-child:has(> .grow--column) .chat__stop-mark::before {
+  display: block;
+}
+
+.chat__stop[data-last='true'] .chat__stop-mark {
+  background: var(--agent);
+}
+
+/* The stop the agent is on: a ring in green with a seed in it, what it does now, and Stop. */
+.chat__stop--now .chat__stop-mark {
+  border-color: var(--sprout);
+}
+
+.chat__stop--now .chat__stop-mark::before {
+  display: block;
+}
+
+.chat__stop--now .chat__stop-head {
+  color: var(--green);
+  font: var(--text-label);
+}
+
+.chat__stop--now .chat__stop-mark {
+  background: radial-gradient(circle, var(--sprout) 3px, transparent 3.5px);
+}
+
+.chat__stop-now {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat__stop-work {
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
 /* One agent asking another: a block of moss in the asker's conversation, headed by both discs
    and who asked whom. Waiting, it holds the question; answered, it folds to a pill that opens
    into the question and the answer, each with its time. */

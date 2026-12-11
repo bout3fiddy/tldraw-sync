@@ -26,8 +26,9 @@ export class AgyBridge {
   // What agy is told of the board, said once before the first message: it has no flag for it.
   private instructions: string | null
 
-  // The turn's answer so far.
+  // The turn's answer so far, and how much of it was told the person before a step.
   private words = ''
+  private told = 0
   private readonly begun = new Set<number>()
   private conversation_id: string | null = null
 
@@ -74,10 +75,20 @@ export class AgyBridge {
     const response = typeof done.response === 'string' ? done.response : ''
     const words = response !== '' ? response : this.words !== '' ? this.words : why
     this.words = ''
+    this.told = 0
     this.begun.clear()
     const failed = status === 'ERROR' || status === 'INVALID'
     const subtype = status === 'SUCCESS' ? 'success' : status.toLowerCase()
     return [{ type: 'result', subtype, is_error: failed, result: words }]
+  }
+
+  // What agy wrote since the last step, told as a message of its own when a step follows it:
+  // the answer at the end holds all it wrote, and the board keeps only what is new in it.
+  private spoken(): Message[] {
+    const text = this.words.slice(this.told).trim()
+    this.told = this.words.length
+    assert(this.told <= this.words.length, 'only what was written is told')
+    return text === '' ? [] : [{ type: 'said', text }]
   }
 
   private stepped(step: Message): Message[] {
@@ -93,11 +104,12 @@ export class AgyBridge {
     if (this.begun.has(index)) return []
 
     this.begun.add(index)
+    const spoken = this.spoken()
     const info = (step.tool_info ?? {}) as Message
     const given = info.parameters
     const input = typeof given === 'object' && given !== null ? given : {}
     const content = [{ type: 'tool_use', name: step.tool_name, input }]
-    return [{ type: 'assistant', message: { content } }]
+    return [...spoken, { type: 'assistant', message: { content } }]
   }
 }
 

@@ -1070,7 +1070,12 @@ class AgentHost {
   }
 
   private async ack_send(action: Ack) {
-    const body = { event: action.id, state: action.state, message: action.message }
+    const body = {
+      event: action.id,
+      state: action.state,
+      message: action.message,
+      ...(action.said === undefined ? {} : { said: action.said }),
+    }
 
     for (let attempt = 0; attempt < ack_tries; attempt++) {
       const answer = await this.host_post('ack', body)

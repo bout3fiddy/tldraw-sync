@@ -833,6 +833,8 @@ With --stream the answer is read from stdin and shown on the board as it arrives
 reads the first words while the rest is written. The request is taken to working, and what
 has arrived when stdin closes is the answer, acknowledged as updated. Or tell it yourself:
 --state working --draft <the answer so far>, as often as it grows, then updated with the whole.
+To tell the person something while you work, apart from your answer, as one message of several:
+--state working --said <the words>. The board shows each, with when, the work between them.
 Instead of --message, --message-file <path> gives the words in a UTF-8 file, as they are
 written: several lines, quotes and backticks need no escaping, and no shell or pipe is needed.
 If you transcribed a recording yourself, say what you heard while the request is open:

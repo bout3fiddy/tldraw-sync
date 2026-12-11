@@ -158,7 +158,9 @@ test('a request is worked: its steps are shown, and its final words are the answ
   )
   host.codex(completed(answer('Two files: a.txt and b.txt.')))
   host.codex(turn_completed('completed'))
+  // Commentary on the way is told the person as a message of its own, before the answer.
   expect(host.acks()).toEqual([
+    { kind: 'ack', id: 'e1', state: 'working', said: 'I’ll look at the folder.' },
     { kind: 'ack', id: 'e1', state: 'working', message: "Running `ls -la; echo 'done'`" },
     { kind: 'ack', id: 'e1', state: 'working', message: 'Editing `a.txt`' },
     { kind: 'ack', id: 'e1', state: 'updated', message: 'Two files: a.txt and b.txt.' },

@@ -199,6 +199,12 @@ export class CodexBridge {
       return []
     }
 
+    // Commentary on the way is Codex telling the person how it goes: a message of its own.
+    if (method === 'item/completed' && item.type === 'agentMessage') {
+      const text = typeof item.text === 'string' ? item.text.trim() : ''
+      return text === '' ? [] : [{ type: 'said', text }]
+    }
+
     // A command done says what it printed, as Claude's tool result does, for the desk's brief.
     if (method === 'item/completed' && item.type === 'commandExecution') {
       const output = typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : ''

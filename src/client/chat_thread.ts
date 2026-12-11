@@ -95,6 +95,9 @@ export type Answer = {
 
   // What the agent said it was doing, in order: read while it works, and after.
   readonly steps?: readonly WorkStep[];
+
+  // What the agent told the person while it worked, before these words, each with when.
+  readonly said?: readonly WorkStep[];
 };
 
 // One agent asking another, in the asker's conversation: who asked whom, the words, and the
@@ -351,6 +354,7 @@ function answer_of(
     ...(item.claim && { author: item.claim.label }),
     text: item.reply,
     ...(item.steps && { steps: item.steps }),
+    ...(item.said && { said: item.said }),
     at_ms: item.answered_at_ms ?? item.created_at_ms,
     failed: item.state === "failed",
     canvas_revision: item.canvas_revision,
@@ -380,6 +384,7 @@ function answer_begun(item: ChatItem, lane: string | null): Answer {
     text: draft_untitled(item.draft ?? ""),
     ...(status !== "" && { status }),
     ...(item.steps && { steps: item.steps }),
+    ...(item.said && { said: item.said }),
     at_work: item.state === "working",
     request: item.id,
     ...(item.question && { question: item.question }),

@@ -872,3 +872,58 @@ test('an answer’s title is kept apart from its words; its tick is shared, undo
   const kept = { id, title: 'Green header', checked_at_ms: env.time.now_ms() }
   expect(reopened.latest()).toMatchObject(kept)
 })
+
+// An agent that tells the person things while it works: each is kept with when, and an answer
+// that repeats them, as a bridge that keeps all its agent wrote gives it, keeps only what is new.
+test('what an agent says while it works is kept apart from its answer, with when', () => {
+  const disk = new SimulatedDisk()
+  const working = (n: number) => ({
+    id: n.toString(16).padStart(36, '0'),
+    kind: 'sketch_notify',
+    sketch_hash: 'f'.repeat(16),
+    created_at_ms: n,
+    state: 'working',
+    request_id: request_id(n),
+    text: 'Fix the names.',
+  })
+  const saved = [working(1), working(2), working(3)]
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ events: saved, retired_through_ms: -1 }),
+  )
+  disk.write_atomic('events.state', envelope_encode({ kind: 'events', label: '-', payload }))
+  const events = BoardEvents.open(disk)
+  const at = (now_ms: number) => ({ revision: 1, now_ms })
+  const said = (id: string, words: string, now_ms: number) =>
+    events.ack(id, 'working', undefined, at(now_ms), undefined, undefined, undefined, words)
+
+  // Told with its title, as the first of an answer is: the title waits for the answer.
+  said(saved[0]!.id, 'Title: Names fixed\n\nTests pass. Merging once green.', 10)
+  said(saved[0]!.id, 'Merged.', 20)
+  const joined = 'Title: Names fixed\n\nTests pass. Merging once green.\n\nMerged.\n\nGate passed.'
+  expect(events.ack(saved[0]!.id, 'updated', joined, at(30))).toMatchObject({
+    title: 'Names fixed',
+    message: 'Gate passed.',
+    said: [
+      { at_ms: 10, text: 'Tests pass. Merging once green.' },
+      { at_ms: 20, text: 'Merged.' },
+    ],
+  })
+
+  // An answer that does not repeat what was said is the answer whole.
+  said(saved[1]!.id, 'Looking.', 11)
+  expect(events.ack(saved[1]!.id, 'updated', 'Found it.', at(31))).toMatchObject({
+    message: 'Found it.',
+    said: [{ at_ms: 11, text: 'Looking.' }],
+  })
+
+  // An answer that is only what was said: the last said is the answer.
+  said(saved[2]!.id, 'Done.', 12)
+  const only = events.ack(saved[2]!.id, 'updated', 'Done.', at(32))
+  expect(only).toMatchObject({ message: 'Done.' })
+  expect((only as { said?: unknown }).said).toBeUndefined()
+
+  // Said with an answer, or before the request is at work, it is refused.
+  expect(said(saved[0]!.id, 'Late.', 40)).toBe('transition')
+  const reopened = BoardEvents.open(disk)
+  expect(chat_item(reopened.chat().events[0]!).said).toHaveLength(2)
+})

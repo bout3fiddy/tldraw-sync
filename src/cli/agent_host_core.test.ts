@@ -10,6 +10,7 @@ import {
   earlier_lines,
   last_lines,
   output_file,
+  record_lines,
   name_from,
   relisten_after,
   relisten_ms_first,
@@ -107,6 +108,21 @@ test('a request is taken, worked in steps and answered, each by its own id', () 
     { kind: 'ack', id: id(1), state: 'updated', message: 'All 12 pass.' },
   ])
   expect(core.holding()).toEqual([])
+})
+
+// A bridge tells what its agent wrote to the person mid-turn; Claude's own words between steps
+// are its thinking aloud to its desk, and stay off the board.
+test('what an agent tells the person mid-turn goes to its request as said, apart', () => {
+  const { core, written } = host()
+  const [message] = written(core.request({ id: id(1), state: 'queued', text: 'Fix it' }))
+  core.claude(replay(message.uuid))
+  expect(core.claude({ type: 'said', text: '  Tests pass; merging.  ' })).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', said: 'Tests pass; merging.' },
+  ])
+  expect(core.claude({ type: 'said', text: '   ' })).toEqual([])
+  const thinking = { type: 'assistant', message: { content: [{ type: 'text', text: 'Hm.' }] } }
+  expect(core.claude(thinking)).toEqual([])
+  expect(record_lines({ type: 'said', text: 'Merged.' })).toEqual(['I told the person: Merged.'])
 })
 
 test("the desk's brief says how each step went, and reads a command left running as it is", () => {

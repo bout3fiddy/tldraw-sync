@@ -66,6 +66,10 @@ export type BoardEvent = {
   // Each thing the agent said it was doing, in order, with when it said it. Kept with the
   // request after it ends, so the work can be read back.
   steps?: readonly WorkStep[]
+
+  // What the agent told the person while it worked, before its answer, each with when: an
+  // answer in several messages. The chat shows each on its own, with the work between them.
+  said?: readonly WorkStep[]
   text?: string
   request_id?: string
 
@@ -253,6 +257,67 @@ export function work_steps_added(
   const kept = next.slice(-work_steps_max)
   assert(work_steps_valid(kept), 'kept steps are in order and bounded')
   return kept
+}
+
+// A request keeps the first of what its agent says while it works: the rest is its answer.
+export const work_said_max = 12
+
+export function work_said_valid(value: unknown): value is readonly WorkStep[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > work_said_max) return false
+
+  return value.every(
+    (said: Partial<WorkStep> | null, index) =>
+      said !== null &&
+      typeof said === 'object' &&
+      Object.keys(said).length === 2 &&
+      Number.isSafeInteger(said.at_ms) &&
+      said.at_ms! >= (index === 0 ? 0 : (value[index - 1] as WorkStep).at_ms) &&
+      typeof said.text === 'string' &&
+      said.text !== '' &&
+      reply_text_valid(said.text),
+  )
+}
+
+// One more thing said while working. Past the most kept, it is let be: the answer holds it.
+export function work_said_added(
+  said: readonly WorkStep[] | undefined,
+  text: string,
+  now_ms: number,
+): readonly WorkStep[] {
+  assert(text !== '' && reply_text_valid(text), 'what is said is the text of an answer')
+  const prior = said ?? []
+
+  if (prior.length >= work_said_max) return prior
+
+  const next = [...prior, { at_ms: Math.max(now_ms, prior.at(-1)?.at_ms ?? 0), text }]
+  assert(work_said_valid(next), 'what is said is kept in order and bounded')
+  return next
+}
+
+// An answer that repeats, at its start, what was said before it, as a bridge that keeps all
+// its agent wrote gives it, keeps only what is new. What it does not repeat in order, it keeps
+// whole. Said all before, the last said is the answer.
+export function answer_after_said(
+  said: readonly WorkStep[],
+  answer: string,
+): { said: readonly WorkStep[]; answer: string } {
+  assert(said.length > 0 && answer !== '', 'an answer follows things said')
+  let rest = answer.trimStart()
+
+  for (const each of said) {
+    const text = each.text.trim()
+
+    if (!rest.startsWith(text)) return { said, answer }
+
+    rest = rest.slice(text.length).trimStart()
+    assert(rest.length < answer.length, 'each thing said takes words from the answer')
+  }
+
+  if (rest !== '') return { said, answer: rest }
+
+  const last = said.at(-1)
+  assert(last !== undefined, 'an answer after nothing said is the answer')
+  return { said: said.slice(0, -1), answer: last.text }
 }
 
 // Whether a message fits the state it is sent with: a status line, or an answer.

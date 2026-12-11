@@ -27,6 +27,7 @@ import {
   request_id_pattern,
   request_text_valid,
   work_steps_valid,
+  work_said_valid,
   type WorkStep,
   type BoardEvent,
   type EventKindStored,
@@ -101,6 +102,9 @@ export type ChatItem = {
 
   // What the agent said it was doing, step by step, with when.
   readonly steps?: readonly WorkStep[]
+
+  // What the agent told the person while it worked, before its answer, with when.
+  readonly said?: readonly WorkStep[]
 
   // What the person said in their recording or takes, as it was heard.
   readonly heard?: string
@@ -224,6 +228,7 @@ export function chat_item(event: BoardEvent, read: ChatsRead = (member) => membe
     ...(!terminal && event.draft !== undefined && { draft: event.draft }),
     ...(event.heard !== undefined && { heard: event.heard }),
     ...(event.steps !== undefined && { steps: event.steps }),
+    ...(event.said !== undefined && { said: event.said }),
     answer_seq: event.answer_seq ?? null,
     answered_at_ms: event.answered_at_ms ?? null,
     canvas_revision: moved ? answered : null,
@@ -357,6 +362,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     (item.draft === undefined ||
       (item.state === 'working' && reply_text_valid(item.draft) && item.draft !== '')) &&
     (item.steps === undefined || (item.state !== 'queued' && work_steps_valid(item.steps))) &&
+    (item.said === undefined || (item.state !== 'queued' && work_said_valid(item.said))) &&
     nullable(item.answer_seq, count_valid(1)) &&
     nullable(item.answered_at_ms, count_valid(0)) &&
     nullable(item.canvas_revision, count_valid(1))

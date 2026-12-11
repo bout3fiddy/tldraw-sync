@@ -30,9 +30,13 @@ const no_steps: readonly WorkStep[] = []
 // More agents than this at once fold to the freshest and one line for the rest.
 export const tray_whole_max = 3
 
-// An answer whose agent is at work and has not yet begun to write it stands in the tray.
+// An answer whose agent is at work and has not yet begun to write it stands in the tray. One
+// whose agent has told the person something stands in the thread, its track ending at the work.
 export const work_docked = (entry: Entry): boolean =>
-  entry.type === 'answer' && entry.writing === true && entry.text === ''
+  entry.type === 'answer' &&
+  entry.writing === true &&
+  entry.text === '' &&
+  entry.said === undefined
 
 // An answer waiting on what its agent asked: the question stays in the thread to be answered.
 const asking = (entry: Entry): boolean =>

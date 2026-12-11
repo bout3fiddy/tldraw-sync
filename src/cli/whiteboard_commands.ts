@@ -67,6 +67,7 @@ export type BoardFlags = Partial<
     | 'message-file'
     | 'draft'
     | 'heard'
+    | 'said'
     | 'take'
     | 'at'
     | 'idempotency-key'
@@ -639,13 +640,22 @@ const draft_tellable = (state: string | undefined, draft: string) =>
   state === 'working' && draft !== '' && reply_text_valid(draft)
 
 // What is wrong with the words told beside a state, if anything.
-function words_untellable(state: string | undefined, draft?: string, heard?: string) {
+function words_untellable(
+  state: string | undefined,
+  draft?: string,
+  heard?: string,
+  said?: string,
+) {
   if (heard !== undefined && (heard === '' || !request_text_valid(heard))) {
     return 'Give --heard the words of the recording, as a request is.'
   }
 
   if (draft !== undefined && !draft_tellable(state, draft)) {
     return 'Give --draft with working: the answer so far, as an answer is.'
+  }
+
+  if (said !== undefined && !draft_tellable(state, said)) {
+    return 'Give --said with working: a message to the person, as an answer is.'
   }
 
   return null
@@ -697,13 +707,13 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
 
   const query = `?protocol=${protocol_text}&${board_query(binding.session)}`
   const route = `${whiteboard_path}${ack ? 'ack' : 'poll'}${query}`
-  const { draft, heard } = options
-  const untellable = words_untellable(state, draft, heard)
+  const { draft, heard, said } = options
+  const untellable = words_untellable(state, draft, heard, said)
 
   if (untellable !== null) return usage(command, untellable)
 
   const body = ack
-    ? JSON.stringify({ event: options.event, state: options.state, message, draft, heard })
+    ? JSON.stringify({ event: options.event, state: options.state, message, draft, heard, said })
     : null
   const answer = await api_request(port, route, body, binding_headers(binding))
 

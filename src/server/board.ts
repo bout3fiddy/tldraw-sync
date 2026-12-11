@@ -708,10 +708,11 @@ export class Board {
     member?: string,
     draft?: string,
     heard?: string,
+    said?: string,
   ) {
     assert(!this.closed, 'board is open')
     const answered = { revision: this.native.revision, now_ms: this.environment.time.now_ms() }
-    const result = this.events.ack(id, state, message, answered, member, draft, heard)
+    const result = this.events.ack(id, state, message, answered, member, draft, heard, said)
     assert(typeof result === 'string' || result.id === id, 'an acknowledgement names its event')
     return result
   }

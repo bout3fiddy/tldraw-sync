@@ -127,3 +127,32 @@ test('Stop ends agy, which is started again in its conversation; the agent stays
   await waited(() => gone.length > 0)
   expect(gone.length).toBe(1)
 })
+
+test('what agy writes before a step is told as a message of its own; its answer keeps all', () => {
+  const bridge = new AgyBridge('x')
+  const step = (step_update: object) => bridge.agy({ event: 'step_update', step_update })
+  const said = (index: number, text_delta: string) =>
+    step({ step_index: index, step_type: 'agent_response', state: 'DONE', text_delta })
+  const tool = (index: number) =>
+    step({ step_index: index, step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command' })
+
+  // A step with nothing written before it tells nothing.
+  expect(tool(1)).toHaveLength(1)
+  said(2, 'Tests pass; merging once the gate is green.')
+  const merged = tool(3)
+  expect(merged[0]).toEqual({ type: 'said', text: 'Tests pass; merging once the gate is green.' })
+  expect(merged[1]).toMatchObject({ type: 'assistant' })
+  said(4, '\n\nMerged to main.')
+  expect(bridge.agy({ event: 'result', result: { status: 'SUCCESS' } })).toEqual([
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'Tests pass; merging once the gate is green.\n\nMerged to main.',
+    },
+  ])
+
+  // The next turn starts its count afresh.
+  said(5, 'Next.')
+  expect(tool(6)[0]).toEqual({ type: 'said', text: 'Next.' })
+})

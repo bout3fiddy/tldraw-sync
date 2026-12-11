@@ -1389,6 +1389,29 @@ function asked_route({ registry, session, url }: ScopedRequest, member: string) 
   })
 }
 
+// The words an acknowledgement may carry beside its message, each refused as it is wrong.
+function words_refused(state: string, draft: unknown, said: unknown, heard: unknown) {
+  // The answer so far, and what the agent tells the person, come only from an agent at work,
+  // and are an answer's kind of text.
+  const working = (words: unknown) =>
+    words === undefined || (state === 'working' && reply_text_valid(words) && words !== '')
+
+  if (!working(draft)) {
+    return json_error(400, 'invalid_message', 'A draft is 1 to 4000 characters, while working.')
+  }
+
+  if (!working(said)) {
+    return json_error(400, 'invalid_message', 'What is said is 1 to 4000 characters, at work.')
+  }
+
+  // What a recording said, as its agent heard it: a request's kind of text.
+  if (heard !== undefined && (!request_text_valid(heard) || heard === '')) {
+    return json_error(400, 'invalid_message', 'What was heard is the words of a request.')
+  }
+
+  return null
+}
+
 async function ack_route(
   request: Request,
   registry: BoardRegistry,
@@ -1408,12 +1431,14 @@ async function ack_route(
     message?: unknown
     draft?: unknown
     heard?: unknown
+    said?: unknown
   }
   const value = body.value as Told | null
   const state = event_states.find((s) => s === value?.state)
   const message = value?.message
   const draft = value?.draft
   const heard = value?.heard
+  const said = value?.said
 
   if (typeof value?.event !== 'string' || !state || state === 'queued') return invalid()
 
@@ -1423,15 +1448,9 @@ async function ack_route(
       : json_error(400, 'invalid_message', 'A status line is up to 280 characters.')
   }
 
-  // The answer so far is told only by an agent at work, and is an answer's kind of text.
-  if (draft !== undefined && (state !== 'working' || !reply_text_valid(draft) || draft === '')) {
-    return json_error(400, 'invalid_message', 'A draft is 1 to 4000 characters, while working.')
-  }
+  const refused = words_refused(state, draft, said, heard)
 
-  // What a recording said, as its agent heard it: a request's kind of text.
-  if (heard !== undefined && (!request_text_valid(heard) || heard === '')) {
-    return json_error(400, 'invalid_message', 'What was heard is the words of a request.')
-  }
+  if (refused !== null) return refused
 
   const lookup = registry.board(session)
 
@@ -1439,7 +1458,11 @@ async function ack_route(
 
   assert(current(), 'ACK commits in the same owner term as its body check')
   const lane = registry.managed(session) ? member : undefined
-  const words = [draft as string | undefined, heard as string | undefined] as const
+  const words = [
+    draft as string | undefined,
+    heard as string | undefined,
+    said as string | undefined,
+  ] as const
   const told = [message as string | undefined, lane, ...words] as const
   const event = lookup.board.event_ack(value.event, state, ...told)
 

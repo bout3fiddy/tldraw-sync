@@ -23,6 +23,10 @@ import {
   request_text_valid,
   work_steps_added,
   work_steps_valid,
+  work_said_added,
+  work_said_valid,
+  answer_after_said,
+  type WorkStep,
   retired_message,
   stopped_message,
   question_valid,
@@ -72,6 +76,7 @@ const event_keys = new Set([
   'draft',
   'heard',
   'steps',
+  'said',
   'request_id',
   'text',
   'page',
@@ -146,9 +151,55 @@ function words_kept(told: string | undefined, ending: boolean): Partial<BoardEve
   return title === null ? { message: body } : { message: body, title }
 }
 
+// Whether a request may move from one state to another: never back, nor out of an end.
+function state_moves(from: EventState, to: EventState): boolean {
+  assert(from !== to || !terminal(from), 'an end told again is settled before')
+
+  if (terminal(from) || to === 'queued') return false
+
+  if (from === 'queued' && to !== 'received') return false
+
+  return !(from === 'working' && !terminal(to) && to !== 'working')
+}
+
+// What is said while working is kept as an answer's words are, without its title.
+function said_kept(prior: readonly WorkStep[] | undefined, said: string, now_ms: number) {
+  assert(said !== '' && now_ms > 0, 'what is said has words and a time')
+  const { body } = answer_titled(said)
+  const kept = body.trim() === '' ? prior : work_said_added(prior, body.trim(), now_ms)
+  assert(kept === undefined || kept.length >= (prior?.length ?? 0), 'nothing said is lost')
+  return kept
+}
+
+// What is kept of the agent's words: one more thing said, and an answer after things said keeps
+// only what it adds to them.
+function said_words(
+  kept: Partial<BoardEvent>,
+  before: readonly WorkStep[] | undefined,
+  { ending, now_ms, said: spoken }: { ending: boolean; now_ms: number; said?: string },
+): { kept: Partial<BoardEvent>; said: readonly WorkStep[] | undefined } {
+  assert(!(ending && spoken !== undefined), 'nothing is said with an answer')
+  const said = spoken === undefined ? before : said_kept(before, spoken, now_ms)
+
+  if (!ending || said === undefined || kept.message === undefined) return { kept, said }
+
+  const after = answer_after_said(said, kept.message)
+  assert(after.answer !== '', 'an answer after things said still has words')
+  assert(after.said.length >= said.length - 1, 'an answer takes at most the last thing said')
+  return {
+    kept: { ...kept, message: after.answer },
+    said: after.said.length === 0 ? undefined : after.said,
+  }
+}
+
 // The same answer told again, as a retry does: the words kept the first time.
-const told_again = (prior: BoardEvent, message?: string) =>
-  words_kept(message, true).message === prior.message
+const told_again = (prior: BoardEvent, message?: string) => {
+  const kept = words_kept(message, true).message
+
+  if (kept === undefined || prior.said === undefined) return kept === prior.message
+
+  return kept === prior.message || answer_after_said(prior.said, kept).answer === prior.message
+}
 
 export class BoardEvents {
   private constructor(
@@ -849,25 +900,26 @@ export class BoardEvents {
     member?: string,
     draft?: string,
     heard?: string,
+    said?: string,
   ): BoardEvent | 'missing' | 'transition' {
     const prior = this.events.find((event) => event.id === id)
 
     if (!prior || lane(prior) !== (member ?? 'initial')) return 'missing'
 
-    // An open request may be told again in the state it is in, to change its status line: an
-    // agent says what it has moved on to. Told the same, or told nothing, it stays as it is.
+    // An open request may be told again in its state, to change its status line, or not at all.
     const restated = !terminal(state) && message !== undefined && message !== prior.message
 
     // An answer may be shown as it is written: each telling replaces what was shown before.
     const drafted = state === 'working' && draft !== undefined && draft !== prior.draft
 
-    // A recording's words are told once the agent has heard it, and stay with the request.
-    // Only a recording is heard, and only while its request is open.
+    // A recording's words are told once heard, and stay: only a recording, only while open.
     if (heard !== undefined && (!prior.voice || terminal(state))) return 'transition'
 
     const listened = heard !== undefined && heard !== prior.heard
 
-    if (prior.state === state && !restated && !drafted && !listened) {
+    const spoke = state === 'working' && said !== undefined && answered !== undefined
+
+    if (prior.state === state && !restated && !drafted && !listened && !spoke) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
       if (prior.claim && terminal(state) && !told_again(prior, message)) return 'transition'
@@ -875,13 +927,9 @@ export class BoardEvents {
       return prior
     }
 
-    if (terminal(prior.state) || state === 'queued') return 'transition'
+    if (!state_moves(prior.state, state)) return 'transition'
 
-    if (prior.state === 'queued' && state !== 'received') return 'transition'
-
-    if (prior.state === 'working' && !terminal(state) && state !== 'working') return 'transition'
-
-    const { message: _, unpolled: _unpolled, draft: _draft, question, ...rest } = prior
+    const { message: _, unpolled: _u, draft: _d, said: said_before, question, ...rest } = prior
     const ending = terminal(state)
 
     // More of the answer says nothing new about the work: its status line stays.
@@ -889,12 +937,15 @@ export class BoardEvents {
     const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
     const steps = steps_after(prior, restated ? message : undefined, answered?.now_ms)
+    const spoken = { ending, now_ms: answered?.now_ms ?? 0, said: spoke ? said : undefined }
+    const words = said_words(words_kept(told, ending), said_before, spoken)
     const updated: BoardEvent = {
       ...rest,
       ...(steps === undefined ? {} : { steps }),
+      ...(words.said === undefined ? {} : { said: words.said }),
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
-      ...words_kept(told, ending),
+      ...words.kept,
       ...(written === undefined ? {} : { draft: written }),
       ...(heard === undefined ? {} : { heard }),
       ...(question !== undefined && !ending && { question }),
@@ -1333,6 +1384,9 @@ const ended_marks_valid = (e: BoardEvent) =>
     (terminal(e.state) && e.asked === undefined && count_valid(e.checked_at_ms, 0)))
 
 // Words heard are kept only with a recording, or with takes, and are words.
+const said_valid = (e: BoardEvent) =>
+  e.said === undefined || (e.state !== 'queued' && work_said_valid(e.said))
+
 const heard_valid = (e: BoardEvent) =>
   e.heard === undefined ||
   ((!!e.voice || takes_named(e.text).length > 0) &&
@@ -1360,7 +1414,7 @@ function event_valid(value: unknown): value is BoardEvent {
         e.revision_answered === undefined)) &&
     stopped_valid(e) &&
     (e.question === undefined || (!terminal(e.state) && question_valid(e.question))) &&
-    heard_valid(e) &&
+    heard_valid(e) && said_valid(e) &&
     (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&

@@ -23,6 +23,7 @@ export type HostAction =
       id: string
       state: 'received' | 'working' | 'updated' | 'failed'
       message?: string
+      said?: string
     }
   | { kind: 'named'; name: string }
   | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
@@ -294,6 +295,8 @@ export class HostCore {
 
     if (type === 'assistant') return this.stepped(message)
 
+    if (type === 'said') return this.spoke(message)
+
     if (type === 'user') return this.came_back(message)
 
     if (type === 'result') return this.ended(message)
@@ -386,6 +389,19 @@ export class HostCore {
     }
 
     return [{ kind: 'ack', id, state: 'working' }]
+  }
+
+  // A message the agent wrote to the person while it works, as a bridge tells it: kept on the
+  // request as its own, before the answer. Claude's words between steps are its thinking aloud
+  // to its desk, and are never told so.
+  private spoke(message: Record<string, unknown>): HostAction[] {
+    const id = this.turn.filter((held) => !this.stopped.has(held)).at(-1)
+    const text = typeof message.text === 'string' ? message.text.trim() : ''
+
+    if (id === undefined || this.naming || text === '') return []
+
+    this.words = cut(text, brief_words_chars)
+    return [{ kind: 'ack', id, state: 'working', said: answer_text(text, false) }]
   }
 
   private stepped(message: Record<string, unknown>): HostAction[] {
@@ -762,6 +778,10 @@ export function record_lines(message: Record<string, unknown>): string[] {
       const run = command === '' ? '' : `\n    $ ${cut(command, record_command_chars)}`
       return step === null ? [] : [`Step: ${step}${run}`]
     })
+  }
+
+  if (message.type === 'said' && typeof message.text === 'string' && message.text.trim() !== '') {
+    return [`I told the person: ${cut(message.text.trim(), record_words_chars)}`]
   }
 
   if (message.type === 'user' && message.isReplay !== true) {

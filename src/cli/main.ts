@@ -117,6 +117,7 @@ const options_by_command = {
     'message-file': string_option,
     draft: string_option,
     heard: string_option,
+    said: string_option,
     stream: { type: 'boolean' },
     at: string_option,
   },
