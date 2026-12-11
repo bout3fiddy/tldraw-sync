@@ -32,6 +32,8 @@ import { home_address, names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
 import { handshake_keep, type HandshakeKeep } from './handshake_keep'
 import { tally_keep } from './direct_tally'
+import { port_map_deps } from './port_ask'
+import { PortMap } from './port_map'
 import { direct_peers, direct_peers_forget } from './http_direct'
 import { machine_key, takeover_key } from './whiteboard_keys'
 import { disk_open, session_storage } from './storage'
@@ -244,7 +246,12 @@ function handshake_open(
   // Made here, with the tally of how its meetings end kept beside the boards. Lines left by a
   // server this process ran before are not this one's.
   direct_peers_forget()
-  direct_peers({ tallied: tally_keep(options.data_directory, log) })
+  // The home router is asked for ways in without the person's doing (their word, 2026-12-11:
+  // it happens by itself): a port of theirs is open to the internet only for as long as a
+  // device's meeting lasts. TLDRAW_SYNC_WAY_IN=0 asks the router for nothing.
+  const ways = process.env.TLDRAW_SYNC_WAY_IN === '0' ? undefined : new PortMap(port_map_deps(log))
+  void ways?.look()
+  direct_peers({ tallied: tally_keep(options.data_directory, log), ...(ways ? { ways } : {}) })
   const generation = shared.registry.generation
   return handshake_keep({
     directory: options.data_directory,
