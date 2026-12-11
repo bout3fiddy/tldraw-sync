@@ -15,6 +15,10 @@ Board data never passes through Cloudflare. Pairing QR codes use the handshake s
 available so paired devices work both at home and away.</p>
 <p><strong>Local network shortcut.</strong> When you are on your home network, the app tries your
 computer’s local HTTPS address first and connects directly if it responds.</p>
+<p><strong>Your router may open a port.</strong> If your home router supports PCP, NAT-PMP, or
+UPnP and has a public address, your computer asks it to forward one UDP port while a paired device
+is connected from away, and removes it when the device disconnects. This lets devices on stricter
+networks connect. It needs no setup; set <code>TLDRAW_SYNC_WAY_IN=0</code> to turn it off.</p>
 <p><strong>When a direct connection fails.</strong> Some restrictive networks block peer-to-peer
 WebRTC. In that case, the board displays <em>Your computer cannot be reached from this network.</em>
 along with the reason. Traffic never falls back to proxying through Cloudflare. The page retries

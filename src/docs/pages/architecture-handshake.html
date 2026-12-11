@@ -14,7 +14,8 @@ remote devices and your computer. It never handles board data.</p>
 answer.</li>
 </ol>
 <p>A STUN server (<code>stun.cloudflare.com:3478</code>) helps each peer discover its public
-address. There is no TURN relay.</p>
+address, and your home router is asked for a <a href="#router">port mapping</a> where it offers
+one. There is no TURN relay.</p>
 <h2 id="flow">Request flow</h2>
 <ol>
 <li>The Worker inspects each incoming request. Requests without a valid device cookie or active
@@ -53,6 +54,31 @@ two are non-network errors shown on their own):</p>
 <p>To discover its external address, your computer queries a STUN server (Cloudflare’s by default).
 If STUN times out, it delays that single attempt and backs off for five minutes before querying STUN
 again.</p>
+<h2 id="router">Router port mapping</h2>
+<p>A network that gives every connection a different address (many mobile and office networks)
+cannot reach your computer by hole punching alone. To cover it, your computer asks your home router
+for a port mapping: one UDP port on the router, forwarded to the port the connection listens on.
+The answer your computer sends then also names the router’s public address and that port, so the
+remote device can call it directly.</p>
+<ul>
+<li>It is automatic. There is nothing to configure, and a router that cannot help changes
+nothing: the connection is attempted exactly as before.</li>
+<li>A mapping exists only for a connection. It is requested when a paired device asks to connect,
+renewed while the connection lives (10 minute lifetime, renewed at half), and removed when the
+connection ends. If your computer stops without removing it, the router drops it when the lifetime
+runs out.</li>
+<li>Three protocols are tried in order, and the first your router answers is used: PCP (RFC 6887),
+NAT-PMP (RFC 6886), then UPnP <code>WANIPConnection</code>.</li>
+<li>Discovery runs in the background at startup and at most every 10 minutes, never while a device
+waits. A connection attempt asks only a router already known to answer, and waits at most 400 ms
+for it.</li>
+<li>A router without a public IPv4 address of its own (behind a second router, or behind carrier
+NAT) is not used. <code>server.log</code> says so: <em>way in: the router has no address of its
+own outside</em>.</li>
+</ul>
+<p>Set <code>TLDRAW_SYNC_WAY_IN=0</code> in the server’s environment to never ask the router. The
+code is <code>server/port_map.ts</code> (when to ask), <code>server/port_words.ts</code> (the three
+protocols), and <code>server/port_ask.ts</code> (sockets).</p>
 <p>Connection outcomes (success or failure reason) are tallied in <code>direct_tally.json</code> in
 the data directory. Only aggregate counts are recorded (no IP addresses, device IDs, or timestamps).
 Inspect it with <code>cat</code> to see how reliably remote devices connect.</p>

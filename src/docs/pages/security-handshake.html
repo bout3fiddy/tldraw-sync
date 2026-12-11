@@ -46,6 +46,16 @@ link-local (<code>169.254.x</code>, <code>fe80:</code>), multicast, or unspecifi
 (<code>0.0.0.0</code>) addresses are rejected outright. Private LAN addresses remain allowed so
 devices on the same network can connect directly. Videos transferred over a direct connection are
 streamed incrementally rather than buffered whole in memory.</p>
+<h2 id="router">The port on your router</h2>
+<p>While a paired device is connected from away, your computer may hold one UDP port open on your
+home router (<a href="architecture-handshake.html#router">router port mapping</a>). What listens
+behind it is that one connection’s WebRTC socket: it answers only ICE checks signed with the
+connection’s own credentials, then DTLS with the peer whose certificate fingerprint was exchanged
+at signaling. Nothing of the board is served on it, and it closes with the connection.</p>
+<p>The router is whatever your computer’s default route points to. Only that address is asked and
+heard: a UPnP description or control URL on any other host is refused, redirects are not followed,
+and answers are bounded in size. A router’s claim about its public address decides only which
+address your computer offers the remote device; it cannot weaken the encryption between them.</p>
 <h2 id="names">HTTPS subdomains</h2>
 <p>The names Worker issues a subdomain and a one-time secret on claim (rate-limited to 10 claims
 per IP per hour, 1 KiB max body). Subdomains may only point to private IP ranges
