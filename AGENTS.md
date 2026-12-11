@@ -17,8 +17,10 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
 - When the work is committed on a branch, `bun run gate` pushes it and waits while GitHub runs
   everything Linux can at once: unit, typecheck, simulation, the handshake server, every journey
-  in Chromium. It prints what failed and exits 0 only when all passed. Merge to main only what
-  passed.
+  in Chromium. A branch that changed only words or `src/dev` runs the unit tests alone, and one
+  that changed only the landing page or the docs adds the site's journey
+  (`src/dev/gate_scope.ts`). It prints what failed and exits 0 only when all passed. Merge to
+  main only what passed.
 - Main runs those and the Mac's (unit, the iPad's journeys in WebKit), one run at a time: commits
   pushed while one runs are tested together, as the newest. After a push to main,
   `bun run gate main` says how main stands. Check it before you say you are done, and tell the
