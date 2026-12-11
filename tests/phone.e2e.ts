@@ -398,7 +398,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
 
               // Held and let go, a row brings its menu; held and moved, it is filed.
               await rail_hold(page, untitled)
-              await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
+              await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Packs', 'Delete'])
               await page.keyboard.press('Escape')
               await expect(list.getByRole('menu')).toHaveCount(0)
               const coffee = list.locator('.rail__project-head', { hasText: 'Coffee app' })

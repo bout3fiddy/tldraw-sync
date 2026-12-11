@@ -334,7 +334,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   // moved by hand.
   await rail_hold(page, list.getByRole('link', { name: 'Loose sketch' }))
   await shot_checked(page, 'rail-menu.png')
-  await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
+  await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Packs', 'Delete'])
   await page.keyboard.press('Escape')
 
   // Slid down past its project's boards, it latches among the boards in none; the rows jump

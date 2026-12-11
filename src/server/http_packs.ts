@@ -23,7 +23,7 @@ import {
 } from '../cli/packs'
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
-import { pack_name_pattern } from '../shared/pack'
+import { pack_name_pattern, packs_count_max } from '../shared/pack'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -119,6 +119,7 @@ async function packs_answer(
 
 // The packs as a board has them; with no board named, as a board given none would.
 function shown(home: string, session: string | null): Response {
+  assert(path.isAbsolute(home), 'the shelf is in a definite place')
   assert(session === null || board_id_pattern.test(session), 'a board is named by its id')
   const folder = session === null ? null : folder_find(home, session)
   const checked_ms = list_kept(home)?.checked_ms ?? null
@@ -141,6 +142,7 @@ async function check(home: string, session: string | null, run: Git): Promise<Re
     checking = null
   })
   const checked = await checking
+  assert('refused' in checked || checked.packs.length <= packs_count_max, 'a list is bounded')
   return 'refused' in checked ? unreached(checked) : shown(home, session)
 }
 
