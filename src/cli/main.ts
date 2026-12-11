@@ -12,6 +12,7 @@ import { next_main } from './listen_spool'
 import { listen_main } from './whiteboard_listen'
 import { agent_host_main } from './agent_host'
 import { install_main, pair_main, unpair_main } from './install'
+import { update_main } from './update'
 import { script_try_main } from './script_try'
 import { whiteboard } from './whiteboard_commands'
 import { uuid_v7 } from '../runtime/runtime'
@@ -188,6 +189,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (command === 'install') return install_main(rest)
 
+  if (command === 'update') return update_main(rest)
+
   if (command === 'pair') return pair_main()
 
   if (command === 'unpair') return unpair_main()
@@ -226,6 +229,7 @@ type Unparsed =
   | 'install'
   | 'pair'
   | 'unpair'
+  | 'update'
   | 'script-try'
   | 'whiteboard-key'
 type Parsable = Exclude<Command, Unparsed>

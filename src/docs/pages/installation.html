@@ -21,6 +21,18 @@ curl -fsSL https://tldraw-sync.com/install | sh
 </code-block>
 </div></section>
 <section class="part"><div>
+<h2 id="update">Update</h2>
+<p>When a newer release is out, Settings on a paired device shows it under This Mac, with a dot on
+Settings in the board list. Pressing Update there, or running <code>tldraw-sync update</code> on the
+computer, runs the install script again without its questions: the boards and your answers are
+kept, the board restarts on the new version, and agents at work reconnect by themselves. A copy
+of the repository is updated with <code>git pull</code> instead.</p>
+</div><div class="beside">
+<code-block title="Update">
+tldraw-sync update
+</code-block>
+</div></section>
+<section class="part"><div>
 <h2 id="variables">Environment variables</h2>
 <dl class="rows">
 <div><dt><code>TLDRAW_SYNC_HOME</code></dt><dd>Install folder. Default <code>~/.tldraw-sync</code>.</dd></div>

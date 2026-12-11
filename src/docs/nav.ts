@@ -13,7 +13,7 @@ export const cli_slug = (command: Command) => `cli-${command}`
 // Every command has one place in these lists; the test holds them to that.
 export const cli_groups: Record<string, Command[]> = {
   'Board': ['start', 'serve', 'status', 'fetch', 'stop'],
-  'Devices and agents': ['install', 'pair', 'unpair', 'agent-host'],
+  'Devices and agents': ['install', 'update', 'pair', 'unpair', 'agent-host'],
   'Boards and projects': [
     'session-list',
     'session-create',

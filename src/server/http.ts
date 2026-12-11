@@ -103,6 +103,7 @@ import { latest_route } from './http_latest'
 import { project_paths, projects_route } from './http_projects'
 import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
+import { update_path, update_route } from './http_update'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
@@ -661,6 +662,11 @@ function api_route(
   if (settings_paths.includes(url.pathname)) {
     const asker = settings_asker(request, url, server, options)
     return settings_route(request, url, { ...options, ...asker })
+  }
+
+  if (url.pathname === update_path) {
+    const { writer, who } = settings_asker(request, url, server, options)
+    return update_route(request, writer, who)
   }
 
   if (packs_paths.includes(url.pathname)) {

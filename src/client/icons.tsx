@@ -102,6 +102,9 @@ export const icon_chat_down = drawn(['M6 9.5l6 6 6-6'], 20, 1.9)
 // The view switch: the chosen answer's tick and the step controls.
 export const icon_check_small = drawn(['M5 12.5l4.5 4.5L19 7.5'], 20, 2)
 
+// An update: the newer version, up.
+export const icon_update = drawn(['M12 19V5', 'M6 11l6-6 6 6'], 20, 1.8)
+
 // Start: on its way, to the right. The model chosen: a tick in its disc.
 export const icon_go = drawn(['M4.5 12h15', 'M13.5 6l6 6-6 6'], 18, 2)
 export const icon_tick = drawn(['M5 12.5l4.5 4.5L19 7.5'], 14, 2.75)

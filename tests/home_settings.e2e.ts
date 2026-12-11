@@ -43,6 +43,25 @@ function config_own(): { home: string; restore: () => void } {
   return { home, restore }
 }
 
+// A newer release is out, 9.9.9, and the install line is one that takes a while: the journey
+// sees an update offered, and under way, never done.
+function release_own(): () => void {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'home-settings-release-'))
+  fs.writeFileSync(path.join(folder, 'latest'), 'v9.9.9')
+  fs.writeFileSync(path.join(folder, 'install.sh'), 'sleep 30')
+  const names = ['TLDRAW_SYNC_RELEASES_URL', 'TLDRAW_SYNC_INSTALL_URL'] as const
+  const before = names.map((name) => process.env[name])
+  process.env.TLDRAW_SYNC_RELEASES_URL = `file://${path.join(folder, 'latest')}`
+  process.env.TLDRAW_SYNC_INSTALL_URL = `file://${path.join(folder, 'install.sh')}`
+  return () => {
+    names.forEach((name, n) => {
+      if (before[n] === undefined) delete process.env[name]
+      else process.env[name] = before[n]
+    })
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+
 // A Mac's QR names it by its Bonjour name, which only a network that carries mDNS can look up:
 // a hosted Mac's cannot, and the page never loaded there. What the journey needs of the QR is
 // its port and its code, and to come from elsewhere than loopback, so the iPad comes to the
@@ -61,6 +80,7 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
   browser,
 }) => {
   const config = config_own()
+  const release_restore = release_own()
 
   try {
     await board_linked(browser, async ({ ipad, stage, bound, cli, session }) => {
@@ -113,6 +133,15 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await expect(settings.getByRole('status')).toHaveText('Saved')
       const kept = path.join(config.home, 'tldraw-sync', 'prompt.md')
       expect(fs.readFileSync(kept, 'utf8').trim()).toBe('Answer in few words.')
+
+      // A newer release is out: a dot on Settings, and under This Mac the version and the
+      // press that updates the Mac to it (drawn on Board UX, page Updating, 2026-12-11).
+      await expect(rail.getByRole('link', { name: 'Settings, an update is out' })).toBeVisible()
+      const mac = settings.getByRole('region', { name: 'This Mac' })
+      await expect(mac).toContainText('Version')
+      await expect(mac.getByRole('button', { name: /^Update to 9\.9\.9/ })).toContainText(
+        'The board restarts. Agents carry on.',
+      )
       await shot(ipad, '2-settings')
 
       // An agent's row opens how it asks before it acts; the choice is kept in agents.toml.
@@ -170,6 +199,15 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       const phone_settings = phone.getByRole('main', { name: 'Settings' })
       await expect(phone_settings.getByRole('region', { name: 'Devices' })).toContainText('iPhone')
       await shot(phone, '6-phone-settings')
+
+      // Pressed on the phone, the Mac updates: the row says what it is doing until the board
+      // comes back on the new version.
+      const phone_mac = phone_settings.getByRole('region', { name: 'This Mac' })
+      await phone_mac.getByRole('button', { name: /^Update to 9\.9\.9/ }).click()
+      await expect(phone_mac).toContainText('Updating to 9.9.9')
+      await expect(phone_mac).toContainText('Getting it, then restarting the board.')
+      await phone_mac.scrollIntoViewIfNeeded()
+      await shot(phone, '6-phone-updating')
       await phone_settings.getByRole('button', { name: 'Home' }).click()
       await expect(phone_home).toBeVisible()
 
@@ -204,5 +242,6 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
     })
   } finally {
     config.restore()
+    release_restore()
   }
 })

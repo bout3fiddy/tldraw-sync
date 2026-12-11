@@ -31,6 +31,7 @@ const guides: Partial<Record<Command, [string, string]>> = {
   pair: ['pairing.html', 'Pair a device'],
   unpair: ['pairing.html', 'Pair a device'],
   install: ['installation.html', 'Installation'],
+  update: ['installation.html', 'Installation'],
   'agent-host': ['agents.html', 'Start an agent'],
   'session-create': ['boards.html', 'Boards, projects and pages'],
   'project-create': ['boards.html', 'Boards, projects and pages'],

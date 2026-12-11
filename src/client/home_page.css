@@ -279,3 +279,29 @@
 .home__fold[data-open] {
   rotate: 90deg;
 }
+
+/* A newer release waits: a small green dot on Settings, at the end of its row in the list of
+   boards, and on the corner of its button on a phone. */
+.update-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.rail__place[aria-current='page'] .update-dot {
+  background: currentColor;
+}
+
+.home__settings {
+  position: relative;
+}
+
+.home__settings .update-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px var(--sheet);
+}

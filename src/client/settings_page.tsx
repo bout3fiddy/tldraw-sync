@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { chime_on, chime_set } from './chime'
-import { icon_check_small, icon_copy } from './icons'
+import { icon_check_small, icon_copy, icon_update } from './icons'
 import {
   asks_words,
   hear_words,
@@ -27,6 +27,7 @@ import {
   SwitchRow,
 } from './settings_parts'
 import { text_copy } from './text_copy'
+import { update_waits, use_update, type Update } from './update_data'
 import './settings_page.css'
 
 type View = { at: 'top' } | { at: 'agent'; name: string } | { at: 'voice' } | { at: 'pair' }
@@ -226,8 +227,87 @@ function MacSection({ settings, onVoice }: MacProps) {
             </span>
           </button>
         )}
+        <SaidRow name="Version" value={version} />
+        <UpdateRow />
       </div>
-      <p className="settings__version">tldraw-sync {version}</p>
     </Section>
+  )
+}
+
+// A newer release, and the press that updates the Mac to it; while it updates, what it is doing;
+// after, that it did, or why it did not. Nothing at all when this Mac is on the latest.
+function UpdateRow() {
+  const { update, refusal, start } = use_update()
+  const said = update_said(update, refusal)
+
+  if (said === null) return null
+
+  const lines = (
+    <span className="settings__update-words">
+      <span className="settings__update-name">{said.name}</span>
+      <span className="settings__update-note">{said.note}</span>
+    </span>
+  )
+
+  if (said.press) {
+    return (
+      <button
+        type="button"
+        className="settings__row settings__update"
+        data-state="ready"
+        onClick={() => void start()}
+      >
+        <span className="settings__row-icon">{icon_update}</span>
+        {lines}
+      </button>
+    )
+  }
+
+  return (
+    <div className="settings__row settings__update" data-state={said.state} aria-live="polite">
+      <span className="settings__row-icon">
+        {said.state === 'done' ? icon_check_small : said.state === 'updating' ? <Spinner /> : icon_update}
+      </span>
+      {lines}
+    </div>
+  )
+}
+
+type Said = { name: string; note: string; press: boolean; state: string }
+
+function update_said(update: Update | null, refusal: string | null): Said | null {
+  if (update === null) return null
+
+  const { latest, state } = update
+
+  if (state === 'updating') {
+    const name = latest === null ? 'Updating' : `Updating to ${latest}`
+    return { name, note: 'Getting it, then restarting the board.', press: false, state }
+  }
+
+  if (state === 'done') {
+    const note = update.from === null ? 'Just now.' : `Just now, from ${update.from}.`
+    return { name: 'Updated', note, press: false, state }
+  }
+
+  if (latest === null || latest === update.version) return null
+
+  if (update.refused !== null) {
+    return { name: `${latest} is out`, note: update.refused, press: false, state: 'refused' }
+  }
+
+  const note =
+    refusal ?? (state === 'failed' && update.words !== null ? `Not updated: ${update.words}` : null)
+  const name = `Update to ${latest}`
+  const press = update_waits(update)
+  return { name, note: note ?? 'The board restarts. Agents carry on.', press, state: 'ready' }
+}
+
+function Spinner() {
+  return (
+    <svg className="settings__spinner" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.2" />
+      <path d="M12 4a8 8 0 0 1 8 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   )
 }

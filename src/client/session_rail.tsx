@@ -76,6 +76,7 @@ import {
   type Screen,
 } from './home_place'
 import { use_media } from './use_media'
+import { use_update_waiting } from './update_data'
 
 type ShellProps = {
   role: Role
@@ -337,16 +338,18 @@ function Rail(props: RailProps) {
 type Fixed = 'home' | 'packs' | 'settings'
 
 // The places under the boards: what the computer keeps for them, and how it is set up.
+// A dot on Settings says a newer release waits for the Mac.
 function PlacesUnder({ screen, onGo }: { screen: Screen; onGo: (to: Fixed) => void }) {
+  const waits = use_update_waiting()
   return (
     <>
       <PlaceRow to="packs" here={screen === 'packs'} onGo={onGo} />
-      <PlaceRow to="settings" here={screen === 'settings'} onGo={onGo} />
+      <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
     </>
   )
 }
 
-type PlaceProps = { to: Fixed; here: boolean; onGo: (to: Fixed) => void }
+type PlaceProps = { to: Fixed; here: boolean; waits?: boolean; onGo: (to: Fixed) => void }
 
 const places_said = {
   home: { name: 'Home', path: path_home, icon: icon_home },
@@ -356,13 +359,14 @@ const places_said = {
 
 // Home, above the boards, and Packs and Settings, under them: each a row as a board's is, and
 // a real link, so any opens in a tab of its own.
-function PlaceRow({ to, here, onGo }: PlaceProps) {
+function PlaceRow({ to, here, waits = false, onGo }: PlaceProps) {
   return (
     <a
       className="rail__place"
       href={places_said[to].path}
       draggable={false}
       aria-current={here ? 'page' : undefined}
+      aria-label={waits ? `${places_said[to].name}, an update is out` : undefined}
       onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
 
@@ -374,6 +378,7 @@ function PlaceRow({ to, here, onGo }: PlaceProps) {
     >
       {places_said[to].icon}
       <span>{places_said[to].name}</span>
+      {waits && <span className="update-dot" aria-hidden="true" />}
     </a>
   )
 }

@@ -189,7 +189,6 @@ textarea.settings__field {
 }
 
 .settings__refusal,
-.settings__version,
 .settings__pair-said {
   margin: 10px 0 0;
   color: var(--lead);
@@ -455,4 +454,57 @@ textarea.settings__field {
 
 .shell[data-rail='inline'] .board-packs__sheet {
   padding: 24px 20px calc(env(safe-area-inset-bottom) + 12px);
+}
+
+/* An update: what it is, a line under it of what pressing it does, or doing, or did. Its icon
+   stands by the first line; ready, it is green as a row that does something is. */
+.settings__update {
+  align-items: flex-start;
+  padding-block: 12px;
+  text-align: left;
+}
+
+.settings__update .settings__row-icon {
+  height: 22px;
+}
+
+.settings__update[data-state='ready'] .settings__row-icon,
+.settings__update[data-state='ready'] .settings__update-name,
+.settings__update[data-state='done'] .settings__row-icon,
+.settings__update[data-state='updating'] .settings__row-icon {
+  color: var(--green);
+}
+
+.settings__update[data-state='ready'] .settings__update-name {
+  font-weight: 500;
+}
+
+.settings__update-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings__update-note {
+  color: var(--lead);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.settings__spinner {
+  animation: settings-spin 0.9s linear infinite;
+}
+
+@keyframes settings-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings__spinner {
+    animation-duration: 3s;
+  }
 }

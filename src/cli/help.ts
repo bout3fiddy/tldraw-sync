@@ -132,6 +132,7 @@ export const commands = [
   'install',
   'pair',
   'unpair',
+  'update',
 ] as const
 export type Command = (typeof commands)[number]
 
@@ -331,6 +332,7 @@ Agents a board starts (set up once on the Mac):
   install     Set up the agents a board can start, and pair your iPad
   pair        Pair a phone or iPad: only paired devices open boards from elsewhere
   unpair      Forget every paired device, at once, on every network
+  update      Update tldraw-sync and its board to the latest release
   agent-host  Run one agent for one board; Start on a board runs it
 
 ${request_workflow}
@@ -735,6 +737,13 @@ once, kept in the data folder as https.name), waits while the running board poin
 and fetches its certificate from Let's Encrypt, and pairs your iPad, as pair does, at that
 https address: voice and paste work
 there. The board keeps the address and the certificate up to date by itself.`,
+  update: `Usage: tldraw-sync update
+Update this install, the command and its board, to the latest release: it runs the install line
+again (curl -fsSL https://tldraw-sync.com/install | sh), which keeps the boards and every answer
+given before, stops the board, replaces its code and starts it. Agents at work reconnect by
+themselves. On the latest release already, it says so and does nothing. A copy of the repository
+is updated with git pull instead, and a board in Docker by the install line on its computer.
+Settings on a paired device updates the Mac the same way.`,
   pair: `Usage: tldraw-sync pair
 Pair one of your devices with this computer. Only a paired device opens its boards from
 anywhere but this computer: from home, and from any network through its handshake server, the
