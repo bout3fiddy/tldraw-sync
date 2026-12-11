@@ -400,12 +400,25 @@ class AgentHost {
       const code = code_for_new(home, tree, agent_folder(agent))
       const opened = folder_ensure(home, session, title, code)
       this.log(`board folder ${opened.folder}${opened.created ? ', new' : ''}`)
-      const packs = packs_on(home, opened.folder)
-      this.log(`packs: ${packs.map((pack) => `${pack.name} ${pack.version}`).join(', ') || 'none'}`)
+      const packs = this.packs_open(home, opened.folder)
       return { ...opened, parts: parts_ensure(home), title: title ?? session, packs }
     } catch (error) {
       this.log(`no board folder: ${String(error)}`)
       return null
+    }
+  }
+
+  // The packs the board is given. A shelf that cannot be read costs the agent its packs, never
+  // its board's folder.
+  private packs_open(home: string, folder: string): PackKept[] {
+    try {
+      const packs = packs_on(home, folder)
+      const said = packs.map((pack) => `${pack.name} ${pack.version}`).join(', ')
+      this.log(`packs: ${said || 'none'}`)
+      return packs
+    } catch (error) {
+      this.log(`no packs: ${String(error)}`)
+      return []
     }
   }
 

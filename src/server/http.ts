@@ -665,8 +665,8 @@ function api_route(
 
   if (packs_paths.includes(url.pathname)) {
     const { writer, who } = settings_asker(request, url, server, options)
-    const { registry } = options
-    return packs_route(request, url, { registry, home: settings_home(), writer, who })
+    const { registry, on_fatal } = options
+    return packs_route(request, url, { registry, home: settings_home(), writer, who, on_fatal })
   }
 
   const home = options.registry.list()[0]?.id ?? null

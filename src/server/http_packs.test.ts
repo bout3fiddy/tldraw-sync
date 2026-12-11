@@ -203,3 +203,27 @@ test('a board under test serves no packs', async () => {
   settings_serve(null)
   await refused(await fetch(`${origin}/api/packs`), 503, 'packs_unserved')
 })
+
+test('a board full of packs, or a shelf with strays on it, is still answered', async () => {
+  const id = board_new('Posters')
+  const address = `/api/packs?session=${id}`
+  release('0.1.0', 'Look first.')
+  await post('/api/packs/check', {})
+  await post('/api/packs/get', { name: 'design' })
+  fs.writeFileSync(path.join(home, 'packs', 'notes'), 'a stray file')
+  expect(await packs(fetch(`${origin}${address}`))).toHaveLength(1)
+
+  await post(address, { name: 'design', on: true })
+  const folder = folder_find(home, id)!
+  const full = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  fs.writeFileSync(path.join(folder, 'packs.json'), JSON.stringify(full))
+  await refused(await post(address, { name: 'design', on: true }), 409, 'packs_full')
+  expect(JSON.parse(fs.readFileSync(path.join(folder, 'packs.json'), 'utf8'))).toEqual(full)
+})
+
+test('many readings of the list asked at once are one reading', async () => {
+  release('0.1.0', 'Look first.')
+  const answers = await Promise.all([1, 2, 3, 4].map(() => post('/api/packs/check', {})))
+  expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+  expect(fs.readdirSync(path.join(home, 'packs'))).toEqual(['.list.json'])
+})

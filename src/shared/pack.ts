@@ -13,6 +13,8 @@ export const pack_version_pattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-
 export const pack_about_chars_max = 200
 export const pack_page_chars_max = 8000
 export const packs_count_max = 64
+// The pages of a board's packs are all told to its agents at once: few enough to be read.
+export const board_packs_count_max = 8
 const repo_chars_max = 200
 // More than git prints within the megabyte its answer is held to.
 const tags_count_max = 100_000

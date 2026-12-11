@@ -21,7 +21,7 @@ import {
   type Git,
   type Refused,
 } from '../cli/packs'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { pack_name_pattern } from '../shared/pack'
 import type { BoardRegistry } from './board_registry'
@@ -41,6 +41,7 @@ export type PacksOptions = {
   readonly writer: boolean
   readonly who: string
   readonly run?: Git
+  readonly on_fatal: (error: AssertionError) => void
 }
 
 // One fetch at a time: two at once would each move a pack into the same place.
@@ -53,7 +54,17 @@ function in_turn<T>(work: () => Promise<T>): Promise<T> {
   return turn
 }
 
-export async function packs_route(
+// A broken invariant is the board's to hear of; anything else that fails is said, not dropped.
+export function packs_route(request: Request, url: URL, options: PacksOptions) {
+  assert(packs_paths.includes(url.pathname), 'only the packs routes come here')
+  return packs_answer(request, url, options).catch((error) => {
+    if (error instanceof AssertionError) options.on_fatal(error)
+
+    return json_error(503, 'storage_failure', 'The packs could not be read or changed. Retry.')
+  })
+}
+
+async function packs_answer(
   request: Request,
   url: URL,
   options: PacksOptions,
@@ -121,9 +132,15 @@ function unreached(answer: Refused): Response {
   return json_error(502, 'pack_unreached', answer.refused)
 }
 
+// One reading of the list serves everyone who asked while it was under way.
+let checking: ReturnType<typeof list_check> | null = null
+
 async function check(home: string, session: string | null, run: Git): Promise<Response> {
   assert(path.isAbsolute(home), 'the shelf is in a definite place')
-  const checked = await in_turn(() => list_check(home, run))
+  checking ??= in_turn(() => list_check(home, run)).finally(() => {
+    checking = null
+  })
+  const checked = await checking
   return 'refused' in checked ? unreached(checked) : shown(home, session)
 }
 
@@ -174,6 +191,11 @@ function given(
 
   assert(path.isAbsolute(folder), "the board's folder is a definite place")
   const names = board_pack_set(folder, name, on)
+
+  if (names === null) {
+    return json_error(409, 'packs_full', 'This board has as many packs as a board may have.')
+  }
+
   assert(names.includes(name) === on, 'the board has the pack, or has it no longer')
   console.error(`packs: ${name} ${on ? 'given to' : 'taken from'} ${session} by ${options.who}`)
   return shown(home, session)

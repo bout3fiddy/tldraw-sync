@@ -17,11 +17,13 @@ type Sheet = { packs: readonly PackShown[] | null; busy: string | null; said: st
 
 function use_packs(session: string) {
   const [sheet, sheet_set] = useState<Sheet>({ packs: null, busy: null, said: null })
-  const taken = (answer: Packs | string, busy: string | null = null) =>
+  // An answer changes what is shown, and never whether a fetch is under way: only the fetch
+  // itself ends that.
+  const taken = (answer: Packs | string) =>
     sheet_set((was) =>
       typeof answer === 'string'
-        ? { ...was, busy, said: answer }
-        : { packs: answer.packs, busy, said: null },
+        ? { ...was, said: answer }
+        : { ...was, packs: answer.packs, said: null },
     )
 
   // What is kept is shown at once; the list is read again behind it, for what is new.
@@ -45,6 +47,7 @@ function use_packs(session: string) {
     const got = await pack_get(session, pack.name)
     const fresh = typeof got !== 'string' && pack.version === null
     taken(fresh ? await pack_give(session, pack.name, true) : got)
+    sheet_set((was) => ({ ...was, busy: null }))
   }
   return { sheet, give, get }
 }
