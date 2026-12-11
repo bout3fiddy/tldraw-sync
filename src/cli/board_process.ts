@@ -77,9 +77,13 @@ export function build(): { ok: true } | { ok: false; output: string } {
 // interfaces, but it would still answer every request sent to localhost.
 export async function port_free(port: number): Promise<boolean> {
   assert(Number.isInteger(port) && port > 0 && port < 65536, 'port fits sixteen bits')
+  const release = await port_hold(port)
+  let answered = false
   for (const host of ['127.0.0.1', '::1']) {
-    if (await port_answers(host, port)) return false
+    answered = answered || await port_answers(host, port)
   }
+  await release()
+  if (answered) return false
   return (await port_listen(port)) !== null
 }
 
@@ -98,7 +102,7 @@ const port_any_first = 49152
 const port_any_last = 65535 - https_port_offset
 const port_any_tries_max = 64
 
-function port_answers(host: string, port: number): Promise<boolean> {
+export function port_answers(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = net.connect({ host, port })
     socket.once('connect', () => {
@@ -108,6 +112,26 @@ function port_answers(host: string, port: number): Promise<boolean> {
     socket.once('error', () => resolve(false))
   })
 }
+
+// Keeps the port's number out of the system's hands while the port is asked for an answer, and
+// gives back what lets go of it. Linux gives a connection a port to leave from out of the range
+// a board's port may lie in, and now and then the very port it is going to: with nothing
+// listening there the connection meets itself and opens. That echo was taken for a program, and
+// lingered on the port for a minute besides, so `serve` called a free port taken and `start` said
+// the board did not start. Linux does not give out a port a listener holds on any address, so one
+// is held on an address nothing is asked at. Linux has every 127.x address. A Mac has only
+// 127.0.0.1, where this holds nothing, and it refuses a connection to itself anyway.
+export function port_hold(port: number): Promise<() => Promise<void>> {
+  return new Promise((resolve) => {
+    const holder = net.createServer((caller) => caller.destroy())
+    holder.once('error', () => resolve(async () => {}))
+    holder.listen(port, port_hold_address, () => {
+      resolve(() => new Promise((released) => holder.close(() => released())))
+    })
+  })
+}
+
+const port_hold_address = '127.0.0.2'
 
 // Listens on all interfaces and lets go at once: the port it had, or null when it could not.
 // A caller already trying the port, as a page does while its board restarts, can connect in

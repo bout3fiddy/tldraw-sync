@@ -8,7 +8,7 @@ import { whiteboard_protocol } from '../shared/whiteboard'
 import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
 import { stage_lent_url } from '../shared/board_render'
 import { png_blank } from '../shared/png'
-import { port_any, port_free } from './board_process'
+import { port_answers, port_any, port_free, port_hold } from './board_process'
 import { port_pick } from './commands'
 import { folder_ensure } from './board_context'
 import { https_port_offset } from '../server/own_https'
@@ -180,6 +180,38 @@ test('a port is found free while a caller keeps trying it', async () => {
     for (const caller of held) caller.destroy()
   }
 })
+
+// Linux now and then gives a connection the port it is going to as the port it leaves from: with
+// nothing listening, it meets itself. The port check took that for a program: on GitHub's Linux
+// `serve` gave up on a free port and a journey's board did not start. Unheld, a free port among
+// those the system gives out answers its own caller once in some fourteen thousand tries; held, as
+// the check holds it, never. macOS refuses such a connection, so only Linux can show it.
+test.skipIf(process.platform !== 'linux')(
+  'a held port never answers the check with the check\'s own connection',
+  async () => {
+    const range = fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
+    const [first, last] = range.trim().split(/\s+/).map(Number) as [number, number]
+    const even_first = first + (first % 2)
+    let port = 0
+    // An even port: the system gives those to connections first.
+    do port = even_first + 2 * Math.floor(Math.random() * ((last - even_first) / 2))
+    while (!(await port_free(port)))
+    const release = await port_hold(port)
+    let answers_count = 0
+
+    try {
+      for (let tries = 0; tries < 100_000; tries++) {
+        if (await port_answers('127.0.0.1', port)) answers_count += 1
+      }
+    } finally {
+      await release()
+    }
+
+    expect(answers_count).toBe(0)
+    expect(await port_free(port)).toBe(true)
+  },
+  120_000,
+)
 
 // The system's own choice of port could be one of its last, with no room for the https port
 // above it, and the board failed as it started there.
