@@ -16,9 +16,9 @@ import { DirectLine } from './direct_line'
 export const direct_path = '/api/direct'
 export const direct_more_path = '/api/direct/more'
 
-export const peers_max = 16
+export const peers_max = 64
 // The pages of one device that have a line at once: its tabs, each with its own.
-export const peers_per_device_max = 4
+export const peers_per_device_max = 16
 // A meeting that has not become a channel by now is given up: both sides try for less long.
 export const unopened_ms_max = 20_000
 const sweep_ms = 5_000

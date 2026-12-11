@@ -198,18 +198,18 @@ const storage: Diagram = {
 
 const access: Diagram = {
   title: 'Access / how a device reaches your computer',
-  sub: 'on your network by its own name, or from anywhere by a direct connection',
+  sub: 'one HTTPS address everywhere, then a direct peer-to-peer connection',
   height: 440,
   zones: [
     zone('Paired devices', [0, 0, 232, 440], [
       card('home', 'device', [12, 40, 208, 100], 'On your network',
-        'Opens your computer’s own HTTPS name.'),
+        'Opens the handshake server URL; WebRTC connects over local Wi-Fi.'),
       card('away', 'device', [12, 290, 208, 100], 'Anywhere',
-        'Opens the handshake server address, as the QR code does.'),
+        'Same URL and Home Screen icon; WebRTC connects across the internet.'),
     ]),
     zone('Cloudflare', [340, 0, 250, 440], [
       card('names', 'cloud', [354, 40, 222, 110], 'Names',
-        'Points your name at a private address. Never receives your key.'),
+        'Issues your computer’s identity and handshake address. No certificates.'),
       card('handshake', 'cloud', [354, 280, 222, 120], 'Handshake server',
         'Serves verified app builds and relays WebRTC signaling. Otherwise 404.'),
     ]),
@@ -219,10 +219,10 @@ const access: Diagram = {
     ]),
   ],
   arrows: [
-    arrow('home', 'board', 'HTTPS, port + 402', 'device',
-      [[220, 90], [290, 90], [290, 220], [730, 220]], [465, 220]),
+    arrow('home', 'handshake', 'HTTPS', 'device',
+      [[220, 90], [290, 90], [290, 315], [354, 315]], [290, 200]),
     arrow('away', 'handshake', 'HTTPS', 'device', [[220, 340], [354, 340]], [286, 327]),
-    arrow('board', 'names', 'address, DNS-01', 'cloud',
+    arrow('board', 'names', 'identity once', 'cloud',
       [[839, 165], [839, 95], [576, 95]], [700, 95]),
     arrow('board', 'handshake', 'one outbound wss', 'cloud',
       [[839, 275], [839, 340], [576, 340]], [705, 340]),
@@ -279,7 +279,7 @@ const trust: Diagram = {
       card('handshake', 'cloud', [354, 40, 222, 120], 'Handshake server',
         'Admits a paired cookie or a live code. Serves the app it checked. No board data.'),
       card('names', 'cloud', [354, 290, 222, 110], 'Names',
-        'Holds your name’s private address. Never your key or certificate.'),
+        'Holds your computer’s identity and handshake address. Never board data.'),
     ]),
     zone('Your computer', [716, 0, 244, 430], [
       card('server', 'board', [730, 40, 216, 120], 'Board server',
@@ -295,7 +295,7 @@ const trust: Diagram = {
     arrow('paired', 'handshake', 'cookie', 'device',
       [[220, 340], [290, 340], [290, 130], [354, 130]], [290, 235]),
     arrow('server', 'handshake', 'one outbound wss', 'cloud', [[730, 100], [576, 100]], [655, 87]),
-    arrow('server', 'names', 'address, DNS-01', 'cloud',
+    arrow('server', 'names', 'identity once', 'cloud',
       [[730, 140], [660, 140], [660, 345], [576, 345]], [660, 345]),
     arrow('agent', 'server', 'binding', 'agent', [[838, 195], [838, 160]], [875, 178]),
   ],

@@ -346,7 +346,7 @@ Linked whiteboards (one board per host binding):
   script-try             Test a board script locally before adding it to a board
 
 Setup and hosting (run on the host computer):
-  install     Configure agents, HTTPS subdomain, and pair a tablet or phone
+  install     Configure agents, remote access, and pair a tablet or phone
   pair        Generate a pairing QR code and link for a tablet or phone
   unpair      Revoke all paired devices across all networks
   update      Update tldraw-sync to the latest release
@@ -749,9 +749,9 @@ board for the rest; "ask" prompts Allow/Deny on the board before actions; "never
 prompts. With uv on Apple silicon or Linux, voice uses a shared local transcriber (tools/hear.py:
 mlx-whisper on Apple silicon, faster-whisper on Linux) or OpenAI/Groq with your key in
 ~/.config/tldraw-sync/voice.toml. On machines without Apple silicon or an NVIDIA GPU, install asks
-which transcriber to use (--voice and TLDRAW_SYNC_VOICE_KEY skip the prompt). Finally, it claims an
-HTTPS subdomain under tldraw-sync.com (saved in https.name), obtains a Let's Encrypt certificate
-(auto-renewed by the server), and prints a pairing QR code for your tablet or phone.`,
+which transcriber to use (--voice and TLDRAW_SYNC_VOICE_KEY skip the prompt). Finally, it claims
+this computer's handshake address under tldraw-sync.com (saved in https.name and https.door) and
+prints a pairing QR code for your tablet or phone.`,
   update: `Usage: tldraw-sync update
 Update tldraw-sync and the running board server to the latest release by re-running the installer
 non-interactively (curl -fsSL https://tldraw-sync.com/install | sh). Existing boards and settings

@@ -10,7 +10,7 @@ connect to it as clients.</p>
 <div><dt>Board server</dt><dd>HTTP and WebSocket server hosting a tldraw sync room, an edit journal, and chat state for each board.</dd></div>
 <div><dt>Screens</dt><dd>The draw page on your devices syncs the live canvas. The stage (a read-only browser tab on the host computer) renders snapshots on demand, even while hidden by Chrome; any tab opened by an agent is closed once rendering completes.</dd></div>
 <div><dt>Agent host</dt><dd>Launches Claude Code, Codex, or Antigravity and relays requests and replies between the agent and the board using the same join, listen, and ack CLI commands available to any custom agent.</dd></div>
-<div><dt>Handshake server and names</dt><dd>Two Cloudflare Workers: one serves the web app and brokers WebRTC connections when you are away from home, and the other maps your computer’s HTTPS subdomain. All board data travels directly between your device and your computer.</dd></div>
+<div><dt>Handshake server and names</dt><dd>Two Cloudflare Workers: one serves the web app and brokers direct WebRTC connections at home and away, and the other issues each computer’s identity and handshake address. All board data travels directly between your device and your computer.</dd></div>
 </dl>
 <p class="next"><a href="architecture-requests.html">A request →</a>
 <a href="architecture-edits.html">Edits and sync →</a>

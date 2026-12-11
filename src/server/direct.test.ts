@@ -71,7 +71,6 @@ async function computer() {
     machine_key,
     canvas_license: 'tldraw-2026-test/WyJrZXkiXQ.c2ln',
     handshake_origin: () => handshake,
-    handshake_name: () => handshake,
     static_files: new Map([['/index.html', { bytes: entry_page, type: 'text/html' }]]),
     on_fatal: (error: Error) => {
       throw error
@@ -819,8 +818,9 @@ test('a device has a line for each of its pages; an open one is never closed', a
   const mine = paired()
   const other = paired()
   const theirs = await lined(board, other)
-  const lines = []
-  for (let i = 0; i < peers_per_device_max; i++) lines.push(await lined(board, mine))
+  const lines = await Promise.all(
+    Array.from({ length: peers_per_device_max }, () => lined(board, mine)),
+  )
   const status = `/api/status?session=${board.id}`
 
   // One page more is told there is no room, and nobody's line is touched for it.
@@ -872,7 +872,8 @@ test('meetings asked for at once are counted in turn, and stay within bounds', a
 
   direct_peers_forget()
   direct_peers({ stun: [] })
-  const others = Array.from({ length: peers_max + 3 }, paired)
+  const pool = Array.from({ length: 8 }, paired)
+  const others = Array.from({ length: peers_max + 3 }, (_, i) => pool[i % pool.length]!)
   const asked = await Promise.all(
     others.map(async (token) => meeting(board, asking(token), { offer: (await offering()).offer })),
   )

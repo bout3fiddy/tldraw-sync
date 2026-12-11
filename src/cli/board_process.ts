@@ -9,7 +9,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert } from '../shared/assert'
 import { run_sync } from '../runtime/runtime'
-import { https_port_offset } from '../server/own_https'
 
 // The command runs from any folder, through a link; every path is relative to its folder: the
 // repository, from this file in src/cli, or an install, from the one built file in lib/ that a
@@ -87,9 +86,7 @@ export async function port_free(port: number): Promise<boolean> {
   return (await port_listen(port)) !== null
 }
 
-// Any free port among those the system keeps for passing use, with room above it for the board's
-// https port. Chosen here at random: this Mac hands its own out in order, and near the top of the
-// range every one it offered left no room, so a board given one failed as it started.
+// Any free port among those the system keeps for passing use, chosen at random.
 export async function port_any(): Promise<number> {
   for (let tries = 0; tries < port_any_tries_max; tries++) {
     const port = port_any_first + Math.floor(Math.random() * (port_any_last - port_any_first + 1))
@@ -99,7 +96,7 @@ export async function port_any(): Promise<number> {
 }
 
 const port_any_first = 49152
-const port_any_last = 65535 - https_port_offset
+const port_any_last = 65535
 const port_any_tries_max = 64
 
 export function port_answers(host: string, port: number): Promise<boolean> {

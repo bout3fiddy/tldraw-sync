@@ -22,7 +22,7 @@ import { machine_headers } from './whiteboard_scope'
 import { pairing_device, pairing_terminal } from '../server/pairing'
 import { path_draw, path_pairing, path_status } from '../shared/constants'
 import { header_board_stage } from '../shared/whiteboard'
-import { https_here, https_setup } from './install_https'
+import { https_setup } from './install_https'
 import { names_client } from '../server/own_name'
 import { permissions_ask, permissions_suggested } from './install_permissions'
 import { terminal_open } from './install_terminal'
@@ -191,24 +191,16 @@ async function voice_install(given: Voice | null): Promise<void> {
   say(`  ✓ Voice is heard ${by}`)
 }
 
-// The name, and the wait for its certificate, against the running board if there is one.
+// The identity, and the wait for its handshake server, against the running board if there is one.
 async function https_install(): Promise<void> {
   const directory = data_directory()
   const found = await board_find(directory)
   const port = found.kind === 'running' ? found.status.port : null
-  const home = found.kind === 'running' ? found.status.session : null
-  const route = home === null ? path_pairing : `${path_pairing}?session=${home}`
 
   await https_setup({
     directory,
     names: names_client(),
     port,
-    serving: (origin) => https_here(origin),
-    shown: async () => {
-      const answer = await api_request(port!, route, null, { [header_board_stage]: 'browser-qr' })
-      const url = answer.kind === 'answer' ? answer.body.url : null
-      return typeof url === 'string' ? url : null
-    },
     handshake: async () => {
       const answer = await api_request(port!, `${path_status}?server=1`, null)
       // The status answer names the handshake server in a field called door, which older builds

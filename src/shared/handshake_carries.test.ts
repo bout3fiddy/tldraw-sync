@@ -1,14 +1,12 @@
 import { expect, test } from 'bun:test'
 import { handshake_carries } from './handshake_carries'
 
-test('the handshake server hands on the app, pairing, the home road and a meeting only', () => {
+test('the handshake server hands on the app, pairing and a meeting only', () => {
   const carried: [string, string][] = [
     ['GET', '/'],
     ['HEAD', '/s/aaaaaaaaaa000001/draw'],
     ['GET', '/assets/index.js'],
     ['GET', '/sw.js'],
-    ['GET', '/api/road'],
-    ['GET', '/api/road?x=1'],
     ['POST', '/api/direct'],
     ['POST', '/api/direct/more'],
     ['POST', '/api/devices/pair'],
@@ -25,6 +23,7 @@ test('the handshake server hands on the app, pairing, the home road and a meetin
     ['GET', '/sync?session=aaaaaaaaaa000001'],
     ['GET', '/api/status'],
     ['GET', '/api/direct'],
+    ['GET', '/api/road'],
     ['GET', '/api/devices'],
     ['GET', '/api/devices/pair'],
     ['POST', '/api/road'],
@@ -37,7 +36,7 @@ test('the handshake server hands on the app, pairing, the home road and a meetin
     ['PUT', '/api/direct'],
     ['DELETE', '/api/direct'],
     ['POST', '/api/whiteboard/chat'],
-    ['GET', '/api/picture?hash=/api/road'],
+    ['GET', '/api/picture?hash=/api/direct'],
   ]
   for (const [method, path] of refused) {
     expect([method, path, handshake_carries(method, path)]).toEqual([method, path, false])

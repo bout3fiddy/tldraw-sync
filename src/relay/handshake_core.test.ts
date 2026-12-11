@@ -388,7 +388,6 @@ test('for a Mac that meets its devices itself, the handshake server carries the 
   const post = { method: 'POST', body: true, ...from_page }
 
   const carried = [
-    visit('/api/road'),
     visit('/api/direct', [], post),
     visit('/api/direct/more', [], post),
     visit('/api/devices/pair', [], post),
@@ -406,6 +405,7 @@ test('for a Mac that meets its devices itself, the handshake server carries the 
     visit('/api/whiteboard/chat', [], post),
     visit('/api/picture?session=aaaaaaaaaa000001&hash=abc'),
     visit('/api/devices'),
+    visit('/api/road'),
     visit('/api/road', [], post),
     visit('/api/direct'),
     visit('/api/direct/more/x', [], post),

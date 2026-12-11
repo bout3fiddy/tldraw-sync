@@ -15,7 +15,7 @@ curl -fsSL https://tldraw-sync.com/install | sh
 <section class="part"><div>
 <h2 id="logs">Logs and data</h2>
 <p>All board state lives in the data directory: drawings, chat history, media, paired devices, and
-the HTTPS key. Stop the server before backing up this directory.</p>
+handshake identity credentials. Stop the server before backing up this directory.</p>
 </div><div class="beside">
 <code-block title="Log">
 tail -f ~/.tldraw-sync/data/server.log
@@ -34,10 +34,10 @@ tail -f ~/.tldraw-sync/data/server.log
 <p>Local speech models may still be downloading on first use. On machines where local transcription
 is slow, switch to a hosted API in <a href="voice.html">voice.toml</a>.</p>
 <h3>HTTPS works, but the canvas disappears</h3>
-<p>tldraw hides the canvas on HTTPS origins without a valid license. Your computer’s
-<code>tldraw-sync.com</code> subdomain includes one, whereas a Tailscale domain does not. Either use
-your <code>tldraw-sync.com</code> address, supply your own tldraw license key, or use plain HTTP on
-your tailnet.</p>
+<p>tldraw hides the canvas on HTTPS origins without a valid license. Your computer’s handshake
+address under <code>tldraw-sync.com</code> includes one, whereas a Tailscale domain does not. Either
+use your <code>tldraw-sync.com</code> address, supply your own tldraw license key, or use plain HTTP
+on your tailnet.</p>
 <h3>Board renders time out</h3>
 <p>Snapshots are rendered by the stage, a Chrome tab on your computer. Chrome throttles background
 tabs; the server works around this and automatically closes tabs opened by agents once rendering

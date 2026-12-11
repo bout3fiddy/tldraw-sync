@@ -38,7 +38,7 @@ async function status_read(page: Page, session: string) {
 }
 
 // All the handshake server may carry of a board: the words a meeting takes.
-const meeting_paths = ['/api/direct', '/api/direct/more', '/api/road', '/api/devices/pair']
+const meeting_paths = ['/api/direct', '/api/direct/more', '/api/devices/pair']
 
 const board_paths = (handshake: Handshake) =>
   handshake.carried.filter(({ path }) => path.startsWith('/api/') || path === '/sync')
@@ -60,9 +60,8 @@ test('away, the page meets its computer and the handshake server carries nothing
     await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
     expect(new URL(page.url()).origin).toBe(handshake)
 
-    // No home road here: the page meets its computer, and its line opens.
+    // The page meets its computer, and its line opens.
     await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
-    await expect(root).toHaveAttribute('data-board-road', 'handshake')
     await expect(page.locator('.tl-canvas')).toBeVisible()
 
     // The board is live on the line: the canvas is connected, and no socket went by the handshake server.
@@ -155,7 +154,7 @@ test('away, the page meets its computer and the handshake server carries nothing
     const first = await board.ask('handshake')
     expect(first.refused).toEqual([])
     expect(board_paths(first).map(({ path }) => path).sort()).toEqual(
-      expect.arrayContaining(['/api/direct', '/api/road']),
+      expect.arrayContaining(['/api/direct']),
     )
     expect(board_paths(first).filter(({ path }) => !meeting_paths.includes(path))).toEqual([])
 

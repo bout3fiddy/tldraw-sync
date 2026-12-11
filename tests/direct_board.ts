@@ -131,9 +131,7 @@ const relay = await server_start({
   pairing: pairing_create('mac.local', 50041),
   machine_key: '01'.repeat(32),
   canvas_license: null,
-  own_origin: () => null,
   handshake_origin: () => handshake,
-  handshake_name: () => handshake,
   static_files: static_files_load(`${import.meta.dir}/../dist`),
   relay_origin: handshake,
   on_fatal: (error: Error) => {

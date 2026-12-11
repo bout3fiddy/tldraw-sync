@@ -113,7 +113,7 @@ async function stage_fixture(
   front: {
     canvas_license?: string
     secure_origin?: () => Promise<string | null>
-    own_origin?: () => string | null
+    handshake_origin?: () => string | null
     tls?: { cert: string; key: string }
   } = {},
 ) {
@@ -498,32 +498,32 @@ test('with a licence key the QR is https, and only that page carries the key', a
   }
 })
 
-test('with its own certificate the board serves https, and its QR is that name', async () => {
+test('with a handshake server the QR uses it first, and https pages carry the key', async () => {
   const key = 'tldraw-2026-test/WyJrZXkiXQ.c2ln'
-  const own_origin = () => 'https://mac-one.example:50443'
+  const handshake_origin = () => `https://${'b'.repeat(26)}.tldraw-sync.com`
   const secure_origin = async () => 'https://mac-mini.tail1234.ts.net'
   const plain = await stage_fixture('0.0.0.0', async () => tail_ip, {
     canvas_license: key,
-    own_origin,
+    handshake_origin,
     secure_origin,
   })
-  const keyless = await stage_fixture('0.0.0.0', async () => tail_ip, { own_origin })
+  const keyless = await stage_fixture('0.0.0.0', async () => tail_ip, { handshake_origin })
   const secure = await stage_fixture('0.0.0.0', async () => tail_ip, {
     canvas_license: key,
-    own_origin,
+    handshake_origin,
     tls: test_pair('mac-one.example'),
   })
 
   try {
-    // The Mac's own name comes before a Tailscale front: the iPad needs nothing installed.
+    // The handshake server comes before a Tailscale front: the iPad needs nothing installed.
     const sheet = await plain.sheet()
     const code = code_of(sheet.url)
-    expect(sheet.url).toBe(`https://mac-one.example:50443/draw?device=${code}`)
+    expect(sheet.url).toBe(`${handshake_origin()}/draw?device=${code}`)
     expect(decode(sheet)).toBe(sheet.url)
     expect(sheet.local?.url.startsWith('http://')).toBe(true)
     expect((await keyless.sheet()).url.startsWith('http://')).toBe(true)
 
-    // Over the board's own https the page carries the key; over plain http it does not.
+    // Over https the page carries the key; over plain http it does not.
     const page = `/s/${secure.id}/draw`
     expect(await (await secure.get(page)).text()).toContain(`data-canvas-license="${key}"`)
     expect(await (await plain.get(`/s/${plain.id}/draw`)).text()).not.toContain(key)

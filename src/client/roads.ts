@@ -1,30 +1,21 @@
-// The roads from a page to its computer, tried nearest first, and put under the page so that
-// nothing else in it need know which is open. At home, the computer's own address
-// (home_road.ts). Away, the page's own line to it (direct_road.ts). The handshake server carries
-// the app itself, pairing, and the meeting a line begins with: nothing of the board goes by it. The
-// page's requests are sent by `fetch` as ever and its live connection is made as a WebSocket as
-// ever: both are given the road that is open.
+// The page's direct line to its computer (direct_road.ts), put under the page so that nothing else
+// in it need know it is there. Both at home and away, the handshake server carries the app itself,
+// pairing, and the meeting a line begins with: nothing of the board goes by it. The page's
+// requests are sent by `fetch` as ever and its live connection is made as a WebSocket as ever:
+// both go straight down the line.
 
 import { assert } from '../shared/assert'
 import { line_meet } from './direct_meet'
 import { DirectRoad, type DirectState } from './direct_road'
-import { HomeRoad } from './home_road'
 
-const handshake_look_ms = 60_000
-const road_header = 'x-board-road'
 // How long the page's first word to its computer waits for the worker that carries its
 // pictures (public/sw.js) to be in place: it is, within a moment, on every visit but the first.
 const media_wait_ms = 2000
-// Where the page keeps which road it was last on, so one last seen away waits for no look at
-// home before it meets for its line.
-const road_kept = 'board-road'
 
-let home: HomeRoad | null = null
 let direct: DirectRoad | null = null
 let media: Promise<void> = Promise.resolve()
 
-// What the page says of its roads, for whoever looks: which is open, and of the line, whether
-// it is being met for or why there is none.
+// What the page says of its line, for whoever looks: open, being met for, or why there is none.
 function direct_noted(state: DirectState): void {
   const root = document.documentElement
   root.dataset.boardLine = state.at
@@ -39,9 +30,9 @@ const mend_wait_ms = 1500
 let mending = false
 
 // A page loaded past its worker (a reload that skips it) is given none for as long as it
-// lives, and away from home its pictures would then be asked of the handshake server, which
-// has none. Such a page, once its line is open, loads itself again the ordinary way: once, so
-// a browser that never gives it a worker is not sent round and round.
+// lives, and its pictures would then be asked of the handshake server, which has none. Such a
+// page, once its line is open, loads itself again the ordinary way: once, so a browser that
+// never gives it a worker is not sent round and round.
 async function media_mended(): Promise<void> {
   const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
   if (workers === undefined || workers.controller !== null || mending) return
@@ -62,7 +53,7 @@ async function media_mended(): Promise<void> {
 
 // On a page at an https address, once.
 export function roads_install(): void {
-  if (home !== null || window.location.protocol !== 'https:') return
+  if (direct !== null || window.location.protocol !== 'https:') return
 
   const plain = window.fetch.bind(window)
   const wait = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms))
@@ -78,65 +69,23 @@ export function roads_install(): void {
     now_ms,
     noted: direct_noted,
   })
-  const road = new HomeRoad({
-    // Whatever the home road does not carry now goes on to the line, and from there, if it is
-    // not the board's own, to the handshake server.
-    fetch: (input, init) => line.fetch(input, init),
-    origin: window.location.origin,
-    now_ms,
-    timeout,
-    wait,
-    last_away: () => kept_read() === 'handshake',
-    looked: kept_write,
-    noted: (now) => {
-      document.documentElement.dataset.boardRoad = now
-      if (now === 'home') line.rest()
-      // Whoever shows what the line says looks again: at home it is not what matters.
-      window.dispatchEvent(new CustomEvent('board-line', { detail: line.now }))
-    },
-  })
-  home = road
   direct = line
   media = media_carried()
-  document.documentElement.dataset.boardRoad = 'handshake'
   document.documentElement.dataset.boardLine = 'idle'
   window.fetch = (async (input, init) => {
     // Whatever the board says may name a picture: none is asked for before it can be carried.
     if (typeof input === 'string' && input.startsWith('/api/')) await media
-    return road.fetch(input, init)
+    return line.fetch(input, init)
   }) as typeof window.fetch
   window.WebSocket = sockets_by_road(window.WebSocket, line)
 
   const look = () => {
     if (document.visibilityState !== 'visible') return
-    void road.check()
     line.look()
   }
   document.addEventListener('visibilitychange', look)
   window.addEventListener('online', look)
   window.addEventListener('pageshow', look)
-
-  // Home again with the page in sight all the while: nothing else would say so.
-  window.setInterval(() => {
-    if (road.road === 'handshake') look()
-  }, handshake_look_ms)
-  void road.check()
-}
-
-function kept_read(): string | null {
-  try {
-    return window.localStorage.getItem(road_kept)
-  } catch {
-    return null
-  }
-}
-
-function kept_write(road: 'home' | 'handshake'): void {
-  try {
-    window.localStorage.setItem(road_kept, road)
-  } catch {
-    // A browser that keeps nothing for the page: the next visit looks at home first.
-  }
 }
 
 // `new WebSocket`, as the page and its libraries call it: the board's live connection is made
@@ -154,24 +103,22 @@ function sockets_by_road(native: typeof WebSocket, line: DirectRoad): typeof Web
 
 // Calls `tell` when a live connection should be made again; returns how to call that off.
 export function road_turned(tell: () => void): () => void {
-  if (home === null || direct === null) return () => undefined
-  const offs = [home.on_turn(tell), direct.on_turn(tell)]
-  return () => offs.forEach((off) => off())
+  if (direct === null) return () => undefined
+  return direct.on_turn(tell)
 }
 
-// The live connection's address by the road open now; the address given, where there is none.
-// Away from home it is given once the line it will be made on is there.
+// The live connection's address once the line it will be made on is there; the address given
+// where there is none.
 export async function road_socket(href: string): Promise<string> {
-  if (home === null || direct === null) return href
+  if (direct === null) return href
   await media
-  const by_home = await home.socket(href)
-  return by_home === href ? direct.socket(href) : by_home
+  return direct.socket(href)
 }
 
 type MediaAsked = { readonly path: string; readonly headers: [string, string][] }
 
 // The worker that hands the page each picture, recording and video the browser fetches by its
-// address (public/sw.js), and this page's answer to it: the request is made here, by the road
+// address (public/sw.js), and this page's answer to it: the request is made here, by the line
 // that is open, and its answer passed back a piece at a time, each when the worker asks.
 // Resolves once the worker is in place, or at once where there is none to be had.
 function media_carried(): Promise<void> {
@@ -212,7 +159,7 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
 
   try {
     if (typeof asked.path !== 'string' || !asked.path.startsWith('/api/')) throw new Error('path')
-    // At the computer's own address the browser fetches it as well as the page would.
+    // At a direct address (e.g. Tailscale HTTPS) the browser fetches it as well as the page would.
     if (direct?.now.at === 'off') return port.postMessage({ pass: true })
     const asked_headers = new Headers(asked.headers)
     asked_headers.set('x-board-sw', '1')
@@ -245,8 +192,7 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
 export type Sent = { readonly status: number; readonly body: unknown }
 
 // Sends one large body to the board, saying how far it has gone: down the line when the page
-// is away, and as the browser sends one otherwise, to the computer's own address when the
-// home road is open. `abort` gives it up.
+// has one, and as the browser sends one otherwise. `abort` gives it up.
 export function road_send(
   path: string,
   headers: Record<string, string>,
@@ -254,12 +200,9 @@ export function road_send(
   progress: (part: number) => void,
 ): { done: Promise<Sent>; abort: () => void } {
   assert(path.startsWith('/api/'), 'only the board is sent to')
-  const at_home = home?.address(path) ?? null
 
-  if (at_home !== null || direct === null || direct.now.at === 'off') {
-    const to = at_home?.url ?? path
-    const named = at_home === null ? headers : { ...headers, [road_header]: at_home.ticket }
-    return sent_plainly(to, named, body, progress)
+  if (direct === null || direct.now.at === 'off') {
+    return sent_plainly(path, headers, body, progress)
   }
 
   const road = direct

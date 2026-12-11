@@ -11,7 +11,6 @@ import { png_blank } from '../shared/png'
 import { port_answers, port_any, port_free, port_hold } from './board_process'
 import { port_pick } from './commands'
 import { folder_ensure } from './board_context'
-import { https_port_offset } from '../server/own_https'
 
 const entry = path.join(import.meta.dir, 'main.ts')
 const directories: string[] = []
@@ -213,11 +212,11 @@ test.skipIf(process.platform !== 'linux')(
   120_000,
 )
 
-// The system's own choice of port could be one of its last, with no room for the https port
-// above it, and the board failed as it started there.
-test('a port chosen for the board leaves room for its https port', async () => {
+test('a port chosen for the board is a valid free port', async () => {
   for (let tries = 0; tries < 200; tries++) {
-    expect((await port_any()) + https_port_offset).toBeLessThan(65536)
+    const port = await port_any()
+    expect(port).toBeGreaterThanOrEqual(49152)
+    expect(port).toBeLessThan(65536)
   }
 })
 

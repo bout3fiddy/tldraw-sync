@@ -1,15 +1,13 @@
-// The Mac's own name under tldraw-sync.com, from the phone book (src/names/worker.ts). The name
-// and the secret that owns it are kept in `https.name` beside the boards, readable only by this
-// user; with them the Mac points its name at its address on the home network and proves the
-// name to Let's Encrypt. Without that file the board asks the phone book for nothing.
-import { networkInterfaces } from 'node:os'
+// This computer's identity and handshake address under tldraw-sync.com, from the names service
+// (src/names/worker.ts). The name and secret are kept in `https.name` beside the boards, readable
+// only by this user, and its handshake address in `https.door`. Without `https.name` the board
+// asks the names service for nothing. File names stay for compatibility with existing installs.
+import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { private_read, private_write } from './own_https'
 
 export const names_service = 'https://names.tldraw-sync.com'
 export const https_name_file = 'https.name'
-export const https_account_file = 'https.account'
 // The file name stays: older installs read it from the data directory.
 export const handshake_file = 'https.door'
 
@@ -19,6 +17,63 @@ const secret_pattern = /^[0-9a-f]{64}$/
 const identity_bytes_max = 1024
 
 export type Identity = { readonly name: string; readonly secret: string }
+
+export type FileRead =
+  | { kind: 'missing' }
+  | { kind: 'read'; text: string }
+  | { kind: 'refused'; reason: string }
+
+function refused(reason: string): { kind: 'refused'; reason: string } {
+  assert(reason.length > 0, 'a refusal says why')
+  assert(reason.length < 400, 'a refusal is one line')
+  return { kind: 'refused', reason }
+}
+
+// A private file (this computer's name and secret, or its handshake address) is used only if it is
+// this user's and nobody else can read it, checked on the open descriptor, not on a path checked
+// before it was opened.
+export function private_read(file: string, label: string, bytes_max: number): FileRead {
+  assert(path.isAbsolute(file), 'a private file is read by its full path')
+  assert(bytes_max > 0 && bytes_max <= 64 * 1024, 'a private file is small')
+  const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  let fd: number
+
+  try {
+    fd = fs.openSync(file, flags)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' }
+
+    return refused(`${label} cannot be opened`)
+  }
+
+  try {
+    const stat = fs.fstatSync(fd)
+
+    if (!stat.isFile() || stat.nlink !== 1) return refused(`${label} is not a plain file`)
+    if (stat.uid !== process.getuid?.()) return refused(`${label} is not this user's`)
+    if ((stat.mode & 0o077) !== 0) return refused(`${label} is readable by others`)
+    if (stat.size > bytes_max) return refused(`${label} is too large`)
+
+    const bytes = Buffer.alloc(stat.size)
+    const count = fs.readSync(fd, bytes, 0, bytes.length, 0)
+
+    if (count !== bytes.length) return refused(`${label} was cut short`)
+
+    return { kind: 'read', text: bytes.toString('utf8') }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+// Replace a private file whole: written beside it with only this user able to read it, then
+// renamed over it, so a crash leaves the old one or the new one.
+export function private_write(file: string, text: string): void {
+  assert(path.isAbsolute(file), 'a private file is written by its full path')
+  assert(text.length > 0 && text.length <= 64 * 1024, 'a private file is small and not empty')
+  const temporary = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
+  fs.renameSync(temporary, file)
+}
 
 export function identity_read(directory: string): Identity | { refused: string } | null {
   assert(path.isAbsolute(directory), 'the data directory is an absolute path')
@@ -47,8 +102,6 @@ export function identity_write(directory: string, identity: Identity): void {
 
 export type Names = {
   claim(): Promise<Identity>
-  address(identity: Identity, address: string): Promise<void>
-  challenge(identity: Identity, value: string | null): Promise<void>
   handshake(identity: Identity): Promise<string>
 }
 
@@ -77,16 +130,6 @@ export function names_client(base = names_service, request = fetch): Names {
       assert(identity.secret !== identity.name, 'the secret is not the name')
       return identity
     },
-    async address(identity, address) {
-      assert(name_pattern.test(identity.name), 'only our own name is pointed')
-      assert(/^\d{1,3}(\.\d{1,3}){3}$/.test(address), 'a name points at an IPv4 address')
-      await post('/address', { ...identity, address })
-    },
-    async challenge(identity, value) {
-      assert(name_pattern.test(identity.name), 'only our own name is proved')
-      assert(value === null || /^[A-Za-z0-9_-]{43}$/.test(value), 'a challenge is a digest')
-      await post(value === null ? '/challenge/clear' : '/challenge', { ...identity, value })
-    },
     async handshake(identity) {
       assert(name_pattern.test(identity.name), 'a handshake server is asked for by our own name')
       // The phone book is asked at /door and answers in a door field: its deployed form.
@@ -100,8 +143,9 @@ export function names_client(base = names_service, request = fetch): Names {
   }
 }
 
-// This Mac's handshake server (src/relay/worker.ts), asked of the phone book once and kept beside
-// the name. Null until the Mac has a name, and while the phone book cannot be reached.
+// This computer's handshake server (src/relay/worker.ts), asked of the names service once and kept
+// beside the identity. Null until the computer has an identity, and while the names service cannot
+// be reached.
 export async function handshake_ensure(directory: string, names: Names): Promise<string | null> {
   assert(path.isAbsolute(directory), 'the data directory is an absolute path')
   const file = path.join(directory, handshake_file)
@@ -120,20 +164,3 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   assert(handshake_pattern.test(handshake), 'only a handshake server of ours is kept')
   return handshake
 }
-
-// This Mac's address on the home network: the first private IPv4 address of an interface that
-// is up, the built-in ones first. A tailnet's (100.64/10) is left out: an iPad at home without
-// Tailscale could not reach it.
-export function home_address(interfaces = networkInterfaces()): string | null {
-  assert(typeof interfaces === 'object' && interfaces !== null, 'interfaces are a map')
-  const names = Object.keys(interfaces).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  const home = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/
-  const found = names
-    .flatMap((name) => interfaces[name] ?? [])
-    .find((entry) => entry.family === 'IPv4' && !entry.internal && home.test(entry.address))
-  assert(found === undefined || !found.internal, 'a home address is not loopback')
-  return found?.address ?? null
-}
-
-const rank = (name: string) =>
-  name === 'en0' ? 0 : name === 'en1' ? 1 : /^en\d/.test(name) ? 2 : 3

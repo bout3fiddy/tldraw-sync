@@ -612,7 +612,6 @@ test.skipIf(!run)('a Mac that meets its devices is carried only the meeting', as
   expect(await live_outcome(live(`/sync?session=${board.id}`, token))).toBe('refused')
   // The app and a new pairing still come by the handshake server.
   expect(await (await visit('/assets/app.js', { cookie: token })).text()).toBe(script_ours)
-  expect((await visit('/api/road', { cookie: token })).status).not.toBe(404)
   const other = await device_paired()
   expect(other).not.toBe(token)
 

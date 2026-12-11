@@ -1,20 +1,19 @@
 <section class="part"><div>
 <h1>HTTPS and remote access</h1>
-<p class="lede">The installer assigns your computer a subdomain under <code>tldraw-sync.com</code>
-with automatic HTTPS, which browsers require for microphone access and clipboard paste.</p>
+<p class="lede">The installer assigns your computer a private handshake address under
+<code>tldraw-sync.com</code> over HTTPS, which browsers require for microphone access and clipboard
+paste—with no per-computer certificates to issue or renew.</p>
 <dl class="rows">
-<div><dt>On your local network</dt><dd>The subdomain resolves to your computer’s private IP and serves HTTPS on your board port + 402 using an auto-renewing Let’s Encrypt certificate.</dd></div>
-<div><dt>Away from home</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker), which brokers a direct WebRTC connection to your computer. No port forwarding is required.</dd></div>
+<div><dt>At home and away</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker covered by Cloudflare’s wildcard HTTPS certificate), which brokers a direct DTLS-encrypted WebRTC connection straight to your computer—over local Wi-Fi when at home, and across the internet when away. No port forwarding is required.</dd></div>
+<div><dt>Plain HTTP on LAN</dt><dd>Plain HTTP also remains available on your local network as a local fallback (and on <code>localhost</code> on the computer itself).</dd></div>
 <div><dt>Tailscale</dt><dd>On macOS, <code>tldraw-sync status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key.</dd></div>
 </dl>
 <div class="note"><p><strong>What the handshake server sees.</strong> It serves the app’s static
 files and handles pairing and WebRTC signaling (including the DTLS certificate fingerprints used by
 each peer to authenticate the other). Requests, live sync, pictures, voice recordings, and video go
 over an encrypted peer-to-peer WebRTC data channel directly between your browser and your computer.
-Board data never passes through Cloudflare. Pairing QR codes use the handshake server URL when
-available so paired devices work both at home and away.</p>
-<p><strong>Local network shortcut.</strong> When you are on your home network, the app tries your
-computer’s local HTTPS address first and connects directly if it responds.</p>
+Board data never passes through Cloudflare. Pairing QR codes use the handshake server URL so one
+Home Screen icon works both at home and away.</p>
 <p><strong>Your router may open a port.</strong> If your home router supports PCP, NAT-PMP, or
 UPnP and has a public address, your computer asks it to forward one UDP port while a paired device
 is connected from away, and removes it when the device disconnects. This lets devices on stricter
@@ -23,8 +22,7 @@ networks connect. It needs no setup; set <code>TLDRAW_SYNC_WAY_IN=0</code> to tu
 WebRTC. In that case, the board displays <em>Your computer cannot be reached from this network.</em>
 along with the reason. Traffic never falls back to proxying through Cloudflare. The page retries
 automatically and whenever you return to the tab or reconnect to a network. Older servers that have
-not been updated yet continue to be proxied until upgraded.</p>
-<p>Plain HTTP also remains available on your local network.</p></div>
-<p><a href="architecture-access.html">Diagram of both connection paths</a> ·
+not been updated yet continue to be proxied until upgraded.</p></div>
+<p><a href="architecture-access.html">Diagram of the connection path</a> ·
 <a href="architecture-handshake.html">The handshake server</a></p>
 </div></section>

@@ -25,8 +25,9 @@ directly between your browser and your computer over encrypted WebRTC, bypassing
 However, the handshake server still serves the frontend code and relays WebRTC signaling (including
 DTLS certificate fingerprints), so a compromised handshake server could interfere with those
 steps.</li>
-<li><strong>Local plain HTTP.</strong> On your local network, the server accepts plain HTTP
-alongside HTTPS; use your HTTPS address whenever local network security matters.</li>
+<li><strong>Local plain HTTP.</strong> On your local network, the server accepts plain HTTP as a
+local fallback; use your handshake server’s HTTPS address whenever local network security or
+microphone access matters.</li>
 <li><strong><code>never-ask</code> grants full shell autonomy.</strong> Agents in this mode run
 without approval prompts and can do anything your OS user account can do.</li>
 <li><strong>Agent providers see what agents read.</strong> Board content and local files read by an

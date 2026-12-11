@@ -1,7 +1,7 @@
 // The two requests a meeting takes (direct.ts), as the handshake server's own listener answers
 // them: a paired device's page asks to be met, and may then say more of where it is and ask what
 // this computer has found. Asked anywhere but through the handshake server there is no one to meet:
-// at home a page has the home road (home_road.ts), and on the Mac itself nothing is in the way.
+// on this computer itself (or over plain HTTP on the local network) nothing is in the way.
 
 import { assert } from '../shared/assert'
 import { DirectPeers, direct_more_path, direct_path, type DirectDeps } from './direct'

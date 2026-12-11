@@ -61,8 +61,6 @@ test('only the board\'s own api goes down the line', () => {
     expect(line_bound(new Request(origin + path), origin)).toBe(path)
   }
   const stays = [
-    '/api/road',
-    '/api/road?x=1',
     '/api/direct',
     '/api/direct/more',
     '/api/devices/pair',
@@ -123,9 +121,9 @@ test('the first request meets for a line; those made meanwhile wait for the same
   expect(road.open).toBe(true)
 
   // What is not the board's goes by the handshake server, line or no line.
-  expect(await text(road.fetch('/api/road'))).toBe('handshake')
+  expect(await text(road.fetch('/api/devices/cookie'))).toBe('handshake')
   expect(await text(road.fetch('https://elsewhere.example/x'))).toBe('handshake')
-  expect(handshake).toEqual(['/api/road', 'https://elsewhere.example/x'])
+  expect(handshake).toEqual(['/api/devices/cookie', 'https://elsewhere.example/x'])
   // A write's body is read before it is sent, so it may follow a read asked after it.
   expect(lines[0]!.seen.map((one) => one.path).sort()).toEqual(['/api/a', '/api/b', '/api/c'])
 })

@@ -1,7 +1,7 @@
-// The page's way to its computer from away: its own line (direct_meet.ts, direct_line.ts). The
-// handshake server carries nothing of the board: it serves the app and carries the meeting, and
-// from then on every request the page makes, and its live connection, go down the line, straight to
-// the computer. At home the page has a nearer road still (home_road.ts), which is asked first.
+// The page's direct line to its computer (direct_meet.ts, direct_line.ts), both at home and away.
+// The handshake server carries nothing of the board: it serves the app and carries the meeting,
+// and from then on every request the page makes, and its live connection, go down the line,
+// straight to the computer.
 //
 // A line is met for when the page first needs one, and again whenever it is lost: when the page
 // comes back into sight, when the network returns, and after a wait that grows while nothing
@@ -15,8 +15,8 @@ import { socket_unmade, type DirectSocket, type PageLine } from './direct_line'
 import { direct_path, type Met } from './direct_meet'
 
 // Through the handshake server for good: pairing sets the device's cookie at the handshake server's
-// own address, the home road is asked for there, and a meeting is how a line begins.
-const handshake_only = ['/api/devices/pair', '/api/devices/cookie', '/api/road', direct_path]
+// own address, and a meeting is how a line begins.
+const handshake_only = ['/api/devices/pair', '/api/devices/cookie', direct_path]
 const sync_path = '/sync'
 const retry_ms = [1000, 3000, 8000, 20_000, 60_000]
 // A line that lasted less than this was no line: the next is met for after a wait, as after a

@@ -29,11 +29,8 @@ export type HandshakeDeps = {
 }
 
 export type HandshakeKeep = {
-  // The handshake server's address while the Mac is connected to it: the QR may lead there.
+  // The handshake server's address while this computer is connected to it: the QR may lead there.
   origin(): string | null
-  // The handshake server's address once it is known, connected or not: a page of it is this Mac's
-  // own.
-  name(): string | null
   servers(): Server<unknown>[]
 }
 
@@ -80,7 +77,6 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
   void look()
   return {
     origin: () => (client?.up ? origin : null),
-    name: () => origin,
     servers: () => (server ? [server] : []),
   }
 }

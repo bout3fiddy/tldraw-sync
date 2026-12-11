@@ -161,7 +161,7 @@ export function use_board_store(role: Role, session: string) {
 function watched<S extends TLPersistentClientSocket<object, object>>(socket: S): S {
   const unwatch = reconnect_watch(socket)
 
-  // Coming home or leaving, the connection is made again by the road now open (home_road.ts).
+  // When the direct line opens anew, the connection is made again on it (roads.ts).
   const unturn = road_turned(() => socket.restart())
   const close = socket.close.bind(socket)
   assert(typeof unwatch === 'function', 'the watch can be let go')

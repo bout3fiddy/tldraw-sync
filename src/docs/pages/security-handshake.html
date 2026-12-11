@@ -7,11 +7,12 @@ what it can do.</p>
 <h2 id="see">What Cloudflare sees</h2>
 <dl class="rows">
 <div><dt>Handshake server</dt><dd>Static app files, pairing requests, and WebRTC signaling (peer addresses and DTLS certificate fingerprints). It never sees board content: drawings, chat, images, voice, and video flow directly between your browser and your computer over encrypted WebRTC.</dd></div>
-<div><dt>Names Worker</dt><dd>Your subdomain name, a hashed secret, your local private IP address, and temporary DNS-01 challenge records for Let’s Encrypt. It never sees your TLS certificate or private key.</dd></div>
+<div><dt>Names Worker</dt><dd>Your computer’s claimed identity, a hashed secret, and its handshake server address. No TLS certificates or per-computer DNS records are issued.</dd></div>
 </dl>
-<p>Pairing QR codes default to the handshake server URL when configured so paired devices work away
-from home. On your local network, the browser still tries your computer’s local HTTPS address first.
-To pair without using Cloudflare at all, pair directly via your computer’s local HTTPS URL.</p>
+<p>Pairing QR codes default to the handshake server URL when configured so one paired Home Screen
+icon works both at home and away, with all board traffic flowing peer-to-peer over WebRTC (over
+local Wi-Fi at home, or across the internet when away). To pair without using Cloudflare at all,
+pair directly over plain HTTP on your local network (or over your own Tailscale HTTPS front).</p>
 <h2 id="trust">Trust boundaries</h2>
 <p>Board data travels directly between your browser and your computer over DTLS-encrypted WebRTC
 and never passes through Cloudflare. You still trust the handshake server for two things: serving
@@ -65,12 +66,12 @@ connection fail to gain this extra place. It cannot weaken the encryption betwee
 <p>A paired device can make your computer request at most 12 mappings a minute, a budget all
 devices share: one that asks over and over can leave the others to connect without a mapping for
 that minute, as they would with no router help at all.</p>
-<h2 id="names">HTTPS subdomains</h2>
-<p>The names Worker issues a subdomain and a one-time secret on claim (rate-limited to 10 claims
-per IP per hour, 1 KiB max body). Subdomains may only point to private IP ranges
-(<code>10/8</code>, <code>172.16/12</code>, <code>192.168/16</code>, <code>100.64/10</code>).
-Your computer generates its own P-256 private key locally, obtains a Let’s Encrypt certificate via
-DNS-01, and renews it 21 days before expiration.</p>
+<h2 id="names">Computer identity and handshake addresses</h2>
+<p>The names Worker issues a computer identity and a one-time secret on claim (rate-limited to 10
+claims per IP per hour, 1 KiB max body), and maps that identity to a random 26-character handshake
+address under <code>tldraw-sync.com</code> served behind Cloudflare’s wildcard TLS certificate.
+Your computer generates no TLS certificates of its own; WebRTC connections authenticate each other
+using ephemeral DTLS certificate fingerprints exchanged during signaling.</p>
 <p class="next"><a href="architecture-handshake.html">The handshake server’s design →</a>
 <a href="remote-access.html">HTTPS and remote access →</a></p>
 </div></section>

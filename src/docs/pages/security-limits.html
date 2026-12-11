@@ -14,7 +14,7 @@ tested against adversarial inputs.</p>
 <div><dt>Agent edits</dt><dd>1 MiB payload, 800 shapes, 2,000 characters of text per edit.</dd></div>
 <div><dt>Sync</dt><dd>16 MiB max message, 256 KiB max record, 8,192 shapes per canvas.</dd></div>
 <div><dt>Handshake server</dt><dd>64 concurrent streams, 16 KiB header block, 64 headers, 16 MiB max message (same bounds apply on direct connections).</dd></div>
-<div><dt>Direct connections</dt><dd>Up to 16 remote devices concurrently, 4 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, multicast, or unspecified addresses are rejected.</dd></div>
+<div><dt>Direct connections</dt><dd>Up to 64 concurrent direct connections across paired devices, 16 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, multicast, or unspecified addresses are rejected.</dd></div>
 </dl>
 <h2 id="tests">Testing</h2>
 <dl class="rows">

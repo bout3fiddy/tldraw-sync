@@ -4,7 +4,8 @@ import path from 'node:path'
 import { expect, test } from 'bun:test'
 import { names_handle, type Dns, type Env } from '../names/worker'
 import {
-  home_address,
+  handshake_ensure,
+  handshake_file,
   https_name_file,
   identity_read,
   identity_write,
@@ -42,44 +43,23 @@ export function phone_book() {
   return { client: names_client('https://names.test', request), records }
 }
 
-test('the Mac claims a name, keeps it privately, and points it home', async () => {
+test('the computer claims an identity, keeps it privately, and gets its handshake', async () => {
   const book = phone_book()
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-'))
   expect(identity_read(dir)).toBeNull()
+  expect(await handshake_ensure(dir, book.client)).toBeNull()
 
   const identity = await book.client.claim()
   identity_write(dir, identity)
   expect(identity_read(dir)).toEqual(identity)
   expect(fs.statSync(path.join(dir, https_name_file)).mode & 0o777).toBe(0o600)
 
-  await book.client.address(identity, '192.168.68.52')
-  await book.client.challenge(identity, 'b'.repeat(43))
-  await book.client.challenge(identity, null)
-  expect(book.records).toEqual([
-    { id: '1', type: 'A', name: identity.name, content: '192.168.68.52' },
-  ])
+  const handshake = await handshake_ensure(dir, book.client)
+  expect(handshake).toMatch(/^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/)
+  expect(fs.statSync(path.join(dir, handshake_file)).mode & 0o777).toBe(0o600)
+  expect(await handshake_ensure(dir, book.client)).toBe(handshake)
+  expect(book.records).toEqual([])
 
   fs.chmodSync(path.join(dir, https_name_file), 0o644)
   expect(identity_read(dir)).toEqual({ refused: 'https.name is readable by others' })
-  await expect(book.client.address(identity, '8.8.8.8')).rejects.toThrow('not_a_home_address')
-})
-
-test("the home address is the built-in interface's private one, never a tailnet's", () => {
-  const entry = (address: string, internal = false) => ({
-    address,
-    family: 'IPv4' as const,
-    internal,
-    netmask: '255.255.255.0',
-    mac: '00:00:00:00:00:00',
-    cidr: null,
-  })
-  expect(
-    home_address({
-      lo0: [entry('127.0.0.1', true)],
-      utun4: [entry('100.70.1.2')],
-      en7: [entry('10.0.0.8')],
-      en0: [entry('192.168.68.52')],
-    }),
-  ).toBe('192.168.68.52')
-  expect(home_address({ utun4: [entry('100.70.1.2')], en0: [entry('81.2.3.4')] })).toBeNull()
 })

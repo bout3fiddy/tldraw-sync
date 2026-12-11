@@ -1,8 +1,7 @@
-// names.tldraw-sync.com: the phone book. A Mac claims a name of its own under tldraw-sync.com,
-// points it at its address on the home network, and puts the TXT record that proves the name to
-// Let's Encrypt. The Mac's certificate and key never come here; this only holds the DNS token.
-// A name points only at a private address, so no one can aim tldraw-sync.com at a server on the
-// internet. Separate from the landing page's Worker: deploy with names/wrangler.jsonc.
+// names.tldraw-sync.com: computer identity and handshake address registry. A computer claims an
+// identity and secret, then asks for its handshake server address under tldraw-sync.com (reached by
+// the wildcard record, with no per-computer DNS or certificate). Legacy `/address` and `/challenge`
+// routes remain only for older pre-P2P installs. Deploy with names/wrangler.jsonc.
 import { assert } from '../shared/assert'
 
 export type Kv = {

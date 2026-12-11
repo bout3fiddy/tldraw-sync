@@ -135,13 +135,8 @@ export function device_kind(request: Request): string {
 
 // The id of the device whose token a live connection came in with: by it the connection is
 // closed when that device is forgotten. The gate has let the request in, so a token is known.
-// On the home road (home_road.ts) the token is the one its ticket stands for.
-export function device_socket_id(
-  request: Request,
-  relay: boolean,
-  road: string | null = null,
-): string | null {
-  const token = road ?? device_token(request, relay, device_paired)
+export function device_socket_id(request: Request, relay: boolean): string | null {
+  const token = device_token(request, relay, device_paired)
   const id = state?.devices.id_of(token) ?? null
   assert(id === null || token !== null, 'only a token shown has an id')
   assert(id === null || /^[0-9a-f]{16}$/.test(id), 'an id is 64 bits of hex')

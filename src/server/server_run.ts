@@ -16,7 +16,6 @@ import { HttpWork } from './http_work'
 import { BoardWake } from './board_wake'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load, type ServerOptions } from './http'
-import { sleep } from '../runtime/runtime'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
 import { agents_serve } from './http_agents'
@@ -25,16 +24,7 @@ import { models_ask } from './agent_models'
 import { agents_model_save } from './agents_config'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
-import { acme_production } from './acme'
-import {
-  https_port,
-  own_https_enabled,
-  own_https_read,
-  own_origin,
-  type OwnHttps,
-} from './own_https'
-import { dns_seen, HttpsKeeper, keeper_tick_ms } from './own_https_keeper'
-import { home_address, names_client } from './own_name'
+import { names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
 import { handshake_keep, type HandshakeKeep } from './handshake_keep'
 import { tally_keep } from './direct_tally'
@@ -141,8 +131,6 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   const { registry, key, devices, wake } = opened
   const pairing = pairing_create(pairing_host(), options.port)
   const work = new HttpWork()
-  // Set once the https port listens: until then, and without it, the QR stays plain http.
-  const own: { origin: string | null } = { origin: null }
   const handshake: { keep: HandshakeKeep | null } = { keep: null }
   const shared = {
     work,
@@ -157,9 +145,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     tailnet_address: tailnet_discovery(),
     secure_origin: secure_discovery(),
     canvas_license: license_read(options.data_directory),
-    own_origin: () => own.origin,
     handshake_origin: () => handshake.keep?.origin() ?? null,
-    handshake_name: () => handshake.keep?.name() ?? null,
     on_fatal,
   }
   let server
@@ -173,76 +159,14 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     return { kind: 'port_busy' }
   }
 
-  // TLDRAW_SYNC_OWN_HTTPS=0 skips the computer's own https port and Let's Encrypt keeper so
-  // devices at home connect peer to peer through the handshake server.
-  const https = own_https_enabled() ? await https_handshake(options, shared, own) : null
-  if (https !== null) https_keep(options, https, on_fatal)
-  else console.error('https: own https off (TLDRAW_SYNC_OWN_HTTPS=0)')
   handshake.keep = shared.canvas_license ? handshake_open(options, shared, devices) : null
-  const servers = () => [
-    server,
-    ...(https?.servers() ?? []),
-    ...(handshake.keep?.servers() ?? []),
-  ]
+  const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
 
-// The https port is the same board: a second handshake server, not a second board. It opens with
-// the certificate on disk, and again with each new one the keeper brings. Without one, or with its
-// port taken, the board serves plain http alone, as it always has.
 type Server = Awaited<ReturnType<typeof server_start>>
-
-type HttpsHandshake = {
-  readonly opened: string | null
-  open(https: OwnHttps): void
-  servers(): Server[]
-}
-
-async function https_handshake(
-  options: ServerRunOptions,
-  shared: Omit<ServerOptions, 'port' | 'tls'>,
-  own: { origin: string | null },
-): Promise<HttpsHandshake> {
-  assert(own.origin === null, 'the https handshake is made once')
-  const port = https_port(options.port)
-  let server: Server | null = null
-
-  const listen = async (https: OwnHttps) => {
-    try {
-      const opened = await server_start({ ...shared, port, tls: https })
-      server = opened
-      own.origin = own_origin(https, options.port)
-      assert(opened.port === port, 'the https handshake listens where its QR says')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
-      console.error(`No https: port ${port} is in use. Serving plain http.`)
-    }
-  }
-
-  // A new certificate: the port is let go of before it is listened on again.
-  let opening = Promise.resolve()
-  const open = (https: OwnHttps) => {
-    const previous = server
-    server = null
-    own.origin = null
-    opening = opening
-      .then(() => previous?.stop(true))
-      .then(() => listen(https))
-      .catch(shared.on_fatal)
-  }
-
-  const read = own_https_read(options.data_directory, Date.now())
-  if (read.kind === 'refused') console.error(`No https: ${read.reason}. Serving plain http.`)
-  if (read.kind === 'ready') await listen(read.https)
-
-  return {
-    opened: read.kind === 'ready' && server !== null ? read.https.cert : null,
-    open,
-    servers: () => (server ? [server] : []),
-  }
-}
 
 // The handshake server, which reaches this Mac from any network, is opened only where the board has
 // a tldraw key: without one the canvas is blank on any https address, the handshake server's as
@@ -284,35 +208,6 @@ function handshake_open(
     log: (line) => console.error(line),
     direct: () => direct_peers().able(),
   })
-}
-
-// Once `tldraw-sync install` has given this Mac a name, keep it pointed here and its certificate
-// fresh. Without that name each look is one missing file and nothing more.
-function https_keep(
-  options: ServerRunOptions,
-  handshake: HttpsHandshake,
-  on_fatal: (error: Error) => void,
-) {
-  assert(path.isAbsolute(options.data_directory), 'the keeper works in the data directory')
-  const certified = handshake.opened === null || handshake.opened.length > 0
-  assert(certified, 'an open handshake holds a certificate')
-  const keeper = new HttpsKeeper(
-    {
-      directory: options.data_directory,
-      names: names_client(),
-      acme_directory: acme_production,
-      home_address: () => home_address(),
-      seen: dns_seen,
-      now_ms: () => Date.now(),
-      wait: sleep,
-      open: handshake.open,
-      log: (line) => console.error(line),
-    },
-    handshake.opened,
-  )
-  const look = () => void keeper.tick().catch(on_fatal)
-  look()
-  setInterval(look, keeper_tick_ms).unref()
 }
 
 // The home router's ways in, for this process: given back when it stops.

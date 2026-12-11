@@ -9,8 +9,6 @@ import { assert } from './assert'
 // Pairing sets the device's cookie at the handshake server's own address, and a meeting is how a
 // line begins.
 const posts = ['/api/devices/pair', '/api/devices/cookie', '/api/direct', '/api/direct/more']
-// Where the computer is at home, and the ticket for it (server/home_road.ts).
-const gets = ['/api/road']
 
 export function handshake_carries(method: string, path: string): boolean {
   assert(path.startsWith('/'), 'a path is absolute')
@@ -18,8 +16,7 @@ export function handshake_carries(method: string, path: string): boolean {
   const board = pathname.startsWith('/api/') || pathname === '/sync'
 
   if (!board) return method === 'GET' || method === 'HEAD'
-  if (method === 'GET') return gets.includes(pathname)
 
-  assert(!gets.includes(pathname) || method !== 'GET', 'a read is judged above')
+  assert(board, 'a board route is judged by the allowed meeting posts')
   return method === 'POST' && posts.includes(pathname)
 }

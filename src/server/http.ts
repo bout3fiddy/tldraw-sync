@@ -74,17 +74,6 @@ import {
   request_secure,
   request_writes,
 } from './http_gate'
-import {
-  road_answer,
-  road_carries,
-  road_closed,
-  road_path,
-  road_preflight,
-  road_request,
-  road_ticket_mint,
-  road_token,
-  type RoadOrigins,
-} from './home_road'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
 import { path_canvas_video } from '../shared/canvas_video'
@@ -140,26 +129,20 @@ export type ServerOptions = {
   readonly tailnet_address?: () => Promise<string | null>
   readonly secure_origin?: (port: number) => Promise<string | null>
 
-  // The Mac's own https name, when it has a certificate (own_https.ts): the server for its
-  // https port is given `tls`, and every server is given `own_origin` for the QR.
+  // Optional TLS credentials for tests or custom HTTPS listeners.
   readonly tls?: { readonly cert: string; readonly key: string }
-  readonly own_origin?: () => string | null
 
   // The canvas library's licence key. Without one it draws nothing on an https address.
   readonly canvas_license?: string | null
 
   // Set on the listener the handshake server's connection reaches (relay_client.ts): every request
-  // on it came from elsewhere, through this Mac's handshake server at this origin, and is never the
-  // Mac's own.
+  // on it came from elsewhere, through this computer's handshake server at this origin, and is
+  // never the computer's own.
   readonly relay_origin?: string
 
-  // The handshake server's origin, once the Mac is connected to it: the address its stage's QR
-  // shows first.
+  // The handshake server's origin, once this computer is connected to it: the address its stage's
+  // QR shows first.
   readonly handshake_origin?: () => string | null
-
-  // The handshake server's origin once known, connected or not: a page of it at home keeps its road
-  // (home_road.ts) while the handshake server is out of reach.
-  readonly handshake_name?: () => string | null
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -452,22 +435,14 @@ const request_route = (
   }
 
   const relay = options.relay_origin
-  const road = relay === undefined ? road_enter(sent, options) : null
-
-  if (road instanceof Response || road instanceof Promise) return road
-
-  const request = road?.request ?? (relay === undefined ? sent : relay_request(sent, relay))
+  const request = relay === undefined ? sent : relay_request(sent, relay)
   const routed = body_oversized(request)
     ? body_refused(request)
     : route(request, server, options, native_html, fronted_html)
 
   if (routed === undefined) return routed
 
-  const drained = unread_drained(request, routed)
-
-  if (road === null) return drained
-
-  return Promise.resolve(drained).then((answer) => road_answer(answer, road.handshake))
+  return unread_drained(request, routed)
 }
 
 // A route that answered without reading the body it was sent: the body is read out and let go
@@ -485,72 +460,6 @@ function unread_drained(
     assert(request.bodyUsed, 'no body is left unread on its connection')
     return answer
   })
-}
-
-// The two addresses of the home road: only the listener of the computer's own https name has
-// one to answer at.
-const road_origins = (options: ServerOptions): RoadOrigins => ({
-  own: options.tls === undefined ? null : (options.own_origin?.() ?? null),
-  handshake: options.handshake_name?.() ?? options.handshake_origin?.() ?? null,
-})
-
-// A paired device on the home road (home_road.ts), whose token its ticket stands for: null for
-// any other request, and for a ticket whose device was forgotten since.
-function road_device(request: Request, url: URL, options: ServerOptions): string | null {
-  if (options.relay_origin !== undefined) return null
-
-  const token = road_token(request, url, road_origins(options), Date.now())
-  const paired = token !== null && device_paired(token)
-  assert(!paired || token !== null, 'only a ticket shown stands for a device')
-  return paired ? token : null
-}
-
-// A request the handshake server's page sent straight here, at home: the browser's question first,
-// answered at once; then the request itself, as the routes expect one from this address's own page.
-// A live connection goes on as it came, and the gate reads its ticket. Null for every other.
-function road_enter(
-  sent: Request,
-  options: ServerOptions,
-): Response | Promise<Response> | { request: Request; handshake: string } | null {
-  assert(options.relay_origin === undefined, 'the home road is never at the handshake listener')
-  const url = new URL(sent.url)
-  const origins = road_origins(options)
-  const preflight = road_preflight(sent, url, origins)
-
-  if (preflight !== null) return preflight
-
-  if (sent.headers.get('upgrade') !== null || !road_carries(url.pathname)) return null
-
-  const token = road_device(sent, url, options)
-
-  if (origins.handshake === null) return null
-
-  if (token === null) {
-    if (!road_closed(sent, url, origins)) return null
-
-    const words =
-      'This ticket opens nothing here now. Ask for another through the handshake server.'
-    return body_discard(sent)
-      .then(() => json_error(403, 'road_closed', words))
-      .then((refusal) => road_answer(refusal, origins.handshake!))
-  }
-
-  return { request: road_request(sent, url, token), handshake: origins.handshake }
-}
-
-// The ticket for the home road, asked through the handshake server by a paired device's page, with
-// this computer's own address to try it at. Asked anywhere else there is no road to give: the page
-// is already as near as it gets.
-function road_route(request: Request, options: ServerOptions): Response {
-  if (request.method !== 'GET') return text(405, 'Method not allowed.')
-
-  const relay = options.relay_origin !== undefined
-  const token = relay ? device_token(request, true, device_paired) : null
-  const home = relay ? (options.own_origin?.() ?? null) : null
-  const ticket = token !== null && home !== null ? road_ticket_mint(token, Date.now()) : null
-  assert(ticket === null || home !== null, 'a ticket comes with the address it is good at')
-  assert(ticket === null || relay, 'a ticket is given only through the handshake server')
-  return json_no_store({ home: ticket === null ? null : home, ticket })
 }
 
 function route(
@@ -651,8 +560,6 @@ function api_route(
   options: ServerOptions,
 ): Route {
   assert(url.pathname.startsWith('/api/') || url.pathname === path_sync, 'only the api is here')
-
-  if (url.pathname === road_path) return road_route(request, options)
 
   if (direct_paths.includes(url.pathname)) {
     return direct_route(request, url, options.relay_origin, server.port)
@@ -878,12 +785,10 @@ async function board_pairing(
   const local = paired(pairing_option(host, port, path_draw))
 
   // An https address comes first: only there may a page use the microphone. The handshake server
-  // first, which reaches this Mac from any network; then the Mac's own name, then a Tailscale
-  // front. Without a licence key the canvas would be blank on any of them.
+  // first, which reaches this computer from any network (at home and away, peer to peer); then a
+  // Tailscale front. Without a licence key the canvas would be blank on any of them.
   const secure = options.canvas_license
-    ? (options.handshake_origin?.() ??
-      options.own_origin?.() ??
-      (await options.secure_origin?.(port)))
+    ? (options.handshake_origin?.() ?? (await options.secure_origin?.(port)))
     : null
 
   if (secure) return json_no_store({ ...paired(pairing_secure(secure, path_draw)), local })
@@ -959,15 +864,12 @@ function gate(
   assert(one, 'one handshake server')
   assert(kind === 'open' || kind === 'page' || kind === 'closed', 'every path is judged')
 
-  // The Mac's own programs use its key over loopback, which never comes here. An agent elsewhere
-  // on the home network shows its binding's own credential; a browser, the page it writes from.
+  // This computer's own programs use its key over loopback, which never comes here. An agent
+  // elsewhere on the home network shows its binding's own credential; a browser, the page it
+  // writes from.
   const agent = relay === null && agent_credential(request, url, options)
 
-  // A live connection on the home road shows a ticket, and is written from the handshake server's
-  // page.
-  const road = road_device(request, url, options) !== null
-
-  if (request_writes(request) && !agent && !road && !origin_ours(request, url, relay)) {
+  if (request_writes(request) && !agent && !origin_ours(request, url, relay)) {
     return body_discard(request).then(() =>
       json_error(403, 'foreign_origin', 'Only a page of this board may write to it.'),
     )
@@ -975,7 +877,7 @@ function gate(
 
   if (kind === 'open' || agent) return null
 
-  if (road || device_token(request, relay !== null, device_paired) !== null) return null
+  if (device_token(request, relay !== null, device_paired) !== null) return null
 
   if (kind === 'page' && request.method === 'GET') {
     const code = url.searchParams.get('device')
@@ -1071,9 +973,8 @@ function sync_upgrade(
 ): Response | undefined {
   assert(board_id_pattern.test(board), 'a sync connection names a valid board')
   const { registry } = options
-  // From anywhere but the Mac itself, the gate let it in by a paired device's token.
-  const road = road_device(request, url, options)
-  const device = local ? null : device_socket_id(request, options.relay_origin !== undefined, road)
+  // From anywhere but this computer itself, the gate let it in by a paired device's token.
+  const device = local ? null : device_socket_id(request, options.relay_origin !== undefined)
 
   if (!local && device === null) return text(403, 'Not authorized.')
   const role = roles.find((candidate) => candidate === url.searchParams.get('role'))
