@@ -11,6 +11,7 @@ import { ArrowUp } from '@phosphor-icons/react/dist/csr/ArrowUp'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/csr/ArrowUpRight'
 import { CaretDown } from '@phosphor-icons/react/dist/csr/CaretDown'
 import { Check } from '@phosphor-icons/react/dist/csr/Check'
+import { Stack } from '@phosphor-icons/react/dist/csr/Stack'
 import { TextAlignLeft } from '@phosphor-icons/react/dist/csr/TextAlignLeft'
 import { CaretLeft } from '@phosphor-icons/react/dist/csr/CaretLeft'
 import { CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight'
@@ -153,6 +154,7 @@ export const icon_project_new = glyph(FolderPlus)
 export const icon_home = glyph(House, 20)
 export const icon_settings = glyph(SlidersHorizontal, 20)
 export const icon_prompt = glyph(TextAlignLeft, 20)
+export const icon_packs = glyph(Stack, 20)
 export const icon_back = glyph(CaretLeft, 20)
 export const icon_row_opens = glyph(CaretRight, 14)
 export const icon_phone = glyph(DeviceMobile, 22)
