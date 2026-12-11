@@ -289,3 +289,53 @@ test("a drawing of the person's takes the kept drawer when free, a spare when no
   expect(lane_pick(null, 0)).toBe('kept')
   expect(() => lane_pick(false, spares_max + 1)).toThrow()
 })
+
+test('the desk sees attached pictures (with or without words) and answers or passes', () => {
+  const crop = { session: 's1', width: 758, height: 1381, bytes: 1000, sha256: 'abc123' }
+  const with_caption: HostRequest = {
+    id: 'pic-1',
+    state: 'received',
+    text: '@Sprocket ',
+    page: 'page:edit-1',
+    page_name: 'Desk: what it could do',
+    crop,
+    pictures_count: 2,
+  }
+  const core = new DeskCore(() => 'uuid', 'Sprocket', true, () => 'key-1')
+  const [asked] = core.ask(with_caption, 'Not working on anything.')
+  const prompt = written(asked)
+  expect(prompt).toContain('Sent from page "Desk: what it could do" (page:edit-1).')
+  expect(prompt).toContain('It came with pictures (request pic-1).')
+  expect(prompt).toContain('whiteboard-crop')
+  expect(prompt).toContain('"sha256":"abc123"')
+  expect(prompt).toContain('"pictures_count":2')
+  // Passing hands the original request with its crop intact to the thinker.
+  expect(core.result(said('PASS'))).toEqual([{ kind: 'pass', request: with_caption }])
+
+  // A picture sent with no words at all still reaches the desk, which can answer directly.
+  const wordless: HostRequest = { id: 'pic-2', state: 'received', crop }
+  const [asked_wordless] = core.ask(wordless, 'Not working on anything.')
+  const wordless_prompt = written(asked_wordless)
+  expect(wordless_prompt).toContain('on the board: (no words)')
+  expect(wordless_prompt).toContain('It came with pictures (request pic-2).')
+  expect(core.result(said('ANSWER: I see the underscores in the screenshot.'))).toEqual([
+    {
+      kind: 'answer',
+      id: 'pic-2',
+      text: `I see the underscores in the screenshot.\n\n${desk_mark}`,
+    },
+  ])
+
+  // Video and selection attachments are also passed through; wordless sketches still bypass desk.
+  const with_video: HostRequest = {
+    id: 'vid-1',
+    state: 'received',
+    text: 'look at this',
+    video: { bytes: 500 },
+  }
+  const video_prompt = written(core.ask(with_video, 'brief')[0])
+  expect(video_prompt).toContain('It came with a video (request vid-1)')
+  core.result(said('PASS'))
+  const plain_sketch: HostRequest = { id: 'sk-1', state: 'received', include_sketch: true }
+  expect(core.ask(plain_sketch, 'brief')).toEqual([{ kind: 'pass', request: plain_sketch }])
+})

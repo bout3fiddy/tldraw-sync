@@ -40,6 +40,8 @@ export type HostRequest = {
   page_name?: string
   include_sketch?: boolean
   crop?: unknown
+  crops?: unknown
+  pictures_count?: number
   voice?: unknown
   video?: unknown
   selection?: unknown
@@ -880,7 +882,11 @@ export class DeskCore {
   ) {}
 
   ask(request: HostRequest, brief: string): DeskAction[] {
-    if (request.transcript === undefined && request.text === undefined) {
+    if (
+      request.transcript === undefined &&
+      request.text === undefined &&
+      request.crop === undefined
+    ) {
       return [{ kind: 'pass', request }]
     }
 
@@ -992,7 +998,8 @@ export class DeskCore {
   // What the thinker reads between two steps: the desk's question, and how to answer it without
   // ending its work or taking it for a new request.
   private consult_line(request: HostRequest, question: string): string {
-    const words = cut(request.transcript ?? request.text ?? '', consult_chars)
+    const raw = request.transcript ?? request.text ?? ''
+    const words = cut(raw === '' && request.crop !== undefined ? '(picture)' : raw, consult_chars)
     const text = [
       `Your desk asks, so that it can answer the person now: ${cut(question, consult_chars)}`,
       `(The person said to it: "${words}")`,
@@ -1009,9 +1016,12 @@ export class DeskCore {
 
     this.current = first.request
     this.consulted = false
-    const words = first.request.transcript ?? first.request.text ?? ''
+    const raw = first.request.transcript ?? first.request.text ?? ''
+    const words = raw.trim() === '' ? '(no words)' : raw
+    const attached = desk_attachments(first.request)
     const text = [
       `The person says to you, ${this.name}, on the board: ${words}`,
+      ...(attached.length === 0 ? [] : ['', ...attached]),
       '',
       'What you are doing now, each step with what it came back with:',
       first.brief,
@@ -1052,4 +1062,53 @@ export class DeskCore {
       'or changes what you are doing now. When unsure, PASS.',
     ]
   }
+}
+
+// Attachments the desk needs to know about: pictures, video, selection, sketch, or an unheard
+// recording (a transcribed voice note is already in the words above).
+function desk_carried(request: HostRequest): string[] {
+  const carried: string[] = []
+
+  if (request.voice !== undefined && request.transcript === undefined) {
+    carried.push('a recording, not yet heard')
+  }
+
+  if (request.crop !== undefined) carried.push('pictures')
+
+  if (request.video !== undefined) carried.push('a video')
+
+  if (request.selection !== undefined) carried.push('a selection of shapes')
+  else if (request.include_sketch === true && request.crop === undefined) {
+    carried.push('the sketch')
+  }
+
+  return carried
+}
+
+// Page context and attached media passed to the desk, with the raw request JSON so it can fetch
+// pictures or videos by event id and inspect them before answering or passing to the thinker.
+function desk_attachments(request: HostRequest): string[] {
+  const lines: string[] = []
+
+  if (request.page !== undefined) {
+    const named = request.page_name === undefined ? '' : `page "${request.page_name}" (`
+    const page = `${named}${request.page}${named === '' ? '' : ')'}`
+    lines.push(`Sent from ${page}.`)
+  }
+
+  const carried = desk_carried(request)
+
+  if (carried.length === 0) return lines
+
+  const fetch_hint =
+    request.crop === undefined
+      ? ''
+      : ' Save each picture into your workbench with whiteboard-crop and view it before ' +
+        'answering or deciding to PASS.'
+  lines.push(
+    `It came with ${carried.join(', ')} (request ${request.id}).${fetch_hint} ` +
+      'The request as the board sent it:',
+    JSON.stringify(request),
+  )
+  return lines
 }

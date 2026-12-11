@@ -238,8 +238,12 @@ export function desk_system(
 ): string {
   const run = (command: string, rest: string) =>
     `tldraw-sync ${command} --binding ${binding_file} ${rest} --json`
+  const plain = (command: string, rest: string) =>
+    `tldraw-sync ${command} --binding ${binding_file} ${rest}`
   const area = '--area=<x,y,w,h> --page <page:id>'
   const ask = '--to <agent> --message <question> --idempotency-key <key> --wait 60'
+  const crop = '--event <event-id> --picture <picture-number> --out <new-png>'
+  const video = '--event <event-id> --out <new-file>'
   return [
     `${entity_said(name)} You are the front desk, on a shared whiteboard: the same agent as`,
     'the thinker, with its tools, on a faster model. While the thinker works you answer the',
@@ -256,6 +260,9 @@ export function desk_system(
     `  where words are: ${run('whiteboard-map', '--find <words>')}`,
     `  one area's records, into a file it names: ${run('whiteboard-scene', area)}`,
     `  a picture of one area: ${run('whiteboard-render', area)}`,
+    `  save a picture a request carries (1 is crop, 2..pictures_count are crops, into ${bench}):`,
+    `    ${plain('whiteboard-crop', crop)}`,
+    `  save a video a request carries (save in ${bench}): ${plain('whiteboard-video', video)}`,
     `  ask another agent: ${run('whiteboard-ask', ask)}`,
   ].join('\n')
 }
@@ -1078,8 +1085,14 @@ class AgentHost {
     if (request.page_name !== undefined) this.last_page = request.page_name
 
     const said = request.transcript ?? request.text ?? '(a drawing)'
+    const media =
+      request.crop !== undefined
+        ? ' [with pictures]'
+        : request.video !== undefined
+          ? ' [with video]'
+          : ''
     const from = request.asked_by === undefined ? 'The person' : `${request.asked_by}, an agent,`
-    this.recorded([`${from} said (request ${request.id}): ${said}`])
+    this.recorded([`${from} said (request ${request.id}): ${said}${media}`])
 
     if (this.lanes().some((lane) => lane.core.holding().includes(request.id))) return
 

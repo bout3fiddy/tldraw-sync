@@ -13,7 +13,7 @@ import {
   prompt_read,
   type AgentConfig,
 } from '../server/agents_config'
-import { host_system } from './agent_host'
+import { desk_system, host_system } from './agent_host'
 import { AgyBridge } from './agy_bridge'
 import { drawer_system, entity_said } from './drawer_port'
 
@@ -112,4 +112,23 @@ test('an agent is told the page of each pack its board is given, after the promp
 
   const none = host_system('/tmp/binding.json', { ...board, packs: [] }, directory, null)
   expect(none).not.toContain('pack')
+})
+
+test('the desk system prompt tells it how to fetch pictures and videos into its workbench', () => {
+  const prompt = desk_system(
+    'Alder',
+    '/tmp/binding.json',
+    '/tmp/board',
+    '/tmp/board/desk',
+    '/tmp/board/desk/Alder.record.md',
+  )
+  const crop_cmd =
+    'tldraw-sync whiteboard-crop --binding /tmp/binding.json ' +
+    '--event <event-id> --picture <picture-number> --out <new-png>'
+  expect(prompt).toContain(crop_cmd)
+  expect(prompt).not.toContain(`${crop_cmd} --json`)
+  expect(prompt).toContain(
+    'tldraw-sync whiteboard-video --binding /tmp/binding.json --event <event-id> --out <new-file>',
+  )
+  expect(prompt).toContain('/tmp/board/desk')
 })
