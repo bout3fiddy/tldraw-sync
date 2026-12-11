@@ -15,7 +15,12 @@ import {
   port_default,
 } from '../shared/constants'
 import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
-import { picture_bytes_max, picture_edge_max } from '../shared/board_picture'
+import {
+  picture_bytes_max,
+  picture_edge_max,
+  pictures_count_max as board_pictures_max,
+  pictures_page_max,
+} from '../shared/board_picture'
 import { pictures_count_max } from '../shared/chat_crop'
 import { page_name_length_max, pages_max } from '../shared/page_name'
 import { map_found_max } from './board_map'
@@ -921,14 +926,14 @@ If request_id is omitted the file bytes identify the request. Retrying the same 
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read
 the scene again before editing; do not blindly retry stale record hashes.`,
   'whiteboard-picture': `Usage: tldraw-sync whiteboard-picture --binding <file> --file <png|mp4>
-    --json
+    [--page <page:id>] --json
 Give the board a PNG or a video to keep, so that it can be shown on the canvas: a design, a
 screenshot, a rendering, a recording. A whole PNG of up to ${picture_megabytes} MiB and
 ${picture_edge_max} pixels a side, or an MP4 or MOV video of up to ${video_megabytes} MiB.
 
 JSON reports picture_kept, or video_kept, with its asset_id, width and height, and shape: an
-image or video shape of it at its own size, ready for the adds of one whiteboard-edit. Set its x
-and y, and its parentId to a page from whiteboard-scene; scale props.w and props.h together to
+image or video shape of it at its own size, ready for the adds of one whiteboard-edit, on the
+--page given. Set its x and y; scale props.w and props.h together to
 show it smaller. The person can then draw and write over a picture, and ask about either in the
 chat. A video shows its first frame, or the one at props.time in seconds when that is set; a
 touch on it plays it from its start, full screen with its sound, on any screen of the board.
@@ -938,8 +943,11 @@ touch on it plays it from its start, full screen with its sound, on any screen o
 
 The same file is kept once, under the same name. An image or video shape may only name one this
 board keeps: nothing on a canvas shows bytes or pages from anywhere else, so there are no
-embeds or bookmarks. A picture no shape shows any more is let go when the board next opens, or
-sooner if the board is full, and a video a day after it came: place it in the edit that follows.`,
+embeds or bookmarks. A page shows up to ${pictures_page_max} pictures: with --page, a picture
+for a full page is refused (page_pictures_full) unless that page shows it already; put it on
+a page of its own. A board keeps ${board_pictures_max}. A picture no shape shows, and none of the
+last 8 edits could put back, is let go at once when the board needs the room, and a video a day
+after it came: place it in the edit that follows.`,
   'whiteboard-show': `Usage: tldraw-sync whiteboard-show --binding <file> --file <path>
     [--lines <from>-<to>] [--rows <n>] [--language <name>] [--x=<n> --y=<n>] [--page <page:id>]
     --json

@@ -1,6 +1,7 @@
 // A board's pictures: what is kept, what is refused, and what the canvas may name.
 
 import { expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { png_make, red, screen_quarters } from '../../tests/picture_file'
 import {
   picture_asset_id,
@@ -8,6 +9,7 @@ import {
   picture_src,
   picture_src_drawn,
   pictures_count_max,
+  pictures_page_max,
 } from '../shared/board_picture'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
@@ -22,7 +24,8 @@ import { StorageError } from './storage'
 
 const key = '1'.repeat(64)
 const owner = 'session-one'
-const picture = (shade = 0) => png_make(3, 2, () => [shade, red[1], red[2]])
+// Each shade a picture of its own, for as many as a board keeps.
+const picture = (shade = 0) => png_make(3, 2, () => [shade % 256, Math.floor(shade / 256), red[2]])
 
 test('a picture is a whole PNG, and anything else is not one', () => {
   const png = picture()
@@ -139,6 +142,9 @@ const image = (asset_id: string, id = 'shape:new-picture') => ({
     altText: '',
   },
 })
+const picture_hash = (shade: number) => {
+  return createHash('sha256').update(picture(shade)).digest('hex')
+}
 const edit = (adds: object[], request_id: string, base_sequence = 1) => {
   return { request_id, base_sequence, adds, updates: [], deletes: [] }
 }
@@ -192,6 +198,30 @@ test('a canvas names only pictures its board keeps, and holds nothing from elsew
   expect(played.body.errors[0]).toContain('a video names one this board keeps')
 
   expect(board().shapes()).toEqual([])
+  close()
+})
+
+test('a page shows a bounded number of pictures; another page has room of its own', async () => {
+  const { run, board, close } = await linked()
+  const keep = (shade: number, page: string) => {
+    return run('picture', { png: picture(shade).toString('base64'), page })
+  }
+  const adds = []
+
+  for (let shade = 0; shade < pictures_page_max; shade++) {
+    const { asset_id } = (await keep(shade, 'page:page')).body
+    adds.push(image(asset_id, `shape:new-p${shade}`))
+  }
+
+  expect((await run('native/edit', edit(adds, 'page_full'))).status).toBe(200)
+  const refused = await keep(pictures_page_max, 'page:page')
+  expect(refused).toMatchObject({ status: 409, body: { code: 'page_pictures_full' } })
+  expect(board().picture_info(picture_hash(pictures_page_max))).toBeNull()
+
+  // The same picture again on its own page, and a new one on another page, are kept.
+  expect((await keep(0, 'page:page')).status).toBe(200)
+  expect((await keep(pictures_page_max, 'page:other')).status).toBe(200)
+  expect((await run('picture', { png: picture().toString('base64'), page: 'x' })).status).toBe(400)
   close()
 })
 

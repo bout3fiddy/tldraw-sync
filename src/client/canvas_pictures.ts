@@ -104,19 +104,26 @@ export async function picture_png(file: Blob): Promise<Uint8Array> {
   throw new PictureError('This picture has too much detail for the board. Choose a simpler one.')
 }
 
-// Hand the board a PNG to keep. It answers with the picture's name and size.
-export async function picture_keep(session: string, png: Uint8Array): Promise<Picture> {
+// Hand the board a PNG to keep for a page. It answers with the picture's name and size.
+export async function picture_keep(
+  session: string,
+  png: Uint8Array,
+  page: string,
+): Promise<Picture> {
   assert(png.byteLength > 0 && png.byteLength <= picture_bytes_max, 'a picture is bounded')
+  assert(page.startsWith('page:'), 'a picture goes on a page')
   const response = await page_write(`${path_picture}?${board_query(session)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ png: bytes_base64(png) }),
+    body: JSON.stringify({ png: bytes_base64(png), page }),
   }).catch(() => null)
   const body = (await response?.json().catch(() => null)) as Partial<Picture> | null
   const { hash, width, height, bytes } = body ?? {}
 
   if (response?.status === 409) {
-    throw new PictureError('The board is full of pictures. Remove one, then try again.')
+    const page_full = (body as { code?: unknown } | null)?.code === 'page_pictures_full'
+    const where = page_full ? 'This page is full of pictures. Put it on another page' : null
+    throw new PictureError(`${where ?? 'The board is full of pictures. Remove one'}, then try again.`)
   }
 
   if (!response?.ok || typeof hash !== 'string' || !picture_hash_pattern.test(hash)) {
@@ -165,7 +172,7 @@ export async function picture_add(
 
     if (!pictured) throw new PictureError('Only pictures can go on the board.')
 
-    const picture = await picture_keep(session, await picture_png(file))
+    const picture = await picture_keep(session, await picture_png(file), editor.getCurrentPageId())
     picture_place(editor, session, picture, at)
   } catch (error) {
     if (!(error instanceof PictureError)) throw error

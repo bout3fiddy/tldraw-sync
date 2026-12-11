@@ -97,7 +97,7 @@ const options_by_command = {
   'whiteboard-scene': { ...bound, out: string_option, area: string_option, page: string_option },
   'whiteboard-map': { ...bound, page: string_option, find: string_option },
   'whiteboard-edit': { ...bound, file: string_option, 'dry-run': { type: 'boolean' } },
-  'whiteboard-picture': { ...bound, file: string_option },
+  'whiteboard-picture': { ...bound, file: string_option, page: string_option },
   'whiteboard-render': {
     ...bound, shapes: string_option, area: string_option, page: string_option,
     out: string_option, 'no-open': { type: 'boolean' },

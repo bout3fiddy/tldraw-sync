@@ -9,13 +9,15 @@ import { canvas_video_shape_problem } from './canvas_video'
 export const path_picture = '/api/picture'
 export const picture_route = 'picture'
 
-// A design at twice its size, as a design tool exports it, fits. A board keeps a few dozen.
+// A design at twice its size, as a design tool exports it, fits. A page shows a few dozen, and
+// a board of many pages keeps many more: what a page is sent is held down by the copies below.
 export const picture_bytes_max = 8 * 1024 * 1024
 export const picture_base64_max = Math.ceil(picture_bytes_max / 3) * 4
 export const picture_edge_max = 8192
 export const picture_pixels_max = 32 * 1024 * 1024
-export const pictures_count_max = 64
-export const pictures_bytes_max = 64 * 1024 * 1024
+export const pictures_page_max = 64
+export const pictures_count_max = 1024
+export const pictures_bytes_max = 512 * 1024 * 1024
 export const picture_hash_pattern = /^[0-9a-f]{64}$/
 
 export type Picture = { hash: string; width: number; height: number; bytes: number }
