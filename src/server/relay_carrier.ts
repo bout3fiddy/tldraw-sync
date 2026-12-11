@@ -26,6 +26,9 @@ export type CarrierOptions = {
   // The headers a stream reaches the listener with, from those the far side sent: a line that
   // knows who is at its far end says so here. As sent, when not given.
   readonly head?: (headers: Header[]) => Header[]
+  // How many streams are taken at once, where more than the far side may open
+  // (relay_client_core.ts): a line of two channels.
+  readonly streams?: number
 }
 
 // Bun's WebSocket and Node's take headers as well, which the browser's type does not know.
@@ -41,13 +44,14 @@ type Fetching = {
 }
 
 export class RelayCarrier {
-  readonly core = new RelayClientCore()
+  readonly core: RelayClientCore
   private readonly fetches = new Map<number, Fetching>()
   private readonly lives = new Map<number, WebSocket>()
 
   constructor(private readonly options: CarrierOptions) {
     assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(options.local), 'the relay listener is on loopback')
     assert(typeof options.send === 'function', 'a carrier has a line to answer on')
+    this.core = new RelayClientCore(options.streams)
   }
 
   // A frame from the far side. One the runtime chokes on ends the line, not the board: a failed
@@ -73,7 +77,7 @@ export class RelayCarrier {
   act(actions: ClientAction[]): void {
     assert(Array.isArray(actions), 'the core says what to do as a list')
     const only_handshake = actions.every((a) => a.kind === 'handshake')
-    assert(actions.length <= streams_max + 1 || only_handshake, 'few acts')
+    assert(actions.length <= 2 * streams_max + 1 || only_handshake, 'few acts')
     for (const a of actions) this.one(a)
   }
 

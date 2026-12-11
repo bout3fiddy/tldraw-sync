@@ -111,8 +111,10 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   }
 
   const live = await live_opened(peer, deps, met.live === true)
-  // The first channel may have closed while the second was waited on.
-  if (channel.readyState !== 'open') return give_up({ unmet: 'now' })
+  // The first channel may have closed while the second was waited on, or the connection under
+  // both failed: neither is said again once it has happened.
+  const lost = peer.connectionState === 'failed' || peer.connectionState === 'closed'
+  if (channel.readyState !== 'open' || lost) return give_up({ unmet: 'now' })
   return line_on(peer, channel, live, deps, ended, deps.now_ms() - started_ms)
 }
 

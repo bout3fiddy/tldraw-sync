@@ -53,6 +53,14 @@ type Live = {
 export class RelayClientCore {
   private readonly streams = new Map<number, Http | Live>()
 
+  // `streams`: how many this side takes at once. The far side opens `streams_max` at most; a
+  // line of two channels (shared/line_lanes.ts) may hear one opened by one channel before it
+  // hears another ended by the other, so it takes as many again before it calls that a breach.
+  constructor(private readonly streams_cap: number = streams_max) {
+    assert(Number.isInteger(streams_cap) && streams_cap >= streams_max, 'a whole line at least')
+    assert(streams_cap <= 2 * streams_max, 'a cap no more than two channels need')
+  }
+
   get streams_open(): number {
     return this.streams.size
   }
@@ -72,7 +80,7 @@ export class RelayClientCore {
     }
     this.streams.clear()
     assert(this.streams.size === 0, 'nothing is carried without the handshake server')
-    assert(actions.length <= streams_max, 'the streams ended were few')
+    assert(actions.length <= this.streams_cap, 'the streams ended were few')
     return actions
   }
 
@@ -82,7 +90,7 @@ export class RelayClientCore {
 
     if (f.type === frame.request || f.type === frame.ws_open) {
       if (this.streams.has(f.id)) return this.leave('a stream opened twice')
-      if (this.streams.size >= streams_max) return this.leave('too many streams')
+      if (this.streams.size >= this.streams_cap) return this.leave('too many streams')
     }
 
     if (f.type === frame.request) {
@@ -94,13 +102,13 @@ export class RelayClientCore {
         send_credit: window_pieces,
         answered: false,
       })
-      assert(this.streams.size <= streams_max, 'the streams are few')
+      assert(this.streams.size <= this.streams_cap, 'the streams are few')
       return [{ kind: 'fetch', id: f.id, method: f.method, path: f.path, headers: f.headers, body }]
     }
 
     if (f.type === frame.ws_open) {
       this.streams.set(f.id, { kind: 'live', open: false, parts: [], part_bytes: 0, binary: false })
-      assert(this.streams.size <= streams_max, 'the streams are few')
+      assert(this.streams.size <= this.streams_cap, 'the streams are few')
       return [{ kind: 'ws_open', id: f.id, path: f.path, headers: f.headers }]
     }
 

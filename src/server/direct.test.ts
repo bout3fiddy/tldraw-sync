@@ -345,7 +345,7 @@ test('a second channel closing ends the line only while it carries a connection'
   expect(await until(() => direct_peers().lines() === lines - 1)).toBe(true)
 })
 
-test('a line has one second channel, by its name, and none before the line itself', async () => {
+test('a line has one second channel, by its name', async () => {
   const board = await computer()
   const { line, ask, peer, live } = await lined(board, paired(), true)
   const status = `/api/status?session=${board.id}`
@@ -360,19 +360,58 @@ test('a line has one second channel, by its name, and none before the line itsel
   expect((await ask(status)).status).toBe(200)
   expect(line.ended).toBe(false)
 
-  // A page that opens only a second channel has no line: nothing is carried for it.
-  const token = paired()
-  const lone = new RTCPeerConnection({ iceServers: [] })
-  closing.push(() => void lone.close())
-  const only = lone.createDataChannel('live')
-  await lone.setLocalDescription(await lone.createOffer())
-  const offer = { type: 'offer', sdp: lone.localDescription!.sdp }
-  const answer = await meeting(board, asking(token), { offer })
-  await lone.setRemoteDescription(((await answer.json()) as Met).answer)
-  const lines = direct_peers().lines()
-  expect(await until(() => only.readyState === 'closed', 8000)).toBe(true)
-  expect(direct_peers().lines()).toBe(lines)
 }, 20_000)
+
+// Left open by a review: the two channels are not in step, so the second's opening, and what
+// it first brings, may reach the computer before the first's has made the line.
+test('a second channel that is here before the first is kept for the line', async () => {
+  const board = await computer()
+  const page = new RTCPeerConnection({ iceServers: [] })
+  closing.push(() => void page.close())
+  // Made in this order, their openings arrive in it.
+  const live = page.createDataChannel('live')
+  const channel = page.createDataChannel('board')
+  await page.setLocalDescription(await page.createOffer())
+  const offer = { type: 'offer', sdp: page.localDescription!.sdp }
+  const answer = await meeting(board, asking(paired()), { offer })
+  await page.setRemoteDescription(((await answer.json()) as Met).answer)
+  expect(await opened(live)).toBe(true)
+  expect(await opened(channel)).toBe(true)
+
+  const line = new PageLine({
+    send: (part, lane) => (lane === 'live' ? live : channel).send(Buffer.from(part)),
+    live: () => true,
+    drop: () => undefined,
+    now_ms: () => Date.now(),
+  })
+  closing.push(() => line.end())
+  live.onMessage.subscribe((data) => line.heard(new Uint8Array(data as Buffer), 'live'))
+  channel.onMessage.subscribe((data) => line.heard(new Uint8Array(data as Buffer), 'board'))
+
+  const socket = await synced(board, line)
+  expect(line.live_streams).toBe(1)
+  expect(live.readyState).toBe('open')
+  socket.close(1000, 'done')
+})
+
+test('a second channel says little before there is a line, or the meeting ends', async () => {
+  const board = await computer()
+  const page = new RTCPeerConnection({ iceServers: [] })
+  closing.push(() => void page.close())
+  // No first channel is ever made: the line never comes, and what is said waits for it.
+  const live = page.createDataChannel('live')
+  await page.setLocalDescription(await page.createOffer())
+  const offer = { type: 'offer', sdp: page.localDescription!.sdp }
+  const answer = await meeting(board, asking(paired()), { offer })
+  await page.setRemoteDescription(((await answer.json()) as Met).answer)
+  expect(await opened(live)).toBe(true)
+  expect(direct_peers().size).toBe(1)
+
+  const part = Buffer.alloc(16 * 1024, 1)
+  for (let i = 0; i < 40 && live.readyState === 'open'; i++) live.send(part)
+  expect(await until(() => direct_peers().size === 0)).toBe(true)
+  expect(direct_peers().lines()).toBe(0)
+})
 
 test('no one but a paired device, asking from the handshake server own page, is met', async () => {
   const board = await computer()
