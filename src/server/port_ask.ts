@@ -4,6 +4,8 @@
 
 import { execFile } from 'node:child_process'
 import dgram from 'node:dgram'
+import fs from 'node:fs'
+import path from 'node:path'
 import { assert } from '../shared/assert'
 import type { PortMapDeps, Route } from './port_map'
 
@@ -60,12 +62,19 @@ export function route_gateway(out: string): string | null {
   return named !== undefined && ipv4.test(named) ? named : null
 }
 
-function udp(host: string, port: number, bytes: Uint8Array, wait_ms: number) {
+function udp<T>(
+  host: string,
+  port: number,
+  bytes: Uint8Array,
+  wait_ms: number,
+  read: (answer: Uint8Array) => T | null,
+): Promise<T | null> {
   assert(ipv4.test(host) && port > 0 && port <= 0xffff, 'a router and its port')
   assert(wait_ms > 0 && wait_ms <= 5000, 'a router answers soon or not at all')
-  return new Promise<Uint8Array | null>((done) => {
+  return new Promise<T | null>((done) => {
     const socket = dgram.createSocket('udp4')
-    const end = (answer: Uint8Array | null) => {
+    let heard = 0
+    const end = (answer: T | null) => {
       clearTimeout(timer)
       socket.removeAllListeners()
       socket.on('error', () => undefined)
@@ -74,9 +83,13 @@ function udp(host: string, port: number, bytes: Uint8Array, wait_ms: number) {
     }
     const timer = setTimeout(() => end(null), wait_ms)
     socket.on('error', () => end(null))
-    // Only the router asked is heard: anything else on the network may send here too.
+    // Only the router asked is heard, and of what comes as from it only what reads: anything
+    // else on the network may send here too, under its name. A few are read, then no more.
     socket.on('message', (message, from) => {
-      if (from.address === host && from.port === port) end(new Uint8Array(message))
+      if (from.address !== host || from.port !== port || heard >= answers_max) return
+      heard += 1
+      const answer = read(new Uint8Array(message))
+      if (answer !== null) end(answer)
     })
     socket.send(bytes, port, host, (error) => {
       if (error) end(null)
@@ -118,8 +131,13 @@ function search(gateway: string, bytes: Uint8Array, wait_ms: number) {
   })
 }
 
-export function port_map_deps(log: (line: string) => void): PortMapDeps {
+export const ways_file = 'ways_open.json'
+
+// `directory`: the data directory, where the ways open are written down.
+export function port_map_deps(log: (line: string) => void, directory: string): PortMapDeps {
   assert(typeof log === 'function', 'what is found is said')
+  assert(path.isAbsolute(directory), 'the ways open are kept in the data directory')
+  const file = path.join(directory, ways_file)
   assert(typeof fetch === 'function' && typeof crypto === 'object', 'the platform is here')
   return {
     route: () => route_read(),
@@ -129,5 +147,12 @@ export function port_map_deps(log: (line: string) => void): PortMapDeps {
     nonce: () => crypto.getRandomValues(new Uint8Array(12)),
     now_ms: () => Date.now(),
     log,
+    kept: {
+      read: () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').slice(0, 256 * 1024) : null),
+      write: (text) => {
+        fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 })
+        fs.renameSync(`${file}.tmp`, file)
+      },
+    },
   }
 }

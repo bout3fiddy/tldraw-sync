@@ -2,10 +2,20 @@
 // three ways a router may speak, and through what a router, or anything else at home, may do.
 
 import { expect, test } from 'bun:test'
-import { PortMap, look_rest_ms, way_lifetime_s } from './port_map'
+import {
+  PortMap,
+  asks_per_minute_max,
+  look_again_ms,
+  look_rest_ms,
+  way_lifetime_s,
+  ways_max,
+  ways_read,
+} from './port_map'
 import { Router, type Kind } from './port_router_fixture'
 import {
   address_public,
+  pcp_announce_ask,
+  pcp_announce_read,
   pcp_map_ask,
   pcp_map_read,
   pmp_address_read,
@@ -17,35 +27,103 @@ import {
   upnp_services,
 } from './port_words'
 
+const seen = '8.8.4.4'
+const ways = (router: Router) => [...router.ways].map(([port, way]) => [port, way.internal])
+
 for (const kind of ['pcp', 'nat-pmp', 'upnp'] as Kind[]) {
   test(`${kind}: a way is opened for a meeting, kept while it lives, and given back`, async () => {
     const router = new Router([kind])
     const said: string[] = []
     const map = new PortMap(router.deps(said))
-    expect(map.address()).toBeNull()
-    expect(await map.open(50_000)).toBeNull()
+    expect(map.known).toBe(false)
+    expect(await map.open(50_000, seen)).toBeNull()
 
     await map.look()
-    expect(map.address()).toBe('8.8.4.4')
+    expect(map.known).toBe(true)
     expect(said).toEqual([`way in: the router gives one (${kind})`])
-    // Looking opened nothing that is still open.
+    // Looking opened nothing.
     expect(router.ways.size).toBe(0)
+    expect(router.asked.every((ask) => /announce|address/.test(ask))).toBe(true)
 
-    const way = await map.open(50_000)
-    expect(way).toMatchObject({ address: '8.8.4.4', port: 50_000, internal: 50_000 })
-    expect([...router.ways]).toEqual([[50_000, 50_000]])
+    const way = await map.open(50_000, seen)
+    expect(way).toMatchObject({ address: seen, port: 50_000, internal: 50_000 })
+    expect(ways(router)).toEqual([[50_000, 50_000]])
 
-    // Before half its life nothing is asked; after it, the same way is asked for again.
+    // Before half its life nothing is asked; after it, the same way is asked for again, and
+    // the router, which knows a way by the word it was asked with, takes it for the same.
     const asked = router.asked.length
     expect(await map.renew(way!)).toBe(true)
     expect(router.asked.length).toBe(asked)
     router.now_ms += (way_lifetime_s / 2) * 1000 + 1
     expect(await map.renew(way!)).toBe(true)
     expect(router.asked.length).toBe(asked + 1)
-    expect([...router.ways]).toEqual([[50_000, 50_000]])
+    expect(ways(router)).toEqual([[50_000, 50_000]])
 
     await map.close(way!)
     expect(router.ways.size).toBe(0)
+    expect(await map.renew(way!)).toBe(false)
+  })
+
+  test(`${kind}: a way is given back whatever has become of the router since`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const first = await map.open(50_000, seen)
+    const second = await map.open(50_001, seen)
+    expect(router.ways.size).toBe(2)
+
+    // An asking goes unanswered: the router is no longer taken as known.
+    router.silent = true
+    expect(await map.open(50_002, seen)).toBeNull()
+    expect(map.known).toBe(false)
+    router.silent = false
+
+    // The ways open are still renewed and given back, as each was asked for.
+    router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+    expect(await map.renew(first!)).toBe(true)
+    await map.close(first!)
+    await map.close(second!)
+    expect(router.ways.size).toBe(0)
+  })
+
+  test(`${kind}: a way the router made and could not say is given back`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    // The answer is lost; so is the answer to the giving back, which the router still hears.
+    router.unheard = true
+    expect(await map.open(50_000, seen)).toBeNull()
+    // The meeting did not wait on the giving back; a computer that stops does.
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+  })
+
+  test(`${kind}: ways a fallen computer left open are given back when it starts`, async () => {
+    const router = new Router([kind])
+    const fallen = new PortMap(router.deps())
+    await fallen.look()
+    await fallen.open(50_000, seen)
+    await fallen.open(50_001, seen)
+    expect(router.ways.size).toBe(2)
+    expect(JSON.parse(router.kept!).length).toBe(2)
+
+    const said: string[] = []
+    const started = new PortMap(router.deps(said))
+    await started.recover()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
+    expect(said).toEqual(['way in: 2 left open are given back'])
+  })
+
+  test(`${kind}: a computer that stops gives back every way it holds`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    await map.open(50_000, seen)
+    await map.open(50_001, seen)
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
   })
 }
 
@@ -63,38 +141,78 @@ test('the first way a router speaks is the one used: PCP, then NAT-PMP, then UPn
 
 test('a router with no address of its own outside is of no use, and is said to be', async () => {
   for (const address of ['192.168.0.2', '10.4.4.4', '100.64.9.9', '172.20.1.1', '0.0.0.0']) {
-    const router = new Router(['nat-pmp'])
+    for (const kind of ['nat-pmp', 'upnp'] as Kind[]) {
+      const router = new Router([kind])
+      router.address = address
+      const said: string[] = []
+      const map = new PortMap(router.deps(said))
+      await map.look()
+      expect(map.known).toBe(false)
+      expect(await map.open(50_000, seen)).toBeNull()
+      expect(said).toEqual([`way in: the router has no address of its own outside (${kind})`])
+    }
+    // PCP says where it is only with a way: the way is given back at once.
+    const router = new Router(['pcp'])
     router.address = address
-    const said: string[] = []
-    const map = new PortMap(router.deps(said))
+    const map = new PortMap(router.deps())
     await map.look()
-    expect(map.address()).toBeNull()
-    expect(await map.open(50_000)).toBeNull()
+    expect(await map.open(50_000, seen)).toBeNull()
     expect(router.ways.size).toBe(0)
-    expect(said).toEqual(['way in: the router has no address of its own outside (nat-pmp)'])
   }
 })
 
-test('a home with no such router is asked once, then left alone for a while', async () => {
+test('a way is opened only where a server outside saw the computer', async () => {
+  for (const kind of ['pcp', 'nat-pmp', 'upnp'] as Kind[]) {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    // Seen elsewhere than the router says it is: another router is in between, or one lies.
+    expect(await map.open(50_000, '9.9.9.9')).toBeNull()
+    // Seen at no address of the internet's own.
+    expect(await map.open(50_000, '192.168.1.20')).toBeNull()
+    expect(await map.open(50_000, 'not an address')).toBeNull()
+    expect(router.ways.size).toBe(0)
+    expect(await map.open(50_000, seen)).not.toBeNull()
+  }
+})
+
+test('the router is looked for once at a time, and again only after a while', async () => {
   const router = new Router([])
-  const map = new PortMap(router.deps())
-  let searches = 0
   const deps = router.deps()
-  const counted = new PortMap({
+  let searches = 0
+  const map = new PortMap({
     ...deps,
     search: (gateway, bytes, wait_ms) => {
       searches += 1
       return deps.search(gateway, bytes, wait_ms)
     },
   })
-  await Promise.all([counted.look(), counted.look(), counted.look()])
+  await Promise.all([map.look(), map.look(), map.look()])
   expect(searches).toBe(upnp_services.length)
-  await counted.look()
+  await map.look()
   expect(searches).toBe(upnp_services.length)
   router.now_ms += look_rest_ms
-  await counted.look()
+  await map.look()
   expect(searches).toBe(2 * upnp_services.length)
-  expect(await map.open(50_000)).toBeNull()
+  expect(await map.open(50_000, seen)).toBeNull()
+})
+
+test('a router changed for another is found at the next look', async () => {
+  const router = new Router(['nat-pmp'])
+  const said: string[] = []
+  const map = new PortMap(router.deps(said))
+  await map.look()
+  const way = await map.open(50_000, seen)
+
+  // Another router, at another address outside: no way is opened where the old one was.
+  router.address = '9.9.9.9'
+  router.now_ms += look_rest_ms
+  await map.look()
+  expect(await map.open(50_001, seen)).toBeNull()
+  expect(await map.open(50_001, '9.9.9.9')).not.toBeNull()
+  // The old way is still its own to give back.
+  await map.close(way!)
+  expect(ways(router)).toEqual([[50_001, 50_001]])
 })
 
 test('a router that gives another port than asked is taken at its word, where it may', async () => {
@@ -103,52 +221,20 @@ test('a router that gives another port than asked is taken at its word, where it
     const map = new PortMap(router.deps())
     await map.look()
     router.shift = 7
-    const way = await map.open(50_000)
+    const way = await map.open(50_000, seen)
     expect(way).toMatchObject({ port: 50_007, internal: 50_000 })
-    // Asked again for the port it gave, it gives yet another: the way is not the one held.
     router.now_ms += way_lifetime_s * 1000
-    expect(await map.renew(way!)).toBe(false)
+    expect(await map.renew(way!)).toBe(true)
+    await map.close(way!)
+    expect(router.ways.size).toBe(0)
   }
   // UPnP gives the port asked for or none.
   const router = new Router(['upnp'])
   const map = new PortMap(router.deps())
   await map.look()
   router.shift = 7
-  expect(await map.open(50_000)).toBeNull()
+  expect(await map.open(50_000, seen)).toBeNull()
   expect(router.ways.size).toBe(0)
-})
-
-test('a router gone silent, or changed for another, gives no way', async () => {
-  const router = new Router(['nat-pmp'])
-  const map = new PortMap(router.deps())
-  await map.look()
-  const way = await map.open(50_000)
-  expect(way).not.toBeNull()
-
-  router.silent = true
-  expect(await map.open(50_001)).toBeNull()
-  expect(map.address()).toBeNull()
-  router.now_ms += way_lifetime_s * 1000
-  expect(await map.renew(way!)).toBe(false)
-
-  // Another router, at another address outside: the old way is not this one's to renew.
-  router.silent = false
-  router.address = '9.9.9.9'
-  router.now_ms += look_rest_ms
-  await map.look()
-  expect(map.address()).toBe('9.9.9.9')
-  expect(await map.renew(way!)).toBe(false)
-  const asked = router.asked.length
-  await map.close(way!)
-  expect(router.asked.length).toBe(asked)
-})
-
-test('a router that says another address when asked for a way is trusted for neither', async () => {
-  const router = new Router(['pcp'])
-  const map = new PortMap(router.deps())
-  await map.look()
-  router.address = '9.9.9.9'
-  expect(await map.open(50_000)).toBeNull()
 })
 
 test('a short life given is renewed in half of it; none given is no way', async () => {
@@ -156,10 +242,74 @@ test('a short life given is renewed in half of it; none given is no way', async 
   const map = new PortMap(router.deps())
   await map.look()
   router.lifetime_s = 120
-  const way = await map.open(50_000)
+  const way = await map.open(50_000, seen)
   expect(way!.renew_at_ms).toBe(router.now_ms + 60_000)
   router.lifetime_s = 0
-  expect(await map.open(50_001)).toBeNull()
+  expect(await map.open(50_001, seen)).toBeNull()
+})
+
+test('what comes as from the router and does not read is passed over', async () => {
+  for (const kind of ['pcp', 'nat-pmp'] as Kind[]) {
+    const router = new Router([kind])
+    // An address answer naming somewhere else is not one to a way asked for; nor is noise.
+    router.junk.push(new Uint8Array([9, 9, 9]), new Uint8Array(16), new Uint8Array(60))
+    const map = new PortMap(router.deps())
+    await map.look()
+    expect(map.known).toBe(true)
+    expect(await map.open(50_000, seen)).toMatchObject({ port: 50_000 })
+  }
+})
+
+test('no more ways are held at once than the meetings there can be', async () => {
+  const router = new Router(['nat-pmp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  for (let i = 0; i < ways_max; i++) {
+    // Few are asked for in a minute, so they are asked for over several.
+    if (i % asks_per_minute_max === 0) router.now_ms += 60_000
+    expect(await map.open(40_000 + i, seen)).not.toBeNull()
+  }
+  router.now_ms += 60_000
+  expect(await map.open(50_000, seen)).toBeNull()
+  expect(router.ways.size).toBe(ways_max)
+})
+
+test('a device met over and over has the router asked only so often', async () => {
+  const router = new Router(['pcp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  for (let i = 0; i < asks_per_minute_max; i++) {
+    const way = await map.open(40_000 + i, seen)
+    expect(way).not.toBeNull()
+    await map.close(way!)
+  }
+  // One more in the same minute is not asked of the router at all: the meeting goes without.
+  const asked = router.asked.length
+  expect(await map.open(41_000, seen)).toBeNull()
+  expect(router.asked.length).toBe(asked)
+  expect(map.known).toBe(true)
+  router.now_ms += 60_000
+  expect(await map.open(41_000, seen)).not.toBeNull()
+  expect(ways(router)).toEqual([[41_000, 41_000]])
+})
+
+test('a router that answered nothing once is looked for again soon', async () => {
+  const router = new Router(['nat-pmp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  router.silent = true
+  expect(await map.open(50_000, seen)).toBeNull()
+  expect(map.known).toBe(false)
+  router.silent = false
+
+  // Not at once, which a device asking over and over would make of it, but within a minute
+  // or so rather than the long while between other lookings.
+  await map.look()
+  expect(map.known).toBe(false)
+  router.now_ms += look_again_ms
+  await map.look()
+  expect(map.known).toBe(true)
+  expect(look_again_ms).toBeLessThan(look_rest_ms)
 })
 
 test('anything else at home that answers a search is not believed', async () => {
@@ -183,8 +333,65 @@ test('anything else at home that answers a search is not believed', async () => 
     },
   })
   await map.look()
-  expect(map.address()).toBe('8.8.4.4')
+  expect(map.known).toBe(true)
   expect([...new Set(read)]).toEqual(['192.168.1.1:5000'])
+})
+
+test('a router that says too much, or packs it, or never stops, is not read', async () => {
+  const router = new Router(['upnp'])
+  const deps = router.deps()
+  const bodies: Record<string, () => Response> = {
+    long: () => new Response('x'.repeat(600 * 1024)),
+    packed: () => new Response('<root/>', { headers: { 'content-encoding': 'gzip' } }),
+    endless: () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => controller.enqueue(new Uint8Array(64 * 1024)),
+        }),
+      ),
+  }
+  for (const [name, body] of Object.entries(bodies)) {
+    let asked = 0
+    const map = new PortMap({
+      ...deps,
+      fetch: async (_url, init) => {
+        asked += 1
+        expect((init.headers as Record<string, string>)['accept-encoding']).toBe('identity')
+        return body()
+      },
+    })
+    router.now_ms += look_rest_ms
+    await map.look()
+    expect(`${name} ${map.known}`).toBe(`${name} false`)
+    expect(asked).toBeGreaterThan(0)
+  }
+})
+
+test('ways written down are read as anyone could have written them', () => {
+  const route = { gateway: '192.168.1.1', local: '192.168.1.20' }
+  const way = { address: seen, port: 50_000, internal: 50_000, nonce: 'ab'.repeat(12) }
+  const control = 'http://192.168.1.1:5000/ctl'
+  const good = [
+    { ...way, via: { by: 'pcp', route, address: null } },
+    { ...way, via: { by: 'upnp', route, control, service: upnp_services[1] } },
+  ]
+  expect(ways_read(JSON.stringify(good)).length).toBe(2)
+  const bad = [
+    null, 7, 'way', {}, { ...way }, { ...way, via: null },
+    { ...way, port: 0, via: good[0]!.via },
+    { ...way, internal: 70_000, via: good[0]!.via },
+    { ...way, nonce: 'zz', via: good[0]!.via },
+    { ...way, via: { by: 'other', route } },
+    { ...way, via: { by: 'pcp', route: { gateway: 'evil.example', local: '1.2.3.4' } } },
+    // Orders that would go elsewhere than the router, or to no service known.
+    { ...way, via: { ...good[1]!.via, control: 'http://192.168.1.66/ctl' } },
+    { ...way, via: { ...good[1]!.via, control: 'https://192.168.1.1/ctl' } },
+    { ...way, via: { ...good[1]!.via, service: 'urn:x' } },
+  ]
+  expect(ways_read(JSON.stringify(bad))).toEqual([])
+  expect(ways_read('[{"cut short')).toEqual([])
+  expect(ways_read('{"not": "a list"}')).toEqual([])
+  expect(ways_read(JSON.stringify(Array(500).fill(good[0]))).length).toBe(ways_max)
 })
 
 test('what a router says is read by its form, or not at all', () => {
@@ -219,6 +426,14 @@ test('what a router says is read by its form, or not at all', () => {
   expect(pcp_map_read(answer, nonce, 50_001)).toBeNull()
   answer[3] = 2
   expect(pcp_map_read(answer, nonce, 50_000)).toBeNull()
+
+  const announce = pcp_announce_ask('192.168.1.20')
+  expect(announce.length).toBe(24)
+  expect(pcp_announce_read(announce)).toBeNull()
+  announce[1] = 128
+  expect(pcp_announce_read(announce)).toBe(true)
+  announce[3] = 1
+  expect(pcp_announce_read(announce)).toBeNull()
 })
 
 test('an address is of use only when anyone could send to it', () => {
@@ -261,4 +476,8 @@ test('a router describes itself, and takes orders, only at its own address', () 
   const said = '<NewExternalIPAddress>8.8.4.4</NewExternalIPAddress>'
   expect(upnp_address_read(said)).toBe('8.8.4.4')
   expect(upnp_address_read('<NewExternalIPAddress>evil.example</NewExternalIPAddress>')).toBeNull()
+  // Written with noughts before, it is said again plainly: no reader takes it for another.
+  const padded = '<NewExternalIPAddress>012.034.056.078</NewExternalIPAddress>'
+  expect(upnp_address_read(padded)).toBe('12.34.56.78')
+  expect(upnp_address_read('<NewExternalIPAddress>1.2.3.999</NewExternalIPAddress>')).toBeNull()
 })

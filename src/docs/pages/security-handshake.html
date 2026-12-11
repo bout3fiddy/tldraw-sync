@@ -49,13 +49,19 @@ streamed incrementally rather than buffered whole in memory.</p>
 <h2 id="router">The port on your router</h2>
 <p>While a paired device is connected from away, your computer may hold one UDP port open on your
 home router (<a href="architecture-handshake.html#router">router port mapping</a>). What listens
-behind it is that one connection’s WebRTC socket: it answers only ICE checks signed with the
-connection’s own credentials, then DTLS with the peer whose certificate fingerprint was exchanged
-at signaling. Nothing of the board is served on it, and it closes with the connection.</p>
+behind it is that one connection’s WebRTC socket. It answers only ICE checks that name the
+connection and carry a valid <code>MESSAGE-INTEGRITY</code> under its password, which only the
+paired device was sent; anything else is dropped without a reply, so the port cannot be used to
+probe your computer or to reflect traffic at someone else. After that it speaks DTLS only with the
+peer whose certificate fingerprint was exchanged at signaling. Nothing of the board is served on
+it, and it closes with the connection.</p>
 <p>The router is whatever your computer’s default route points to. Only that address is asked and
 heard: a UPnP description or control URL on any other host is refused, redirects are not followed,
-and answers are bounded in size. A router’s claim about its public address decides only which
-address your computer offers the remote device; it cannot weaken the encryption between them.</p>
+and answers are bounded in size. A mapping is used only when the router’s public address is the
+one a STUN server saw your computer at, and it only adds a place to call: it never replaces or
+removes one. A router, or something on your home network pretending to be it, can at worst make a
+connection fail to gain this extra place. It cannot weaken the encryption between the two ends.</p>
+<p>A paired device can make your computer ask the router at most 12 times a minute.</p>
 <h2 id="names">HTTPS subdomains</h2>
 <p>The names Worker issues a subdomain and a one-time secret on claim (rate-limited to 10 claims
 per IP per hour, 1 KiB max body). Subdomains may only point to private IP ranges

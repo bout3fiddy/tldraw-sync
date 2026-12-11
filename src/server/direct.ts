@@ -57,16 +57,14 @@ type Connection = {
   readonly connectionStateChange: { subscribe(heard: (state: string) => void): unknown }
 }
 
-// `outside`: the home router's address outside, when it gives ways in (port_map.ts): the
-// computer says it can be found there too, at a port a way is then opened to.
-export type Rtc = { connect(stun: readonly string[], outside: string | null): Connection }
+export type Rtc = { connect(stun: readonly string[]): Connection }
 
-// A way in from outside, as the home router gives one: port_map.ts, or a test's own.
+// A way in from outside, as the home router gives one: port_map.ts, or a test's own. It is
+// opened to a port of this computer's, at the address a server outside saw the computer at.
 export type WayIn = { readonly address: string; readonly port: number; readonly internal: number }
 export type Ways<W extends WayIn = WayIn> = {
-  address(): string | null
   look(): Promise<void>
-  open(internal: number): Promise<W | null>
+  open(internal: number, seen: string): Promise<W | null>
   renew(way: W): Promise<boolean>
   close(way: W): Promise<void>
 }
@@ -82,7 +80,7 @@ export type DirectDeps = {
   readonly rtc?: () => Promise<Rtc>
   // How a meeting ended, once for each: its channel opened, or why it did not (direct_tally.ts).
   readonly tallied?: (how: Ended) => void
-  // The home router's ways in, where the person has switched them on.
+  // The home router's ways in (port_map.ts), where it gives any.
   readonly ways?: Ways
 }
 
@@ -117,19 +115,79 @@ export type Met = { id: string; answer: { type: 'answer'; sdp: string }; live: t
 export type Full = { readonly full: true }
 const full: Full = { full: true }
 
+// A check that a place is reachable, as it came: its bytes, and the name it gives.
+type Check = { readonly bytes: Uint8Array; readonly name: unknown }
+
+// Whether a check is the page's own: it names this meeting, and is sealed with the meeting's
+// secret, which only the page was told. The library answers a check whoever sent it, and takes
+// its sender for a place the page may be at: with a way in open, that would be anyone on the
+// internet, answered ten bytes for each of theirs.
+export function check_proved(
+  name: string,
+  secret: string,
+  check: Check,
+  sealed: (bytes: Buffer, secret: Buffer) => unknown,
+): boolean {
+  assert(typeof sealed === 'function', 'a way to tell a seal')
+  assert(name.length > 0 && secret.length > 0, 'a meeting has its name and its secret')
+  if (typeof check.name !== 'string' || !check.name.startsWith(`${name}:`)) return false
+  return sealed(Buffer.from(check.bytes), Buffer.from(secret, 'utf8')) !== undefined
+}
+
+// The part of the library that hears checks, as much of it as is held to the rule above.
+type Hearing = {
+  readonly localUsername: string
+  readonly localPassword: string
+  handleBindingRequest(
+    protocol: unknown,
+    check: { getAttributeValue(name: string): unknown },
+    from: unknown,
+    bytes: Uint8Array,
+  ): Promise<void>
+}
+
+// From here on, the library hears only the checks that are proved: any other is dropped
+// unanswered, before the library has made anything of it. This reaches into the library, which
+// has no such rule of its own to switch on: should it change shape, no meeting is made at all
+// rather than one that answers strangers, and direct.test.ts says so.
+function checks_guard(hearing: Hearing, sealed: (bytes: Buffer, secret: Buffer) => unknown): void {
+  const heard = hearing.handleBindingRequest
+  assert(typeof heard === 'function', 'the library hears checks where it did')
+  assert(typeof hearing.localUsername === 'string', 'and names its meetings as it did')
+  hearing.handleBindingRequest = async (protocol, check, from, bytes) => {
+    const name = hearing.localUsername
+    const secret = hearing.localPassword
+    if (typeof secret !== 'string' || name === '' || secret === '') return
+    const one = { bytes, name: check.getAttributeValue('USERNAME') }
+    if (!check_proved(name, secret, one, sealed)) return
+    await heard.call(hearing, protocol, check, from, bytes)
+  }
+}
+
 async function rtc_werift(): Promise<Rtc> {
-  const { RTCPeerConnection } = await import('werift')
+  const { RTCPeerConnection, parseMessage } = await import('werift')
   assert(typeof RTCPeerConnection === 'function', 'the library is here')
+  assert(typeof parseMessage === 'function', 'and its way to tell a seal')
   return {
-    connect: (stun, outside) =>
+    connect: (stun) => {
       // Never a relay of someone else's: only a server that says where this computer is seen,
       // and none but those named, where the library would ask one of its own choosing.
-      new RTCPeerConnection({
+      const made = new RTCPeerConnection({
         iceServers: stun.map((urls) => ({ urls })),
         iceUseDefaultStunServer: false,
         iceUseLinkLocalAddress: false,
-        ...(outside === null ? {} : { iceAdditionalHostAddresses: [outside] }),
-      }) as unknown as Connection,
+      })
+      // The library is ready to hear once it has the page's offer, and listens only later,
+      // when this computer answers: guarded between the two.
+      const offered = made.setRemoteDescription.bind(made)
+      made.setRemoteDescription = async (offer) => {
+        await offered(offer)
+        const hearings = made.iceTransports.map((one) => one.connection as unknown as Hearing)
+        assert(hearings.length > 0, 'a meeting offered has where it hears checks')
+        for (const hearing of hearings) checks_guard(hearing, parseMessage)
+      }
+      return made as unknown as Connection
+    },
   }
 }
 
@@ -172,7 +230,7 @@ export class DirectPeers {
     assert(!this.stopped, 'a stopped computer is not asked')
     try {
       this.rtc ??= (this.deps.rtc ?? rtc_werift)()
-      const made = (await this.rtc).connect([], null)
+      const made = (await this.rtc).connect([])
       assert(typeof made.close === 'function', 'what the library makes can be closed')
       await made.close()
       return true
@@ -209,9 +267,8 @@ export class DirectPeers {
 
     const made_at_ms = this.deps.now_ms()
     const asks = made_at_ms >= this.stun_rest_until_ms
-    const outside = this.deps.ways?.address() ?? null
     void this.deps.ways?.look()
-    const connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [], outside)
+    const connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
     const page = found_in(sdp).slice(0, candidates_max)
@@ -236,7 +293,7 @@ export class DirectPeers {
       if (asks) this.stun_judge(peer, this.deps.now_ms() - made_at_ms)
       const answer = connection.localDescription
       assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
-      const said = outside === null ? answer.sdp : await this.way_open(peer, answer.sdp, outside)
+      const said = await this.way_open(peer, answer.sdp)
       if (!this.peers.has(id)) return null
       return { id, answer: { type: 'answer', sdp: said }, live: true }
     } catch (error) {
@@ -246,39 +303,40 @@ export class DirectPeers {
     }
   }
 
-  // The computer said it can be found at the router's address outside, at a port of its own: a
-  // way in to that port is asked of the router, and the answer says the port the router gave.
-  // Where the router gives none, the answer says nothing of that address: no one could come by
-  // it. The way is the meeting's, and is given back when the meeting ends.
-  private async way_open(peer: Peer, sdp: string, outside: string): Promise<string> {
+  // A server outside saw this computer come from an address, by a port the router chose for
+  // that one asking. A way in to the same port of the computer's is asked of the router, and
+  // the answer then says the computer can be found at that address by the router's port too:
+  // one place more, and nothing it said before is touched. With no router that gives ways, or
+  // none at that address, the answer is as it was. The way is the meeting's, and is given
+  // back when the meeting ends.
+  private async way_open(peer: Peer, sdp: string): Promise<string> {
     const ways = this.deps.ways
-    assert(ways !== undefined, 'an address outside is only ever a router own')
+    assert(peer.way === null, 'a meeting is given a way once')
+    assert(typeof sdp === 'string' && sdp.length > 0, 'an answer is a description')
+    // A meeting already over, as one whose connection failed while it was answered, asks none.
+    if (!this.peers.has(peer.id)) return sdp
     const lines = sdp.split('\r\n')
-    const at = (line: string) => place_read(line.replace(/^a=/, ''))
-    const mine = lines.map(at).find((place) => place?.address === outside) ?? null
-    const way = mine === null ? null : await ways.open(mine.port).catch(() => null)
-
-    if (way !== null && !this.peers.has(peer.id)) void ways.close(way).catch(() => undefined)
-    else peer.way = way
-
-    // One place at that address is said, at the router's port: the rest of it is left out.
-    let said = false
-    const kept = (line: string): string | null => {
-      const place = at(line)
-      if (place === null || place.address !== outside) return line
-      if (peer.way === null || said || place.port !== peer.way.internal) return null
-      said = true
-      return place_moved(line, peer.way.port)
+    const at = lines.findIndex((line) => place_read(line.replace(/^a=/, ''))?.base_port != null)
+    if (ways === undefined || at < 0) return sdp
+    const seen = place_read(lines[at]!.replace(/^a=/, ''))!
+    assert(seen.base_port !== null, 'a place seen from outside has the port it was seen by')
+    const way = await ways.open(seen.base_port, seen.address).catch(() => null)
+    if (way === null) return sdp
+    if (!this.peers.has(peer.id)) {
+      void ways.close(way).catch(() => undefined)
+      return sdp
     }
-    const found = peer.found.map((one) => ({ one, line: kept(one.candidate) }))
-    said = false
-    const answer = lines.map(kept).filter((line) => line !== null)
-    peer.found.length = 0
-    for (const { one, line } of found) {
-      if (line !== null) peer.found.push({ ...one, candidate: line })
+    peer.way = way
+    // The router gave the very port the server outside saw: the answer says it already.
+    if (way.port === seen.port || way.address !== seen.address) return sdp
+    const line = place_moved(lines[at]!, way.port)
+    const mid = peer.found[0]
+    if (peer.found.length < candidates_max) {
+      peer.found.push({ ...mid, candidate: line.replace(/^a=/, '') })
     }
-    assert(answer.length <= lines.length, 'an answer says no more than it did')
-    return answer.join('\r\n')
+    lines.splice(at + 1, 0, line)
+    assert(lines.length === sdp.split('\r\n').length + 1, 'one place more is said')
+    return lines.join('\r\n')
   }
 
   // A meeting held up with nothing learned from outside: the server asked did not answer. The
@@ -465,8 +523,6 @@ export class DirectPeers {
     assert(Number.isFinite(now_ms), 'the sweep happens at a time')
 
     for (const peer of [...this.peers.values()]) {
-      // A way in is kept for as long as its meeting: asked for again before the router lets it go.
-      if (peer.way !== null) void this.deps.ways?.renew(peer.way).catch(() => false)
       if (!this.deps.paired(peer.device)) this.close(peer, 'its device is no longer paired')
       else if (peer.line?.silent()) this.close(peer, 'silent')
       else if (peer.line === null && now_ms - peer.made_ms > unopened_ms_max) {
@@ -474,6 +530,11 @@ export class DirectPeers {
       }
     }
 
+    // A way in is kept for as long as its meeting: asked for again before the router lets it
+    // go. Only for the meetings this look left alive: one just ended has given its way back.
+    for (const peer of this.peers.values()) {
+      if (peer.way !== null) void this.deps.ways?.renew(peer.way).catch(() => false)
+    }
     assert(this.peers.size <= peers_max, 'the devices met stay few')
   }
 
@@ -504,21 +565,29 @@ function offer_read(value: unknown): string | null {
 // own addresses, an address for many, or none at all. A home network's addresses stay: a
 // device at home is found there.
 // Where a candidate line says its side can be found: `candidate:<foundation> 1 udp <priority>
-// <address> <port> typ <type> …`. Null for a line that is no such, or not over UDP.
-export function place_read(candidate: string): { address: string; port: number } | null {
+// <address> <port> typ <type> …`. `base_port`: for a place a server outside saw (`typ srflx`),
+// the port of this side's own it was seen by (`rport`). Null for a line that is no such, or
+// not over UDP.
+export type Place = { address: string; port: number; base_port: number | null }
+
+export function place_read(candidate: string): Place | null {
   assert(typeof candidate === 'string', 'a candidate is a line of text')
   const words = candidate.trim().split(/\s+/)
   if (!words[0]?.startsWith('candidate:') || words[2]?.toLowerCase() !== 'udp') return null
   const port = Number(words[5])
-  if (words[6] !== 'typ' || !Number.isInteger(port) || port <= 0 || port > 0xffff) return null
-  return { address: words[4]!, port }
+  const whole = (n: number) => Number.isInteger(n) && n > 0 && n <= 0xffff
+  if (words[6] !== 'typ' || !whole(port)) return null
+  const rport = words[7] === 'srflx' ? Number(words[words.indexOf('rport') + 1]) : null
+  const seen = rport !== null && words.includes('rport') && whole(rport)
+  return { address: words[4]!, port, base_port: seen ? rport : null }
 }
 
-// The same line, at another port.
+// The same place, by another port: told apart from the first by its name.
 function place_moved(candidate: string, port: number): string {
   assert(Number.isInteger(port) && port > 0 && port <= 0xffff, 'a port to be found at')
   const words = candidate.split(' ')
   assert(place_read(candidate.replace(/^a=/, '')) !== null, 'only a place is moved')
+  words[0] = `${words[0]}w`
   words[5] = String(port)
   return words.join(' ')
 }

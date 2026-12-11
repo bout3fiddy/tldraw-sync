@@ -122,8 +122,6 @@ async function offering(label = 'board') {
   return { peer, channel, offer: { type: 'offer', sdp: peer.localDescription!.sdp } }
 }
 
-const opened_channel = (channel: RTCDataChannel) => opened(channel)
-
 function opened(channel: RTCDataChannel): Promise<boolean> {
   return new Promise((resolve) => {
     if (channel.readyState === 'open') return resolve(true)
@@ -418,17 +416,40 @@ test('a second channel says little before there is a line, or the meeting ends',
   expect(direct_peers().lines()).toBe(0)
 })
 
+// A server outside that says where it saw a side come from, as STUN has it: here, on this
+// machine, so each side is seen at 127.0.0.1 by the port it asked from.
+async function seeing(): Promise<string> {
+  const socket = dgram.createSocket('udp4')
+  socket.on('message', (ask, from) => {
+    if (ask.length < 20 || ask.readUInt16BE(0) !== 0x0001) return
+    const answer = Buffer.alloc(32)
+    answer.writeUInt16BE(0x0101, 0)
+    answer.writeUInt16BE(12, 2)
+    ask.copy(answer, 4, 4, 20)
+    answer.writeUInt16BE(0x0020, 20)
+    answer.writeUInt16BE(8, 22)
+    answer[25] = 1
+    answer.writeUInt16BE(from.port ^ 0x2112, 26)
+    from.address.split('.').forEach((part, at) => {
+      answer[28 + at] = Number(part) ^ [0x21, 0x12, 0xa4, 0x42][at]!
+    })
+    socket.send(answer, from.port, from.address)
+  })
+  closing.push(() => socket.close())
+  await new Promise<void>((bound) => socket.bind(0, '127.0.0.1', bound))
+  return `stun:127.0.0.1:${socket.address().port}`
+}
+
 // The home router's ways in, as a test holds them: what was opened, and what given back.
-function router(address: string | null, shift = 0, gives = true) {
-  const opened: number[] = []
+function router(shift = 0, gives = true) {
+  const opened: { internal: number; seen: string }[] = []
   const closed: number[] = []
   const renewed: number[] = []
   const ways: Ways = {
-    address: () => address,
     look: async () => undefined,
-    open: async (internal) => {
-      opened.push(internal)
-      return gives ? { address: address!, port: internal + shift, internal } : null
+    open: async (internal, seen) => {
+      opened.push({ internal, seen })
+      return gives ? { address: seen, port: internal + shift, internal } : null
     },
     renew: async (way) => {
       renewed.push(way.port)
@@ -447,34 +468,106 @@ const places = (sdp: string) =>
     .filter((line) => line.startsWith('a=candidate:'))
     .map((line) => place_read(line.slice(2))!)
 
+const met_with = async (ways: Ways | undefined, stun: string[]) => {
+  const peers = new DirectPeers({
+    now_ms: () => Date.now(),
+    log: () => undefined,
+    paired: () => true,
+    stun,
+    ...(ways === undefined ? {} : { ways }),
+  })
+  closing.push(() => peers.stop())
+  const { offer } = await offering()
+  const met = await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)
+  if (met === null || 'full' in met) throw new Error('not met')
+  return { peers, met }
+}
+
 test('a meeting is given a way in by the router, says it, and gives it back', async () => {
-  const outside = '8.8.4.4'
-  for (const shift of [0, 7]) {
-    const home = router(outside, shift)
-    const peers = new DirectPeers({
-      now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun: [], ways: home.ways,
-    })
-    closing.push(() => peers.stop())
-    const { offer } = await offering()
-    const met = await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)
-    if (met === null || 'full' in met) throw new Error('not met')
+  const stun = [await seeing()]
+  const home = router(7)
+  const { peers, met } = await met_with(home.ways, stun)
 
-    // The computer is said to be at the router's address once, at the port the router gave.
-    expect(home.opened.length).toBe(1)
-    const there = places(met.answer.sdp).filter((place) => place.address === outside)
-    expect(there).toEqual([{ address: outside, port: home.opened[0]! + shift }])
-    // What the page may ask for after says the same.
-    const more = await peers.more('ab'.repeat(32), met.id, [], 0)
-    const later = more!.map((one) => place_read(one.candidate)!)
-    expect(later.filter((place) => place.address === outside)).toEqual(there)
+  // Asked once, for the port the server outside saw the computer by, at the address it saw.
+  expect(home.opened.length).toBe(1)
+  const { internal, seen } = home.opened[0]!
+  expect(seen).toBe('127.0.0.1')
+  const said = places(met.answer.sdp)
+  const outside = said.filter((place) => place.base_port !== null)
+  // What the server saw is still said, and one place more: the same address, the router's port.
+  expect(outside.some((place) => place.base_port === internal && place.address === seen)).toBe(true)
+  const added = outside.filter((place) => place.port === internal + 7)
+  expect(added).toEqual([{ address: seen, port: internal + 7, base_port: internal }])
+  // What the page may ask for after says the same.
+  const more = await peers.more('ab'.repeat(32), met.id, [], 0)
+  const later = more!.map((one) => place_read(one.candidate)!)
+  expect(later.filter((place) => place.port === internal + 7).length).toBe(1)
 
-    // Kept while the meeting lives, and given back with it.
-    peers.sweep()
-    expect(home.renewed).toEqual([home.opened[0]! + shift])
-    expect(home.closed).toEqual([])
-    peers.stop()
-    expect(home.closed).toEqual([home.opened[0]! + shift])
+  // Kept while the meeting lives, and given back with it.
+  peers.sweep()
+  expect(home.renewed).toEqual([internal + 7])
+  expect(home.closed).toEqual([])
+  peers.stop()
+  expect(home.closed).toEqual([internal + 7])
+})
+
+test('a way in only ever adds a place: without one the answer is as it was', async () => {
+  const stun = [await seeing()]
+  const count = (sdp: string) => places(sdp).length
+  const plain = await met_with(undefined, stun)
+  const outside = places(plain.met.answer.sdp).filter((place) => place.base_port !== null)
+  expect(outside.length).toBeGreaterThan(0)
+
+  // A router that gives none; one that gives the very port the server outside saw.
+  const none = router(0, false)
+  const refused = await met_with(none.ways, stun)
+  expect(none.opened.length).toBe(1)
+  expect(count(refused.met.answer.sdp)).toBe(count(plain.met.answer.sdp))
+  refused.peers.stop()
+  expect(none.closed).toEqual([])
+
+  const same = router(0)
+  const given = await met_with(same.ways, stun)
+  expect(count(given.met.answer.sdp)).toBe(count(plain.met.answer.sdp))
+  given.peers.stop()
+  expect(same.closed.length).toBe(1)
+
+  // And one more than it was, with a router that gives another port.
+  const other = router(7)
+  const moved = await met_with(other.ways, stun)
+  expect(count(moved.met.answer.sdp)).toBe(count(plain.met.answer.sdp) + 1)
+})
+
+test('with no server outside to say where the computer is, no way is asked for', async () => {
+  const home = router(7)
+  const { met } = await met_with(home.ways, [])
+  expect(home.opened).toEqual([])
+  expect(places(met.answer.sdp).every((place) => place.base_port === null)).toBe(true)
+})
+
+test('a way given for a meeting already over is given back at once', async () => {
+  const stun = [await seeing()]
+  let peers: DirectPeers | null = null
+  const closed: number[] = []
+  const ways: Ways = {
+    look: async () => undefined,
+    // The meeting ends while the router is being asked.
+    open: async (internal, seen) => {
+      peers!.stop()
+      return { address: seen, port: internal + 7, internal }
+    },
+    renew: async () => true,
+    close: async (way) => {
+      closed.push(way.port)
+    },
   }
+  peers = new DirectPeers({
+    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun, ways,
+  })
+  const { offer } = await offering()
+  expect(await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)).toBeNull()
+  expect(closed.length).toBe(1)
+  expect(peers.size).toBe(0)
 })
 
 // A router between the two, as far as a meeting can tell: what reaches its port goes on to the
@@ -505,20 +598,18 @@ function forwarding(to_port: () => number) {
 test('with nothing else between them, the two meet by the way in alone', async () => {
   let internal = 0
   const router_side = await forwarding(() => internal)
-  const opened: number[] = []
   const ways: Ways = {
-    address: () => '127.0.0.1',
     look: async () => undefined,
-    open: async (port) => {
+    open: async (port, seen) => {
       internal = port
-      opened.push(port)
-      return { address: '127.0.0.1', port: router_side.port, internal: port }
+      return { address: seen, port: router_side.port, internal: port }
     },
     renew: async () => true,
     close: async () => undefined,
   }
+  const stun = [await seeing()]
   const peers = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun: [], ways,
+    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun, ways,
   })
   closing.push(() => peers.stop())
 
@@ -534,49 +625,79 @@ test('with nothing else between them, the two meet by the way in alone', async (
     const place = line.startsWith('a=candidate:') ? place_read(line.slice(2)) : null
     return place === null || place.port === router_side.port
   })
-  expect(places(lines.join('\r\n'))).toEqual([{ address: '127.0.0.1', port: router_side.port }])
+  const only = places(lines.join('\r\n'))
+  expect(only.map((place) => place.port)).toEqual([router_side.port])
   await peer.setRemoteDescription({ type: 'answer', sdp: lines.join('\r\n') })
-  expect(await opened_channel(channel)).toBe(true)
+  expect(await opened(channel)).toBe(true)
   expect(router_side.carried()).toBeGreaterThan(0)
   expect(await until(() => peers.lines() === 1)).toBe(true)
 }, 20_000)
 
-test('a router that gives no way leaves the answer saying nothing of its address', async () => {
-  const outside = '8.8.4.4'
-  const home = router(outside, 0, false)
+// A check as a stranger would send one: named as it pleases, with whatever else, and no seal.
+function check_unsealed(name: string, more: number[] = []): Buffer {
+  const said = Buffer.from(name)
+  const pad = Buffer.alloc((4 - (said.length % 4)) % 4)
+  const priority = [0, 0x24, 0, 4, 0x6e, 0, 0x1e, 0xff]
+  const named = Buffer.from([0, 6, 0, said.length])
+  const body = Buffer.concat([named, said, pad, Buffer.from(priority)])
+  const rest = Buffer.from(more)
+  const head = Buffer.alloc(20)
+  head.writeUInt16BE(1, 0)
+  head.writeUInt16BE(body.length + rest.length, 2)
+  head.writeUInt32BE(0x2112a442, 4)
+  crypto.getRandomValues(head.subarray(8, 20))
+  return Buffer.concat([head, body, rest])
+}
+
+test('a stranger who finds the port a way in leads to is told nothing', async () => {
+  const home = router()
+  const stun = [await seeing()]
   const peers = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun: [], ways: home.ways,
+    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun, ways: home.ways,
   })
   closing.push(() => peers.stop())
-  const { offer } = await offering()
+  const { peer, channel, offer } = await offering()
   const met = await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)
   if (met === null || 'full' in met) throw new Error('not met')
-  expect(home.opened.length).toBe(1)
-  const said = places(met.answer.sdp)
-  expect(said.length).toBeGreaterThan(0)
-  expect(said.filter((place) => place.address === outside)).toEqual([])
-  const more = await peers.more('ab'.repeat(32), met.id, [], 0)
-  expect(more!.filter((one) => place_read(one.candidate)?.address === outside)).toEqual([])
-  peers.stop()
-  expect(home.closed).toEqual([])
+  const port = home.opened[0]!.internal
+  const name = /a=ice-ufrag:(\S+)/.exec(met.answer.sdp)![1]!
 
-  // With no router known nothing is asked, and the answer is as it ever was.
-  const none = router(null)
-  const plain = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun: [], ways: none.ways,
-  })
-  closing.push(() => plain.stop())
-  const { offer: second } = await offering()
-  const again = await plain.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, second)
-  expect(again !== null && 'answer' in again).toBe(true)
-  expect(none.opened).toEqual([])
-})
+  const stranger = dgram.createSocket('udp4')
+  closing.push(() => stranger.close())
+  let heard = 0
+  stranger.on('message', () => (heard += 1))
+  await new Promise<void>((bound) => stranger.bind(0, '127.0.0.1', bound))
+  // No name, a name of its own, the meeting's name guessed right, a seal made up, and a claim
+  // to the page's part or the computer's: none has the meeting's secret.
+  const seal = [0, 8, 0, 20, ...new Array<number>(20).fill(7)]
+  const part = (kind: number) => [0x80, kind, 0, 8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+  const tries = [
+    check_unsealed('nobody:nothing'),
+    check_unsealed(`${name}:guess`),
+    check_unsealed(`${name}:guess`, seal),
+    check_unsealed(`${name}:guess`, part(0x29)),
+    check_unsealed(`${name}:guess`, part(0x2a)),
+  ]
+  const knock = () => tries.forEach((one) => stranger.send(one, port, '127.0.0.1'))
+  knock()
+  await new Promise((waited) => setTimeout(waited, 300))
+  expect(heard).toBe(0)
+
+  // The page, which has the secret, is met all the same, and the stranger is no more heard
+  // once the line is open.
+  await peer.setRemoteDescription(met.answer)
+  expect(await opened(channel)).toBe(true)
+  knock()
+  await new Promise((waited) => setTimeout(waited, 300))
+  expect(heard).toBe(0)
+  expect(peers.lines()).toBe(1)
+}, 20_000)
 
 test('a line opened by a way in gives it back when its device goes', async () => {
   const board = await computer()
   direct_peers_forget()
-  const home = router('8.8.4.4')
-  direct_peers({ stun: [], ways: home.ways })
+  const home = router(7)
+  direct_peers({ stun: [await seeing()], ways: home.ways })
   const token = paired()
   const { ask, peer } = await lined(board, token)
   expect((await ask(`/api/status?session=${board.id}`)).status).toBe(200)
@@ -584,7 +705,7 @@ test('a line opened by a way in gives it back when its device goes', async () =>
   expect(home.closed).toEqual([])
   await peer.close()
   expect(await until(() => home.closed.length === 1)).toBe(true)
-  expect(home.closed).toEqual(home.opened)
+  expect(home.closed).toEqual([home.opened[0]!.internal + 7])
 })
 
 test('no one but a paired device, asking from the handshake server own page, is met', async () => {

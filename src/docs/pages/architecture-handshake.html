@@ -58,23 +58,30 @@ again.</p>
 <p>A network that gives every connection a different address (many mobile and office networks)
 cannot reach your computer by hole punching alone. To cover it, your computer asks your home router
 for a port mapping: one UDP port on the router, forwarded to the port the connection listens on.
-The answer your computer sends then also names the router’s public address and that port, so the
-remote device can call it directly.</p>
+The answer your computer sends then names one more place to call: the router’s public address and
+that port. Nothing else in the answer changes.</p>
 <ul>
 <li>It is automatic. There is nothing to configure, and a router that cannot help changes
 nothing: the connection is attempted exactly as before.</li>
 <li>A mapping exists only for a connection. It is requested when a paired device asks to connect,
-renewed while the connection lives (10 minute lifetime, renewed at half), and removed when the
-connection ends. If your computer stops without removing it, the router drops it when the lifetime
-runs out.</li>
+renewed while the connection lives (2 minute lifetime, renewed every minute), and removed when the
+connection ends. Open mappings are recorded in <code>ways_open.json</code> in the data directory,
+so a computer that stopped without removing one removes it at its next start; until then the
+router drops it when its 2 minutes run out.</li>
+<li>A mapping is requested only at the public address a STUN server saw your computer at. If the
+router reports another address, it is not used.</li>
 <li>Three protocols are tried in order, and the first your router answers is used: PCP (RFC 6887),
 NAT-PMP (RFC 6886), then UPnP <code>WANIPConnection</code>.</li>
 <li>Discovery runs in the background at startup and at most every 10 minutes, never while a device
 waits. A connection attempt asks only a router already known to answer, and waits at most 400 ms
-for it.</li>
+for it (1 second for UPnP). At most 12 mappings are requested a minute; past that, connections go
+on without one.</li>
 <li>A router without a public IPv4 address of its own (behind a second router, or behind carrier
 NAT) is not used. <code>server.log</code> says so: <em>way in: the router has no address of its
 own outside</em>.</li>
+<li>Some UPnP routers ignore the lifetime and keep a mapping until it is removed. Removal at the
+end of a connection, at shutdown, and at the next start covers this; a router that is unreachable
+at all three keeps the port forwarded to a socket that no longer exists.</li>
 </ul>
 <p>Set <code>TLDRAW_SYNC_WAY_IN=0</code> in the server’s environment to never ask the router. The
 code is <code>server/port_map.ts</code> (when to ask), <code>server/port_words.ts</code> (the three

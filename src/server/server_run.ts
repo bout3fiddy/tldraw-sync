@@ -249,8 +249,14 @@ function handshake_open(
   // The home router is asked for ways in without the person's doing (their word, 2026-12-11:
   // it happens by itself): a port of theirs is open to the internet only for as long as a
   // device's meeting lasts. TLDRAW_SYNC_WAY_IN=0 asks the router for nothing.
-  const ways = process.env.TLDRAW_SYNC_WAY_IN === '0' ? undefined : new PortMap(port_map_deps(log))
-  void ways?.look()
+  const asked = process.env.TLDRAW_SYNC_WAY_IN !== '0'
+  const ways = asked ? new PortMap(port_map_deps(log, options.data_directory)) : undefined
+  ways_held = ways ?? null
+  // What a computer that fell left open on the router is given back before anything is asked.
+  void ways
+    ?.recover()
+    .then(() => ways.look())
+    .catch((error: Error) => log(`way in: ${error.message.slice(0, 160)}`))
   direct_peers({ tallied: tally_keep(options.data_directory, log), ...(ways ? { ways } : {}) })
   const generation = shared.registry.generation
   return handshake_keep({
@@ -295,6 +301,10 @@ function https_keep(
   setInterval(look, keeper_tick_ms).unref()
 }
 
+// The home router's ways in, for this process: given back when it stops.
+let ways_held: PortMap | null = null
+const ways_given_wait_ms = 500
+
 function shutdown_install(
   root: string,
   servers: () => Server[],
@@ -312,6 +322,9 @@ function shutdown_install(
     stopping = true
     const drained = work.close()
     direct_peers_forget()
+    // Each meeting gave its way in back as it ended: the router is given a moment to hear it.
+    const given = ways_held?.close_all().catch(() => undefined)
+    await Promise.race([given, new Promise((moment) => setTimeout(moment, ways_given_wait_ms))])
     for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, wake.close()])
     registry.close()

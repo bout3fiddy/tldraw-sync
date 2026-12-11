@@ -79,7 +79,23 @@ export function pmp_map_read(bytes: Uint8Array, internal: number): Mapped | null
   return { port, lifetime_s, address: null }
 }
 
-// PCP. One request maps a port: who asks, a nonce the answer must carry back, and the port.
+// PCP. Whether the router speaks it, asked with a request that maps nothing (ANNOUNCE).
+export function pcp_announce_ask(local: string): Uint8Array {
+  const bytes = new Uint8Array(24)
+  bytes[0] = 2
+  bytes.set([0xff, 0xff], 18)
+  bytes.set(address_bytes(local), 20)
+  assert(bytes[1] === 0 && bytes.length === 24, 'an announce is a head alone, of opcode none')
+  return bytes
+}
+
+export function pcp_announce_read(bytes: Uint8Array): true | null {
+  assert(bytes instanceof Uint8Array, 'an answer is bytes')
+  if (bytes.length < 24 || bytes.length > 1100) return null
+  return bytes[0] === 2 && bytes[1] === 128 && bytes[3] === 0 ? true : null
+}
+
+// One request maps a port: who asks, a nonce the answer must carry back, and the port.
 export function pcp_map_ask(
   local: string,
   nonce: Uint8Array,
@@ -209,5 +225,8 @@ export function upnp_address_read(answer: string): string | null {
   assert(typeof answer === 'string', 'an answer is text')
   if (answer.length > 64 * 1024) return null
   const said = /<NewExternalIPAddress>\s*([0-9.]{7,15})\s*<\/NewExternalIPAddress>/i.exec(answer)
-  return said?.[1] ?? null
+  const parts = said?.[1]?.split('.').map(Number) ?? []
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part > 255)) return null
+  // Said again plainly: a router may write its numbers in ways another reader takes otherwise.
+  return parts.join('.')
 }
