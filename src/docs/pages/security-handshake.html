@@ -61,7 +61,9 @@ and answers are bounded in size. A mapping is used only when the router’s publ
 one a STUN server saw your computer at, and it only adds a place to call: it never replaces or
 removes one. A router, or something on your home network pretending to be it, can at worst make a
 connection fail to gain this extra place. It cannot weaken the encryption between the two ends.</p>
-<p>A paired device can make your computer ask the router at most 12 times a minute.</p>
+<p>A paired device can make your computer request at most 12 mappings a minute, a budget all
+devices share: one that asks over and over can leave the others to connect without a mapping for
+that minute, as they would with no router help at all.</p>
 <h2 id="names">HTTPS subdomains</h2>
 <p>The names Worker issues a subdomain and a one-time secret on claim (rate-limited to 10 claims
 per IP per hour, 1 KiB max body). Subdomains may only point to private IP ranges

@@ -30,6 +30,8 @@ export class Router {
   readonly junk: Uint8Array[] = []
   readonly strangers: string[] = []
   kept: string | null = null
+  // Where the computer finds itself now, when that is no longer beside this router.
+  moved: { gateway: string; local: string } | null = null
   private nonce_next = 1
 
   constructor(readonly kinds: readonly Kind[]) {
@@ -40,7 +42,7 @@ export class Router {
     assert(Array.isArray(log), 'what is said is kept in a list')
     assert(this.kinds.every((kind) => kind.length > 0), 'each way it speaks is named')
     return {
-      route: async () => ({ gateway: this.gateway, local: this.local }),
+      route: async () => this.moved ?? { gateway: this.gateway, local: this.local },
       udp: async (host, port, bytes, _wait_ms, read) => {
         const answers = [...this.junk, this.udp(host, port, bytes)]
         for (const answer of answers) {
@@ -163,12 +165,14 @@ export class Router {
     if (body.includes('DeletePortMapping')) {
       this.asked.push(`upnp ${external} 0`)
       // As UPnP does: giving back what is not there is refused.
-      return new Response('<x/>', { status: this.ways.delete(external) ? 200 : 500 })
+      if (this.ways.delete(external)) return new Response('<x/>')
+      return new Response('<errorCode>714</errorCode>', { status: 500 })
     }
     this.asked.push(`upnp ${field('NewInternalPort')} ${field('NewLeaseDuration')}`)
     // As UPnP does: the port asked for, or a refusal.
-    if (this.shift !== 0 || field('NewInternalClient') !== this.local) {
-      return new Response('<error/>', { status: 500 })
+    const others = this.ways.get(external)?.nonce === 'another'
+    if (this.shift !== 0 || others || field('NewInternalClient') !== this.local) {
+      return new Response('<errorCode>718</errorCode>', { status: 500 })
     }
     this.ways.set(external, { internal: Number(field('NewInternalPort')), nonce: '' })
     return new Response('<ok/>')

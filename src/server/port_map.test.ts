@@ -115,6 +115,84 @@ for (const kind of ['pcp', 'nat-pmp', 'upnp'] as Kind[]) {
     expect(said).toEqual(['way in: 2 left open are given back'])
   })
 
+  test(`${kind}: a giving back the router did not hear is owed until it has`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const way = await map.open(50_000, seen)
+    // Written down before the router was asked, and still when it does not hear the giving back.
+    router.silent = true
+    await map.close(way!)
+    expect(router.ways.size).toBe(1)
+    expect(JSON.parse(router.kept!).length).toBe(1)
+
+    // Offered again at a later look, and forgotten only once the router has said it is gone.
+    router.silent = false
+    router.now_ms += 60_000
+    await map.look()
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
+  })
+
+  test(`${kind}: what was left open stays written while the router cannot be asked`, async () => {
+    const router = new Router([kind])
+    const fallen = new PortMap(router.deps())
+    await fallen.look()
+    await fallen.open(50_000, seen)
+
+    // Started before the network is there, then on another network, where the same address
+    // would be someone else's router: nothing is asked, and nothing is forgotten.
+    const said: string[] = []
+    router.silent = true
+    await new PortMap(router.deps(said)).recover()
+    expect(said[1]).toBe('way in: 1 not yet given back')
+    router.silent = false
+    router.moved = { gateway: '10.0.0.1', local: '10.0.0.7' }
+    const asked = router.asked.length
+    await new PortMap(router.deps()).recover()
+    expect(router.asked.length).toBe(asked)
+    expect(JSON.parse(router.kept!).length).toBe(1)
+
+    router.moved = null
+    await new PortMap(router.deps()).recover()
+    expect(router.ways.size).toBe(0)
+    expect(router.kept).toBe('[]')
+  })
+
+  test(`${kind}: a computer that has moved keeps no way to where it was`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const way = await map.open(50_000, seen)
+    expect(router.ways.size).toBe(1)
+
+    // Another address on the same network: the way led to the old one, and is given back.
+    router.moved = { gateway: router.gateway, local: '192.168.1.99' }
+    router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+    expect(await map.renew(way!)).toBe(false)
+    expect(router.ways.size).toBe(0)
+    // And none is asked for by what was known of the router before.
+    const asked = router.asked.length
+    expect(await map.open(50_001, seen)).toBeNull()
+    expect(router.asked.length).toBe(asked)
+    expect(map.known).toBe(false)
+  })
+
+  test(`${kind}: a way being asked for as the computer stops is not lost sight of`, async () => {
+    const router = new Router([kind])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const opening = map.open(50_000, seen)
+    const stopping = map.close_all()
+    // The router made it; the computer, stopping, takes none, and gives it back.
+    expect(await opening).toBeNull()
+    await stopping
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+    expect(await map.open(50_001, seen)).toBeNull()
+  })
+
   test(`${kind}: a computer that stops gives back every way it holds`, async () => {
     const router = new Router([kind])
     const map = new PortMap(router.deps())
@@ -157,6 +235,7 @@ test('a router with no address of its own outside is of no use, and is said to b
     const map = new PortMap(router.deps())
     await map.look()
     expect(await map.open(50_000, seen)).toBeNull()
+    await map.close_all()
     expect(router.ways.size).toBe(0)
   }
 })
@@ -274,6 +353,21 @@ test('no more ways are held at once than the meetings there can be', async () =>
   expect(router.ways.size).toBe(ways_max)
 })
 
+test('a port the router has given another is left as it is', async () => {
+  const router = new Router(['upnp'])
+  const map = new PortMap(router.deps())
+  await map.look()
+  // Another device at home has the port: the router refuses, and nothing of that device's
+  // is taken from it by a giving back.
+  router.ways.set(50_000, { internal: 9, nonce: 'another' })
+  expect(await map.open(50_000, seen)).toBeNull()
+  await map.close_all()
+  expect(ways(router)).toEqual([[50_000, 9]])
+  expect(router.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
+  expect(router.kept).toBe('[]')
+  expect(map.known).toBe(true)
+})
+
 test('a device met over and over has the router asked only so often', async () => {
   const router = new Router(['pcp'])
   const map = new PortMap(router.deps())
@@ -383,6 +477,10 @@ test('ways written down are read as anyone could have written them', () => {
     { ...way, nonce: 'zz', via: good[0]!.via },
     { ...way, via: { by: 'other', route } },
     { ...way, via: { by: 'pcp', route: { gateway: 'evil.example', local: '1.2.3.4' } } },
+    // No address at all, and a router that is not at home.
+    { ...way, via: { by: 'pcp', route: { gateway: '192.168.1.999', local: '192.168.1.20' } } },
+    { ...way, address: '8.8.4.444', via: good[0]!.via },
+    { ...way, via: { by: 'pcp', route: { gateway: '8.8.8.8', local: '192.168.1.20' } } },
     // Orders that would go elsewhere than the router, or to no service known.
     { ...way, via: { ...good[1]!.via, control: 'http://192.168.1.66/ctl' } },
     { ...way, via: { ...good[1]!.via, control: 'https://192.168.1.1/ctl' } },
@@ -464,6 +562,14 @@ test('a router describes itself, and takes orders, only at its own address', () 
   expect(upnp_control(service(wan, 'http://192.168.1.66/ctl'), from!)).toBeNull()
   expect(upnp_control(service(wan, `http://${gateway}:81/ctl`), from!)).toBeNull()
   expect(upnp_control(service(wan, '/ctl') + ' '.repeat(600_000), from!)).toBeNull()
+  // A place that asks something of the router is not where it describes itself, and orders
+  // are taken at a short address.
+  const asks = (location: string) =>
+    upnp_found(`HTTP/1.1 200 OK\r\nLocation: ${location}\r\n\r\n`, gateway)
+  expect(asks(`http://${gateway}/apply.cgi?action=reboot`)).toBeNull()
+  expect(asks(`http://admin:admin@${gateway}/d.xml`)).toBeNull()
+  expect(asks(`http://${gateway}/d.xml#x`)).toBeNull()
+  expect(upnp_control(service(wan, `/${'c'.repeat(3000)}`), from!)).toBeNull()
   // The first of a kind known is taken, past one that is not.
   const both = service('urn:other:service:X:1', '/no') + service(wan, '/yes')
   expect(upnp_control(both, from!)?.url.pathname).toBe('/yes')

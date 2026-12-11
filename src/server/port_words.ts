@@ -173,6 +173,10 @@ export function upnp_found(answer: string, gateway: string): URL | null {
   const location = /^location:[ \t]*(\S+)[ \t]*$/im.exec(answer)?.[1]
   if (location === undefined || !URL.canParse(location)) return null
   const url = new URL(location)
+  // Where a router describes itself is a plain place: one that asks something of the router
+  // by its address alone is not fetched, as anything at home may send an answer in its name.
+  if (url.search !== '' || url.hash !== '') return null
+  if (url.username !== '' || url.password !== '') return null
   return url.protocol === 'http:' && url.hostname === gateway ? url : null
 }
 
@@ -188,6 +192,7 @@ export function upnp_control(description: string, from: URL): { url: URL; servic
     if (service === undefined || path === undefined) continue
     if (!upnp_services.some((one) => one === service) || !URL.canParse(path, from)) continue
     const url = new URL(path, from)
+    if (url.href.length > 2048) continue
     if (url.protocol === 'http:' && url.host === from.host) return { url, service }
   }
   return null
