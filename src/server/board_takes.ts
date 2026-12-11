@@ -402,7 +402,8 @@ export class BoardTakes {
 
     if (take.phrases.some((p) => p.state === 'open' || p.state === 'closed')) return null
 
-    assert(take.phrases.every((p) => p.state !== 'heard' || p.text !== undefined), 'heard has words')
+    const worded = take.phrases.every((p) => p.state !== 'heard' || p.text !== undefined)
+    assert(worded, 'a phrase heard has its words')
     return take.phrases.flatMap((p) => (p.text === undefined ? [] : [p.text])).join(' ')
   }
 

@@ -1332,6 +1332,13 @@ const ended_marks_valid = (e: BoardEvent) =>
   (e.checked_at_ms === undefined ||
     (terminal(e.state) && e.asked === undefined && count_valid(e.checked_at_ms, 0)))
 
+// Words heard are kept only with a recording, or with takes, and are words.
+const heard_valid = (e: BoardEvent) =>
+  e.heard === undefined ||
+  ((!!e.voice || takes_named(e.text).length > 0) &&
+    request_text_valid(e.heard) &&
+    e.heard.length > 0)
+
 function event_valid(value: unknown): value is BoardEvent {
   const e = value as BoardEvent | null
   return (
@@ -1353,10 +1360,7 @@ function event_valid(value: unknown): value is BoardEvent {
         e.revision_answered === undefined)) &&
     stopped_valid(e) &&
     (e.question === undefined || (!terminal(e.state) && question_valid(e.question))) &&
-    (e.heard === undefined ||
-      ((!!e.voice || takes_named(e.text).length > 0) &&
-        request_text_valid(e.heard) &&
-        e.heard.length > 0)) &&
+    heard_valid(e) &&
     (e.steps === undefined || (e.state !== 'queued' && work_steps_valid(e.steps))) &&
     (e.draft === undefined ||
       (e.state === 'working' && reply_text_valid(e.draft) && e.draft.length > 0)) &&
