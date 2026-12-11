@@ -269,3 +269,65 @@ textarea.settings__field {
   background: var(--vellum);
   box-shadow: none;
 }
+
+/* A board's packs, opened over the page from the board's menu: lines with ticks, as choices
+   are, each with a line under its name saying what it teaches. What can be done to a pack is
+   a word in green, never a filled button. */
+.board-packs {
+  width: min(30rem, calc(100vw - 32px));
+  font-family: var(--type);
+}
+
+.board-packs__about {
+  margin: 4px 0 14px;
+  color: var(--lead);
+}
+
+.board-packs__pack {
+  display: flex;
+  flex-direction: column;
+}
+
+.board-packs__words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.board-packs__says {
+  color: var(--lead);
+  font-size: 0.875rem;
+}
+
+.board-packs__act {
+  flex: none;
+  color: var(--green);
+  font-weight: 600;
+}
+
+button.board-packs__newer {
+  align-self: flex-start;
+  min-height: var(--control);
+  margin: -4px 0 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.board-packs :disabled {
+  color: var(--lead);
+  cursor: default;
+}
+
+.board-packs .settings__kept:empty {
+  display: none;
+}
+
+.board-packs .rail__confirm-buttons {
+  margin-top: 12px;
+}

@@ -42,6 +42,7 @@ const webkit_journeys = [
   '**/tray_steering.e2e.ts',
   '**/phone_agents.e2e.ts',
   '**/home_settings.e2e.ts',
+  '**/packs.e2e.ts',
   '**/home_road.e2e.ts',
   '**/home_work.e2e.ts',
   '**/pairing_long_name.e2e.ts',

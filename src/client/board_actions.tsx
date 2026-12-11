@@ -9,7 +9,8 @@ import {
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
-import { icon_delete, icon_prompt, icon_rename } from './icons'
+import { icon_delete, icon_packs, icon_prompt, icon_rename } from './icons'
+import { BoardPacks } from './board_packs'
 import { BoardPrompt } from './board_prompt'
 import { ConfirmDelete } from './confirm_delete'
 import { Fold, open_into_view } from './motion'
@@ -35,17 +36,23 @@ type Props = {
   children: ReactNode
 }
 
+// The sheets a board's menu opens over the page. Its end is asked in a dialog of its own.
+const sheets: Partial<Record<MenuAction, typeof BoardPrompt>> = {
+  prompt: BoardPrompt,
+  packs: BoardPacks,
+}
+
 // A board's row, and its menu under it. The row carries no button for the menu: it is the
 // row's second thing, brought by a hold, a right-click or Shift+F10 (see rail_drag), and a
 // screen reader finds it at a button only it is given. A plain or modifier click on the link
 // still opens the board.
 export function BoardActions(props: Props) {
   const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
-  const [asking, asking_set] = useState<'delete' | 'prompt' | null>(null)
+  const [asking, asking_set] = useState<'delete' | 'prompt' | 'packs' | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const { busy, remove } = use_board_delete(link, onRemove, onError)
-  const label = `Actions for ${board_label(session)}`
+  const Sheet = sheets[asking ?? 'delete']
   use_menu_focus(menu, open)
 
   const dismiss = () => {
@@ -72,7 +79,7 @@ export function BoardActions(props: Props) {
           className="visually-hidden"
           ref={button}
           tabIndex={-1}
-          aria-label={label}
+          aria-label={`Actions for ${board_label(session)}`}
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={busy}
@@ -105,7 +112,7 @@ export function BoardActions(props: Props) {
           onCancel={settle}
         />
       )}
-      {asking === 'prompt' && <BoardPrompt session={session} onClose={settle} />}
+      {Sheet !== undefined && <Sheet session={session} onClose={settle} />}
     </>
   )
 }
@@ -150,7 +157,7 @@ function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElem
 }
 
 // What a board's menu offers of its own: its name, its words to its agents, its end.
-type MenuAction = 'rename' | 'prompt' | 'delete'
+type MenuAction = 'rename' | 'prompt' | 'packs' | 'delete'
 
 type MenuProps = {
   session: BoardSession
@@ -180,6 +187,9 @@ function ActionMenu(props: MenuProps) {
       </button>
       <button role="menuitem" tabIndex={-1} onClick={() => onPick('prompt')}>
         {icon_prompt} Prompt
+      </button>
+      <button role="menuitem" tabIndex={-1} onClick={() => onPick('packs')}>
+        {icon_packs} Packs
       </button>
       {extra.map((item) => (
         <button
