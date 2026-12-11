@@ -9,6 +9,7 @@
 
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
+import { lane_label } from '../shared/line_lanes'
 import { DirectLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -82,9 +83,13 @@ type Peer = {
   // How many places the page has said it can be found at since the offer: few are needed.
   told: number
   line: DirectLine | null
+  // The line's second channel, for its live connections, once the page has opened one.
+  live: Channel | null
 }
 
-export type Met = { id: string; answer: { type: 'answer'; sdp: string } }
+// `live`: this computer takes a second channel for a line's live connections
+// (shared/line_lanes.ts). A page opens one only where it is said.
+export type Met = { id: string; answer: { type: 'answer'; sdp: string }; live: true }
 // A device with a line open for each page it may have: one more is not met until one closes.
 export type Full = { readonly full: true }
 const full: Full = { full: true }
@@ -124,6 +129,14 @@ export class DirectPeers {
     const open = [...this.peers.values()].filter((peer) => peer.line !== null).length
     assert(open <= this.peers.size && open <= peers_max, 'the lines are among the meetings')
     return open
+  }
+
+  // How many live connections cross by their lines' second channels.
+  live_streams(): number {
+    let count = 0
+    for (const peer of this.peers.values()) count += peer.line?.live_streams ?? 0
+    assert(count >= 0, 'the connections are counted')
+    return count
   }
 
   // Whether this computer can meet a device at all: asked once, before the handshake server is told
@@ -174,7 +187,9 @@ export class DirectPeers {
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
     const page = found_in(sdp).slice(0, candidates_max)
-    const peer: Peer = { id, device, connection, made_ms, found: [], page, told: 0, line: null }
+    const found: Candidate[] = []
+    const none = { told: 0, line: null, live: null }
+    const peer: Peer = { id, device, connection, made_ms, found, page, ...none }
     this.peers.set(id, peer)
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
 
@@ -194,7 +209,7 @@ export class DirectPeers {
       const answer = connection.localDescription
       assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
       if (!this.peers.has(id)) return null
-      return { id, answer: { type: 'answer', sdp: answer.sdp } }
+      return { id, answer: { type: 'answer', sdp: answer.sdp }, live: true }
     } catch (error) {
       // An offer this computer cannot answer is the page's mistake: the meeting is off.
       this.close(peer, `an offer not answered: ${(error as Error).message.slice(0, 120)}`)
@@ -262,21 +277,22 @@ export class DirectPeers {
   private channel_take(peer: Peer, channel: Channel, local: string, origin: string): void {
     assert(/^[0-9a-f]{64}$/.test(peer.device), 'a channel is its device own')
     assert(local.startsWith('http://127.0.0.1:'), 'a line ends at the relay listener')
-    // One channel carries everything: another, or one by another name, is not ours.
-    if (peer.line !== null || channel.label !== 'board' || !this.peers.has(peer.id)) {
-      return channel.close()
-    }
+    if (!this.peers.has(peer.id)) return channel.close()
+    if (channel.label === lane_label.live) return this.live_take(peer, channel)
+    // One channel makes the line: another, or one by another name, is not ours.
+    if (peer.line !== null || channel.label !== lane_label.board) return channel.close()
 
     const line = new DirectLine({
       local,
       origin,
       device: peer.device,
-      send: (part) => {
+      send: (part, lane) => {
         // A channel may refuse what it is given, as one whose far side said it takes only
         // small messages: the line ends, and nothing of it reaches whoever was sending.
         // It ends once the sender has gone on: never from inside its own sending.
+        const by = lane === 'live' ? peer.live : channel
         try {
-          if (channel.readyState === 'open') channel.send(Buffer.from(part))
+          if (by?.readyState === 'open') by.send(Buffer.from(part))
         } catch {
           queueMicrotask(() => this.close(peer, 'the channel took no more'))
         }
@@ -300,6 +316,32 @@ export class DirectPeers {
     })
     channel.stateChanged.subscribe((state) => {
       if (state === 'closed') this.close(peer, null)
+    })
+  }
+
+  // The second channel of a line, which the page opens once its line is made: what comes by
+  // it is the line's, as what comes by the first. One for a meeting with no line yet, or a
+  // second such, is not ours. It closes with the line, and the line with it while it carries
+  // any live connection; one that closes carrying none is simply gone.
+  private live_take(peer: Peer, channel: Channel): void {
+    assert(channel.label === lane_label.live, 'the second channel is named as one')
+    const line = peer.line
+    if (line === null || peer.live !== null) return channel.close()
+    peer.live = channel
+    channel.onMessage.subscribe((data) => {
+      if (peer.live !== channel) return
+      if (typeof data === 'string') return this.close(peer, 'text on the line')
+      try {
+        line.heard(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 'live')
+      } catch (error) {
+        this.deps.log(`direct: a line broke: ${(error as Error).message.slice(0, 200)}`)
+        this.close(peer, 'it broke')
+      }
+    })
+    channel.stateChanged.subscribe((state) => {
+      if (state !== 'closed' || peer.live !== channel) return
+      peer.live = null
+      if (line.live_streams > 0) this.close(peer, 'its second channel closed')
     })
   }
 

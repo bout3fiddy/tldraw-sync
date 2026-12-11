@@ -15,12 +15,17 @@ import {
   line_word,
   parts_cut,
 } from '../shared/line_parts'
+import { Lanes, type Lane } from '../shared/line_lanes'
 import { headers_crossing, piece_bytes_max, type Header } from '../shared/relay_frames'
 import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
 
 export type PageLineDeps = {
-  // One message for the computer. Called only until the line is dropped.
-  readonly send: (part: Uint8Array) => void
+  // One message for the computer, and the channel it goes by (shared/line_lanes.ts). Called
+  // only until the line is dropped.
+  readonly send: (part: Uint8Array, lane: Lane) => void
+  // Whether the line has a second channel, open now, for the live connections it opens: on a
+  // line without one everything goes by the first.
+  readonly live?: () => boolean
   // The line is over from this side: the channel is to be closed.
   readonly drop: (reason: string) => void
   readonly now_ms: () => number
@@ -57,7 +62,9 @@ const waiting_max = 1024
 
 export class PageLine {
   private readonly core = new VisitorCore()
-  private readonly joiner = new PartsJoiner()
+  // Each channel's parts are its own: the two are not in step with each other.
+  private readonly joiners = { board: new PartsJoiner(), live: new PartsJoiner() }
+  private readonly lanes = new Lanes()
   private readonly asked = new Map<number, Asked>()
   private readonly sockets = new Map<number, DirectSocket>()
   private heard_ms: number
@@ -82,12 +89,17 @@ export class PageLine {
     return this.core.streams_open
   }
 
+  // How many live connections are on the line's second channel: it cannot close under them.
+  get live_streams(): number {
+    return this.lanes.live_streams
+  }
+
   // Asked now and then: is the computer still there? One silent too long has gone.
   ping(): void {
     if (this.over) return
     // A clock put back makes the line heard "later" than now: it is not silent for that.
     if (this.deps.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
-    this.deps.send(line_ping)
+    this.deps.send(line_ping, 'board')
   }
 
   // Asked when the page has been away (asleep, out of sight, off the network): is the computer
@@ -97,15 +109,15 @@ export class PageLine {
     if (this.over) return
     assert(wait_ms > 0 && wait_ms < line_silent_ms_max, 'a probe is quicker than silence')
     const heard = this.heard_count
-    this.deps.send(line_ping)
+    this.deps.send(line_ping, 'board')
     const timer = setTimeout(() => {
       if (!this.over && this.heard_count === heard) this.end('silent')
     }, wait_ms)
     ;(timer as { unref?: () => void }).unref?.()
   }
 
-  // One message from the computer.
-  heard(part: Uint8Array): void {
+  // One message from the computer, and the channel it came by.
+  heard(part: Uint8Array, lane: Lane = 'board'): void {
     if (this.over) return
     assert(part instanceof Uint8Array, 'a message is bytes')
     this.heard_ms = this.deps.now_ms()
@@ -115,11 +127,12 @@ export class PageLine {
     if (word === 'pong') return
     if (word === 'ping') return this.end('a ping from a computer')
 
-    const whole = this.joiner.take(part)
+    const whole = this.joiners[lane].take(part)
 
     if (whole === null) return
     if (!(whole instanceof Uint8Array)) return this.end(whole.refused)
 
+    this.lanes.heard(whole, lane)
     this.act(this.core.from_line(whole))
   }
 
@@ -251,7 +264,9 @@ export class PageLine {
 
   private one(a: VisitorAction): void {
     if (a.kind === 'line') {
-      if (!this.over) for (const part of parts_cut(a.bytes)) this.deps.send(part)
+      if (this.over) return
+      const lane = this.lanes.sent(a.bytes, this.deps.live?.() === true)
+      for (const part of parts_cut(a.bytes)) this.deps.send(part, lane)
       return
     }
     if (a.kind === 'leave') return this.end(a.reason)

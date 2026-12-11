@@ -5,6 +5,7 @@
 
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
+import { lane_label } from '../shared/line_lanes'
 import { PageLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -16,6 +17,9 @@ const found_wait_ms = 150
 const ask_timeout_ms = 8000
 const more_after_ms = 1200
 export const open_timeout_ms = 12_000
+// The line's second channel opens with the first or a moment after: a line is not kept
+// waiting for one that does not, and goes on with the first alone.
+const live_wait_ms = 2000
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
@@ -37,7 +41,7 @@ export type Met =
   // the rest.
   | { readonly unmet: 'off' | 'now' }
 
-type Answer = { id: string; answer: RTCSessionDescriptionInit }
+type Answer = { id: string; answer: RTCSessionDescriptionInit; live?: unknown }
 
 export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met> {
   const started_ms = deps.now_ms()
@@ -48,7 +52,7 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     // A browser that makes no such connection (some are set not to) has no line to offer.
     return { why: 'browser_cannot' }
   }
-  const channel = peer.createDataChannel('board', { ordered: true })
+  const channel = peer.createDataChannel(lane_label.board, { ordered: true })
   channel.binaryType = 'arraybuffer'
   const mine: RTCIceCandidateInit[] = []
   let told = 0
@@ -106,7 +110,36 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     return give_up({ why: direct_why(page as Found[], computer) })
   }
 
-  return line_on(peer, channel, deps, ended, deps.now_ms() - started_ms)
+  const live = await live_opened(peer, deps, met.live === true)
+  // The first channel may have closed while the second was waited on.
+  if (channel.readyState !== 'open') return give_up({ unmet: 'now' })
+  return line_on(peer, channel, live, deps, ended, deps.now_ms() - started_ms)
+}
+
+// The line's second channel, for its live connections (shared/line_lanes.ts), where the
+// computer says it takes one: open, or null when it did not open in time.
+async function live_opened(
+  peer: RTCPeerConnection,
+  deps: MeetDeps,
+  taken: boolean,
+): Promise<RTCDataChannel | null> {
+  if (!taken) return null
+  let live: RTCDataChannel
+  try {
+    live = peer.createDataChannel(lane_label.live, { ordered: true })
+  } catch {
+    return null
+  }
+  live.binaryType = 'arraybuffer'
+  const opened = new Promise<boolean>((resolve) => {
+    live.onopen = () => resolve(true)
+    live.onclose = () => resolve(false)
+  })
+  const open = await Promise.race([opened, deps.wait(live_wait_ms).then(() => false)])
+  live.onopen = live.onclose = null
+  if (open && live.readyState === 'open') return live
+  live.close()
+  return null
 }
 
 // Tells the computer where else the page was found, and hears where else the computer was.
@@ -127,33 +160,51 @@ async function more_asked(
 function line_on(
   peer: RTCPeerConnection,
   channel: RTCDataChannel,
+  second: RTCDataChannel | null,
   deps: MeetDeps,
   ended: () => void,
   took_ms: number,
 ): Met {
   assert(channel.readyState === 'open', 'a line is made on an open channel')
+  assert(second === null || second.label === lane_label.live, 'the second channel is named so')
+  let live = second
   let closed = false
   const close = () => {
     if (closed) return
     closed = true
     channel.onclose = channel.onmessage = null
+    if (live !== null) live.onclose = live.onmessage = null
     peer.onconnectionstatechange = null
     line.end()
     peer.close()
     ended()
   }
   const line = new PageLine({
-    send: (part) => {
+    send: (part, lane) => {
       // A channel closing under a send is the line ending: said by its own event.
+      const by = lane === 'live' ? live : channel
       try {
-        if (channel.readyState === 'open') channel.send(part as Uint8Array<ArrayBuffer>)
+        if (by?.readyState === 'open') by.send(part as Uint8Array<ArrayBuffer>)
       } catch {
         close()
       }
     },
+    live: () => live?.readyState === 'open',
     drop: () => close(),
     now_ms: deps.now_ms,
   })
+  if (live !== null) {
+    live.onmessage = (event) => {
+      if (event.data instanceof ArrayBuffer) line.heard(new Uint8Array(event.data), 'live')
+      else close()
+    }
+    // The second channel closing ends the line while it carries a live connection: with
+    // none on it, the line goes on by the first.
+    live.onclose = () => {
+      live = null
+      if (line.live_streams > 0) close()
+    }
+  }
   channel.onmessage = (event) => {
     if (event.data instanceof ArrayBuffer) line.heard(new Uint8Array(event.data))
     else close()

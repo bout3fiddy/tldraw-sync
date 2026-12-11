@@ -13,6 +13,7 @@ import {
   line_word,
   parts_cut,
 } from '../shared/line_parts'
+import { Lanes, type Lane } from '../shared/line_lanes'
 import { device_cookie, type Header } from '../shared/relay_frames'
 import { RelayCarrier } from './relay_carrier'
 
@@ -22,8 +23,8 @@ export type LineOptions = {
   readonly origin: string
   // The paired device at the far end: its token, as its cookie holds it.
   readonly device: string
-  // One message for the far end. Called only while the channel is open.
-  readonly send: (part: Uint8Array) => void
+  // One message for the far end, and the channel it goes by (shared/line_lanes.ts).
+  readonly send: (part: Uint8Array, lane: Lane) => void
   // The line is over from this side: the channel is to be closed.
   readonly drop: (reason: string) => void
   readonly now_ms: () => number
@@ -47,7 +48,9 @@ export function line_head(headers: readonly Header[], device: string, origin: st
 
 export class DirectLine {
   private readonly carrier: RelayCarrier
-  private readonly joiner = new PartsJoiner()
+  // Each channel's parts are its own: the two are not in step with each other.
+  private readonly joiners = { board: new PartsJoiner(), live: new PartsJoiner() }
+  private readonly lanes = new Lanes()
   private heard_ms: number
   private over = false
 
@@ -59,7 +62,9 @@ export class DirectLine {
       local: options.local,
       send: (bytes) => {
         if (this.over) return
-        for (const part of parts_cut(bytes)) options.send(part)
+        // The page alone opens streams: this side answers on the channel one was opened on.
+        const lane = this.lanes.sent(bytes, false)
+        for (const part of parts_cut(bytes)) options.send(part, lane)
       },
       left: (reason) => this.end(reason),
       head: (headers) => line_head(headers, options.device, options.origin),
@@ -74,21 +79,27 @@ export class DirectLine {
     return this.over
   }
 
-  // One message from the page.
-  heard(part: Uint8Array): void {
+  // How many live connections are on the line's second channel: it cannot close under them.
+  get live_streams(): number {
+    return this.lanes.live_streams
+  }
+
+  // One message from the page, and the channel it came by.
+  heard(part: Uint8Array, lane: Lane = 'board'): void {
     if (this.over) return
     assert(part instanceof Uint8Array, 'a message is bytes')
     this.heard_ms = this.options.now_ms()
     const word = line_word(part)
 
-    if (word === 'ping') return this.options.send(line_pong)
+    if (word === 'ping') return this.options.send(line_pong, 'board')
     if (word === 'pong') return this.end('a pong from a page')
 
-    const whole = this.joiner.take(part)
+    const whole = this.joiners[lane].take(part)
 
     if (whole === null) return
     if (!(whole instanceof Uint8Array)) return this.end(whole.refused)
 
+    this.lanes.heard(whole, lane)
     this.carrier.heard(whole)
   }
 

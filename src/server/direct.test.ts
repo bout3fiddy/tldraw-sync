@@ -20,6 +20,7 @@ import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
 import {
   DirectPeers,
+  type Met,
   candidates_max,
   peers_max,
   peers_per_device_max,
@@ -131,33 +132,49 @@ function opened(channel: RTCDataChannel): Promise<boolean> {
 }
 
 // A paired device's page with its line open, as the browser's own makes one.
-async function lined(board: Board, token: string) {
+// With `second`, the line has its second channel, as the browser's own opens one where the
+// computer says it takes it: `crossed` counts what went by each, either way.
+async function lined(board: Board, token: string, second = false) {
   const { peer, channel, offer } = await offering()
   const answer = await meeting(board, asking(token), { offer })
   expect(answer.status).toBe(200)
   expect(answer.headers.get('cache-control')).toBe('no-store')
-  const met = (await answer.json()) as { id: string; answer: { type: 'answer'; sdp: string } }
+  const met = (await answer.json()) as Met
+  expect(met.live).toBe(true)
   await peer.setRemoteDescription(met.answer)
   expect(await opened(channel)).toBe(true)
+  const live = second ? peer.createDataChannel('live') : null
+  if (live !== null) expect(await opened(live)).toBe(true)
 
   const dropped: string[] = []
+  const crossed = { board: { sent: 0, heard: 0 }, live: { sent: 0, heard: 0 } }
   const line = new PageLine({
-    send: (part) => {
-      if (channel.readyState === 'open') channel.send(Buffer.from(part))
+    send: (part, lane) => {
+      const by = lane === 'live' ? live : channel
+      if (part.length > 1) crossed[lane].sent += 1
+      if (by?.readyState === 'open') by.send(Buffer.from(part))
     },
+    live: () => live?.readyState === 'open',
     drop: (reason) => dropped.push(reason),
     now_ms: () => Date.now(),
   })
-  channel.onMessage.subscribe((data) => {
-    line.heard(new Uint8Array(data as Buffer))
-  })
+  const hear = (by: RTCDataChannel, lane: 'board' | 'live') =>
+    by.onMessage.subscribe((data) => {
+      if ((data as Buffer).length > 1) crossed[lane].heard += 1
+      line.heard(new Uint8Array(data as Buffer), lane)
+    })
+  hear(channel, 'board')
+  if (live !== null) hear(live, 'live')
   channel.stateChanged.subscribe((state) => {
     if (state === 'closed') line.end()
+  })
+  live?.stateChanged.subscribe((state) => {
+    if (state === 'closed' && line.live_streams > 0) line.end('its second channel closed')
   })
   closing.push(() => line.end())
   const ask = (route: string, init: RequestInit = {}) =>
     line.fetch(new Request(`${handshake}${route}`, init))
-  return { line, ask, channel, peer, id: met.id, dropped }
+  return { line, ask, channel, live, peer, id: met.id, dropped, crossed }
 }
 
 async function until(what: () => boolean, ms = 5000): Promise<boolean> {
@@ -244,6 +261,118 @@ test('a live connection opens on the line and hears the board', async () => {
   expect(socket.readyState).toBe(socket.CLOSED)
   expect(await until(() => line.streams_open === 0)).toBe(true)
 })
+
+// A board's live connection, opened on a line and answered: what the board first says is long.
+async function synced(board: Board, line: PageLine) {
+  const generation = board.generation === null ? '' : `&generation=${board.generation}`
+  const sync = `/sync?session=${board.id}&role=draw&sessionId=abc${generation}`
+  const socket = line.socket(`${handshake}${sync}`)
+  const heard: unknown[] = []
+  socket.onmessage = (event) => heard.push((event as MessageEvent).data)
+  expect(await until(() => socket.readyState === socket.OPEN)).toBe(true)
+  socket.send(
+    JSON.stringify({
+      type: 'connect',
+      connectRequestId: 'line',
+      lastServerClock: 0,
+      protocolVersion: 8,
+      schema: createTLSchema().serialize(),
+    }),
+  )
+  expect(await until(() => heard.length > 0)).toBe(true)
+  expect(JSON.parse(heard[0] as string)).toMatchObject({ type: 'connect' })
+  return socket
+}
+
+test('a live connection crosses by the second channel; requests by the first', async () => {
+  const board = await computer()
+  const { line, ask, crossed } = await lined(board, paired(), true)
+  const status = `/api/status?session=${board.id}`
+
+  // Read to its end, so nothing of it is still crossing when the count is taken.
+  expect((await (await ask(status)).text()).length).toBeGreaterThan(0)
+  expect(await until(() => line.streams_open === 0)).toBe(true)
+  expect(crossed.live).toEqual({ sent: 0, heard: 0 })
+  const before = { ...crossed.board }
+  expect(before.sent).toBeGreaterThan(0)
+  expect(before.heard).toBeGreaterThan(0)
+
+  const socket = await synced(board, line)
+  expect(line.live_streams).toBe(1)
+  // Its opening, its first words and the board's long answer: none of it by the first channel.
+  expect(crossed.live.sent).toBeGreaterThanOrEqual(2)
+  expect(crossed.live.heard).toBeGreaterThanOrEqual(2)
+  expect(crossed.board).toEqual(before)
+
+  // A request made while the connection is open keeps to the first channel, and is answered.
+  expect((await ask(status)).status).toBe(200)
+  expect(crossed.board.sent).toBeGreaterThan(before.sent)
+
+  const closed: number[] = []
+  socket.onclose = (event) => closed.push((event as CloseEvent).code)
+  socket.close(1000, 'done')
+  expect(await until(() => closed.length === 1)).toBe(true)
+  expect(await until(() => line.streams_open === 0)).toBe(true)
+  expect(line.live_streams).toBe(0)
+  expect(line.ended).toBe(false)
+})
+
+test('a second channel closing ends the line only while it carries a connection', async () => {
+  const board = await computer()
+  const token = paired()
+  const status = `/api/status?session=${board.id}`
+
+  // Carrying nothing, it goes alone: the line and what it opens next go by the first.
+  const idle = await lined(board, token, true)
+  idle.live!.close()
+  expect(await until(() => idle.live!.readyState === 'closed')).toBe(true)
+  expect((await idle.ask(status)).status).toBe(200)
+  const socket = await synced(board, idle.line)
+  expect(idle.line.live_streams).toBe(0)
+  expect(idle.crossed.live).toEqual({ sent: 0, heard: 0 })
+  socket.close(1000, 'done')
+  expect(idle.line.ended).toBe(false)
+
+  // Carrying a connection, it ends the line at both ends: no stroke is left half-carried.
+  const busy = await lined(board, token, true)
+  const held = await synced(board, busy.line)
+  const closed: number[] = []
+  held.onclose = (event) => closed.push((event as CloseEvent).code)
+  const lines = direct_peers().lines()
+  busy.live!.close()
+  expect(await until(() => busy.line.ended)).toBe(true)
+  expect(closed).toEqual([1006])
+  expect(await until(() => direct_peers().lines() === lines - 1)).toBe(true)
+})
+
+test('a line has one second channel, by its name, and none before the line itself', async () => {
+  const board = await computer()
+  const { line, ask, peer, live } = await lined(board, paired(), true)
+  const status = `/api/status?session=${board.id}`
+
+  // One more of the same name, and one of another, are closed: neither is heard.
+  for (const label of ['live', 'other']) {
+    const extra = peer.createDataChannel(label)
+    expect(await opened(extra)).toBe(true)
+    expect(await until(() => extra.readyState === 'closed')).toBe(true)
+  }
+  expect(live!.readyState).toBe('open')
+  expect((await ask(status)).status).toBe(200)
+  expect(line.ended).toBe(false)
+
+  // A page that opens only a second channel has no line: nothing is carried for it.
+  const token = paired()
+  const lone = new RTCPeerConnection({ iceServers: [] })
+  closing.push(() => void lone.close())
+  const only = lone.createDataChannel('live')
+  await lone.setLocalDescription(await lone.createOffer())
+  const offer = { type: 'offer', sdp: lone.localDescription!.sdp }
+  const answer = await meeting(board, asking(token), { offer })
+  await lone.setRemoteDescription(((await answer.json()) as Met).answer)
+  const lines = direct_peers().lines()
+  expect(await until(() => only.readyState === 'closed', 8000)).toBe(true)
+  expect(direct_peers().lines()).toBe(lines)
+}, 20_000)
 
 test('no one but a paired device, asking from the handshake server own page, is met', async () => {
   const board = await computer()

@@ -13,7 +13,7 @@ test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } })
 
 type Ready = { handshake: string; session: string; code: string; video_hash: string }
 type Carried = { method: string; path: string }
-type Handshake = { carried: Carried[]; refused: Carried[]; lines: number }
+type Handshake = { carried: Carried[]; refused: Carried[]; lines: number; live: number }
 
 function computer() {
   const child = spawn('bun', ['tests/direct_board.ts'], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -68,6 +68,8 @@ test('away, the page meets its computer and the handshake server carries nothing
     // The board is live on the line: the canvas is connected, and no socket went by the handshake server.
     await expect.poll(async () => (await board.ask('handshake')).lines).toBe(1)
     expect(sockets).toEqual([])
+    // Its live connection crosses by the line's second channel, where no picture holds it up.
+    await expect.poll(async () => (await board.ask('handshake')).live).toBeGreaterThanOrEqual(1)
     expect(await status_read(page, session)).toEqual({ status: 200, session })
 
     // A write goes down the line as well, and is the handshake server's page's own: not turned away.
