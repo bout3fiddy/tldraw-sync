@@ -355,6 +355,12 @@ button {
   outline: 0;
 }
 
+/* Pulled all the way up there is nowhere further to pull, and the bar would lie over the
+   messages: its mark waits, the grip itself still takes the press. */
+.board[data-sheet='full'] .sheet-edge::after {
+  display: none;
+}
+
 .sheet-edge:focus-visible::after {
   top: 8px;
   height: 6px;
