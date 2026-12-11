@@ -10,7 +10,7 @@
   This is the only file that names a typeface or a size. Everything else asks for a role,
   `font: var(--text-body)`, and may change only its weight (400, 600, 700) or its line height.
   Sizes are in rem, so the reader's own text size scales them; at 16px to the rem they are
-  28/34, 20/26, 22/28, 17/26, 17/24, 16/24, 14/20, 13/18, 12/16 and 14/22.
+  28/34, 20/26, 19/26, 17/26, 17/24, 16/24, 14/20, 13/18, 12/16 and 14/22.
   The serif is for what waits on the person: the name of an answer to check, the question an
   agent asks, and a board's About line; one or two lines, never body text. Nothing is italic
   but a comment in code. src/client/type.test.ts reads every stylesheet and holds this.
@@ -35,7 +35,7 @@
   /* A section, a sheet's title. */
   --text-heading: 600 1.25rem / 1.625rem var(--face-app);
   /* What waits on the person: an answer to check, an agent's question, a board's About line. */
-  --text-waits: 400 1.375rem / 1.75rem var(--face-waits);
+  --text-waits: 400 1.1875rem / 1.625rem var(--face-waits);
   /* Everything an agent writes. */
   --text-agent: 400 1.0625rem / 1.625rem var(--face-agent);
   /* The person's own words: messages, takes, what they type. */
@@ -50,4 +50,13 @@
   --text-count: 700 0.75rem / 1rem var(--face-app);
   /* Commands, files, hashes, code. */
   --text-code: 400 0.875rem / 1.375rem var(--face-mono);
+  /* Code inside a line of words: a step smaller than the words, on their line. */
+  --text-code-inline: 400 0.91em var(--face-mono);
+}
+
+/* Nothing of the app is italic: what is stressed, a word set apart or one still being heard, is
+   set apart by weight or colour where it is shown. A browser's own italic is taken away here,
+   but not on the canvas, where what the person writes keeps the marks they gave it. */
+:where(em, i, cite, dfn, var, address):not(.tl-container *) {
+  font-style: normal;
 }

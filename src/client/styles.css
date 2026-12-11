@@ -126,6 +126,7 @@ body,
 /* The root keeps the reader's own text size; the interface sets a step under it. */
 body {
   font: var(--text-body);
+  line-height: normal;
 }
 
 /* Chrome that lives inside a tldraw canvas would otherwise inherit tldraw's interface font. */

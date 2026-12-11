@@ -227,6 +227,11 @@
   font-size: inherit;
 }
 
+/* Words still being heard are quieter than those heard. */
+.talk-strip__row i {
+  opacity: 0.6;
+}
+
 /* Over the strokes of the phrase being said, under every control: the green of its words. */
 .talk-marks {
   position: absolute;
@@ -317,6 +322,10 @@
 .talk-thread i,
 .talk-thread small {
   font-size: inherit;
+}
+
+.talk-thread i {
+  opacity: 0.6;
 }
 
 /* Being said, a card: what was said of the drawing before in a quiet line, then the newest

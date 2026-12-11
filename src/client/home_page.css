@@ -70,8 +70,7 @@
 .home__head,
 .settings__head {
   margin: 0 0 12px;
-  font: var(--text-body);
-  font-weight: 600;
+  font: var(--text-heading);
   letter-spacing: -0.005em;
 }
 
@@ -105,8 +104,7 @@
 
 .home__card-name {
   overflow: hidden;
-  font: var(--text-body);
-  font-weight: 600;
+  font: var(--text-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -155,7 +155,7 @@ button.settings__row {
   background: var(--sheet);
   box-shadow: var(--lift-near);
   color: var(--ink);
-  font: var(--text-body);
+  font: var(--text-yours);
 }
 
 textarea.settings__field {

@@ -100,9 +100,13 @@
   min-width: 0;
 }
 
+.chat-text em {
+  font-weight: 600;
+}
+
 .chat-text__reference,
 .chat-text__code {
-  font: var(--text-code);
+  font: var(--text-code-inline);
   /* A right-to-left mark inside a name cannot reorder the words around it. */
   unicode-bidi: isolate;
 }

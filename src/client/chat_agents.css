@@ -189,11 +189,15 @@
 
 .chat__question-text {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   margin: 0;
   color: var(--ink);
   font: var(--text-waits);
+}
+
+.chat__question-text b {
+  font: var(--text-label);
 }
 
 .chat__question-detail {

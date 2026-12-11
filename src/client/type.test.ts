@@ -64,7 +64,7 @@ const where = (each: Declaration) =>
   `${each.sheet} ${each.selector} { ${each.property}: ${each.value} }`
 
 test('only type.css names a typeface or a size: the rest ask for a role', () => {
-  const role = new RegExp(`^var\\(--text-(${roles.join('|')})\\)$`)
+  const role = new RegExp(`^var\\(--text-(${[...roles, 'code-inline'].join('|')})\\)$`)
   const wrong = all.filter(({ property, value }) => {
     if (property === 'font') return value !== 'inherit' && !role.test(value)
     if (property === 'font-family') return !/^(inherit|var\(--face-(app|agent|mono)\))$/.test(value)
@@ -94,6 +94,10 @@ test('the serif is kept to what waits on the person', () => {
 })
 
 test('nothing is italic but a comment in code, and no label is tracked or in capitals', () => {
+  // The browser's own italic of em and i is taken away where the faces are set.
+  const type = readFileSync(join(dir, 'type.css'), 'utf8')
+  expect(type).toMatch(/:where\(em, i,[^)]*\):not\(\.tl-container \*\) \{\s*font-style: normal;/)
+
   const wrong = all.filter(({ selector, property, value }) => {
     if (property === 'font-style') return value !== 'normal' && selector !== '.chat-code__comment'
     if (property === 'letter-spacing') return !/^(0|normal|-[\d.]+em)$/.test(value)
