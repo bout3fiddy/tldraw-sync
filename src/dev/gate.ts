@@ -4,6 +4,9 @@
 //   bun run gate <branch>   how the newest run of a branch stands, such as `bun run gate main`
 //
 // It exits 0 when every job passed, 1 when one failed and 2 when the run has not finished.
+// Before it pushes it holds the commit to the house rules here, which takes a second: of 21
+// runs that failed in two days, at least 8 failed on a line too long or the like, six minutes
+// each to learn it (11 December).
 // The computer the agents share runs only the tests of what is being changed; everything
 // else runs there, at once, without slowing it.
 
@@ -21,12 +24,22 @@ function branch_to_push(): string {
   return branch
 }
 
+// The rules of style and of type, which read the source and start nothing.
+const style_tests = ['src/tiger_style.test.ts', 'src/client/type.test.ts']
+
+function style_hold(): void {
+  const done = command('bun', ['test', ...style_tests])
+  if (done.ok) return
+  stop(`Not pushed: the house rules do not hold. Fix, commit, and run the gate again.\n${done.out}`)
+}
+
 async function main(): Promise<void> {
   const branch_asked = process.argv[2]
   let run: GateRun | null
   if (branch_asked === undefined) {
     const branch = branch_to_push()
     const sha = git(['rev-parse', 'HEAD'])
+    style_hold()
     // A branch brought level with main was rewritten, so its push replaces what GitHub holds,
     // unless someone else pushed there since this checkout last looked. Never main: see above.
     const target = `HEAD:refs/heads/${branch}`
