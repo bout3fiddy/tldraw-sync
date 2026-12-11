@@ -1080,12 +1080,12 @@ button {
     content: '';
   }
 
-  /* The count stands where the dot of an agent does, covering it, and never widens the
-     button into the pill beside it. */
+  /* The count sits on the stone's shoulder, off the bubble, where the dot of an agent would
+     be, and never widens the button into the pill beside it. */
   .chat-toggle__unread {
     position: absolute;
-    top: 3px;
-    left: 20px;
+    top: -4px;
+    right: -4px;
     min-width: 18px;
     height: 18px;
     margin: 0;
@@ -1097,6 +1097,13 @@ button {
 
   .chat-toggle__button:has(.chat-toggle__unread) .chat-toggle__presence {
     visibility: hidden;
+  }
+
+  /* On the open stone, the green one, the count turns over: paper, its number green. */
+  .chat-toggle__button[aria-expanded='true'] .chat-toggle__unread {
+    background: var(--sheet);
+    color: var(--green);
+    box-shadow: 0 0 0 2px var(--green);
   }
 
   /* Pulled up, the chat lies over the drawing, and its button is a stone of the chat's own top
