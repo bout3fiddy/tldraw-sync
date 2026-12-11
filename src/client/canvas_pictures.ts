@@ -122,8 +122,9 @@ export async function picture_keep(
 
   if (response?.status === 409) {
     const page_full = (body as { code?: unknown } | null)?.code === 'page_pictures_full'
-    const where = page_full ? 'This page is full of pictures. Put it on another page' : null
-    throw new PictureError(`${where ?? 'The board is full of pictures. Remove one'}, then try again.`)
+    const page_message = 'This page is full of pictures. Put it on another page, then try again.'
+    const board_message = 'The board is full of pictures. Remove one, then try again.'
+    throw new PictureError(page_full ? page_message : board_message)
   }
 
   if (!response?.ok || typeof hash !== 'string' || !picture_hash_pattern.test(hash)) {
