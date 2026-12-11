@@ -28,32 +28,22 @@
   list-style: none;
 }
 
-.settings__row {
+/* A row that does something is a Button row; a row that only says is as tall. Both reach into
+   the margin, so their words stand on the page's edge and their wash beyond it. */
+.settings__row,
+.settings__said {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+}
+
+.settings__said {
   display: flex;
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  width: calc(100% + 24px);
-  min-height: 48px;
-  margin: 0 -12px;
+  min-height: var(--row);
   padding: 4px 12px;
-  border: 0;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
-  background: transparent;
-  color: var(--ink);
   font: var(--text-body);
-  text-align: left;
-}
-
-button.settings__row {
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  button.settings__row:hover {
-    background: var(--wash);
-  }
 }
 
 .settings__row-icon {
@@ -96,51 +86,8 @@ button.settings__row {
   max-width: 100%;
 }
 
-/* The one switch: a pill, moss and a green stone when on. */
-.settings__switch {
-  position: relative;
-  flex: none;
-  width: 46px;
-  height: 28px;
-  border-radius: var(--round);
-  background: var(--blotter);
-  transition: background-color var(--quick) var(--ease);
-}
-
-.settings__switch::after {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--round);
-  background: var(--sheet);
-  box-shadow: var(--lift-low);
-  content: '';
-  transition: translate var(--quick) var(--ease);
-}
-
-[aria-checked='true'] > .settings__switch {
-  background: var(--green);
-}
-
-[aria-checked='true'] > .settings__switch::after {
-  translate: 18px 0;
-}
-
 .settings__forget {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
   margin: 0 -12px 0 -8px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--round);
-  background: transparent;
-  color: var(--lead);
-  cursor: pointer;
 }
 
 /* The field: a sheet on the page. At 16px a focused field does not make the iPad zoom. */
@@ -201,26 +148,6 @@ textarea.settings__field {
   margin-top: 12px;
 }
 
-.settings__press {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control);
-  padding: 0 18px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--green);
-  color: var(--sheet);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.settings__press:disabled {
-  background: var(--blotter);
-  color: var(--lead);
-  cursor: default;
-}
 
 .settings__pair {
   display: flex;
@@ -315,35 +242,16 @@ textarea.settings__field {
   -webkit-line-clamp: 2;
 }
 
-.packs__act {
-  display: inline-flex;
+/* Get, at the end of a line that is pressed whole: the word for what the line does. */
+.packs__get {
   flex: none;
-  align-items: center;
-  min-width: var(--control);
-  min-height: var(--control);
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--green);
   font: var(--text-label);
-  text-decoration: none;
-  cursor: pointer;
 }
 
-.packs__act[data-quiet]:not([data-quiet='false']) {
-  color: var(--lead);
-}
-
-.settings__row .packs__act {
-  justify-content: flex-end;
-  min-height: 0;
-}
-
-.packs__act:disabled,
-.settings__row:disabled .packs__act {
+.settings__row:disabled .packs__get {
   color: var(--lead);
   opacity: 0.6;
-  cursor: default;
 }
 
 /* Under a pack kept: its version, then what can be done to it. */
@@ -429,43 +337,32 @@ textarea.settings__field {
   overflow-y: auto;
 }
 
-.board-packs__foot {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 8px;
-}
+@media (max-width: 720px) and (min-height: 481px) {
+  .rail__confirm.board-packs,
+  .board-prompt {
+    width: 100%;
+    max-width: 100%;
+  }
 
-.board-packs__done {
-  justify-content: flex-end;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 5px;
-}
+  .rail__confirm.board-packs {
+    max-height: calc(100dvh - 48px);
+    padding: 0;
+  }
 
-.shell[data-rail='inline'] .rail__confirm.board-packs {
-  width: 100%;
-  max-width: 100%;
-  max-height: calc(100dvh - 48px);
-  margin: auto 0 0;
-  border-radius: calc(28px * var(--turn)) calc(28px * var(--turn)) 0 0;
-}
-
-.shell[data-rail='inline'] .board-packs__sheet {
-  padding: 24px 20px calc(env(safe-area-inset-bottom) + 12px);
+  .board-packs__sheet {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+  }
 }
 
 /* An update: what it is, a line under it of what pressing it does, or doing, or did. Its icon
    stands by the first line; ready, it is green as a row that does something is. */
 .settings__update {
   align-items: flex-start;
-  padding-block: 12px;
-  text-align: left;
 }
 
 .settings__update .settings__row-icon {
   height: 22px;
+  padding-top: 8px;
 }
 
 .settings__update[data-state='ready'] .settings__row-icon,
@@ -485,6 +382,7 @@ textarea.settings__field {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  padding-block: 8px;
 }
 
 .settings__update-note {

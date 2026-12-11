@@ -198,16 +198,12 @@
 }
 
 /* Resolving is the reader's own act, so it is evergreen: a round tick at the head. */
-.agent-marks__head button {
-  flex: none;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
+/* Resolve: a moss disc of 36, its 44 reaching past the head's line. */
+.agent-marks__resolve {
+  margin: -4px -4px -4px auto;
 }
 
-.agent-marks__head button span {
+.agent-marks__resolve span {
   display: grid;
   place-items: center;
   width: 36px;

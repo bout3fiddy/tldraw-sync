@@ -15,9 +15,10 @@ import { chat_lane_keep } from './chat_state'
 import { ask_after, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { AskCard, Disc } from './home_work'
-import { icon_close, icon_done, icon_microphone } from './icons'
+import { icon_done, icon_microphone } from './icons'
 import { use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
+import { Button } from './button'
 
 // From this width the sheet stands at the right, the whole height, and the page beside it makes
 // room for it (home_work.css).
@@ -119,9 +120,7 @@ function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: 
     <div className="ask-sheet__by">
       <Disc who={ask.who} />
       <span>{ask.who === null ? where : `${ask.who} in ${where}`}</span>
-      <button type="button" className="ask-sheet__close" aria-label="Close" onClick={onClose}>
-        {icon_close}
-      </button>
+      <Button kind="close" className="ask-sheet__close" aria-label="Close" onClick={onClose} />
     </div>
   )
 }
@@ -160,10 +159,10 @@ function Said({ item }: { item: ChatItem }) {
 function Foot({ ask, untickable, onTick, onOpen, onChoose }: Props & { ask: Ask }) {
   const ticked = untickable(ask)
   return (
-    <div className="rail__confirm-buttons">
-      <button
-        type="button"
-        className="rail__new"
+    <div className="ask-sheet__foot">
+      <Button
+        kind="pill-quiet"
+        className="ask-sheet__pill"
         onClick={() => {
           onOpen(null)
           chat_open_keep('draw', true)
@@ -174,11 +173,11 @@ function Foot({ ask, untickable, onTick, onOpen, onChoose }: Props & { ask: Ask 
         }}
       >
         Open in chat
-      </button>
+      </Button>
       {(ask.state === 'check' || ticked) && (
-        <button
-          type="button"
-          className="rail__new"
+        <Button
+          kind="pill"
+          className="ask-sheet__pill"
           aria-pressed={ticked}
           onClick={() => {
             onTick(ask, !ticked)
@@ -188,7 +187,7 @@ function Foot({ ask, untickable, onTick, onOpen, onChoose }: Props & { ask: Ask 
         >
           {icon_done}
           Checked
-        </button>
+        </Button>
       )}
     </div>
   )

@@ -24,11 +24,12 @@ import {
 import { whiteboard_path } from '../shared/whiteboard'
 import { lane_addressed } from './chat_lanes'
 import type { ChatProps } from './chat_pane'
-import { icon_close_small } from './icons'
+
 import { signal_within } from './signal_within'
 import { TalkBoard, VoiceBars } from './talk_board'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
 import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
+import { Button } from './button'
 
 const shown_first = 2
 const thumb_px = 48
@@ -157,9 +158,9 @@ function TalkPhrases({ phrases, editor, now }: Pick<CardProps, 'phrases' | 'edit
         })}
       </ol>
       {shown.length < phrases.length && (
-        <button type="button" className="talk-card__all" onClick={() => all_set(true)}>
+        <Button kind="action" className="talk-card__all" onClick={() => all_set(true)}>
           Show all {phrases.length}
-        </button>
+        </Button>
       )}
     </>
   )
@@ -185,14 +186,12 @@ function TalkCard(props: CardProps) {
       <div className={folded ? 'talk-card__row' : 'talk-card__head'}>
         {folded ? <TalkFold {...{ phrases, editor, name, unfold, place }} /> : name}
         {onDiscard && (
-          <button
-            type="button"
+          <Button
+            kind="close"
             className="talk-card__discard"
             aria-label={`Discard take${place_words(place)}`}
             onClick={onDiscard}
-          >
-            {icon_close_small}
-          </button>
+          />
         )}
       </div>
       {!folded && <TalkPhrases phrases={phrases} editor={editor} now={now} />}

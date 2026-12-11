@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { icon_back, icon_check_small, icon_row_opens } from './icons'
+import { Button } from './button'
 
 export function Section({ name, children }: { name: string; children: ReactNode }) {
   const id = useId()
@@ -21,19 +22,19 @@ type RowProps = { name: string; value?: string; icon?: ReactNode; onOpen: () => 
 
 export function OpenRow({ name, value, icon, onOpen }: RowProps) {
   return (
-    <button type="button" className="settings__row" onClick={onOpen}>
+    <Button kind="row" className="settings__row" onClick={onOpen}>
       {icon !== undefined && <span className="settings__row-icon">{icon}</span>}
       <span className="settings__row-name">{name}</span>
       {value !== undefined && <span className="settings__row-value">{value}</span>}
       <span className="settings__row-end">{icon_row_opens}</span>
-    </button>
+    </Button>
   )
 }
 
 // A line that only says something: a name and what it is.
 export function SaidRow({ name, value }: { name: string; value: string }) {
   return (
-    <div className="settings__row" data-said="true">
+    <div className="settings__said">
       <span className="settings__row-name">{name}</span>
       <span className="settings__row-value">{value}</span>
     </div>
@@ -54,9 +55,9 @@ export function Choices<Value extends string>(props: ChoiceProps<Value>) {
   return (
     <div className="settings__list" role="radiogroup" aria-label={name}>
       {values.map((value) => (
-        <button
+        <Button
           key={value}
-          type="button"
+          kind="row"
           role="radio"
           aria-checked={value === chosen}
           className="settings__row"
@@ -66,7 +67,7 @@ export function Choices<Value extends string>(props: ChoiceProps<Value>) {
           <span className="settings__row-end" data-tick="true">
             {value === chosen && icon_check_small}
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   )
@@ -76,16 +77,16 @@ type SwitchProps = { name: string; on: boolean; onSet: (on: boolean) => void }
 
 export function SwitchRow({ name, on, onSet }: SwitchProps) {
   return (
-    <button
-      type="button"
+    <Button
+      kind="row"
       role="switch"
       aria-checked={on}
       className="settings__row"
       onClick={() => onSet(!on)}
     >
       <span className="settings__row-name">{name}</span>
-      <span className="settings__switch" aria-hidden="true" />
-    </button>
+      <span className="button__switch" aria-hidden="true" />
+    </Button>
   )
 }
 
@@ -96,9 +97,9 @@ export function SettingsFrame({ title, back, onBack, children }: PageProps) {
   return (
     <main className="settings" aria-label={title}>
       <header className="settings__top" data-back={back}>
-        <button type="button" className="settings__back" aria-label={back} onClick={onBack}>
+        <Button kind="disc" className="settings__back" aria-label={back} onClick={onBack}>
           {icon_back}
-        </button>
+        </Button>
         <h1 className="settings__title">{title}</h1>
       </header>
       {children}

@@ -298,7 +298,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               await expect(rows.first()).toBeVisible()
 
               for (const row of await rows.all()) {
-                expect(Math.abs((await box(row)).height - 56)).toBeLessThan(1)
+                expect(Math.abs((await box(row)).height - 48)).toBeLessThan(1)
                 await expect(row.locator('.chat__room-line')).toBeHidden()
               }
 
@@ -733,11 +733,19 @@ const apart = (a: Rect, b: Rect) =>
   a.y + a.height <= b.y + 0.5 ||
   b.y + b.height <= a.y + 0.5
 
+// What is drawn of a stone: a disc is drawn 40 across within the 44 it is pressed at.
+async function drawn(stone: Locator): Promise<Rect> {
+  const at = await box(stone)
+  const inset = (await stone.getAttribute('data-kind')) === 'disc' ? 2 : 0
+  const { x, y, width, height } = at
+  return { x: x + inset, y: y + inset, width: width - 2 * inset, height: height - 2 * inset }
+}
+
 // The stones of one top row: each 40px tall, on one line, on the screen, and none over another.
 // The count of new answers sits on Chat and over nothing else.
 async function row_apart(page: Page, stones: Record<string, Locator>) {
   const boxes = await Promise.all(
-    Object.entries(stones).map(async ([name, stone]) => [name, await box(stone)] as const),
+    Object.entries(stones).map(async ([name, stone]) => [name, await drawn(stone)] as const),
   )
   const line = boxes[0]![1].y
 
@@ -780,7 +788,7 @@ function presses_land(stone: Locator, points: readonly (readonly [number, number
 // A press a pixel and a half outside what is seen still lands, on every side: 44px of reach
 // round 40px, and nothing else over it, the chat's grip included.
 async function reach_44(stone: Locator) {
-  const at = await box(stone)
+  const at = await drawn(stone)
   const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
   const sides = [
     [at.x - 1.5, y],
@@ -954,7 +962,7 @@ async function row_full(page: Page) {
   await reach_44(chat)
   const pill = await box(agent)
   expect(await presses_land(agent, [[pill.x + pill.width / 2, pill.y + 2]])).toEqual([true])
-  const [start_at, chat_at] = [await box(plus), await box(chat)]
+  const [start_at, chat_at] = [await drawn(plus), await box(chat)]
   expect(Math.abs(chat_at.x - (start_at.x + start_at.width) - 8)).toBeLessThan(1)
   expect(Math.abs(upright.width - (chat_at.x + chat_at.width) - 12)).toBeLessThan(1)
   await shot(page, 'row-full.png')
@@ -991,7 +999,8 @@ test('the top row of an upright phone: no stone over another, whatever it shows'
   })
 })
 
-// Every row runs the sheet's width, 8pt in from each side, 56pt tall, with its time at its end.
+// Every row runs the sheet's width, 8pt in from each side, a row of 48 (buttons.css), with its
+// time at its end.
 async function list_reads_across(page: Page, size: string) {
   const sheet = await box(drawer(page))
   const rows = page.locator('.chat__room')
@@ -1001,7 +1010,7 @@ async function list_reads_across(page: Page, size: string) {
     const [line, time] = await Promise.all([box(row), box(row.locator('.chat__room-when'))])
     expect(line.x - sheet.x, size).toBeLessThanOrEqual(16)
     expect(sheet.x + sheet.width - (line.x + line.width), size).toBeLessThanOrEqual(16)
-    expect(Math.abs(line.height - 56), size).toBeLessThan(1)
+    expect(Math.abs(line.height - 48), size).toBeLessThan(1)
     expect(sheet.x + sheet.width - (time.x + time.width), size).toBeLessThanOrEqual(24)
     const disc = row.locator('.chat__disc')
     const sized = await disc.evaluate((one) => [one.offsetWidth, one.offsetHeight])

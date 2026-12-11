@@ -18,6 +18,7 @@ import { Fold } from './motion'
 import { use_second } from './press_hold'
 import { use_media } from './use_media'
 import './chat_agents.css'
+import { Button } from './button'
 
 export const unpaired_text = 'Pair this iPad first: run tldraw-sync pair on the Mac.'
 const refused_text = 'The Mac did not do that. Try again.'
@@ -125,17 +126,17 @@ function CarryBar({ left, startable, joining, models, busy, told, start }: Carry
         ) : (
           <div className="chat__carry" role="group" aria-label="Carry this chat on">
             <p className="chat__carry-line">{left} has left this chat</p>
-            <button
-              type="button"
+            <Button
+              kind="action"
               className="chat__start-button"
               aria-description={reads_first}
               aria-expanded={only === null ? choosing : undefined}
               disabled={busy}
               onClick={() => (only === null ? choosing_set(!choosing) : add(only))}
             >
-              <span className="chat__disc">{icon_agent}</span>
+              {icon_agent}
               {only === null ? 'Add an agent' : `Add ${only}`}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -258,15 +259,15 @@ type CrewButtonProps = { label: string; open: boolean; press: () => void; childr
 
 function CrewButton({ label, open, press, children }: CrewButtonProps) {
   return (
-    <button
-      type="button"
+    <Button
+      kind="disc"
       className="chat__crew-button"
       aria-label={label}
       aria-expanded={open}
       onClick={press}
     >
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -421,8 +422,8 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
           {chosen === undefined ? (
             <span className="chat__start-line">Runs on your computer</span>
           ) : (
-            <button
-              type="button"
+            <Button
+              kind="quiet"
               className="chat__start-model"
               aria-label={`Model: ${chosen.name}`}
               aria-expanded={showing}
@@ -430,18 +431,18 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
             >
               <span>{chosen.name}</span>
               {icon_fold}
-            </button>
+            </Button>
           )}
         </span>
-        <button
-          type="button"
+        <Button
+          kind="send"
           className="chat__sheet-start"
           aria-label={`${verb} ${name}`}
           aria-description={description}
           onClick={() => press(name, model)}
         >
           {icon_go}
-        </button>
+        </Button>
       </div>
       <Fold open={showing}>
         {offered !== undefined && chosen !== undefined && (
@@ -472,9 +473,9 @@ function ModelChoices({ name, offered, chosen, choose }: ChoicesProps) {
   return (
     <div className="chat__models" role="radiogroup" aria-label={`${name}'s model`}>
       {offered.models.map((one) => (
-        <button
+        <Button
+          kind="row"
           key={one.id}
-          type="button"
           role="radio"
           aria-checked={one.id === chosen}
           className="chat__model"
@@ -487,7 +488,7 @@ function ModelChoices({ name, offered, chosen, choose }: ChoicesProps) {
             <span className="chat__model-name">{one.name}</span>
             {one.about !== '' && <span className="chat__model-about">{one.about}</span>}
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   )
@@ -501,18 +502,18 @@ function EndSheet({ agent, agents, keep, end }: EndProps) {
     <div className="chat__sheet" role="group" aria-label={`End ${agent}?`}>
       <p className="chat__sheet-title">End {agent}?</p>
       <p>It stops and leaves this board. What it said stays here.</p>
-      <div className="chat__sheet-actions">
-        <button type="button" className="chat__sheet-keep" onClick={keep}>
+      <div className="sheet-foot">
+        <Button kind="quiet" className="chat__sheet-keep" onClick={keep}>
           Keep
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          kind="danger"
           className="chat__sheet-end"
           style={agent_tint(agent, agents)}
           onClick={end}
         >
           End {agent}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -556,12 +557,10 @@ export function QuestionCard({ question, author, agents, choose }: QuestionProps
       {settled === null ? (
         <div className="chat__sheet-actions">
           {question.choices.map((choice, index) => (
-            <button
+            <Button
               key={choice}
-              type="button"
-              className={
-                index === question.choices.length - 1 ? 'chat__question-yes' : 'chat__sheet-keep'
-              }
+              kind={index === question.choices.length - 1 ? 'main' : 'action'}
+              className="chat__question-choice"
               disabled={chosen !== null && outcome === null}
               onClick={async () => {
                 chosen_set(index)
@@ -570,7 +569,7 @@ export function QuestionCard({ question, author, agents, choose }: QuestionProps
               }}
             >
               {choice}
-            </button>
+            </Button>
           ))}
         </div>
       ) : (

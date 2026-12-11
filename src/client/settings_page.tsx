@@ -29,6 +29,7 @@ import {
 import { text_copy } from './text_copy'
 import { update_waits, use_update, type Update } from './update_data'
 import './settings_page.css'
+import { Button } from './button'
 
 type View = { at: 'top' } | { at: 'agent'; name: string } | { at: 'voice' } | { at: 'pair' }
 const top: View = { at: 'top' }
@@ -178,9 +179,14 @@ function VoicePage({ hear, onBack, onKept }: VoiceProps) {
               value={key}
               onChange={(event) => key_set(event.target.value)}
             />
-            <button type="submit" className="settings__press" disabled={key.trim() === ''}>
+            <Button
+              kind="pill"
+              type="submit"
+              className="settings__press"
+              disabled={key.trim() === ''}
+            >
               Save
-            </button>
+            </Button>
           </form>
         )}
         {refusal !== null && <p className="settings__refusal">{refusal}</p>}
@@ -219,13 +225,13 @@ function MacSection({ settings, onVoice }: MacProps) {
           }}
         />
         {link !== null && (
-          <button type="button" className="settings__row" onClick={() => void copy()}>
+          <Button kind="row" className="settings__row" onClick={() => void copy()}>
             <span className="settings__row-name">Link</span>
             <span className="settings__row-value">{link.replace('https://', '')}</span>
             <span className="settings__row-end" aria-label={copied ? 'Copied' : 'Copy link'}>
               {copied ? icon_check_small : icon_copy}
             </span>
-          </button>
+          </Button>
         )}
         <SaidRow name="Version" value={version} />
         <UpdateRow />
@@ -251,20 +257,20 @@ function UpdateRow() {
 
   if (said.press) {
     return (
-      <button
-        type="button"
+      <Button
+        kind="row"
         className="settings__row settings__update"
         data-state="ready"
         onClick={() => void start()}
       >
         <span className="settings__row-icon">{icon_update}</span>
         {lines}
-      </button>
+      </Button>
     )
   }
 
   return (
-    <div className="settings__row settings__update" data-state={said.state} aria-live="polite">
+    <div className="settings__said settings__update" data-state={said.state} aria-live="polite">
       <span className="settings__row-icon">{update_icon(said.state)}</span>
       {lines}
     </div>

@@ -18,32 +18,6 @@
   justify-items: center;
 }
 
-.chat__start-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 0 22px 0 7px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--green);
-  color: var(--sheet);
-  font: var(--text-body);
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.chat__start-button .chat__disc {
-  background: var(--sheet);
-  color: var(--green);
-}
-
-.chat__start-button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
 .chat__start-note {
   margin: 0;
   color: var(--lead);
@@ -62,23 +36,9 @@
   margin-top: 6px;
 }
 
-.chat__crew-button {
-  display: inline-grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--blotter);
-  color: var(--ink);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
 /* Open, the plus turns into a cross on a red disc: pressed again, it puts the offer away. */
 .chat__crew-button[aria-expanded='true'] {
-  background: var(--rose);
+  background-color: var(--rose);
   color: var(--sheet);
 }
 
@@ -90,7 +50,7 @@
    plus stays a plus. */
 @media (max-width: 720px) and (min-height: 481px) {
   .chat__crew-button[aria-expanded='true'] {
-    background: var(--blotter);
+    background-color: var(--blotter);
     color: var(--ink);
   }
 
@@ -131,47 +91,13 @@
   font: var(--text-heading);
 }
 
+/* An agent's choices are words, the last the one to take, on the right as a sheet ends. */
 .chat__sheet-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 0 24px;
   margin-top: 6px;
-}
-
-.chat__sheet-keep,
-.chat__sheet-end,
-.chat__sheet-start,
-.chat__question-yes {
-  min-height: 44px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--round);
-  font: var(--text-label);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.chat__sheet-keep {
-  background: var(--blotter);
-  color: var(--ink);
-}
-
-.chat__sheet-end {
-  background: var(--rose);
-  color: var(--sheet);
-}
-
-.chat__sheet-start,
-.chat__question-yes {
-  background: var(--green);
-  color: var(--sheet);
-}
-
-.chat__sheet-keep:disabled,
-.chat__question-yes:disabled {
-  cursor: default;
-  opacity: 0.5;
 }
 
 /* What an agent asks before it acts: who and what, the command set as code, where, then the
@@ -341,32 +267,12 @@
 }
 
 /* The press of the model and of Start reach 44 points, past what is drawn. */
-.chat__start-model,
-.chat__start-row .chat__sheet-start {
-  position: relative;
-  touch-action: manipulation;
-}
 
-.chat__start-model::after,
-.chat__start-row .chat__sheet-start::after {
-  position: absolute;
-  inset: -8px -4px;
-  content: '';
-}
-
+/* The model: a word under the agent's name, its 44 reaching over the line's 20. */
 .chat__start-model {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   max-width: 100%;
-  height: 28px;
-  padding: 0 9px 0 11px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--moss);
-  color: var(--green);
-  font: var(--text-label);
-  cursor: pointer;
+  margin-block: -12px;
 }
 
 .chat__start-model > span {
@@ -380,48 +286,26 @@
 }
 
 .chat__start-model[aria-expanded='true'] {
-  background: var(--green);
-  color: var(--sheet);
+  color: var(--green);
 }
 
 .chat__start-model[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 
-.chat__start-row .chat__sheet-start {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 36px;
-  min-height: 0;
-  height: 36px;
-  margin-right: 4px;
-  padding: 0;
-  border-radius: 50%;
-}
-
-.chat__start-row .chat__sheet-start::after {
-  inset: -4px;
-}
 
 .chat__models {
   display: grid;
   padding: 0 2px 12px;
 }
 
+/* A model is a row of the list; its tick stands under the agent's mark, as the row reaches
+   into the margin by its own inset. */
 .chat__model {
-  display: flex;
   align-items: flex-start;
   gap: 14px;
-  width: 100%;
-  padding: 8px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
+  width: calc(100% + 24px);
+  margin-inline: -12px;
 }
 
 .chat__model-tick {
@@ -498,7 +382,7 @@
   gap: 10px;
   box-sizing: border-box;
   min-height: calc(var(--control) + 2 * 4px);
-  padding: 4px 4px 4px 16px;
+  padding: 4px 16px;
   border-radius: var(--card);
   corner-shape: var(--corner);
   background: var(--blotter);
@@ -513,15 +397,6 @@
   font: var(--text-body);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chat__carry .chat__start-button {
-  flex: none;
-  gap: 8px;
-  min-height: var(--control);
-  padding: 0 18px 0 8px;
-  font: var(--text-body);
-  font-weight: 600;
 }
 
 .chat__carry .chat__disc {

@@ -209,29 +209,23 @@
 /* The copy: a small round stone in the well's top right, level with the first line, in the
    room the code keeps clear for it, so it covers none of the code however far it scrolls. Its
    touch reaches past the stone to a full target. */
+/* Copy is a 44 icon on the code's first line, on a white stone that covers the code under it. */
 .chat-code__copy {
   position: absolute;
-  top: calc(var(--code-pad) + var(--code-line) / 2 - var(--copy-size) / 2);
-  right: var(--copy-inset);
-  display: grid;
-  place-items: center;
-  width: var(--copy-size);
-  height: var(--copy-size);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--sheet);
-  color: var(--ink);
-  cursor: pointer;
+  top: calc(var(--code-pad) + var(--code-line) / 2 - var(--control) / 2);
+  right: calc(var(--copy-inset) - (var(--control) - var(--copy-size)) / 2);
 }
 
-.chat-code__copy::after {
-  content: '';
+.chat-code__copy::before {
   position: absolute;
-  inset: calc((var(--copy-size) - var(--control)) / 2);
+  inset: calc((var(--control) - var(--copy-size)) / 2);
+  border-radius: 50%;
+  background: var(--sheet);
+  content: '';
 }
 
 .chat-code__copy svg {
+  position: relative;
   width: 18px;
   height: 18px;
 }

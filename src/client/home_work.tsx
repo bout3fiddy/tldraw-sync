@@ -23,6 +23,7 @@ import { goes, who_color } from './home_rows'
 import { Fold } from './motion'
 import { icon_done, icon_row_opens, icon_tick } from './icons'
 import './home_work.css'
+import { Button } from './button'
 
 // An agent's disc: its first letter on its colour. A request nobody has taken has none.
 export function Disc({ who, small }: { who: string | null; small?: boolean }) {
@@ -78,15 +79,15 @@ export function AskCard({ ask, board, onOpen, onTick }: CardProps) {
         )}
       </button>
       {onTick !== null && ask.state === 'check' && (
-        <button
-          type="button"
+        <Button
+          kind="icon"
           className="work__tick"
           aria-label={`Checked: ${ask.title}`}
           title="Checked"
           onClick={() => onTick(ask)}
         >
           {icon_tick}
-        </button>
+        </Button>
       )}
     </li>
   )
@@ -181,8 +182,8 @@ function Folded({ cards }: { cards: readonly ReactElement[] }) {
       {more > 0 && (
         <>
           <Fold open={open}>{shown(cards.slice(now_shown_max))}</Fold>
-          <button
-            type="button"
+          <Button
+            kind="quiet"
             className="work__more"
             aria-expanded={open}
             onClick={() => open_set(!open)}
@@ -191,7 +192,7 @@ function Folded({ cards }: { cards: readonly ReactElement[] }) {
               {icon_row_opens}
             </span>
             {open ? 'Fewer' : `${more} more`}
-          </button>
+          </Button>
         </>
       )}
     </>

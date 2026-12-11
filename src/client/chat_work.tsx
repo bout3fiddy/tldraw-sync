@@ -10,6 +10,7 @@ import type { WorkStep } from '../shared/whiteboard'
 import { StepWords } from './chat_message'
 import { icon_done, icon_fold } from './icons'
 import { Grow } from './motion'
+import { Button } from './button'
 
 // A step older than this, with none after it, is silence.
 export const work_quiet_ms = 2 * 60_000
@@ -141,15 +142,15 @@ export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
         <span className="chat__work-who">{who}</span>
         {children}
         {steps.length > 0 && (
-          <button
-            type="button"
+          <Button
+            kind="quiet"
             className="chat__work-count"
             aria-expanded="false"
             aria-label={`Show ${counted(steps)}`}
             onKeyDown={(event) => event.stopPropagation()}
           >
             {counted(steps)} {icon_fold}
-          </button>
+          </Button>
         )}
         {stop !== undefined && <StopButton stop={stop} />}
       </div>
@@ -162,8 +163,8 @@ export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
 export function StopButton({ stop }: { stop: () => void }) {
   const [pressed, pressed_set] = useState(false)
   return (
-    <button
-      type="button"
+    <Button
+      kind="disc"
       className="chat__work-stop"
       aria-label="Stop"
       aria-busy={pressed}
@@ -176,7 +177,7 @@ export function StopButton({ stop }: { stop: () => void }) {
       onKeyDown={(event) => event.stopPropagation()}
     >
       <span aria-hidden="true" />
-    </button>
+    </Button>
   )
 }
 
@@ -204,8 +205,8 @@ type CountProps = Omit<DoneProps, 'time_of'> & { open: () => void }
 // The quiet line over an answer: ticked, how much work it took, and a caret that opens it.
 function DoneCount({ steps, ended_ms, open }: CountProps) {
   return (
-    <button
-      type="button"
+    <Button
+      kind="quiet"
       className="chat__work-count chat__work-count--done"
       aria-expanded="false"
       aria-label={`Show ${work_summary(steps, ended_ms)}`}
@@ -214,7 +215,7 @@ function DoneCount({ steps, ended_ms, open }: CountProps) {
     >
       <span className="chat__work-tick">{icon_done}</span>
       {work_summary(steps, ended_ms)} {icon_fold}
-    </button>
+    </Button>
   )
 }
 

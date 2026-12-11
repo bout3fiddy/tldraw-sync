@@ -27,9 +27,10 @@ import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
 import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
-import { icon_close_small, icon_film, icon_retry, icon_send } from './icons'
+import { icon_film, icon_retry, icon_send } from './icons'
 import { plain_text_focus, plain_text_line_break, use_plain_text } from './plain_text'
 import { use_scroll_ends } from './scroll_ends'
+import { Button } from './button'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -201,15 +202,15 @@ function Last(props: LastProps) {
     <>
       {shown.voice && <VoiceButton voice={voice} />}
       {shown.send && (
-        <button
-          type="button"
+        <Button
+          kind="send"
           className="chat__send"
           aria-label={voice.open && !taken ? 'Send recording' : 'Send'}
           disabled={held_back}
           onClick={press}
         >
-          <span className="chat__send-plate">{icon_send}</span>
-        </button>
+          {icon_send}
+        </Button>
       )}
     </>
   )
@@ -264,15 +265,13 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
     <div className="chat__take chat__take--picture" role="group" aria-label={label}>
       <img src={`data:image/png;base64,${crop.png}`} alt="" />
       <span className="chat__take-label">{label}</span>
-      <button
-        type="button"
-        className="chat__voice chat__voice--quiet"
+      <Button
+        kind="close"
+        className="chat__take-remove"
         aria-label="Remove picture"
         disabled={composer.busy || !!composer.pending}
         onClick={() => composer.picture_remove(index)}
-      >
-        {icon_close_small}
-      </button>
+      />
     </div>
   )
 }
@@ -287,7 +286,6 @@ function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
 
   const frame = arriving ? arriving.frame : frame_of(video!.sha256)
   const failed = arriving?.state === 'failed'
-  const quiet = 'chat__voice chat__voice--quiet'
   return (
     <div
       className="chat__take chat__take--picture chat__take--video"
@@ -306,19 +304,22 @@ function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
         <progress className="chat__film-sent" max={1} value={arriving.progress} aria-label="Sent" />
       )}
       {failed && (
-        <button type="button" className={quiet} aria-label="Send video again" onClick={retry}>
+        <Button
+          kind="icon"
+          className="chat__take-again"
+          aria-label="Send video again"
+          onClick={retry}
+        >
           {icon_retry}
-        </button>
+        </Button>
       )}
-      <button
-        type="button"
-        className={quiet}
+      <Button
+        kind="close"
+        className="chat__take-remove"
         aria-label="Remove video"
         disabled={composer.busy || !!composer.pending}
         onClick={remove}
-      >
-        {icon_close_small}
-      </button>
+      />
     </div>
   )
 }
@@ -374,10 +375,10 @@ function Agents({ chat, composer, matches, marked }: AgentsProps) {
   return (
     <div className="chat__agents" role="group" aria-label="Send to" data-typing="true">
       {matches.map((name, index) => (
-        <button
+        <Button
+          kind="row"
           key={name}
-          type="button"
-          className="chat__agent"
+          className="chat__mention"
           data-next={index === marked}
           disabled={composer.busy}
           style={agent_tint(name, chat.agents)}
@@ -385,7 +386,7 @@ function Agents({ chat, composer, matches, marked }: AgentsProps) {
         >
           <AgentDisc name={name} agents={chat.agents} />
           {name}
-        </button>
+        </Button>
       ))}
     </div>
   )

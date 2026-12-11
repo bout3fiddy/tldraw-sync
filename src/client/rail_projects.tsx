@@ -18,6 +18,7 @@ import { ConfirmDelete } from './confirm_delete'
 import { mark_words, RailMark } from './rail_mark'
 import { Fold, open_into_view } from './motion'
 import { project_href } from './rail_stand'
+import { Button } from './button'
 
 type SectionProps = {
   role: Role
@@ -123,15 +124,15 @@ function ProjectFold({ name, open, onToggle }: FoldProps) {
   }
 
   return (
-    <button
-      type="button"
+    <Button
+      kind="icon"
       className="rail__project-fold"
       aria-label={`Fold ${name}`}
       aria-expanded={open}
       onClick={(event) => toggle(event.currentTarget)}
     >
       <span className="rail__project-caret">{icon_fold}</span>
-    </button>
+    </Button>
   )
 }
 
@@ -140,8 +141,8 @@ type NewProps = { name: string; creating: boolean; onCreate(): void }
 // Open, a project makes a new board among its boards; folded, it counts them instead.
 function ProjectNew({ name, creating, onCreate }: NewProps) {
   return (
-    <button
-      type="button"
+    <Button
+      kind="icon"
       className="rail__project-new"
       aria-label={`New board in ${name}`}
       title={`New board in ${name}`}
@@ -149,7 +150,7 @@ function ProjectNew({ name, creating, onCreate }: NewProps) {
       onClick={onCreate}
     >
       {icon_plus}
-    </button>
+    </Button>
   )
 }
 
@@ -235,12 +236,12 @@ function ProjectActions(props: ActionsProps) {
             })
           }
         >
-          <button role="menuitem" tabIndex={-1} onClick={onRename}>
+          <Button kind="row" role="menuitem" tabIndex={-1} onClick={onRename}>
             {icon_rename} Rename
-          </button>
-          <button role="menuitem" tabIndex={-1} onClick={() => confirm_set(true)}>
+          </Button>
+          <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => confirm_set(true)}>
             {icon_delete} Delete project
-          </button>
+          </Button>
         </div>
       </Fold>
       {confirm && (

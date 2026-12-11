@@ -9,6 +9,7 @@ import { path_packs } from './home_place'
 import { PackFailed, PackMore, PacksStatus, PackWords } from './packs_page'
 import { use_packs } from './packs_use'
 import './settings_page.css'
+import { Button, ButtonLink } from './button'
 
 type Props = { session: BoardSession; onClose: () => void }
 
@@ -47,8 +48,8 @@ export function BoardPacks({ session, onClose }: Props) {
         <ul className="settings__list board-packs__list" aria-label="Packs">
           {kept.map((pack) => (
             <li key={pack.name} className="packs__pack">
-              <button
-                type="button"
+              <Button
+                kind="row"
                 role="switch"
                 aria-checked={pack.on}
                 aria-label={pack.title}
@@ -56,8 +57,8 @@ export function BoardPacks({ session, onClose }: Props) {
                 onClick={() => give(pack.name, !pack.on)}
               >
                 <PackWords pack={pack} />
-                <span className="settings__switch" aria-hidden="true" />
-              </button>
+                <span className="button__switch" aria-hidden="true" />
+              </Button>
               <PackFailed pack={pack} seen={seen} />
             </li>
           ))}
@@ -66,10 +67,9 @@ export function BoardPacks({ session, onClose }: Props) {
           ))}
         </ul>
         <PacksStatus seen={seen} />
-        <div className="board-packs__foot">
-          <a
-            className="packs__act"
-            data-quiet
+        <div className="sheet-foot">
+          <ButtonLink
+            kind="quiet"
             href={path_packs}
             onClick={(event) => {
               event.preventDefault()
@@ -78,10 +78,10 @@ export function BoardPacks({ session, onClose }: Props) {
             }}
           >
             All packs
-          </a>
-          <button type="button" className="packs__act board-packs__done" onClick={onClose}>
+          </ButtonLink>
+          <Button kind="main" onClick={onClose}>
             Done
-          </button>
+          </Button>
         </div>
       </div>
     </dialog>

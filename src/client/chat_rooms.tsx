@@ -13,6 +13,7 @@ import { use_end_hold } from './chat_agents'
 import type { Room } from './chat_lanes'
 import { icon_fold } from './icons'
 import './chat_rooms.css'
+import { Button } from './button'
 
 export const rooms_sheet_id = 'chat-rooms'
 
@@ -194,8 +195,8 @@ function RoomRow({ room, named, open, connected, working, when, choose }: RowPro
   const away = connected === false && room.here !== null ? ', not connected' : ''
   const said = `${working ? ', working' : ''}${away}`
   return (
-    <button
-      type="button"
+    <Button
+      kind="row"
       className="chat__room"
       aria-current={open || undefined}
       data-present={connected ?? undefined}
@@ -220,7 +221,7 @@ function RoomRow({ room, named, open, connected, working, when, choose }: RowPro
           )}
         </span>
       )}
-    </button>
+    </Button>
   )
 }
 

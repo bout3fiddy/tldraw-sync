@@ -72,33 +72,8 @@
   font: var(--text-small);
 }
 
-.attachment__inspect > button:not(:disabled) {
-  padding: 0 10px;
-  border-radius: calc(20px * var(--turn));
-  corner-shape: var(--corner);
-  font: var(--text-label);
-}
-
 .attachment__inspect button:enabled:is(:hover, :focus-visible) {
   background: var(--moss);
-}
-
-.attachment__menu button,
-.attachment__inspect button,
-.crop__actions button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: calc(14px * var(--turn));
-  corner-shape: var(--corner);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 /* The menu: rows of 60px, each led by its icon on a 40px tile. */
@@ -111,12 +86,9 @@
   corner-shape: var(--corner);
 }
 
-.attachment__menu button {
-  width: 100%;
-  min-height: 60px;
-  padding: 0 10px;
-  border-radius: calc(20px * var(--turn));
-  corner-shape: var(--corner);
+/* What a choice is, in label type, and under it what it gives. */
+.attachment__what {
+  padding-block: 6px;
   font: var(--text-label);
 }
 
@@ -223,16 +195,11 @@
   width: max-content;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
 }
 
 .crop__actions output {
   padding: 0 8px;
-}
-.crop__actions button:last-child {
-  background: var(--green);
-  color: var(--sheet);
-  border-radius: var(--round);
 }
 
 /* The system's picker is opened from the menu. The input itself is never seen or focused. */

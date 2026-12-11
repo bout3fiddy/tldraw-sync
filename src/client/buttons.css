@@ -1,0 +1,230 @@
+/*
+  The buttons. Every size comes from the 44 a finger needs, --control:
+
+    a word       main, action, quiet, danger   label type, no fill, 44 tall
+    a pill       pill, pill-quiet              a word that never changes: 44 tall, 16 each side
+    an icon      icon, disc                    44 round; a disc drawn in it is 40
+    close        close                         44, a plain grey cross
+    send         send                          the one green disc: it sends
+    a row        row                           48, radius 14, no fill
+    a switch     .button__switch               46 by 28, in the row it turns on
+
+  A word's colour says what it does: green to do, underlined where it is the one to take on a
+  sheet, grey to leave, go elsewhere or fold, rose where it cannot be undone. Anything holding a
+  name or a count is a word, since it grows; a pill keeps only a word that never changes.
+
+  A sheet ends as Packs does (.sheet-foot): a quiet word on the left, the one to take on the
+  right, both on the content edge.
+
+  This is the only stylesheet that gives a button its size, shape, type or resting colour.
+  Another places it, and colours a state of it, as pressed or recording. Each kind weighs one
+  class, so a rule that places a button, which comes later, always wins. Every button is a
+  <Button kind> (button.tsx); buttons.test.ts holds it. Drawn on the Board UX board, page
+  "Buttons".
+*/
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: var(--control);
+  min-height: var(--control);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--round);
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-label);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.button:disabled {
+  cursor: default;
+}
+
+.button svg {
+  flex: none;
+}
+
+/* Words. What shows may be shorter than 44: the word stands at the start of its target, or at
+   its end where it ends a line. */
+.button:where(
+    [data-kind='main'],
+    [data-kind='action'],
+    [data-kind='quiet'],
+    [data-kind='danger']
+  ) {
+  justify-content: flex-start;
+}
+
+.button:where([data-kind='main'], [data-kind='action']) {
+  color: var(--green);
+}
+
+.button:where([data-kind='main']) {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+
+.button:where([data-kind='quiet']) {
+  color: var(--lead);
+}
+
+.button:where([data-kind='danger']) {
+  color: var(--rose);
+}
+
+.button:where([data-kind='main'], [data-kind='action'], [data-kind='danger']):disabled {
+  color: var(--lead);
+  opacity: 0.6;
+}
+
+/* Pills: a word that never changes, so it never outgrows its pill. */
+.button:where([data-kind='pill'], [data-kind='pill-quiet']) {
+  height: var(--control);
+  padding: 0 var(--pill-side);
+  white-space: nowrap;
+}
+
+.button:where([data-kind='pill']) {
+  background: var(--green);
+  color: var(--sheet);
+}
+
+.button:where([data-kind='pill-quiet']) {
+  background: var(--blotter);
+}
+
+.button:where([data-kind='pill']):disabled {
+  background: var(--blotter);
+  color: var(--lead);
+}
+
+.button:where([data-kind='pill-quiet']):disabled {
+  color: var(--lead);
+}
+
+/* Icons: 44 round. A disc drawn in one is 40, the stone a header's controls rest on; send's
+   is the one green disc. */
+.button:where(
+    [data-kind='icon'],
+    [data-kind='disc'],
+    [data-kind='close'],
+    [data-kind='send']
+  ) {
+  width: var(--control);
+  height: var(--control);
+}
+
+.button:where([data-kind='disc'], [data-kind='send']) {
+  padding: calc((var(--control) - var(--disc)) / 2);
+  background-clip: content-box;
+}
+
+.button:where([data-kind='disc']) {
+  background-color: var(--blotter);
+}
+
+.button:where([data-kind='close']) {
+  color: var(--lead);
+}
+
+.button:where([data-kind='send']) {
+  background-color: var(--green);
+  color: var(--sheet);
+}
+
+.button:where([data-kind='send']):disabled {
+  background-color: var(--ink-quiet);
+}
+
+/* Rows: a line of a list or a menu, 48 tall, its name in body type. */
+.button:where([data-kind='row']) {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--row);
+  padding: 4px 12px;
+  border-radius: calc(14px * var(--turn));
+  corner-shape: var(--corner);
+  font: var(--text-body);
+  text-align: left;
+}
+
+.button:where([data-kind='row']):disabled {
+  color: var(--lead);
+}
+
+@media (hover: hover) {
+  /* A hover weighs nothing more, so a chosen row stays chosen under the pointer. */
+  .button:where([data-kind='icon'], [data-kind='close'], [data-kind='row']):where(:enabled:hover) {
+    background-color: var(--wash);
+  }
+
+  .button:where([data-kind='disc'], [data-kind='pill-quiet']):where(:enabled:hover) {
+    background-color: color-mix(in srgb, var(--ink) 5%, var(--blotter));
+  }
+}
+
+/* The one switch: a pill, and a white stone that crosses it, green when on. */
+.button__switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  border-radius: var(--round);
+  background: var(--blotter);
+  transition: background-color var(--quick) var(--ease);
+}
+
+.button__switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift-low);
+  content: '';
+  transition: translate var(--quick) var(--ease);
+}
+
+[aria-checked='true'] > .button__switch {
+  background: var(--green);
+}
+
+[aria-checked='true'] > .button__switch::after {
+  translate: 18px 0;
+}
+
+/* How a sheet ends: the quiet word on the left, the one to take on the right, each on the
+   content edge. Its words are 44 tall, so 12 under them is 24 under what shows. */
+.sheet-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 24px;
+  margin-top: 8px;
+}
+
+.sheet-foot > .button:last-child {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+@media (forced-colors: active) {
+  .button:where([data-kind='pill'], [data-kind='pill-quiet']) {
+    outline: 1px solid CanvasText;
+  }
+}

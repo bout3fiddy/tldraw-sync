@@ -20,13 +20,14 @@ import { TakeWatch, TakeWatched } from './talk_watch'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
-import { icon_close_small, icon_pair, icon_recenter } from './icons'
+import { icon_pair, icon_recenter } from './icons'
 import { Notice } from './notice'
 import { QrCode } from './qr_code'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { stage_mount } from './stage_mount'
 import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
 import { Surface } from './surface'
+import { Button } from './button'
 
 type Pairing = { url: string; modules: string[] }
 const offline_notice = 'The board has stopped. Start it again with “tldraw-sync start”.'
@@ -156,15 +157,15 @@ function StageFit({ following, editor }: { following: Atom<boolean>; editor: Edi
   }
   return (
     <div className="pair__frame">
-      <button
-        type="button"
+      <Button
+        kind="icon"
         className="pair__button"
         title="Recenter board"
         aria-label="Recenter board"
         onClick={resume}
       >
         {icon_recenter}
-      </button>
+      </Button>
     </div>
   )
 }
@@ -229,8 +230,8 @@ function StagePair({ session }: { session: string }) {
       }}
     >
       <div className="pair__frame">
-        <button
-          type="button"
+        <Button
+          kind="icon"
           className="pair__button"
           ref={trigger}
           title="Open on phone or iPad"
@@ -243,7 +244,7 @@ function StagePair({ session }: { session: string }) {
           }}
         >
           {icon_pair}
-        </button>
+        </Button>
       </div>
       {open && <PairSheet session={session} onClose={() => open_set(false)} />}
     </div>
@@ -274,9 +275,7 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
       <div className="pair__words">
         <header className="pair__head">
           <h2 className="pair__title">Open on phone or iPad</h2>
-          <button type="button" className="pair__close" aria-label="Close" onClick={onClose}>
-            {icon_close_small}
-          </button>
+          <Button kind="close" className="pair__close" aria-label="Close" onClick={onClose} />
         </header>
         <p className="pair__how">Point its camera at the code.</p>
         <p className="pair__only">For your own devices: it opens every board</p>

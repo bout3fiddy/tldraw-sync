@@ -27,6 +27,7 @@ import { icon_check_small, icon_fold, icon_step_back, icon_step_next } from './i
 import { Presence } from './motion'
 import { use_scroll_ends } from './scroll_ends'
 import { TitleSlotContext } from './title_slot'
+import { Button } from './button'
 
 // The least the list keeps between itself and the canvas's edges.
 const edge_px = 16
@@ -112,6 +113,7 @@ function SwitchPill({ choice, open, list_id, press }: PillProps) {
     >
       <button
         type="button"
+        className="views__button"
         aria-label={`${name}. Views of this drawing`}
         aria-expanded={open}
         aria-controls={open ? list_id : undefined}
@@ -308,27 +310,27 @@ function use_window(count: number, size: number, selected: number, label: string
   const show = (index: number) => browse({ selected, page: index })
   const pager = last > 0 && (
     <div className="switch__row" role="group" aria-label={label}>
-      <button
+      <Button
+        kind="icon"
         className="switch__step"
-        type="button"
         aria-label={`Previous ${label}`}
         disabled={page === 0}
         onClick={() => show(page - 1)}
       >
         {icon_step_back}
-      </button>
+      </Button>
       <span className="switch__count">
         {page + 1} / {last + 1}
       </span>
-      <button
+      <Button
+        kind="icon"
         className="switch__step"
-        type="button"
         aria-label={`Next ${label}`}
         disabled={page === last}
         onClick={() => show(page + 1)}
       >
         {icon_step_next}
-      </button>
+      </Button>
     </div>
   )
   return { start: page * size, pager, show }
@@ -484,8 +486,8 @@ type OptionProps = {
 
 function ChoiceOption({ option, checked, tabbable, press }: OptionProps) {
   return (
-    <button
-      type="button"
+    <Button
+      kind="row"
       role="radio"
       className="switch__option"
       aria-checked={checked}
@@ -495,7 +497,7 @@ function ChoiceOption({ option, checked, tabbable, press }: OptionProps) {
     >
       <span className="switch__text">{option.label}</span>
       {checked && icon_check_small}
-    </button>
+    </Button>
   )
 }
 
@@ -519,30 +521,30 @@ function StepsRow({ control, value, choose }: RowProps) {
     <div className="switch__steps" role="group" aria-labelledby={label_id} onKeyDown={keyed}>
       <RowLabel id={label_id} control={control} />
       <div className="switch__row">
-        <button
-          type="button"
+        <Button
+          kind="icon"
           className="switch__step"
           aria-label={`Back: ${control.label}`}
           disabled={index === 0}
           onClick={() => go('ArrowLeft')}
         >
           {icon_step_back}
-        </button>
+        </Button>
         <span className="switch__now" aria-live="off">
           {option.label}
           <span className="switch__count">
             {index + 1} of {control.options.length}
           </span>
         </span>
-        <button
-          type="button"
+        <Button
+          kind="icon"
           className="switch__step"
           aria-label={`Next: ${control.label}`}
           disabled={index === control.options.length - 1}
           onClick={() => go('ArrowRight')}
         >
           {icon_step_next}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -553,17 +555,15 @@ function ToggleRow({ control, value, choose }: RowProps) {
   const on = value === 'on'
   assert(on || value === 'off', 'a toggle is on or off')
   return (
-    <button
-      type="button"
+    <Button
+      kind="row"
       role="switch"
       className="switch__toggle"
       aria-checked={on}
       onClick={() => choose(control.id, on ? 'off' : 'on')}
     >
       <span className="switch__text">{control.label}</span>
-      <span className="switch__track" data-on={on} aria-hidden="true">
-        <span className="switch__thumb" />
-      </span>
-    </button>
+      <span className="button__switch" aria-hidden="true" />
+    </Button>
   )
 }

@@ -5,6 +5,7 @@ import { AssertionError } from '../shared/assert'
 import type { CropDraft } from '../shared/chat_crop'
 import { capture_crop } from './crop_capture'
 import { use_rectangle, type Rect } from './crop_rectangle'
+import { Button } from './button'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 type Props = { editor: Editor; session: string; finish: (crop?: CropDraft) => void }
@@ -98,16 +99,16 @@ function Region({ editor, session, finish, box }: Props & { box: Box }) {
       </div>
       <div className="crop__actions">
         <output>{error || (busy ? 'Preparing image…' : dimensions(rect))}</output>
-        <button type="button" onClick={() => finish()}>
+        <Button kind="quiet" onClick={() => finish()}>
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          kind="pill"
           disabled={busy || !rect || rect.width < 2 || rect.height < 2}
           onClick={() => void confirm()}
         >
           Attach
-        </button>
+        </Button>
       </div>
     </dialog>
   )

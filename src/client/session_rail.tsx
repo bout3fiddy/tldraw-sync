@@ -49,7 +49,6 @@ import { news_unread } from './chat_lanes'
 import { read_key, reads_stored } from './chat_state'
 import {
   icon_boards,
-  icon_close,
   icon_home,
   icon_pin,
   icon_plus,
@@ -81,6 +80,7 @@ import { use_features } from './features_data'
 import { use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
+import { Button } from './button'
 
 type ShellProps = {
   role: Role
@@ -446,10 +446,10 @@ function RailEmpty({ creating, onCreate }: { creating: boolean; onCreate: () => 
       <header className="rail__header">
         <h2 className="rail__title">Boards</h2>
       </header>
-      <button type="button" className="rail__new" disabled={creating} onClick={onCreate}>
+      <Button kind="pill-quiet" className="rail__new" disabled={creating} onClick={onCreate}>
         {icon_plus}
         <span>New board</span>
-      </button>
+      </Button>
     </>
   )
 }
@@ -566,8 +566,8 @@ function RailHeader(props: HeaderProps) {
     <>
       <header className="rail__header" data-stood={stood !== null}>
         {stood !== null && (
-          <button
-            type="button"
+          <Button
+            kind="icon"
             className="rail__icon rail__up"
             data-target={rising || undefined}
             aria-label={`Up to ${up ?? 'all boards'}`}
@@ -575,13 +575,13 @@ function RailHeader(props: HeaderProps) {
             onClick={() => onStand(stood.parent ?? null)}
           >
             {icon_step_back}
-          </button>
+          </Button>
         )}
         <h2 className="rail__title" title={stood?.name}>
           {stood?.name ?? 'Boards'}
         </h2>
-        <button
-          type="button"
+        <Button
+          kind="disc"
           ref={add}
           className="rail__icon rail__add"
           aria-label="New"
@@ -591,10 +591,10 @@ function RailHeader(props: HeaderProps) {
           onClick={() => adding_set(!adding)}
         >
           {icon_plus}
-        </button>
+        </Button>
         {wide && (
-          <button
-            type="button"
+          <Button
+            kind="disc"
             className="rail__icon"
             aria-pressed={docked}
             aria-label="Keep the list open"
@@ -602,18 +602,16 @@ function RailHeader(props: HeaderProps) {
             onClick={onPin}
           >
             {icon_pin}
-          </button>
+          </Button>
         )}
         {closes && (
-          <button
-            type="button"
+          <Button
+            kind="close"
             className="rail__icon"
             aria-label="Close the list of boards"
             title="Close"
             onClick={onClose}
-          >
-            {icon_close}
-          </button>
+          />
         )}
       </header>
       <Fold open={adding} className="rail__menu-fold">
@@ -645,7 +643,8 @@ function AddMenu({ creating, trigger, onBoard, onProject, onDone }: AddProps) {
       ref={menu}
       onKeyDown={(event) => menu_keys(event, dismiss)}
     >
-      <button
+      <Button
+        kind="row"
         role="menuitem"
         tabIndex={-1}
         disabled={creating}
@@ -655,8 +654,9 @@ function AddMenu({ creating, trigger, onBoard, onProject, onDone }: AddProps) {
         }}
       >
         {icon_plus} New board
-      </button>
-      <button
+      </Button>
+      <Button
+        kind="row"
         role="menuitem"
         tabIndex={-1}
         onClick={() => {
@@ -665,7 +665,7 @@ function AddMenu({ creating, trigger, onBoard, onProject, onDone }: AddProps) {
         }}
       >
         {icon_project_new} New project
-      </button>
+      </Button>
     </div>
   )
 }

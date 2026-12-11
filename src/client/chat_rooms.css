@@ -154,22 +154,9 @@
   list-style: none;
 }
 
+/* A chat is a row of the list: its agent's disc, its name, and the last said under it. */
 .chat__room {
-  display: flex;
-  align-items: center;
   gap: 14px;
-  width: 100%;
-  min-height: 64px;
-  padding: 10px 14px 10px 12px;
-  border: 0;
-  border-radius: var(--card);
-  corner-shape: var(--corner);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-  touch-action: manipulation;
 }
 
 .chat__room[aria-current='true'] {
@@ -179,7 +166,7 @@
 
 @media (hover: hover) {
   .chat__room:not([aria-current='true']):hover {
-    background: var(--wash);
+    background-color: var(--wash);
   }
 }
 
@@ -234,6 +221,7 @@
   flex: 1;
   gap: 1px;
   min-width: 0;
+  padding-block: 6px;
 }
 
 .chat__room-name {
@@ -285,14 +273,9 @@
   font: var(--text-count);
 }
 
-/* On a phone each chat is one line, 56pt tall: its creature, its name, cut only where it meets
-   the time, and the time at the row's end. The last words wait in the chat itself. */
+/* On a phone each chat is one line, a row of 48: its creature, its name, cut only where it
+   meets the time, and the time at the row's end. The last words wait in the chat itself. */
 @media (max-width: 720px) {
-  .chat__room {
-    min-height: 56px;
-    padding: 10px 12px;
-  }
-
   .chat__room-name {
     overflow: hidden;
     text-overflow: ellipsis;

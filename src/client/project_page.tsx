@@ -29,6 +29,7 @@ import { AgentCards, AskCards, ColumnHead, DayBars, Discs } from './home_work'
 import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
+import { Button } from './button'
 
 type Props = {
   // The project, or null when it is not listed, as when it was deleted.
@@ -61,15 +62,15 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
         <header className="home__top">
-          <button
-            type="button"
+          <Button
+            kind="disc"
             className="settings__back"
             aria-label="Home"
             title="Home"
             onClick={onHome}
           >
             {icon_back}
-          </button>
+          </Button>
           <h1 className="home__title">{project?.name ?? 'Project'}</h1>
         </header>
         {project === null ? (
@@ -210,8 +211,8 @@ function Quiet({ boards, onChoose }: QuietProps) {
   const [open, open_set] = useState(false)
   return (
     <div className="work__quiet">
-      <button
-        type="button"
+      <Button
+        kind="quiet"
         className="work__more"
         aria-expanded={open}
         onClick={() => open_set(!open)}
@@ -220,7 +221,7 @@ function Quiet({ boards, onChoose }: QuietProps) {
           {icon_row_opens}
         </span>
         {boards.length === 1 ? '1 quiet board' : `${boards.length} quiet boards`}
-      </button>
+      </Button>
       <Fold open={open}>
         <ul className="work__projects">
           {boards.map((board) => (

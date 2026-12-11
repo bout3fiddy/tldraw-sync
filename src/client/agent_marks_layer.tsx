@@ -13,6 +13,7 @@ import type { AgentMarks, Marks, Note } from './agent_marks'
 import { markers_place, type Point } from './comment_drafts'
 import { icon_check_small } from './icons'
 import { in_front } from './page_in_front'
+import { Button } from './button'
 
 const marker_px = 36
 const corner_gap_px = 10
@@ -199,9 +200,14 @@ function NoteBox({ box, who, pane, resolve }: NoteBoxProps) {
         <AgentDisc name={who.by ?? undefined} agents={who.agents} />
         <b>{who.by ?? 'Agent'}</b>
         {box.of > 1 && <span>{`${box.n} of ${box.of}`}</span>}
-        <button type="button" aria-label="Resolve comment" onClick={resolve}>
+        <Button
+          kind="icon"
+          className="agent-marks__resolve"
+          aria-label="Resolve comment"
+          onClick={resolve}
+        >
           <span>{icon_check_small}</span>
-        </button>
+        </Button>
       </div>
       <p>{box.text}</p>
     </div>

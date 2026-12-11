@@ -5,14 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfirmDelete } from './confirm_delete'
 import { ago_words } from './home_latest'
-import {
-  icon_check_small,
-  icon_close_small,
-  icon_computer,
-  icon_copy,
-  icon_phone,
-  icon_tablet,
-} from './icons'
+import { icon_check_small, icon_computer, icon_copy, icon_phone, icon_tablet } from './icons'
 import { QrCode } from './qr_code'
 import {
   device_forget,
@@ -27,6 +20,7 @@ import {
 } from './settings_data'
 import { OpenRow, Section, SettingsFrame } from './settings_parts'
 import { text_copy } from './text_copy'
+import { Button } from './button'
 
 const kind_icons = { phone: icon_phone, tablet: icon_tablet, computer: icon_computer }
 const devices_poll_ms = 5000
@@ -75,21 +69,19 @@ export function DevicesSection({ onPair }: { onPair: () => void }) {
     <Section name="Devices">
       <ul className="settings__list">
         {devices.map((device) => (
-          <li key={device.id} className="settings__row" data-said="true">
+          <li key={device.id} className="settings__said">
             <span className="settings__row-icon">{kind_icons[device_kind(device.name)]}</span>
             <span className="settings__row-name">{device.name}</span>
             <span className="settings__row-value">
               {device.this ? 'This device' : seen_words(device.seen_ms, now_ms)}
             </span>
             {!device.this && (
-              <button
-                type="button"
+              <Button
+                kind="close"
                 className="settings__forget"
                 aria-label={`Forget ${device.name}`}
                 onClick={() => leaving_set(device)}
-              >
-                {icon_close_small}
-              </button>
+              />
             )}
           </li>
         ))}
@@ -147,9 +139,9 @@ export function PairPage({ link, onBack }: { link: string | null; onBack: () => 
             <p className="settings__pair-said">
               Scan with its camera. Good until {clock_words(made.until_ms)}.
             </p>
-            <button type="button" className="settings__press" onClick={() => void copy()}>
+            <Button kind="pill" className="settings__press" onClick={() => void copy()}>
               {copied ? icon_check_small : icon_copy} {copied ? 'Copied' : 'Copy link'}
-            </button>
+            </Button>
           </>
         )}
       </div>

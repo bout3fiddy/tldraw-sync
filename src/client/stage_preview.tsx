@@ -11,6 +11,7 @@ import {
 import { Notice } from './notice'
 import { page_write } from './page_generation'
 import { preview_cache } from './stage_preview_cache'
+import { Button } from './button'
 
 function use_first_paint(editor: Editor | null) {
   const [painted, set_painted] = useState(false)
@@ -95,9 +96,9 @@ export function OpenFailure({ text }: { text: string }) {
   return (
     <div className="notice" role="status">
       {text}
-      <button type="button" onClick={() => window.location.reload()}>
+      <Button kind="action" className="notice__reload" onClick={() => window.location.reload()}>
         Reload board
-      </button>
+      </Button>
     </div>
   )
 }

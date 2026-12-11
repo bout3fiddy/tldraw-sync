@@ -207,26 +207,25 @@ button.media__tile:active {
   background: #26231e;
 }
 
+/* Over a picture the cross is cream, on a stone of its own that a dark picture or a light one
+   leaves in sight. */
 .viewer__close {
-  display: grid;
+  --lead: #fffefb;
   position: absolute;
   top: calc(env(safe-area-inset-top) + 16px);
   left: calc(env(safe-area-inset-left) + 16px);
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
+}
+
+.viewer__close::before {
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
   background: rgb(255 254 251 / 0.14);
-  color: #fffefb;
-  cursor: pointer;
-  touch-action: manipulation;
+  content: '';
 }
 
 .viewer__close svg {
-  width: 20px;
-  height: 20px;
+  position: relative;
 }
 
 :where(:root:not([data-pressed])) .viewer__close:focus-visible {

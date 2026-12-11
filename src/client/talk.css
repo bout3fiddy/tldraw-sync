@@ -417,24 +417,7 @@
   font-weight: 600;
 }
 
-.talk-card__discard {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--green);
-  cursor: pointer;
-}
 
-.talk-card__discard svg {
-  width: 18px;
-  height: 18px;
-}
 
 /* A folded take: its first picture, its name and how it begins. Pressed, it opens. */
 .talk-card[data-folded='true'] {
@@ -514,20 +497,16 @@
 
 .talk-card__all {
   justify-self: start;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 0;
-  background: none;
-  color: var(--green);
-  font: var(--text-label);
-  cursor: pointer;
+  margin-block: -8px;
 }
 
+/* On the person's green slip, what would be green is the slip's own cream. */
 .chat__slip .talk-card {
+  --green: var(--ink);
   background: transparent;
 }
 
-.chat__slip :is(.talk-card__name, .talk-card__all) {
+.chat__slip .talk-card__name {
   color: var(--ink);
 }
 

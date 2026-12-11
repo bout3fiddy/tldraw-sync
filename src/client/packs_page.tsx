@@ -8,6 +8,7 @@ import type { PackShown } from '../shared/pack'
 import { use_packs, type PacksAsked, type PacksSeen } from './packs_use'
 import { Section, SettingsFrame } from './settings_parts'
 import './settings_page.css'
+import { Button } from './button'
 
 export function PacksPage({ onHome }: { onHome: () => void }) {
   const asked = use_packs(null)
@@ -86,37 +87,36 @@ function PackKept({ pack, asked }: LineProps) {
   const idle = seen.busy === null
   return (
     <li className="packs__pack">
-      <div className="settings__row" data-said="true">
+      <div className="settings__said">
         <PackWords pack={pack} />
         <span className="settings__row-value">{boards_said(pack.boards)}</span>
       </div>
       <div className="packs__under">
         <span className="packs__version">{pack.version}</span>
         {newer && !sure && (
-          <button
-            type="button"
-            className="packs__act"
+          <Button
+            kind="action"
+
             disabled={!idle}
             onClick={() => get(pack.name)}
           >
             {mine ? 'Updating' : `Update to ${pack.latest}`}
-          </button>
+          </Button>
         )}
         {sure && <span className="packs__sure">{`Remove ${pack.title}?`}</span>}
-        <button
-          type="button"
-          className="packs__act"
-          data-quiet={!sure}
+        <Button
+          kind={sure ? 'action' : 'quiet'}
+
           aria-label={sure ? `Remove ${pack.title} from this computer` : `Remove ${pack.title}`}
           disabled={!idle}
           onClick={() => (sure ? remove(pack.name) : sure_set(true))}
         >
           Remove
-        </button>
+        </Button>
         {sure && (
-          <button type="button" className="packs__act" data-quiet onClick={() => sure_set(false)}>
+          <Button kind="quiet" onClick={() => sure_set(false)}>
             Keep
-          </button>
+          </Button>
         )}
       </div>
       <PackFailed pack={pack} seen={seen} />
@@ -129,16 +129,16 @@ export function PackMore({ pack, asked }: LineProps) {
   const { seen, get } = asked
   return (
     <li className="packs__pack">
-      <button
-        type="button"
+      <Button
+        kind="row"
         className="settings__row"
         aria-label={`Get ${pack.title}`}
         disabled={seen.busy !== null}
         onClick={() => get(pack.name)}
       >
         <PackWords pack={pack} />
-        <span className="packs__act">{seen.busy === pack.name ? 'Getting' : 'Get'}</span>
-      </button>
+        <span className="packs__get">{seen.busy === pack.name ? 'Getting' : 'Get'}</span>
+      </Button>
       <PackFailed pack={pack} seen={seen} />
     </li>
   )

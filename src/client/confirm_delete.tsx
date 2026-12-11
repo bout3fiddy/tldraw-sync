@@ -1,12 +1,13 @@
 // The board asks before it deletes: what goes, by name, what becomes of it, and the press that
-// deletes it. Cancel has the focus, and Escape is Cancel. Keys pressed here go no further, so
+// deletes it, a rose word, as what cannot be undone is. Cancel has the focus, and Escape is
+// Cancel. Keys pressed here go no further, so
 // nothing under the question hears them.
 //
 // Cancel is focused once the question is open: React's autoFocus came while the dialog was still
 // shut, and the open dialog then held the focus itself.
 
 import { useEffect, useId, useRef } from 'react'
-import { icon_delete } from './icons'
+import { Button } from './button'
 
 type Props = {
   title: string
@@ -45,13 +46,13 @@ export function ConfirmDelete({ title, said, action, onCancel, onConfirm }: Prop
     >
       <h3 id={`${id}-title`}>{title}</h3>
       <p id={`${id}-said`}>{said}</p>
-      <div className="rail__confirm-buttons">
-        <button ref={keep} className="rail__new" onClick={cancel}>
+      <div className="sheet-foot">
+        <Button ref={keep} kind="quiet" onClick={cancel}>
           Cancel
-        </button>
-        <button className="rail__new" onClick={onConfirm}>
-          {icon_delete} {action}
-        </button>
+        </Button>
+        <Button kind="danger" onClick={onConfirm}>
+          {action}
+        </Button>
       </div>
     </dialog>
   )

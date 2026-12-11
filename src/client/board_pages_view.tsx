@@ -41,12 +41,13 @@ import {
 } from './board_pages'
 import { page_name_clean, page_name_length_max, pages_max } from '../shared/page_name'
 import { ConfirmDelete } from './confirm_delete'
-import { icon_close, icon_pages, icon_plus_page, icon_rename_small } from './icons'
+import { icon_pages, icon_plus_page, icon_rename_small } from './icons'
 import { PageThumbs, type Shots } from './page_thumbs'
 import { use_second } from './press_hold'
 import { camera_fit } from './surface_fit'
 import { TitleSlotContext } from './title_slot'
 import { use_media } from './use_media'
+import { Button } from './button'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -292,15 +293,13 @@ type HeadProps = {
 // board's name. In the box it is at the top right, across from the count.
 function PagesHead({ whole, title, count, first, close }: HeadProps) {
   const closer = (
-    <button
+    <Button
+      kind="close"
       ref={first}
-      type="button"
       className="pages__close"
       aria-label="Close pages"
       onClick={() => close()}
-    >
-      {icon_close}
-    </button>
+    />
   )
 
   if (!whole) {

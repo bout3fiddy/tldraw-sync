@@ -42,22 +42,6 @@
   white-space: nowrap;
 }
 
-.home__settings,
-.settings__back {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 2px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--blotter);
-  background-clip: content-box;
-  color: var(--ink);
-  cursor: pointer;
-}
-
 /* Beside the list of boards, Packs and Settings are rows of the list: the buttons are for a
    narrow screen. */
 .shell:not([data-rail='inline']) .home__settings {

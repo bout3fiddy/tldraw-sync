@@ -36,6 +36,7 @@ import { PlaceGo } from './place_go'
 import { TalkSlip } from './talk_card'
 import { text_copy } from './text_copy'
 import './chat_message.css'
+import { Button } from './button'
 
 // Keys pressed in a message's links and code stay in the chat: arrows scroll code, not the
 // canvas. Escape still reaches the drawer, which closes.
@@ -335,8 +336,8 @@ function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement
     })
   }
   return (
-    <button
-      type="button"
+    <Button
+      kind="icon"
       className="chat-code__copy"
       data-copied={copied}
       aria-label={copied ? 'Copied' : 'Copy code'}
@@ -344,7 +345,7 @@ function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement
       onKeyDown={keys_kept}
     >
       {copied ? icon_copied : icon_copy}
-    </button>
+    </Button>
   )
 }
 

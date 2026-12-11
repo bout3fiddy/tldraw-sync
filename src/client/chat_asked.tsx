@@ -14,6 +14,7 @@ import { AnswerText } from './chat_message'
 import type { Asked } from './chat_thread'
 import { icon_fold } from './icons'
 import { Fold } from './motion'
+import { Button } from './button'
 
 type Props = { asked: Asked; agents: readonly string[]; time_of: (ms: number) => string }
 
@@ -40,7 +41,7 @@ export function AskedLine({ asked, agents, time_of }: Props) {
   if (asked.answered_ms === null) {
     return (
       <li className="chat__asked" data-state="waiting">
-        <div className="chat__asked-head">
+        <div className="chat__asked-head chat__asked-still">
           {pair}
           <span className="chat__asked-who">{who}</span>
           <span className="chat__asked-state" style={agent_tint(asked.to, agents)}>
@@ -58,8 +59,8 @@ export function AskedLine({ asked, agents, time_of }: Props) {
   assert(asked.reply !== null || asked.failed, 'an answered question has its answer')
   return (
     <li className="chat__asked" data-state={asked.failed ? 'failed' : 'answered'} data-open={open}>
-      <button
-        type="button"
+      <Button
+        kind="quiet"
         className="chat__asked-head"
         aria-expanded={open}
         onClick={() => open_set(!open)}
@@ -71,7 +72,7 @@ export function AskedLine({ asked, agents, time_of }: Props) {
           {!open && ended}
           <span className="chat__asked-caret">{icon_fold}</span>
         </span>
-      </button>
+      </Button>
       <Fold open={open}>
         <ol className="chat__asked-said" onClick={close_on_touch(() => open_set(false))}>
           <li>

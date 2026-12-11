@@ -161,16 +161,7 @@
   position: absolute;
   top: 50%;
   right: 6px;
-  display: grid;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: transparent;
   translate: 0 -50%;
-  cursor: pointer;
 }
 
 .work__tick::before {
@@ -184,18 +175,19 @@
 
 .work__tick svg {
   position: relative;
+  color: transparent;
 }
 
 .work__tick:active::before {
   background: var(--green);
 }
 
-.work__tick:active {
+.work__tick:active svg {
   color: var(--sheet);
 }
 
 @media (hover: hover) {
-  .work__tick:hover {
+  .work__tick:hover svg {
     color: var(--green);
   }
 }
@@ -223,17 +215,7 @@
 }
 
 .work__more {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control);
   margin-top: 4px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--lead);
-  font: var(--text-small);
-  cursor: pointer;
 }
 
 /* A fold's caret points the way its list goes: down for more, up for fewer. */
@@ -590,19 +572,9 @@
   font: var(--text-count);
 }
 
+/* The cross stands on the sheet's edge, its target reaching past it. */
 .ask-sheet__close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--blotter);
-  color: var(--ink);
-  cursor: pointer;
+  margin: -6px -12px -6px auto;
 }
 
 .ask-sheet__state {
@@ -666,21 +638,14 @@
   color: var(--ink);
 }
 
-.ask-sheet .rail__confirm-buttons {
+.ask-sheet__foot {
+  display: flex;
+  gap: 8px;
   width: 100%;
 }
 
-.ask-sheet .rail__confirm-buttons .rail__new {
+.ask-sheet__pill {
   flex: 1;
-  justify-content: center;
-  min-height: 50px;
-  color: var(--ink);
-  font: var(--text-body);
-  font-weight: 600;
-}
-
-.ask-sheet .rail__confirm-buttons .rail__new:last-child {
-  color: var(--sheet);
 }
 
 /* At the side the panel holds still: nothing pulls it, and its buttons stand at its foot. As

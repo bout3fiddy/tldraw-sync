@@ -51,6 +51,7 @@ import { icon_boards, icon_newest, icon_retry } from './icons'
 import { inline_parse } from './chat_markup'
 import { keyboard_covered_px } from './screen_keyboard'
 import { take_named } from '../shared/take'
+import { Button } from './button'
 
 export type ChatProps = {
   role: Role
@@ -497,15 +498,15 @@ function MineMessage({ mine, composer, composer_props, named, room, lane }: Mine
         <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
         <span>{receipt_words(mine)}</span>
         {mine.state === 'unconfirmed' && (
-          <button
-            type="button"
+          <Button
+            kind="pill-quiet"
             className="chat__again"
             disabled={!retry_possible}
             onClick={composer.retry}
           >
             {icon_retry}
             Send again
-          </button>
+          </Button>
         )}
       </div>
       {mine.detail !== null && <p className="chat__detail">{mine.detail}</p>}
@@ -606,9 +607,9 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">
           <span className="chat__canvas-text">Revision {answer.canvas_revision}</span>
-          <button type="button" className="chat__open" onClick={onOpenCanvas} onKeyDown={open_key}>
+          <Button kind="action" className="chat__open" onClick={onOpenCanvas} onKeyDown={open_key}>
             Show on canvas
-          </button>
+          </Button>
         </div>
       )}
     </li>

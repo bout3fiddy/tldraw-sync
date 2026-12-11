@@ -1,14 +1,15 @@
 /*
   A herbarium. The board is a quiet page of squared paper, and its instruments are smooth
   stones resting on it: round, softly lifted, with no outlines. One evergreen says what is the
-  person's or chosen; rosehip is a live recording and nothing else. The person's words are
-  green slips, and an agent's answer is set straight on the chat's card.
+  person's or chosen; rosehip is a live recording, or a press that cannot be undone. The
+  person's words are green slips, and an agent's answer is set straight on the chat's card.
 
   Type is in type.css: the font says who is speaking, and the faces are bundled with the
   client, so they work with no internet connection.
 */
 
 @import './type.css';
+@import './buttons.css';
 
 :root {
   /* The page, a shade warmer than white. */
@@ -32,7 +33,7 @@
   --sprout: #4f9a4a;
   --sprout-pale: #9dc08f;
   --amber: #d9a441;
-  /* Rosehip: a recording being made, and nothing else. */
+  /* Rosehip: a recording being made, and a press that cannot be undone. */
   --rose: #a8324a;
   /* An agent's own colour, where one is not given by name. */
   --agent: #a87a2a;
@@ -51,6 +52,12 @@
   --control: 44px;
   --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
+  /* Every button's size comes from the control (buttons.css): a disc drawn in it, a row, a
+     pill's sides, and a white pill floating over the drawing in its frame. */
+  --disc: calc(var(--control) - 4px);
+  --row: calc(var(--control) + 4px);
+  --pill-side: 16px;
+  --floating: calc(var(--control) + 2 * var(--frame));
   /* A shape that holds another, and the shape it holds, turn as squircles. Pills, round
      buttons and an agent's disc stand alone and stay fully round. A squircle keeps nearer its
      corner than an arc of the same radius, so it takes a longer one to look as soft. Where the
@@ -264,6 +271,12 @@ button {
     min-height: var(--phone-stone);
   }
 
+  /* The plus that starts an agent is a stone of the row: its disc is the row's 40, its press
+     reaches the 44 around it. */
+  .board .chat__crew-button {
+    margin: -2px;
+  }
+
   /* Up there the row lies along the grip: its stones take their own presses, and the grip
      every other along the top. */
   .board .chat__head-row {
@@ -274,13 +287,6 @@ button {
 
   .board .chat__head-row > * > * {
     pointer-events: auto;
-  }
-
-  /* The plus that starts an agent is a stone of the row, as tall as the agent's pill. */
-  .board .chat__crew-button {
-    position: relative;
-    width: var(--phone-stone);
-    height: var(--phone-stone);
   }
 
   /* Choosing an area to send, the sheet makes way and the whole canvas is there to choose from. */
@@ -854,32 +860,6 @@ button {
   font: var(--text-small);
 }
 
-.switch__option,
-.switch__step,
-.switch__toggle {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  min-width: var(--control);
-  min-height: var(--control);
-  box-sizing: border-box;
-  margin: 0;
-  border: 0;
-  border-radius: calc(18px * var(--turn));
-  corner-shape: var(--corner);
-  background: transparent;
-  color: var(--ink);
-  font: var(--text-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.switch__option,
-.switch__toggle {
-  width: 100%;
-  padding: 8px 14px;
-}
 
 .switch__text {
   flex: 1;
@@ -894,17 +874,14 @@ button {
 .switch__option[aria-checked='true'] {
   background: var(--moss);
   color: var(--green);
-  font-weight: 600;
 }
 
-.switch__step {
-  justify-content: center;
-  padding: 0;
+.switch__option[aria-checked='true'] .switch__text {
+  font-weight: 600;
 }
 
 .switch__step:disabled {
   color: var(--ink-quiet);
-  cursor: default;
 }
 
 .switch__now {
@@ -924,58 +901,23 @@ button {
   font: var(--text-small);
 }
 
-.switch__track {
-  position: relative;
-  flex: none;
-  width: 40px;
-  height: 24px;
-  border-radius: var(--round);
-  background: var(--ink-quiet);
-}
-
-.switch__thumb {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--sheet);
-}
-
-.switch__track[data-on='true'] {
-  background: var(--green);
-}
-
-.switch__track[data-on='true'] .switch__thumb {
-  left: 19px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .switch__option,
-  .switch__track,
-  .switch__thumb {
-    transition:
-      background-color var(--quick) var(--ease),
-      left var(--quick) var(--ease);
+  .switch__option {
+    transition: background-color var(--quick) var(--ease);
   }
 }
 
 @media (forced-colors: active) {
   .switch,
-  .switch__track,
+  .button__switch,
   .views__pill button {
     outline: 1px solid CanvasText;
   }
 
   .switch__option[aria-checked='true'],
-  .switch__track[data-on='true'] {
+  [aria-checked='true'] > .button__switch {
     outline: 2px solid CanvasText;
     outline-offset: -2px;
-  }
-
-  .switch__thumb {
-    background: CanvasText;
   }
 }
 
@@ -1145,7 +1087,7 @@ button {
   }
 
   /* Seen at 40px, pressed at 44. */
-  :is(.title .rail-toggle, .chat-toggle__button, .board .chat__crew-button)::after {
+  :is(.title .rail-toggle, .chat-toggle__button)::after {
     position: absolute;
     inset: -2px;
     border-radius: 50%;
@@ -1350,13 +1292,8 @@ button {
   -webkit-user-select: text;
 }
 
-.undo-log__redraw {
-  padding: 8px 14px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--green);
-  color: var(--sheet);
-  font: inherit;
+.notice__reload {
+  justify-self: center;
 }
 
 /* The tool column, under the hand that is not holding the Pencil. Its rail runs the height of
@@ -1473,19 +1410,6 @@ button {
   box-shadow: var(--lift);
 }
 
-.pair__button {
-  display: grid;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--ink);
-  font-weight: 600;
-  cursor: pointer;
-}
 
 .pair__button[aria-expanded='true'] {
   background: var(--green);
@@ -1537,18 +1461,7 @@ button {
 }
 
 .pair__close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
   margin: -4px -2px 0 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--round);
-  background: none;
-  color: var(--lead);
-  cursor: pointer;
 }
 
 /* The code is ink on the blotter, in a tile of its own. Its quiet zone is part of the
@@ -2084,24 +1997,6 @@ button {
   margin-right: -6px;
 }
 
-.chat__again {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control);
-  padding: 0 14px 0 10px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--blotter);
-  color: var(--ink);
-  font: var(--text-label);
-  cursor: pointer;
-}
-
-.chat__again:disabled {
-  color: var(--lead);
-  cursor: default;
-}
 
 .chat__detail {
   max-width: min(500px, 100%);
@@ -2210,19 +2105,6 @@ button {
   font: var(--text-label);
 }
 
-.chat__open {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control);
-  padding: 0 2px 0 12px;
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--ink);
-  font: var(--text-label);
-  cursor: pointer;
-}
 
 /* The line. It stands where words are about to be: under a recording while it is heard, and
    in the place of an answer while its agent thinks and writes. It breathes while nothing
@@ -2265,37 +2147,16 @@ button {
   background: var(--ink-quiet);
 }
 
+/* How many steps: a fold word, whose 44 reaches over the line's 20. */
 .chat__work-count {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
   gap: 4px;
-  min-height: 1.6875rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--lead);
-  font: var(--text-small);
+  margin-block: -12px;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  touch-action: manipulation;
 }
 
 /* Stop sits at the end of the line: a white round with the evergreen square that ends a step. */
 .chat__work-stop {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  margin-right: -8px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--sheet);
-  box-shadow: var(--lift-low);
-  cursor: pointer;
-  touch-action: manipulation;
+  margin: -5px -2px -5px 0;
 }
 
 .chat__work-stop > span {
@@ -2306,13 +2167,7 @@ button {
 }
 
 .chat__work-stop:disabled {
-  cursor: default;
   opacity: 0.5;
-}
-
-.chat__work-stop:focus-visible {
-  outline: 2px solid var(--green);
-  outline-offset: 2px;
 }
 
 /* The line names its agent itself, so the heading above it steps aside. */
@@ -2333,8 +2188,7 @@ button {
 .chat__work-count--done {
   align-self: flex-start;
   gap: 8px;
-  min-height: 26px;
-  border-radius: var(--round);
+  margin-block: -9px;
 }
 
 .chat__work-tick {
@@ -2345,10 +2199,6 @@ button {
   border-radius: 50%;
   background: var(--moss);
   color: var(--green);
-}
-
-.chat__work-count {
-  border-radius: var(--round);
 }
 
 .chat__quiet {
@@ -2431,23 +2281,20 @@ button {
   border-radius: 20px;
 }
 
+/* The fold's head: a line of the chat, 26 tall, whose press reaches the 44 a finger needs. */
 .chat__asked-head {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 26px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: var(--text-label);
+  margin-block: -9px;
   text-align: left;
 }
 
-button.chat__asked-head {
-  cursor: pointer;
-  touch-action: manipulation;
+.chat__asked-still {
+  min-height: 26px;
+  margin-block: 0;
+  font: var(--text-label);
 }
 
 .chat__asked-pair {
@@ -2466,6 +2313,7 @@ button.chat__asked-head {
 .chat__asked-who {
   flex: 1 1 0;
   min-width: 0;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 
@@ -2725,18 +2573,13 @@ button.chat__asked-head {
 
 /* The caret that opens the row. The tray stands on the composer, so the row opens upwards:
    the caret points up, and down once it is open, as the fold's does. */
+/* The caret is 24 wide on the line; its 44 reaches past it on each side. */
 .chat__task-open {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  min-height: var(--control);
-  padding: 0;
-  border: 0;
-  background: transparent;
+  margin-inline: -10px;
+}
+
+.chat__task-open svg {
   color: var(--lead);
-  cursor: pointer;
-  touch-action: manipulation;
 }
 
 .chat__task-open svg,
@@ -2751,28 +2594,7 @@ button.chat__asked-head {
 /* Stop: a squircle set inside the tray as far from its side as from its top, so its corners
    turn about the tray's own, and touched a little beyond what is seen. */
 .chat__task .chat__work-stop {
-  position: relative;
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: calc(10px * var(--turn));
-  corner-shape: var(--corner);
-  background: var(--sheet);
-  box-shadow: var(--lift-low);
-  color: var(--ink);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.chat__task .chat__work-stop::before {
-  content: '';
-  position: absolute;
-  inset: calc((36px - var(--control)) / 2);
+  margin: -4px;
 }
 
 /* Opened: the messages in hand, a line each, set under the words clear of the disc, and the
@@ -2801,24 +2623,8 @@ button.chat__asked-head {
 
 /* A control as tall as a finger, though its words are one line: it reaches past them. */
 .chat__task-count {
-  min-height: var(--control);
   margin: -7px 0 -8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--green);
-  font: var(--text-label);
   font-variant-numeric: tabular-nums;
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.chat__task-open:focus-visible,
-.chat__task-count:focus-visible {
-  border-radius: calc(8px * var(--turn));
-  outline: 2px solid var(--green);
-  outline-offset: 2px;
 }
 
 .chat__task-steps {
@@ -2837,21 +2643,6 @@ button.chat__asked-head {
 }
 
 /* The rest of the work, folded under the freshest: their discs and how many, opening them. */
-.chat__tray-fold {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 18px 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: var(--text-label);
-  text-align: left;
-  cursor: pointer;
-}
-
 .chat__tray-discs {
   display: flex;
   flex: none;
@@ -2867,6 +2658,7 @@ button.chat__asked-head {
 
 .chat__tray-fold-words {
   flex: 1 1 0;
+  font: var(--text-label);
 }
 
 .chat__tray-caret {
@@ -2950,6 +2742,7 @@ button.chat__asked-head {
   flex-direction: column;
   gap: 0;
   margin-bottom: 6px;
+  padding: 4px;
   background: var(--sheet);
   border-radius: calc(22px * var(--turn));
   corner-shape: var(--corner);
@@ -2957,17 +2750,9 @@ button.chat__asked-head {
   overflow: hidden;
 }
 
-.chat__agents[data-typing='true'] .chat__agent {
-  min-height: 44px;
-  border-radius: 0;
-  background: transparent;
-  font: var(--text-body);
-  font-weight: 600;
-  padding-left: 12px;
-}
-
-.chat__agents[data-typing='true'] .chat__agent[data-next='true'] {
-  background: var(--blotter);
+/* An agent to send to is a row of the list; the one Return would choose is on the blotter. */
+.chat__mention[data-next='true'] {
+  background-color: var(--blotter);
 }
 
 .chat__agent[aria-pressed='true'] {
@@ -2997,22 +2782,7 @@ button.chat__asked-head {
 }
 
 .chat__add {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   align-self: flex-start;
-  height: var(--control);
-  width: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  corner-shape: var(--corner);
-  background: transparent;
-  color: var(--ink);
-  font: var(--text-label);
-  cursor: pointer;
 }
 
 /* The actual picture, rather than a pressed fill, marks an attached item. */
@@ -3135,50 +2905,15 @@ button.chat__asked-head {
   outline-offset: -1px;
 }
 
-.chat__send {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  corner-shape: var(--corner);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.chat__send:disabled {
-  cursor: default;
-}
 
 /* The microphone, in Send's place: an outline at rest. While it records it is Stop, drawn in
    outline beside Send, which is the plate of ink: sending is the touch that is wanted. */
-.chat__voice {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  corner-shape: var(--corner);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
 .chat__voice:disabled {
   color: var(--ink-quiet);
-  cursor: default;
 }
 
 /* In the composer it is a raised stone, and rosehip while sound is being taken. */
-.chat__plate .chat__voice svg {
+.chat__plate :is(.chat__voice, .chat__take-remove) svg {
   box-sizing: content-box;
   padding: 10px;
   border-radius: 50%;
@@ -3194,11 +2929,6 @@ button.chat__asked-head {
 .chat__take[data-paused='false'] .chat__wave i:not([data-quiet='true']),
 .chat__take[data-paused='false'] .chat__wave em {
   background: var(--rose);
-}
-
-/* Discarding a recording, or letting a held one go: there, and not asking to be pressed. */
-.chat__voice--quiet {
-  color: var(--lead);
 }
 
 /* A recording drawn as round-ended bars, each as tall as that moment was loud. */
@@ -3439,20 +3169,6 @@ button.chat__asked-head {
 }
 
 /* Send is always an evergreen stone: an action, not a state. Quiet while nothing can go. */
-.chat__send-plate {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  corner-shape: var(--corner);
-  background: var(--green);
-  color: var(--sheet);
-}
-
-.chat__send:disabled .chat__send-plate {
-  background: var(--ink-quiet);
-}
 
 .chat__caption {
   display: flex;
@@ -3592,28 +3308,6 @@ button.chat__asked-head {
   white-space: nowrap;
 }
 
-.rail__icon,
-.rail__project-new {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-/* The header's buttons are round stones on the blotter, 40 across within their 44 to touch. */
-.rail__icon:not(.rail__up) {
-  padding: 2px;
-  background: var(--blotter);
-  background-clip: content-box;
-}
-
 .rail__icon svg {
   width: 20px;
   height: 20px;
@@ -3624,36 +3318,17 @@ button.chat__asked-head {
   color: var(--sheet);
 }
 
-.rail__new {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: var(--control);
-  padding: 0 14px 0 10px;
-  border: 0;
-  border-radius: var(--round);
-  background: var(--blotter);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* New board is a row of the list: its plus in the slot, its words on the names' lane. */
+/* New board, in a list with none: a pill whose plus stands in the slot of the names' lane. */
 .rail > .rail__new {
-  flex: none;
   gap: 12px;
-  min-height: var(--rail-row);
-  padding: 0 var(--rail-inset);
-  font: var(--text-body);
 }
 
 .rail > .rail__new svg {
-  flex: none;
   width: var(--rail-slot);
   height: var(--rail-slot);
 }
 
 .rail__new:disabled {
-  color: var(--lead);
   cursor: progress;
 }
 
@@ -3865,22 +3540,6 @@ button.chat__asked-head {
   padding: 4px;
 }
 
-.rail__menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--control);
-  padding: 0 10px;
-  border: 0;
-  border-radius: calc(12px * var(--turn));
-  corner-shape: var(--corner);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
 .rail__menu button:enabled:is(:hover, :focus-visible) {
   background: var(--wash);
   outline-color: var(--green);
@@ -3892,7 +3551,8 @@ button.chat__asked-head {
 
 .rail__confirm {
   width: min(24rem, calc(100vw - 32px));
-  padding: 20px;
+  /* 24 on every side: under the foot's words, 12 more stand within their 44. */
+  padding: 24px 24px 12px;
 
   /* A card, lifted as the board's cards are, without the browser's hard frame. */
   border: 0;
@@ -3909,15 +3569,15 @@ button.chat__asked-head {
   outline: none;
 }
 
-.rail__confirm-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.rail__confirm-buttons button:last-child:not(:disabled) {
-  background: var(--green);
-  color: var(--sheet);
+/* On a phone a sheet comes up from the foot of the screen, 24 plus the safe area under it. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .rail__confirm {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+    border-radius: calc(28px * var(--turn)) calc(28px * var(--turn)) 0 0;
+  }
 }
 
 .rail__rename-form {
@@ -3966,18 +3626,14 @@ button.chat__asked-head {
 }
 
 /* The caret sits in the slot, and its button reaches to the names' lane. */
+/* The caret stands in the slot of the names' lane; the press takes the lane's width. */
 .rail__project-fold {
-  display: grid;
-  flex: none;
-  place-items: center start;
-  box-sizing: border-box;
-  width: var(--rail-lane);
-  min-height: var(--rail-row);
-  padding: 0 0 0 var(--rail-inset);
-  border: 0;
-  border-radius: var(--round);
-  background: transparent;
-  cursor: pointer;
+  justify-content: flex-start;
+  margin-right: calc(var(--rail-lane) - var(--control));
+}
+
+.rail__project-fold .rail__project-caret {
+  margin-left: var(--rail-inset);
 }
 
 /* The project's name is its own link: touched, the list stands in it. A long press takes hold
@@ -4032,12 +3688,12 @@ button.chat__asked-head {
 
 .rail__project-new {
   margin-right: 2px;
-  color: var(--lead);
 }
 
 .rail__project-new svg {
   width: var(--rail-slot);
   height: var(--rail-slot);
+  color: var(--lead);
 }
 
 .rail__project .rail__problem {
@@ -4122,30 +3778,13 @@ button.chat__asked-head {
   .rail-toggle:hover,
   .strip__button:not([aria-pressed='true'], :disabled):hover,
   .pair__button:not([aria-expanded='true']):hover,
-  .chat__add:not([aria-pressed='true'], :disabled):hover,
-  .chat__open:hover,
-  .rail__project-new:hover,
   .rail__item:not([data-active='true']) > .rail__row:hover {
     background: var(--wash);
-  }
-
-  .rail__icon.rail__up:hover {
-    background: var(--wash);
-  }
-
-  .rail__icon:not(.rail__up, [aria-pressed='true']):hover {
-    background-color: color-mix(in srgb, var(--ink) 5%, var(--blotter));
   }
 
   .chat-toggle__button:not([aria-expanded='true']):hover .chat-toggle__presence {
     --cut: color-mix(in srgb, var(--ink) 5%, var(--sheet));
   }
-
-  .rail__new:not(:disabled):hover,
-  .chat__again:not(:disabled):hover {
-    background: var(--blotter);
-  }
-
 }
 
 @keyframes rail-arrive {
@@ -4167,13 +3806,10 @@ button.chat__asked-head {
   }
 
   .chat__agent,
-  .chat__again,
   .chat__composer,
   .chat__slip,
   .rail__input,
-  .rail__new,
   .undo-log__lines,
-  .chat__send-plate,
   .chat__newest,
   .rail__unread,
   .chat-toggle__unread {
@@ -4189,7 +3825,8 @@ button.chat__asked-head {
 /* A press sinks a control a little; nothing moves for a reader who asked for stillness. */
 @media (prefers-reduced-motion: no-preference) {
   :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button, .chat__agent):active,
-  :is(.chat__add, .chat__voice, .chat__send):active > :is(svg, img, span) {
+  :is(.chat__add, .chat__voice):active > :is(svg, img, span),
+  .chat__send:active {
     transform: scale(0.96);
     transition: transform var(--quick) var(--ease);
   }
@@ -4298,20 +3935,7 @@ button.chat__asked-head {
   font: var(--text-label);
 }
 
-.pages__close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-inner);
-  background: var(--wash);
-  color: var(--ink);
-  cursor: pointer;
-  touch-action: manipulation;
-}
+
 
 .pages__scroll {
   min-height: 0;
@@ -4567,9 +4191,7 @@ button.chat__asked-head {
   box-shadow: var(--lift-near);
 }
 
-.pages__stone .pages__close {
-  background: transparent;
-}
+
 
 .pages__title {
   display: flex;
@@ -4707,17 +4329,7 @@ button.chat__asked-head {
     padding: 0;
   }
 
-  .pages__stone .pages__close {
-    width: var(--phone-stone);
-    height: var(--phone-stone);
-  }
 
-  .pages__stone .pages__close::after {
-    position: absolute;
-    inset: -2px;
-    border-radius: 50%;
-    content: '';
-  }
 
   .pages__name {
     font: var(--text-body);

@@ -28,6 +28,7 @@ import { icon_done, icon_packs, icon_settings } from './icons'
 import './home_page.css'
 import { use_features } from './features_data'
 import { use_update_waiting } from './update_data'
+import { Button } from './button'
 
 type Props = {
   sessions: SessionsState
@@ -109,18 +110,18 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
     <header className="home__top">
       <h1 className="home__title">Home</h1>
       {flags?.packs === true && (
-        <button
-          type="button"
+        <Button
+          kind="disc"
           className="home__settings"
           aria-label="Packs"
           title="Packs"
           onClick={() => onGo('packs')}
         >
           {icon_packs}
-        </button>
+        </Button>
       )}
-      <button
-        type="button"
+      <Button
+        kind="disc"
         className="home__settings"
         aria-label={waits ? 'Settings, an update is out' : 'Settings'}
         title="Settings"
@@ -128,7 +129,7 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
       >
         {icon_settings}
         {waits && <span className="update-dot" aria-hidden="true" />}
-      </button>
+      </Button>
     </header>
   )
 }

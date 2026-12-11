@@ -23,6 +23,7 @@ import { counted, StopButton, Typed, use_now, work_silence } from './chat_work'
 import { icon_fold } from './icons'
 import { Fold, glide_from } from './motion'
 import { use_scroll_ends } from './scroll_ends'
+import { Button } from './button'
 
 const no_steps: readonly WorkStep[] = []
 
@@ -233,7 +234,7 @@ type FoldProps = {
 function TrayFold({ folded, agents, open, press }: FoldProps) {
   assert(open || folded.length > 0, 'a folded tray holds some work back')
   return (
-    <button type="button" className="chat__tray-fold" aria-expanded={open} onClick={press}>
+    <Button kind="row" className="chat__tray-fold" aria-expanded={open} onClick={press}>
       {!open && (
         <span className="chat__tray-discs" aria-hidden="true">
           {folded.slice(0, 3).map((crew) => (
@@ -249,7 +250,7 @@ function TrayFold({ folded, agents, open, press }: FoldProps) {
       <span className="chat__tray-caret" data-open={open} aria-hidden="true">
         {icon_fold}
       </span>
-    </button>
+    </Button>
   )
 }
 
@@ -322,8 +323,8 @@ function RowToggle({ count, open, press }: RowToggleProps) {
   assert(count > 0, 'a row holds some messages')
   const messages = `${count} ${count === 1 ? 'message' : 'messages'}`
   return (
-    <button
-      type="button"
+    <Button
+      kind="icon"
       className="chat__task-open"
       aria-expanded={open}
       aria-label={`${open ? 'Hide' : 'Show'} ${messages}`}
@@ -334,7 +335,7 @@ function RowToggle({ count, open, press }: RowToggleProps) {
       onKeyDown={(event) => event.stopPropagation()}
     >
       {icon_fold}
-    </button>
+    </Button>
   )
 }
 
@@ -372,15 +373,15 @@ type ToggleProps = { steps: readonly WorkStep[]; open: boolean; press: () => voi
 function StepsToggle({ steps, open, press }: ToggleProps) {
   assert(steps.length > 0, 'only steps open')
   return (
-    <button
-      type="button"
+    <Button
+      kind="action"
       className="chat__task-count"
       aria-expanded={open}
       onClick={press}
       onKeyDown={(event) => event.stopPropagation()}
     >
       {`${open ? 'Hide' : 'Show'} ${counted(steps)}`}
-    </button>
+    </Button>
   )
 }
 

@@ -13,7 +13,7 @@ import { AssertionError } from '../shared/assert'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
 import { touch_screen } from './finger'
-import { icon_close_small, icon_microphone, icon_pause } from './icons'
+import { icon_microphone, icon_pause } from './icons'
 import {
   dead_text,
   levels_per_second,
@@ -25,6 +25,7 @@ import {
   VoiceError,
   type Recording,
 } from './voice_record'
+import { Button } from './button'
 
 export type Voice = ReturnType<typeof use_voice>
 
@@ -196,8 +197,8 @@ const voice_names = {
 // One button: it starts a recording, pauses it, and goes on with it.
 export function VoiceButton({ voice }: { voice: Voice }) {
   return (
-    <button
-      type="button"
+    <Button
+      kind="icon"
       className="chat__voice"
       aria-label={voice_names[voice.phase]}
       data-open={voice.open}
@@ -206,7 +207,7 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       {...voice.primed}
     >
       {voice.phase === 'recording' ? icon_pause : icon_microphone}
-    </button>
+    </Button>
   )
 }
 
@@ -276,15 +277,13 @@ export function VoiceTake({ voice }: { voice: Voice }) {
   return (
     <div className="chat__take" role="group" aria-label="Voice message">
       <Wave peaks={voice.held.peaks ?? flat} />
-      <button
-        type="button"
-        className="chat__voice chat__voice--quiet"
+      <Button
+        kind="close"
+        className="chat__take-remove"
         aria-label="Remove voice message"
         disabled={voice.sending}
         onClick={voice.remove}
-      >
-        {icon_close_small}
-      </button>
+      />
     </div>
   )
 }
@@ -306,14 +305,12 @@ function VoiceLive({ voice }: { voice: Voice }) {
       data-paused={paused}
     >
       <LiveWave voice={voice} />
-      <button
-        type="button"
-        className="chat__voice chat__voice--quiet"
+      <Button
+        kind="close"
+        className="chat__take-remove"
         aria-label="Discard recording"
         onClick={voice.discard}
-      >
-        {icon_close_small}
-      </button>
+      />
     </div>
   )
 }

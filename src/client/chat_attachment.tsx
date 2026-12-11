@@ -16,6 +16,7 @@ import { icon_delete } from './icons'
 import { Presence } from './motion'
 import { plain_text_focus } from './plain_text'
 import type { ChatProps } from './chat_pane'
+import { Button } from './button'
 
 export type Attachment = ReturnType<typeof use_attachment>
 
@@ -181,8 +182,8 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
   return (
     <div ref={root} className="attachment" onMouseDown={(e) => e.preventDefault()}>
       <PictureInput file={file} chosen={chosen} filmed={attachment.filmed} />
-      <button
-        type="button"
+      <Button
+        kind="icon"
         className="chat__add"
         aria-pressed={attached}
         aria-expanded={!!panel}
@@ -201,7 +202,7 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
         ) : (
           <Paperclip weight="regular" />
         )}
-      </button>
+      </Button>
       <Presence show={panel === 'menu'}>
         <Choices
           canvas={role === 'draw'}
@@ -289,20 +290,20 @@ function Inspect(props: InspectProps) {
       {props.picture && <img src={props.picture} alt="Attachment preview" />}
       <span>{props.label}</span>
       {more && !more.full && more.crop && (
-        <button onClick={more.crop}>
+        <Button kind="row" onClick={more.crop}>
           <Crop weight="regular" /> Crop another area
-        </button>
+        </Button>
       )}
       {more && !more.full && (
-        <button onClick={more.pick}>
+        <Button kind="row" onClick={more.pick}>
           <Image weight="regular" /> Add another picture
-        </button>
+        </Button>
       )}
       {error && <span role="alert">{error}</span>}
       {!error && more && more.full && <span>{pictures_full}</span>}
-      <button aria-label="Remove attachment" onClick={props.remove}>
+      <Button kind="row" aria-label="Remove attachment" onClick={props.remove}>
         {icon_delete} {more && more.several ? 'Remove all' : 'Remove'}
-      </button>
+      </Button>
     </div>
   )
 }
@@ -351,34 +352,34 @@ function Choices({ canvas, count, label, error, select, crop, picture }: Choices
   return (
     <div className="attachment__menu" role="menu" aria-label="Attach">
       {canvas && (
-        <button role="menuitem" disabled={!count} onClick={select}>
+        <Button kind="row" role="menuitem" disabled={!count} onClick={select}>
           <span className="attachment__tile">
             <Selection weight="regular" />
           </span>
-          <span>
+          <span className="attachment__what">
             {count ? label : 'Select shapes'}
             <small>Editable, as drawn</small>
           </span>
-        </button>
+        </Button>
       )}
       {canvas && (
-        <button role="menuitem" onClick={crop}>
+        <Button kind="row" role="menuitem" onClick={crop}>
           <span className="attachment__tile">
             <Crop weight="regular" />
           </span>
-          <span>
+          <span className="attachment__what">
             Crop an area<small>A picture of what you see</small>
           </span>
-        </button>
+        </Button>
       )}
-      <button role="menuitem" onClick={picture}>
+      <Button kind="row" role="menuitem" onClick={picture}>
         <span className="attachment__tile">
           <Image weight="regular" />
         </span>
-        <span>
+        <span className="attachment__what">
           Add a picture<small>A screenshot, photo or video</small>
         </span>
-      </button>
+      </Button>
       {error && <span role="alert">{error}</span>}
     </div>
   )

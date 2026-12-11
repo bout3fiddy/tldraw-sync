@@ -22,6 +22,7 @@ import { comment_index, markers_place, type Pinned, type Point } from './comment
 import type { CommentStore, Open } from './comment_store'
 import { icon_check_small, icon_delete, icon_send } from './icons'
 import { in_front } from './page_in_front'
+import { Button } from './button'
 
 const marker_px = 36
 const corner_gap_px = 10
@@ -299,18 +300,18 @@ function BoxRow({ text, editing, change, onKeyDown, write }: RowProps) {
         />
       </span>
       {editing && (
-        <button type="button" aria-label="Delete comment" onClick={() => write('')}>
+        <Button
+          kind="icon"
+          className="comments__delete"
+          aria-label="Delete comment"
+          onClick={() => write('')}
+        >
           {icon_delete}
-        </button>
+        </Button>
       )}
-      <button
-        type="button"
-        className="comments__done"
-        aria-label="Done"
-        onClick={() => write(text)}
-      >
-        <span>{icon_check_small}</span>
-      </button>
+      <Button kind="send" className="comments__done" aria-label="Done" onClick={() => write(text)}>
+        {icon_check_small}
+      </Button>
     </div>
   )
 }
@@ -350,15 +351,15 @@ function CommentTray({ store, editor, count, sending }: TrayProps) {
             {label}
             {reason && <small>{reason}</small>}
           </span>
-          <button
-            type="button"
+          <Button
+            kind="send"
             className="comments__send"
             aria-label="Send comments"
             disabled={port === null || reason !== null}
             onClick={() => void store.send(editor)}
           >
-            <span>{icon_send}</span>
-          </button>
+            {icon_send}
+          </Button>
         </div>
       )}
       {said && (

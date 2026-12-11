@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { board_prompt_length_max, board_prompt_read, board_prompt_write } from './settings_data'
+import { Button } from './button'
 import { KeptField } from './settings_parts'
 import './settings_page.css'
 
@@ -46,10 +47,10 @@ export function BoardPrompt({ session, onClose }: Props) {
           save={(text, base) => board_prompt_write(session.id, text, base)}
         />
       )}
-      <div className="rail__confirm-buttons">
-        <button className="rail__new" onClick={onClose}>
+      <div className="sheet-foot">
+        <Button kind="main" onClick={onClose}>
           Done
-        </button>
+        </Button>
       </div>
     </dialog>
   )

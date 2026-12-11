@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { useValue, type Editor } from 'tldraw'
 import { undo_log_enabled, type UndoLog } from './undo_log'
+import { Button } from './button'
 
 // Whether the log is on. It follows the address, so adding or removing the ending takes effect
 // without a reload, and reports to `log` only while it is on.
@@ -40,9 +41,9 @@ export function UndoLogPanel({ log }: { log: UndoLog }) {
         rows={8}
         value={lines.join('\n')}
       />
-      <button type="button" className="undo-log__redraw" onClick={() => log.redraw()}>
+      <Button kind="pill" className="undo-log__redraw" onClick={() => log.redraw()}>
         Redraw
-      </button>
+      </Button>
     </aside>
   )
 }

@@ -15,6 +15,7 @@ import { use_features } from './features_data'
 import { BoardPrompt } from './board_prompt'
 import { ConfirmDelete } from './confirm_delete'
 import { Fold, open_into_view } from './motion'
+import { Button } from './button'
 
 type Props = {
   session: BoardSession
@@ -184,19 +185,20 @@ function ActionMenu(props: MenuProps) {
       ref={menu}
       onKeyDown={(event) => menu_keys(event, onDismiss)}
     >
-      <button role="menuitem" tabIndex={-1} onClick={() => onPick('rename')}>
+      <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('rename')}>
         {icon_rename} Rename
-      </button>
-      <button role="menuitem" tabIndex={-1} onClick={() => onPick('prompt')}>
+      </Button>
+      <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('prompt')}>
         {icon_prompt} Prompt
-      </button>
+      </Button>
       {flags?.packs === true && (
-        <button role="menuitem" tabIndex={-1} onClick={() => onPick('packs')}>
+        <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('packs')}>
           {icon_packs} Packs
-        </button>
+        </Button>
       )}
       {extra.map((item) => (
-        <button
+        <Button
+          kind="row"
           key={item.label}
           role="menuitem"
           tabIndex={-1}
@@ -204,11 +206,11 @@ function ActionMenu(props: MenuProps) {
           onClick={() => onExtra(item)}
         >
           {item.label}
-        </button>
+        </Button>
       ))}
-      <button role="menuitem" tabIndex={-1} onClick={() => onPick('delete')}>
+      <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('delete')}>
         {icon_delete} Delete
-      </button>
+      </Button>
     </div>
   )
 }

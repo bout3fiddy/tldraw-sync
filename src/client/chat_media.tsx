@@ -10,10 +10,11 @@ import { assert } from '../shared/assert'
 import { png_header } from '../shared/chat_crop'
 import { film_length } from './chat_film'
 import type { Mine } from './chat_thread'
-import { icon_close, icon_film } from './icons'
+import { icon_film } from './icons'
 import { use_media, type Shown } from './media_kept'
 import { film_key, type Thumbs } from './picture_thumbs'
 import './chat_media.css'
+import { Button } from './button'
 
 // The largest a tile stands in the thread, and the largest a small copy is drawn.
 const tile_width_px = 264
@@ -243,9 +244,7 @@ function Viewer(props: ViewerProps) {
       ) : (
         <FilmPlayed video={props.video} poster={props.poster} />
       )}
-      <button type="button" className="viewer__close" aria-label="Close" onClick={close}>
-        {icon_close}
-      </button>
+      <Button kind="close" className="viewer__close" aria-label="Close" onClick={close} />
     </dialog>,
     document.body,
   )
