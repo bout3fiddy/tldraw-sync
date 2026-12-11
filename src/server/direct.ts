@@ -316,7 +316,11 @@ export class DirectPeers {
     // A meeting already over, as one whose connection failed while it was answered, asks none.
     if (!this.peers.has(peer.id)) return sdp
     const lines = sdp.split('\r\n')
-    const at = lines.findIndex((line) => place_read(line.replace(/^a=/, ''))?.base_port != null)
+    // Seen from outside at an address of the kind a home router has ways in at.
+    const at = lines.findIndex((line) => {
+      const place = place_read(line.replace(/^a=/, ''))
+      return place?.base_port != null && /^\d+(\.\d+){3}$/.test(place.address)
+    })
     if (ways === undefined || at < 0) return sdp
     const seen = place_read(lines[at]!.replace(/^a=/, ''))!
     assert(seen.base_port !== null, 'a place seen from outside has the port it was seen by')
@@ -364,11 +368,13 @@ export class DirectPeers {
     if (peer === undefined || peer.device !== device) return null
     if (!Array.isArray(theirs) || peer.told + theirs.length > candidates_max) return null
     if (typeof from !== 'number' || !Number.isInteger(from) || from < 0) return null
+    // Counted before any is taken up: askings at once are counted one after the other.
+    peer.told += theirs.length
+    assert(peer.told <= candidates_max, 'a page says few places it can be found at')
 
     for (const one of theirs) {
       const candidate = candidate_read(one)
       if (candidate === null || !place_allowed(candidate.candidate)) return null
-      peer.told += 1
       const read = found_read(candidate.candidate)
       if (read !== null && peer.page.length < 2 * candidates_max) peer.page.push(read)
       // One the library cannot read is passed over: the others may still lead here.
@@ -552,6 +558,9 @@ function offer_read(value: unknown): string | null {
   const { type, sdp } = value as { type?: unknown; sdp?: unknown }
   if (type !== 'offer' || typeof sdp !== 'string') return null
   if (!sdp.startsWith('v=0') || sdp.length > sdp_chars_max) return null
+  // A line is one connection: an offer of several would have this computer listen, and ask
+  // where it is seen, once for each.
+  if (sdp.split(/\r?\n/).filter((line) => line.startsWith('m=')).length !== 1) return null
   // A page is found at a few places: one that names many is sending this computer looking.
   const places = sdp.split(/\r?\n/).filter((line) => line.startsWith('a=candidate:'))
   if (places.length > candidates_max) return null
@@ -601,13 +610,17 @@ export function place_allowed(candidate: string): boolean {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) return false
 
   if (address.includes(':')) {
+    // An address written out, and no other way of writing one of those below.
+    if (!/^[0-9a-f:]+$/.test(address) || address.startsWith('::ffff:')) return false
     const none = /^[0:]+1?$/.test(address)
     return !none && !address.startsWith('fe80:') && !address.startsWith('ff')
   }
-  const parts = address.split('.').map(Number)
-  // A name, which a browser gives in place of an address it keeps to itself.
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part))) return true
-  const [a, b] = parts as [number, number, number, number]
+  // A name a browser gives in place of an address it keeps to itself, and no other name: this
+  // computer looks no name up for a page.
+  if (/^[0-9a-f-]{8,64}\.local$/.test(address)) return true
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(address)) return false
+  const [a, b, c, d] = address.split('.').map(Number) as [number, number, number, number]
+  if (Math.max(a, b, c, d) > 255) return false
   return a !== 0 && a !== 127 && !(a === 169 && b === 254) && a < 224
 }
 

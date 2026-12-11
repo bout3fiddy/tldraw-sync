@@ -43,7 +43,8 @@ Every response sets HSTS, blocks framing, and enforces
 <p>During WebRTC setup, your computer probes the candidate addresses offered by the browser. To
 prevent SSRF-style probing, offers containing loopback (<code>127.x</code>, <code>::1</code>),
 link-local (<code>169.254.x</code>, <code>fe80:</code>), multicast, or unspecified
-(<code>0.0.0.0</code>) addresses are rejected outright. Private LAN addresses remain allowed so
+(<code>0.0.0.0</code>) addresses are rejected outright, as is any host name other than the
+<code>.local</code> name a browser gives for itself, and any offer of more than one connection. Private LAN addresses remain allowed so
 devices on the same network can connect directly. Videos transferred over a direct connection are
 streamed incrementally rather than buffered whole in memory.</p>
 <h2 id="router">The port on your router</h2>

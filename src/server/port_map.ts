@@ -299,7 +299,8 @@ export class PortMap {
   // Whether the router may be asked for one more way this minute.
   private budget(): boolean {
     const now_ms = this.deps.now_ms()
-    this.asked_ms = this.asked_ms.filter((at_ms) => now_ms - at_ms < 60_000)
+    // A clock put back does not leave the minute full for good.
+    this.asked_ms = this.asked_ms.filter((at_ms) => at_ms <= now_ms && now_ms - at_ms < 60_000)
     if (this.asked_ms.length >= asks_per_minute_max) return false
     this.asked_ms.push(now_ms)
     assert(this.asked_ms.length <= asks_per_minute_max, 'the router is asked for few ways')
@@ -374,8 +375,9 @@ export class PortMap {
     assert(way.internal > 0 && way.port > 0, 'a way has its two ports')
     if (route === null || route.gateway !== way.via.route.gateway) return
     const got = await this.map(way.via, way.nonce, way.internal, way.port, 0).catch(() => null)
-    if (got === null || got === 'refused') return
-    assert(got.lifetime_s === 0, 'a way given back has no life left')
+    // Gone when the router says so: any other answer leaves it owed.
+    if (got === null || got === 'refused' || got.lifetime_s !== 0) return
+    assert(this.owed.size <= 2 * ways_max, 'the ways owed are few')
     if (this.owed.delete(way)) this.keep()
   }
 

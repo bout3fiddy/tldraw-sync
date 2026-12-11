@@ -1091,6 +1091,30 @@ test('a clock put back neither stops the sweep nor makes a line silent', () => {
   line.end()
 })
 
+// Left open by a review: places said at once were each counted against what had been said
+// before, so a page could say many times its share; and an offer of several connections had
+// this computer listen for each.
+test('a page says few places however it says them, and offers one connection', async () => {
+  const peers = new DirectPeers({
+    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun: [],
+  })
+  closing.push(() => peers.stop())
+  const device = 'ab'.repeat(32)
+  const { offer } = await offering()
+  const met = await peers.meet(device, 'http://127.0.0.1:1', handshake, offer)
+  if (met === null || 'full' in met) throw new Error('not met')
+  const some = Array.from({ length: candidates_max / 2 }, (_, at) => ({
+    candidate: `candidate:${at} 1 udp 2122260223 10.0.0.5 ${40_000 + at} typ host`,
+    sdpMid: '0',
+  }))
+  const said = await Promise.all([1, 2, 3, 4].map(() => peers.more(device, met.id, some, 0)))
+  expect(said.filter((answer) => answer !== null).length).toBe(2)
+
+  const section = offer.sdp.slice(offer.sdp.indexOf('m='))
+  const twice = { type: 'offer', sdp: `${offer.sdp}${section}` }
+  expect(await peers.meet(device, 'http://127.0.0.1:1', handshake, twice)).toBeNull()
+})
+
 // Left open by a review: each place a page names is one this computer sends a probe to, and
 // any address was taken. Those no page is ever at are refused; a home network's stay.
 test('a page may not say it is found at this computer itself, nor at no place', async () => {
@@ -1105,6 +1129,11 @@ test('a page may not say it is found at this computer itself, nor at no place', 
     expect(place_allowed(at(address))).toBe(false)
   }
   for (const port of [0, 65_536, -1, 1.5]) expect(place_allowed(at('10.0.0.5', port))).toBe(false)
+  // No name but a browser's own for itself, and no other way of writing this computer.
+  const written = ['localhost', 'evil.example', '::1%lo0', '127.1', '2130706433', '0x7f000001']
+  for (const address of [...written, '::ffff:127.0.0.1', '::ffff:7f00:1', '10.0.0.999']) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
   expect(place_allowed('candidate:1 1 udp 1 10.0.0.5')).toBe(false)
 
   const board = await computer()
