@@ -73,7 +73,7 @@
   display: grid;
   gap: 8px;
   margin-top: 8px;
-  padding: 16px;
+  padding: 24px;
   border-radius: var(--card);
   corner-shape: var(--corner);
   background: var(--sheet);
@@ -84,6 +84,13 @@
 
 .chat__sheet > p {
   margin: 0;
+}
+
+/* 24 on every side, as a dialog has. Words ending a sheet are 44 tall, so they reach 12 into
+   its foot and 24 stands under what shows. */
+.chat__sheet > .sheet-foot:last-child,
+.chat__question > .chat__sheet-actions:last-child {
+  margin-bottom: -12px;
 }
 
 .chat__sheet .chat__sheet-title {
@@ -106,7 +113,7 @@
   display: grid;
   gap: 10px;
   margin-top: 10px;
-  padding: 16px;
+  padding: 24px;
   border-radius: var(--card);
   corner-shape: var(--corner);
   background: var(--sheet);

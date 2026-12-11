@@ -213,3 +213,17 @@ test('a word is green to do, grey to leave, rose where it cannot be undone; one 
   const switches = all.filter(({ selector }) => /switch__track|settings__switch/.test(selector))
   expect(switches).toEqual([])
 })
+
+// A panel ending in words stands 24 from them on every side, as a dialog does: the chat's End
+// sheet and an agent's question once stood 16 from their sides and 28 under (2026-12-11).
+test('a panel ending in words pads 24 at its sides', () => {
+  const panels = ['.rail__confirm', '.chat__sheet', '.chat__question']
+  for (const panel of panels) {
+    const rule = sheets
+      .flatMap(({ text }) => [...text.matchAll(new RegExp(`\\n\\${panel} \\{[^}]*\\}`, 'g'))])
+      .map((found) => found[0])
+      .find((found) => found.includes('padding:'))
+    const padding = rule?.match(/padding: ([^;]+);/)?.[1]?.split(' ')
+    expect({ panel, side: padding?.[1] ?? padding?.[0] }).toEqual({ panel, side: '24px' })
+  }
+})
