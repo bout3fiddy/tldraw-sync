@@ -147,22 +147,12 @@ function video_blob_load(src: string): Promise<string | null> {
   return loaded
 }
 
-function BoardVideo({ shape }: { shape: TLVideoShape }) {
-  const editor = useEditor()
-  const asset_id = shape.props.assetId
-  const src = useValue(
-    'board video',
-    () => video_src_own(asset_id === null ? null : editor.getAsset(asset_id)?.props.src),
-    [editor, asset_id],
-  )
-  const [still, still_set] = useState(true)
+function use_video_blob(src: string | null, film_ref: React.RefObject<HTMLVideoElement | null>) {
   const [blob_url, blob_url_set] = useState<string | null>(() =>
     src !== null ? (video_blobs.get(src) ?? null) : null,
   )
   const [loading, loading_set] = useState(false)
-  const film_ref = useRef<HTMLVideoElement | null>(null)
   const want_play_ref = useRef(false)
-  const mark = mark_size(shape)
 
   useEffect(() => {
     blob_url_set(src !== null ? (video_blobs.get(src) ?? null) : null)
@@ -190,8 +180,43 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
       active = false
       film.removeEventListener(video_load_event, on_load_ask)
     }
-  }, [src])
+  }, [src, film_ref])
 
+  return { blob_url, loading, want_play_ref }
+}
+
+function PlayMark({ mark, loading }: { mark: number; loading: boolean }) {
+  return (
+    <span
+      className={`board-video__play${loading ? ' board-video__play--loading' : ''}`}
+      style={{ width: mark * 1.5, height: mark }}
+      aria-hidden="true"
+    >
+      {loading ? (
+        <span
+          className="board-video__spinner"
+          style={{ width: mark * 0.45, height: mark * 0.45 }}
+        />
+      ) : (
+        <svg viewBox="0 0 24 24" style={{ width: mark * 0.5, height: mark * 0.5 }}>
+          <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
+        </svg>
+      )}
+    </span>
+  )
+}
+
+function BoardVideo({ shape }: { shape: TLVideoShape }) {
+  const editor = useEditor()
+  const asset_id = shape.props.assetId
+  const src = useValue(
+    'board video',
+    () => video_src_own(asset_id === null ? null : editor.getAsset(asset_id)?.props.src),
+    [editor, asset_id],
+  )
+  const [still, still_set] = useState(true)
+  const film_ref = useRef<HTMLVideoElement | null>(null)
+  const { blob_url, loading, want_play_ref } = use_video_blob(src, film_ref)
   const effective_src = blob_url ?? src
 
   // The frame it shows while still is asked for by its time at the end of its address: Safari
@@ -222,24 +247,7 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
           onPause={() => still_set(true)}
         />
       )}
-      {still && (
-        <span
-          className={`board-video__play${loading ? ' board-video__play--loading' : ''}`}
-          style={{ width: mark * 1.5, height: mark }}
-          aria-hidden="true"
-        >
-          {loading ? (
-            <span
-              className="board-video__spinner"
-              style={{ width: mark * 0.45, height: mark * 0.45 }}
-            />
-          ) : (
-            <svg viewBox="0 0 24 24" style={{ width: mark * 0.5, height: mark * 0.5 }}>
-              <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
-            </svg>
-          )}
-        </span>
-      )}
+      {still && <PlayMark mark={mark_size(shape)} loading={loading} />}
     </HTMLContainer>
   )
 }

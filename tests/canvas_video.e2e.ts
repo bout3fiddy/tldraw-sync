@@ -150,6 +150,15 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
 
     const video_el = ipad.locator('.tl-shape[data-shape-type="video"] video')
     await expect(video_el).toHaveCount(1)
+    // Playwright's WebKit hands media requests straight to AVFoundation, bypassing page.route,
+    // so explicitly clear the element's source to simulate an unloaded iPadOS PWA video.
+    if (browserName === 'webkit') {
+      await video_el.evaluate((el) => {
+        const video = el as HTMLVideoElement
+        video.removeAttribute('src')
+        video.load()
+      })
+    }
 
     const editor = await canvas_editor(ipad)
     const hand = browserName === 'webkit'
