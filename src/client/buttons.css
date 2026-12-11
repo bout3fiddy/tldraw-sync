@@ -8,7 +8,7 @@
     send         send                          the one green disc: it sends
     stop         stop                          a white stone of 36, a squircle, reaching 44
                  stop-edged                    on a line, no stone: a squircle of 28 edged
-                                               in a line, reaching 44
+                                               in lead, reaching 44
     a row        row                           48, radius 14, no fill
     a switch     .button__switch               46 by 28, in the row it turns on
 
@@ -184,7 +184,7 @@
   height: var(--mark);
   min-width: var(--mark);
   min-height: var(--mark);
-  border: 1.5px solid var(--ink-quiet);
+  border: 1.5px solid var(--lead);
   border-radius: calc(8px * var(--turn));
   corner-shape: var(--corner);
 }
