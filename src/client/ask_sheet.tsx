@@ -17,8 +17,10 @@ import { chat_lane_keep } from './chat_state'
 import { ask_item_read, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { Disc } from './home_work'
-import { status_plain, time_of } from './chat_pane'
-import { Typed, WorkDone, WorkLine } from './chat_work'
+import { time_of } from './chat_pane'
+import { WorkDone } from './chat_work'
+import { work_split } from './chat_dock'
+import { thread_entries } from './chat_thread'
 import { icon_done, icon_microphone } from './icons'
 import { use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
@@ -72,6 +74,11 @@ export function AskSheet(props: Props) {
           <p className="ask-sheet__question">{item.question.text}</p>
         )}
         {item !== null && at_work && <Work item={item} ask={one} />}
+        {item !== null && at_work && item.draft && (
+          <div className="ask-sheet__answer">
+            <AnswerText text={item.draft} />
+          </div>
+        )}
         {item?.reply && (
           <div className="ask-sheet__answer">
             <WorkDone
@@ -91,30 +98,14 @@ const same = (a: Ask, b: Ask) => a.board === b.board && a.id === b.id
 
 const no_steps: readonly never[] = []
 
-// While the agent works: the chat's own line, its latest step and how many, opening into every
-// step, with Stop at its end.
+// While the agent works: the chat's own tray, as the chat shows it above its composer, with
+// this one request in it: what the agent is doing now, who and how many steps, the caret that
+// opens its steps, and Stop. The same code the chat runs, from the request as the chat reads it.
 function Work({ item, ask }: { item: ChatItem; ask: Ask }) {
-  const waiting = item.question !== undefined && item.question.chosen === undefined
-  const status = waiting ? 'Waiting for you' : status_plain(item.status ?? undefined)
-  return (
-    <div className="ask-sheet__work">
-      <WorkLine
-        steps={item.steps ?? no_steps}
-        time_of={time_of}
-        who={
-          <>
-            <Disc who={ask.who} />
-            {ask.who ?? 'Agent'}
-          </>
-        }
-        stop={() => void event_stop(ask.board, ask.id).catch(() => false)}
-      >
-        <p className="chat__status" role="status" aria-label={status ?? 'Thinking'}>
-          <Typed text={status ?? ''} />
-        </p>
-      </WorkLine>
-    </div>
-  )
+  const entries = thread_entries([item], [], null)
+  const agents = ask.who === null ? [] : [ask.who]
+  const stop = (id: string) => void event_stop(ask.board, id).catch(() => false)
+  return <div className="ask-sheet__work">{work_split(entries, agents, stop, time_of).tray}</div>
 }
 
 // The request as its board's chat has it, once read; null until then, or when the board has no

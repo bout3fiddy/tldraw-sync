@@ -93,18 +93,18 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const top = async (name: string) => (await home.getByRole('region', { name }).boundingBox())!.y
     expect(await top('Now')).toBeLessThan(await top('Carry on'))
 
-    // Opened, the agent's card shows its ask, then the work as the chat shows it: the person
-    // asked for the chat's own line, its latest step and count, opening into every step, with
-    // Stop, in place of what they asked next.
+    // Opened, the agent's card shows its ask, then the work as the chat's tray shows it, the
+    // same row the chat runs: what it is doing, its steps behind the caret, and Stop.
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
-    await expect(sheet.getByRole('status')).toHaveAccessibleName('Running bun tides.ts')
-    await expect(sheet.getByRole('button', { name: 'Stop' })).toBeVisible()
+    const tray = sheet.getByRole('region', { name: 'At work' })
+    await expect(tray.getByRole('status')).toHaveAccessibleName(/bun tides\.ts/)
+    await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
     await expect(sheet).not.toContainText('Then you asked')
-    await expect(sheet).not.toContainText('Reading the tides')
     await shot(ipad, '2-ask-working-line')
-    await sheet.getByRole('button', { name: 'Show 2 steps' }).click()
-    await expect(sheet).toContainText('Reading the tides')
+    await tray.getByRole('button', { name: 'Show 1 message' }).click()
+    await tray.getByRole('button', { name: 'Show 2 steps' }).click()
+    await expect(tray).toContainText('Reading the tides')
     await expect(sheet.getByRole('button', { name: 'Checked' })).toHaveCount(0)
     await shot(ipad, '2-ask-working')
     await sheet.getByRole('button', { name: 'Close' }).click()

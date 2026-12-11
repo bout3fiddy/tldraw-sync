@@ -625,15 +625,14 @@
   font: var(--text-waits);
 }
 
-/* The work, as the chat shows it, under the person's words. */
+/* The work, as the chat's tray shows it, under the person's words. */
 .ask-sheet__work {
   margin-top: 12px;
 }
 
-.ask-sheet__work .home__disc {
-  width: 26px;
-  height: 26px;
-  font: var(--text-count);
+/* The chat's tray stands here without the room it keeps over the composer. */
+.ask-sheet__work .chat__dock {
+  padding: 0;
 }
 
 /* The answer under its steps, folded as the chat folds them. */
