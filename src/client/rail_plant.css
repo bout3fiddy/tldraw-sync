@@ -23,15 +23,6 @@
   transform-origin: center;
 }
 
-/* The board on screen is evergreen itself: there the plant is as pale as the words. */
-.rail__item[data-active='true'] .rail__plant {
-  --leaf: #e9f2d6;
-  --leaf-shade: #b9d39a;
-  --bud: #f3f8e6;
-  --bud-shade: #c9deab;
-  --stem: #d9e8c0;
-}
-
 .rail__stem {
   fill: none;
   stroke: var(--stem);

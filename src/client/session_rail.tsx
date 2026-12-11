@@ -958,21 +958,26 @@ function RailItem(props: ItemProps) {
         onExtra={onMenu}
         onRename={() => editing_set(true)}
         onRemove={onRemoved}
-        onError={() => problem_set('Deletion not confirmed. Check the list and try again.')}
+        onError={() => problem_set('Not deleted. Try again.')}
       >
         {listening && <span className="rail__listening" data-testid="rail-listening" />}
-        <BoardLink {...props} link={link} problem={problem} />
+        <BoardLink {...props} link={link} />
         <RailMark unread={unread} working={working} />
       </BoardActions>
+      {problem !== null && (
+        <p className="rail__problem rail__problem--board" role="status">
+          {problem}
+        </p>
+      )}
     </li>
   )
 }
 
-type LinkProps = ItemProps & { link: RefObject<HTMLAnchorElement>; problem: string | null }
+type LinkProps = ItemProps & { link: RefObject<HTMLAnchorElement> }
 
 // The board's name, as its link. Its menu is its second thing, asked for by hand: see rail_drag.
 function BoardLink(props: LinkProps) {
-  const { role, session, active, unread, working, listening, link, problem, onChoose } = props
+  const { role, session, active, unread, working, listening, link, onChoose } = props
   const href = role === 'draw' ? board_draw_path(session.id) : board_stage_path(session.id)
   return (
     <a
@@ -996,9 +1001,6 @@ function BoardLink(props: LinkProps) {
       <span className="rail__name">{board_label(session)}</span>
       {session.name === null && session.id !== board_default_id && (
         <span className="rail__meta">{created_text(session.created_at_ms)}</span>
-      )}
-      {problem !== null && (
-        <span className="rail__meta rail__meta--problem" role="status">{problem}</span>
       )}
       <span className="visually-hidden">{mark_words({ unread, working, listening })}</span>
     </a>

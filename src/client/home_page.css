@@ -258,10 +258,13 @@
   height: var(--rail-slot);
 }
 
+/* The place on screen as the board on screen: pale moss, soft square ends, dark ink. */
 .rail__place[aria-current='page'] {
-  background: var(--green);
-  color: var(--sheet);
-  font-weight: 500;
+  border-radius: calc(14px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--moss);
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .home__none {

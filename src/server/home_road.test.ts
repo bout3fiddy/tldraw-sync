@@ -5,6 +5,7 @@
 
 import fs from 'node:fs'
 import { beforeEach, expect, test } from 'bun:test'
+import { path_projects_delete, path_sessions_delete } from '../shared/constants'
 import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -188,6 +189,36 @@ test("the handshake server's page reads and writes at home with its ticket", asy
     })
     expect(written.status).not.toBe(403)
     expect(written.headers.get('access-control-allow-origin')).toBe(handshake)
+  } finally {
+    board.close()
+  }
+})
+
+// The iPad at home sends its writes from the handshake server's page to this computer's own
+// name: two addresses under tldraw-sync.com, which WebKit calls the same site. A delete, which
+// refuses another site's page, is still the handshake server's page's own once its ticket is read.
+test("the handshake server's page deletes a board and a project at home", async () => {
+  const board = await computer()
+
+  try {
+    const ticket = await ticket_asked(board, paired())
+    const sent = (body: object) => ({
+      method: 'POST',
+      headers: {
+        ...from_handshake(ticket),
+        'content-type': 'application/json',
+        'sec-fetch-site': 'same-site',
+        'sec-fetch-mode': 'cors',
+      },
+      body: JSON.stringify(body),
+    })
+
+    const project = await board.home(path_projects_delete, sent({ project: '0000000000000000' }))
+    expect(project.status).not.toBe(403)
+
+    const deleted = await board.home(path_sessions_delete, sent({ session: board.id, name: null }))
+    expect(deleted.status).toBe(200)
+    expect(await deleted.json()).toEqual({ deleted: board.id })
   } finally {
     board.close()
   }
