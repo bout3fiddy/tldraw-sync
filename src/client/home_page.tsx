@@ -30,11 +30,71 @@ import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
 import { use_update_waiting } from './update_data'
 import { Button } from './button'
+import { TodoSheets } from './todo_sheet'
+import { TodoTabs, TodoView, use_todo_page } from './todo_view'
 
 type Props = {
   sessions: SessionsState
   onChoose: (id: string) => void
   onGo: (to: Place) => void
+}
+
+function HomeOverview(props: {
+  latest: ReturnType<typeof use_latest>
+  list: readonly BoardSession[]
+  boards: readonly BoardSession[]
+  agents: ReturnType<typeof agents_shown>
+  asks: readonly Ask[]
+  rows: ReturnType<typeof project_rows>
+  touched: Map<string, number>
+  working: readonly string[]
+  onOpen: (ask: Ask) => void
+  onTick: (ask: Ask) => void
+  onChoose: (id: string) => void
+  onGo: (to: Place) => void
+}) {
+  const { latest, list, boards, agents, asks, rows, touched, working } = props
+  const at_work = [...agents.attention, ...agents.working]
+  const now_ms = Date.now()
+  return (
+    <>
+      {latest !== null && (
+        <NowPart
+          asks={asks}
+          agents={agents.working}
+          list={list}
+          onOpen={props.onOpen}
+          onAgent={(agent) => {
+            const ask = agent_ask(agent, asks)
+            return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
+          }}
+          onTick={props.onTick}
+        />
+      )}
+      {boards.length > 0 && (
+        <section className="home__part" aria-label="Carry on">
+          <h2 className="home__head">Carry on</h2>
+          <ul className="home__cards">
+            {boards.map((board) => (
+              <BoardCard
+                key={board.id}
+                board={board}
+                told={board_told(latest!, board.id)}
+                at_work={at_work.filter((agent) => agent.board === board.id)}
+                finished={agents.finished.filter(({ agent }) => agent.board === board.id)}
+                working={working.includes(board.id)}
+                ago={ago_words(touched.get(board.id) ?? board.created_at_ms, now_ms)}
+                onChoose={props.onChoose}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+      {latest !== null && (
+        <ProjectsPart rows={rows} touched={touched} now_ms={now_ms} onGo={props.onGo} />
+      )}
+    </>
+  )
 }
 
 export function HomePage({ sessions, onChoose, onGo }: Props) {
@@ -44,62 +104,62 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const list = sessions.list ?? []
   const boards = latest === null ? [] : carry_on(latest, list)
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list)
-  const at_work = [...agents.attention, ...agents.working]
   const { tick, ticked, untickable } = use_ticks()
   const asks = ticked(asks_listed(latest?.asks ?? [], list))
   const [open, open_set] = useState<Ask | null>(null)
+  const todo = use_todo_page(use_features()?.todos === true, (items) => items, () => open_set(null))
   const rows = project_rows(asks, list, sessions.projects, sessions.arranged)
   const touched = new Map(latest?.boards.map(({ id, at_ms }) => [id, at_ms]))
-  const now_ms = Date.now()
+  const overview = { latest, list, boards, agents, asks, rows, touched, working: sessions.working }
   return (
     <>
       <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
-        {latest !== null && (
-          <NowPart
-            asks={asks}
-            agents={agents.working}
-            list={list}
-            onOpen={open_set}
-            onAgent={(agent) => {
-              const ask = agent_ask(agent, asks)
-              return ask === null ? onChoose(agent.board) : open_set(ask)
-            }}
-            onTick={(ask) => tick(ask, true)}
+        {todo.enabled && (
+          <TodoTabs
+            tab={todo.tab}
+            count={todo.open_count}
+            onTab={todo.set_tab}
+            onNew={todo.open_new}
           />
         )}
-        {boards.length > 0 && (
-          <section className="home__part" aria-label="Carry on">
-            <h2 className="home__head">Carry on</h2>
-            <ul className="home__cards">
-              {boards.map((board) => (
-                <BoardCard
-                  key={board.id}
-                  board={board}
-                  told={board_told(latest!, board.id)}
-                  at_work={at_work.filter((agent) => agent.board === board.id)}
-                  finished={agents.finished.filter(({ agent }) => agent.board === board.id)}
-                  working={sessions.working.includes(board.id)}
-                  ago={ago_words(touched.get(board.id) ?? board.created_at_ms, now_ms)}
-                  onChoose={onChoose}
-                />
-              ))}
-            </ul>
-          </section>
-        )}
-        {latest !== null && (
-          <ProjectsPart rows={rows} touched={touched} now_ms={now_ms} onGo={onGo} />
+        {todo.tab === 'todo' ? (
+          <TodoView
+            {...todo.snapshot}
+            onRetry={todo.snapshot.retry}
+            items={todo.items}
+            show_project={true}
+            empty_place={null}
+            projects={sessions.projects}
+            boards={list}
+            selected_id={todo.selected?.id ?? null}
+            onOpen={todo.open_item}
+          />
+        ) : (
+          <HomeOverview
+            {...overview}
+            onOpen={open_set}
+            onTick={(ask) => tick(ask, true)}
+            onChoose={onChoose}
+            onGo={onGo}
+          />
         )}
         <div className="home__boards" ref={slot} />
       </main>
       <AskSheet
-        ask={open}
-        asks={asks}
-        list={list}
-        untickable={untickable}
-        onOpen={open_set}
-        onTick={tick}
-        onChoose={onChoose}
+        {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
+      />
+      <TodoSheets
+        enabled={todo.enabled}
+        selected={todo.selected}
+        adding={todo.adding}
+        default_project={null}
+        projects={sessions.projects}
+        boards={list}
+        muted_boards={todo.snapshot.state?.muted_boards ?? []}
+        onCloseDetail={todo.close_detail}
+        onCloseNew={todo.close_new}
+        onChooseBoard={onChoose}
       />
     </>
   )

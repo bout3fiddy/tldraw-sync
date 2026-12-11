@@ -67,6 +67,7 @@ export const file_names = [
   'sessions.registry',
   'wake.registry',
   'follow.state',
+  'todos.state',
   'native.generation',
   'whiteboard.key',
   'takeover.key',
@@ -88,6 +89,7 @@ export type EnvelopeKind =
   | 'devices'
   | 'wake'
   | 'follow'
+  | 'todos'
 
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.
@@ -119,6 +121,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'sessions.registry': registry_size_bytes_max,
   'wake.registry': 8192,
   'follow.state': 256 * 1024,
+  'todos.state': 512 * 1024,
   'native.journal': 24 * 1024 * 1024 + header_size_bytes_max,
   'board.snapshot': payload_size_bytes_max + header_size_bytes_max,
 }
@@ -498,6 +501,8 @@ export function session_storage(root: string) {
         'wake.registry.tmp',
         'follow.state',
         'follow.state.tmp',
+        'todos.state',
+        'todos.state.tmp',
         'browser.pairings',
         'browser.pairings.tmp',
         'devices.registry',

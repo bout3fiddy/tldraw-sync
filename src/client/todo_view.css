@@ -1,0 +1,430 @@
+/* To-dos on Home and project pages: plain lines on vellum, no boxed cards, tabs with a crisp
+   evergreen rule, and a quiet Suggested tray below. Every button uses <Button kind> from
+   buttons.css, and every font asks for a role from type.css. */
+
+.todo__tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.todo__tab {
+  position: relative;
+}
+
+.todo__tab[aria-selected='true'] {
+  color: var(--ink);
+}
+
+.todo__tab[aria-selected='true']::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--green);
+  content: '';
+}
+
+.todo__tab-count {
+  color: var(--green);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.todo__new {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.todo__lane {
+  margin-bottom: 36px;
+}
+
+.todo__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Check circle: reuses the exact ring grammar of .work__tick, aligned flush with the page's
+   left edge while keeping the full 44x44 touch target. */
+.todo__tick {
+  position: relative;
+  flex: none;
+  margin-left: -10px;
+}
+
+.todo__tick::before {
+  position: absolute;
+  inset: 10px;
+  border: 1.75px solid var(--green);
+  border-radius: var(--round);
+  content: '';
+  transition: background var(--quick) var(--ease);
+}
+
+.todo__tick svg {
+  position: relative;
+  color: transparent;
+}
+
+.todo__tick[data-done='true']::before,
+.todo__tick:active::before {
+  background: var(--green);
+}
+
+.todo__tick[data-done='true'] svg,
+.todo__tick:active svg {
+  color: var(--sheet);
+}
+
+@media (hover: hover) {
+  .todo__tick:hover svg {
+    color: var(--green);
+  }
+
+  .todo__tick[data-done='true']:hover svg {
+    color: var(--sheet);
+  }
+}
+
+.todo__open {
+  flex: 1;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.todo__open[data-selected='true'] {
+  color: var(--green);
+}
+
+.todo__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-block: 4px;
+}
+
+.todo__title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.todo__row[data-done='true'] .todo__title {
+  color: var(--lead);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.todo__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.todo__project {
+  font-weight: 600;
+}
+
+.todo__due {
+  flex: none;
+  padding-top: 6px;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.todo__due[data-tone='overdue'] {
+  color: var(--rose);
+  font-weight: 600;
+}
+
+.todo__due[data-tone='soon'] {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+.todo__due-inline {
+  display: none;
+  margin-left: auto;
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.todo__due-inline[data-tone='overdue'] {
+  color: var(--rose);
+  font-weight: 600;
+}
+
+.todo__due-inline[data-tone='soon'] {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+.todo__chevron {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 28px;
+  color: var(--lead);
+}
+
+/* Suggested tray: separated by breathing room, plain lines, agent disc on the left instead of
+   a check circle so confirmed work and agent ideas are told apart at a glance. */
+.todo__suggested {
+  margin-top: 32px;
+}
+
+.todo__section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.todo__section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font: var(--text-heading);
+  letter-spacing: -0.005em;
+}
+
+.todo__section-count {
+  color: var(--lead);
+  font: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.todo__section-note {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.todo__srow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.todo__disc-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 28px;
+  padding-top: 10px;
+}
+
+.todo__disc-slot .home__disc {
+  width: 28px;
+  height: 28px;
+  font: var(--text-count);
+}
+
+.todo__sbody {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.todo__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.todo__quiet-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.todo__done {
+  margin-top: 12px;
+}
+
+.todo__empty,
+.todo__offline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 480px;
+  padding-top: 32px;
+}
+
+.todo__empty h2,
+.todo__offline h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: var(--text-heading);
+}
+
+.todo__empty p,
+.todo__offline p {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-body);
+}
+
+.todo__offline-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--rose);
+}
+
+.todo__error {
+  margin: 8px 0 0;
+  color: var(--rose);
+  font: var(--text-small);
+}
+
+/* Detail & New sheet pieces inside .ask-sheet / BottomSheet. */
+.todo-sheet__note {
+  margin: 0 0 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  font: var(--text-agent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.todo-sheet__rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-sheet__row-wrap {
+  border-bottom: 1px solid var(--rule);
+}
+
+.todo-sheet__value-soon {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+.todo-sheet__value-overdue {
+  color: var(--rose);
+  font-weight: 600;
+}
+
+.todo-sheet__value-action {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.todo-sheet__picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 14px;
+}
+
+.todo-sheet__quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.todo-sheet__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.todo-sheet__field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.todo-sheet__form .settings__field {
+  background: var(--vellum);
+  box-shadow: none;
+}
+
+/* BottomSheet's foot is a flex row; let .sheet-foot span full width so quiet sits left and
+   main sits right. */
+.ask-sheet .bottom-sheet__foot > .sheet-foot {
+  flex: 1;
+  width: 100%;
+}
+
+.todo-sheet__form textarea.settings__field {
+  min-height: 96px;
+  resize: none;
+}
+
+/* Narrow view (phone, iPad upright, or beside an open detail panel): due date moves cleanly to
+   line 2 so titles keep full width, and Suggested actions stack on their own 44px row. */
+@container home (max-width: 600px) {
+  .todo__sbody {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .todo__actions {
+    gap: 24px;
+    padding-left: 12px;
+  }
+}
+
+@container home (max-width: 520px) {
+  .todo__tabs {
+    gap: 20px;
+  }
+
+  .todo__due,
+  .todo__chevron {
+    display: none;
+  }
+
+  .todo__due-inline {
+    display: inline;
+  }
+}

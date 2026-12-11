@@ -104,6 +104,8 @@ import { project_paths, projects_route } from './http_projects'
 import { feature_closed, feature_refusal, features_path, features_route } from './http_features'
 import { follow_route } from './http_follow'
 import { path_follow } from '../shared/follow_state'
+import { todos_route } from './http_todos'
+import { path_todos } from '../shared/todos'
 import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
 import { update_path, update_route } from './http_update'
@@ -668,6 +670,13 @@ function api_route(
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
   if (url.pathname === path_follow) return follow_route(request, url, options.registry)
+
+  if (url.pathname === path_todos) {
+    return todos_route(request, url, {
+      registry: options.registry,
+      machine_key: options.machine_key,
+    })
+  }
 
   if (settings_paths.includes(url.pathname)) {
     const asker = settings_asker(request, url, server, options)

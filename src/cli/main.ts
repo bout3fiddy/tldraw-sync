@@ -19,6 +19,7 @@ import { uuid_v7 } from '../runtime/runtime'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
 import { command_refusal, feature_list, feature_switched } from './feature_commands'
+import { todo_add, todo_list, todo_suggest } from './todo_commands'
 import { pack_fetch, pack_given, pack_list, pack_removed } from './pack_commands'
 import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
@@ -153,6 +154,25 @@ const options_by_command = {
   'feature-list': options_common,
   'feature-on': { ...options_common, name: { type: 'string' } },
   'feature-off': { ...options_common, name: { type: 'string' } },
+  'todo-list': { ...options_common, project: string_option },
+  'todo-suggest': {
+    ...bound,
+    title: string_option,
+    note: string_option,
+    due: string_option,
+    key: string_option,
+    event: string_option,
+    replace: string_option,
+  },
+  'todo-add': {
+    ...bound,
+    title: string_option,
+    note: string_option,
+    due: string_option,
+    key: string_option,
+    project: string_option,
+    'requested-by': string_option,
+  },
   'session-rename': { ...options_common, ...option_session, name: { type: 'string' } },
 } as const
 
@@ -281,7 +301,7 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     return { outcome: usage_error(message, help_command) }
   }
 
-  if (command.startsWith('whiteboard-')) paths_resolve(values)
+  if (command.startsWith('whiteboard-') || command.startsWith('todo-')) paths_resolve(values)
 
   const options: Options = {
     ...(action ? { wake_action: action } : {}),
@@ -325,6 +345,12 @@ async function command_open(command: Command, options: Options): Promise<Outcome
   if (command === 'feature-on') return feature_switched(options, true)
 
   if (command === 'feature-off') return feature_switched(options, false)
+
+  if (command === 'todo-list') return todo_list(options)
+
+  if (command === 'todo-suggest') return todo_suggest(options)
+
+  if (command === 'todo-add') return todo_add(options)
 
   if (command === 'start') return start(options)
 

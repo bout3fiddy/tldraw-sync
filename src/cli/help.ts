@@ -108,6 +108,9 @@ export const commands = [
   'feature-list',
   'feature-on',
   'feature-off',
+  'todo-list',
+  'todo-suggest',
+  'todo-add',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
@@ -308,6 +311,9 @@ Usage: tldraw-sync <command> [options]
   feature-list    List feature flags and their current state
   feature-on      Enable a feature flag on this computer
   feature-off     Disable a feature flag on this computer
+  todo-list       List open and suggested to-dos across projects
+  todo-suggest    Suggest a human-only follow-up (capped and auto-clearing)
+  todo-add        Add a to-do directly (person, or agent with --requested-by)
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake        Route requests to a named local Unix-socket receiver
@@ -934,6 +940,18 @@ Assets are deduplicated by content hash and restricted to files hosted by this b
 embeds or bookmarks). Limits: ${pictures_page_max} pictures per page (page_pictures_full when full)
 and ${board_pictures_max} per board. Unreferenced images outside the 8-edit undo window are
 reclaimed when space is needed; unreferenced videos expire after 24 hours.`,
+  'todo-list': `Usage: tldraw-sync todo-list [--project <id>] [--json]
+List open and suggested to-dos kept by the running board.`,
+  'todo-suggest': `Usage: tldraw-sync todo-suggest --binding <file> --title <words>
+    [--note <words>] [--due <YYYY-MM-DD>] [--key <topic>] [--event <id>] [--replace <id>] [--json]
+Suggest a human-only follow-up for the person to review (Keep or Skip). Capped at 1 per turn,
+2 pending per board, and 6 across Home; expires in 7 days if untouched; skipped topic keys are
+muted for 30 days.`,
+  'todo-add': `Usage: tldraw-sync todo-add [--binding <file> --requested-by <event-id>]
+    --title <words> [--note <words>] [--due <YYYY-MM-DD>] [--project <id>]
+    [--key <topic>] [--json]
+Add a to-do directly to the open list. Bound agents must pass --requested-by naming the human
+request event that asked for the reminder; unasked follow-ups must use todo-suggest.`,
   'whiteboard-show': `Usage: tldraw-sync whiteboard-show --binding <file> --file <path>
     [--lines <from>-<to>] [--rows <n>] [--language <name>] [--x=<n> --y=<n>] [--page <page:id>]
     --json

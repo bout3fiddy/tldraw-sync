@@ -3,7 +3,11 @@
 // an edit. It is made from the CLI's own directives and help each time an agent starts, so an
 // agent always reads the CLI it runs, and nothing on disk has to be kept up to date.
 
+import path from 'node:path'
 import { assert } from '../shared/assert'
+import { context_home } from './board_context'
+import { data_directory, repo_root } from './board_process'
+import { feature_is_on } from './features_kept'
 import { edit_essentials } from './help'
 import { directives, working_rules } from './whiteboard_directives'
 
@@ -38,7 +42,10 @@ const capabilities_kept = [
   'see what you drew',
 ]
 
-export function primer(binding_file: string): string {
+export function primer(
+  binding_file: string,
+  home: string | null = context_home(data_directory(), path.join(repo_root, 'data')),
+): string {
   assert(binding_file !== '' && !binding_file.includes('\n'), 'a binding is one path')
   const outcome = directives(binding_word)
   assert(outcome.kind === 'success', 'the directives are made')
@@ -51,6 +58,16 @@ export function primer(binding_file: string): string {
     assert(words !== undefined, 'every command named is in the directives')
     return `  ${what}: ${words.join(' ')}`
   })
+  if (feature_is_on('todos', home)) {
+    lines.push(
+      `  suggest a human-only follow-up (errand, approval, date; max 1/turn, 2/board): ` +
+        `tldraw-sync todo-suggest --binding ${binding_word} --title <words> ` +
+        `[--due YYYY-MM-DD] [--key <topic>] [--event <id>] --json`,
+      `  add a to-do when the person explicitly asks for one: ` +
+        `tldraw-sync todo-add --binding ${binding_word} --requested-by <event-id> ` +
+        `--title <words> [--due YYYY-MM-DD] --json`,
+    )
+  }
   const kept = capabilities.filter((capability) => capabilities_kept.includes(capability.name))
   assert(kept.length === capabilities_kept.length, 'every capability named is in the directives')
   const text = [

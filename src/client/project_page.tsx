@@ -8,7 +8,7 @@
 import { useState } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
-import type { BoardProject } from '../shared/board_project'
+import { projects_within, type BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { AskSheet } from './ask_sheet'
 import type { SessionsState } from './board_sessions'
@@ -30,6 +30,9 @@ import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
 import { Button } from './button'
+import { use_features } from './features_data'
+import { TodoSheets } from './todo_sheet'
+import { todos_for_project, TodoTabs, TodoView, use_todo_page } from './todo_view'
 
 type Props = {
   // The project, or null when it is not listed, as when it was deleted.
@@ -39,6 +42,75 @@ type Props = {
   onHome: () => void
 }
 
+function ProjectBody(props: {
+  project: BoardProject
+  sessions: SessionsState
+  latest: ReturnType<typeof use_latest>
+  list: readonly BoardSession[]
+  boards: readonly BoardSession[]
+  asks: readonly Ask[]
+  agents: readonly AgentNow[]
+  todo: ReturnType<typeof use_todo_page>
+  onOpen: (ask: Ask) => void
+  onTick: (ask: Ask) => void
+  onChoose: (id: string) => void
+}) {
+  const { project, sessions, latest, list, boards, asks, agents, todo } = props
+  const { busy, quiet } = boards_asks(boards, asks, Date.now())
+  const { check } = asks_now(asks)
+  const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
+  const onAgent = (agent: AgentNow) => {
+    const ask = agent_ask(agent, asks)
+    return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
+  }
+  return (
+    <>
+      <p className="work__sub">
+        {boards.length === 1 ? '1 board' : `${boards.length} boards`}
+        {agents.length > 0 &&
+          `, ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} working`}
+      </p>
+      {todo.enabled && (
+        <TodoTabs
+          tab={todo.tab}
+          count={todo.open_count}
+          onTab={todo.set_tab}
+          onNew={todo.open_new}
+        />
+      )}
+      {todo.tab === 'todo' ? (
+        <TodoView
+          state={todo.snapshot.state}
+          loaded={todo.snapshot.loaded}
+          offline={todo.snapshot.offline}
+          onRetry={todo.snapshot.retry}
+          items={todo.items}
+          show_project={false}
+          empty_place={project.name}
+          projects={sessions.projects}
+          boards={list}
+          selected_id={todo.selected?.id ?? null}
+          onOpen={todo.open_item}
+        />
+      ) : (
+        <>
+          {latest !== null && (
+            <ProjectNow
+              {...{ check, agents, list, onAgent }}
+              onOpen={props.onOpen}
+              onTick={props.onTick}
+            />
+          )}
+          {latest !== null && busy.length > 0 && (
+            <Lines busy={busy} asks={asks} days={days} onChoose={props.onChoose} />
+          )}
+          {quiet.length > 0 && <Quiet boards={quiet} onChoose={props.onChoose} />}
+        </>
+      )}
+    </>
+  )
+}
+
 export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const latest = use_latest()
   const list = sessions.list ?? []
@@ -46,18 +118,17 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const [open, open_set] = useState<Ask | null>(null)
   const boards = project === null ? [] : boards_in(project, list, sessions.projects)
   const ids = new Set(boards.map((one) => one.id))
+  const project_ids =
+    project === null ? new Set<string>() : projects_within(sessions.projects, project.id)
+  const todo = use_todo_page(
+    use_features()?.todos === true,
+    (items) => todos_for_project(items, project_ids, ids),
+    () => open_set(null),
+  )
   const asks = ticked(asks_listed(latest?.asks ?? [], list)).filter((ask) => ids.has(ask.board))
-  const { busy, quiet } = boards_asks(boards, asks, Date.now())
-  const { check } = asks_now(asks)
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
     (agent) => ids.has(agent.board),
   )
-  const working = agents.length
-  const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
-  const onAgent = (agent: AgentNow) => {
-    const ask = agent_ask(agent, asks)
-    return ask === null ? onChoose(agent.board) : open_set(ask)
-  }
   return (
     <>
       <main className="home" aria-label={project?.name ?? 'Project'}>
@@ -76,33 +147,27 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
         {project === null ? (
           sessions.list !== null && <p className="home__none">This project is gone.</p>
         ) : (
-          <>
-            <p className="work__sub">
-              {boards.length === 1 ? '1 board' : `${boards.length} boards`}
-              {working > 0 && `, ${working} ${working === 1 ? 'agent' : 'agents'} working`}
-            </p>
-            {latest !== null && (
-              <ProjectNow
-                {...{ check, agents, list, onAgent }}
-                onOpen={open_set}
-                onTick={(ask) => tick(ask, true)}
-              />
-            )}
-            {latest !== null && busy.length > 0 && (
-              <Lines busy={busy} asks={asks} days={days} onChoose={onChoose} />
-            )}
-            {quiet.length > 0 && <Quiet boards={quiet} onChoose={onChoose} />}
-          </>
+          <ProjectBody
+            {...{ project, sessions, latest, list, boards, asks, agents, todo, onChoose }}
+            onOpen={open_set}
+            onTick={(ask) => tick(ask, true)}
+          />
         )}
       </main>
       <AskSheet
-        ask={open}
-        asks={asks}
-        list={list}
-        untickable={untickable}
-        onOpen={open_set}
-        onTick={tick}
-        onChoose={onChoose}
+        {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
+      />
+      <TodoSheets
+        enabled={todo.enabled && project !== null}
+        selected={todo.selected}
+        adding={todo.adding}
+        default_project={project?.id ?? null}
+        projects={sessions.projects}
+        boards={list}
+        muted_boards={todo.snapshot.state?.muted_boards ?? []}
+        onCloseDetail={todo.close_detail}
+        onCloseNew={todo.close_new}
+        onChooseBoard={onChoose}
       />
     </>
   )

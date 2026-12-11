@@ -47,6 +47,15 @@ export const features = {
     commands: [],
     places: [],
   },
+  todos: {
+    on: false,
+    asked: '2026-12-11',
+    decide_by: '2027-01-11',
+    needs: null,
+    routes: ['/api/todos'],
+    commands: ['todo-list', 'todo-suggest', 'todo-add'],
+    places: [],
+  },
 } as const satisfies Record<string, Flag>
 
 export type Feature = keyof typeof features

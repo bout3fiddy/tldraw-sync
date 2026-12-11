@@ -56,6 +56,7 @@ import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board } from './board'
 import { FollowStore } from './follow_store'
+import { TodoStore } from './todo_store'
 import { generation_valid } from '../shared/generation'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -227,6 +228,7 @@ export class BoardRegistry {
     private arranged: readonly string[],
     private readonly incarnation = environment.id_create(),
     readonly follow = new FollowStore(environment.disk),
+    readonly todos = new TodoStore(environment.disk),
   ) {}
 
   // The time by the boards' own clock, which a simulation keeps.
@@ -974,6 +976,7 @@ export class BoardRegistry {
     this.listener_activity.delete(id)
     this.boards.delete(id)
     this.follow.prune(id)
+    this.todos.prune_board(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()

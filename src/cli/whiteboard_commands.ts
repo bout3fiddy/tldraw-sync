@@ -88,7 +88,13 @@ export type BoardFlags = Partial<
     | 'shapes'
     | 'area'
     | 'find'
-    | 'page',
+    | 'page'
+    | 'title'
+    | 'note'
+    | 'due'
+    | 'key'
+    | 'replace'
+    | 'requested-by',
     string
   >
 > & { readonly stream?: boolean; readonly dry_run?: boolean }
