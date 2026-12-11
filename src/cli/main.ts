@@ -17,6 +17,7 @@ import { whiteboard } from './whiteboard_commands'
 import { uuid_v7 } from '../runtime/runtime'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
+import { pack_fetch, pack_given, pack_list, pack_removed } from './pack_commands'
 import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
@@ -142,6 +143,11 @@ const options_by_command = {
     in: { type: 'string' },
     top: { type: 'boolean' },
   },
+  'pack-list': options_common,
+  'pack-get': { ...options_common, name: { type: 'string' } },
+  'pack-remove': { ...options_common, name: { type: 'string' } },
+  'pack-give': { ...options_common, ...option_session, name: { type: 'string' } },
+  'pack-take': { ...options_common, ...option_session, name: { type: 'string' } },
   'session-rename': { ...options_common, ...option_session, name: { type: 'string' } },
 } as const
 
@@ -320,6 +326,16 @@ function command_run(command: Command, options: Options): Promise<Outcome> {
   if (command === 'project-create') return project_create(options)
 
   if (command === 'project-move') return project_move(options)
+
+  if (command === 'pack-list') return pack_list()
+
+  if (command === 'pack-get') return pack_fetch(options)
+
+  if (command === 'pack-remove') return pack_removed(options)
+
+  if (command === 'pack-give') return pack_given(options, true)
+
+  if (command === 'pack-take') return pack_given(options, false)
 
   if (command === 'stop') return stop()
 

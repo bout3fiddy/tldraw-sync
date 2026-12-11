@@ -10,7 +10,7 @@ import path from 'node:path'
 import package_json from '../../package.json'
 import {
   agents_chars_max,
-  folder_name,
+  folder_bare,
   folder_find,
   text_write,
 } from '../cli/board_context'
@@ -69,6 +69,12 @@ export function settings_serve(home: string | null, check: KeyCheck = key_check)
   assert(home === null || path.isAbsolute(home), 'the folders are in a definite place')
   served = home === null ? null : { home, check }
   assert((served === null) === (home === null), 'settings are served where there is a home')
+}
+
+// Where the boards' folders are, for the routes kept in files of their own; null under test.
+export function settings_home(): string | null {
+  assert(served === null || path.isAbsolute(served.home), 'the folders are in a definite place')
+  return served?.home ?? null
 }
 
 // What each of these boards says it is about, in the line of its AGENTS.md kept for that: read
@@ -463,15 +469,8 @@ function board_prompt_keep(
     return json_error(409, 'board_prompt_changed', message)
   }
 
-  // No agent has come to the board yet: the folder holds these words alone, and its first agent
-  // makes the rest of it, and links its code, as for a new board (folder_ensure).
-  // The folder is found again once made: the disk may not spell a name as it was given.
-  if (found === null) {
-    const made = path.join(home, 'boards', folder_name(name, id))
-    fs.mkdirSync(made, { recursive: true, mode: 0o700 })
-  }
-
-  const folder = folder_find(home, id)
+  // No agent has come to the board yet: the folder holds these words alone.
+  const folder = folder_bare(home, id, name)
 
   if (folder === null) return json_error(503, 'storage_failure', 'The words were not kept.')
 

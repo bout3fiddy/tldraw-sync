@@ -101,7 +101,8 @@ import {
 import { path_latest } from '../shared/board_latest'
 import { latest_route } from './http_latest'
 import { project_paths, projects_route } from './http_projects'
-import { settings_paths, settings_route } from './http_settings'
+import { packs_paths, packs_route } from './http_packs'
+import { settings_home, settings_paths, settings_route } from './http_settings'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
@@ -660,6 +661,12 @@ function api_route(
   if (settings_paths.includes(url.pathname)) {
     const asker = settings_asker(request, url, server, options)
     return settings_route(request, url, { ...options, ...asker })
+  }
+
+  if (packs_paths.includes(url.pathname)) {
+    const { writer, who } = settings_asker(request, url, server, options)
+    const { registry } = options
+    return packs_route(request, url, { registry, home: settings_home(), writer, who })
   }
 
   const home = options.registry.list()[0]?.id ?? null
