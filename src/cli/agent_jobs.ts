@@ -5,9 +5,17 @@ import { assert } from '../shared/assert'
 import { age_ms } from './codex_bridge'
 
 // Children started within this window of engine launch are treated as engine boot helpers (MCP).
-export const engine_boot_grace_ms = 15_000
+export const engine_boot_grace_ms = 30_000
 
-const internal_helper_pattern = /\bfsmonitor--daemon\b|\bmcp(?:-server)?\b/iu
+const internal_helper_pattern = new RegExp(
+  [
+    '\\bfsmonitor--daemon\\b',
+    '\\bmcp(?:-server)?\\b',
+    '\\bcodex-code-mode-host\\b',
+    '/cua_node/bin/node_repl\\b',
+  ].join('|'),
+  'iu',
+)
 
 type Proc = {
   readonly pid: number

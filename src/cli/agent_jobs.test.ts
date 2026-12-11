@@ -41,4 +41,17 @@ describe('live_child_jobs', () => {
     ].join('\n')
     expect(live_child_jobs(listed, 100, started_ms, now_ms, 0)).toEqual([101])
   })
+
+  test('ignores Codex internal helpers including late-starting codex-code-mode-host', () => {
+    const now_ms = 10_000_000
+    const started_ms = now_ms - 600_000
+    const listed = [
+      '25454 25453 00:10:00 codex app-server',
+      '25532 25454 00:09:59 /Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl',
+      '25538 25454 00:09:59 npm exec @playwright/mcp@0.0.84',
+      '25679 25538 00:09:58 node /x/node_modules/.bin/playwright-mcp',
+      '25876 25454 00:09:00 /opt/homebrew/Caskroom/codex/0.167.0/bin/codex-code-mode-host',
+    ].join('\n')
+    expect(live_child_jobs(listed, 25454, started_ms, now_ms)).toEqual([])
+  })
 })
