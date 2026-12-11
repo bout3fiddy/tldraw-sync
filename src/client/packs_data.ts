@@ -8,8 +8,9 @@ import { page_write } from './page_generation'
 
 export type Packs = { readonly packs: readonly PackShown[]; readonly checked_ms: number | null }
 
-// Fetching a pack asks GitHub: it is given longer than a setting is.
-const request_timeout_ms = 150_000
+// Fetching a pack asks GitHub, behind a reading of the list that may be under way: it is
+// given longer than both may take on the computer (packs.ts bounds each git call).
+const request_timeout_ms = 240_000
 const unanswered = 'The computer did not answer.'
 
 type Answer = Promise<Packs | string>

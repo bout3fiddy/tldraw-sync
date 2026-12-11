@@ -21,6 +21,7 @@ import {
   pack_name_pattern,
   pack_page_chars_max,
   pack_version_pattern,
+  board_packs_count_max,
   packs_count_max,
   repo_plain,
   version_compare,
@@ -32,7 +33,9 @@ import {
 import { text_write } from './board_context'
 
 export const packs_list_repo = 'https://github.com/bout3fiddy/tldraw-sync-packs'
-const git_timeout_ms = 120_000
+const git_timeout_ms = 45_000
+const scratch_age_ms_max = 10 * 60_000
+const pack_entries_max = 10_000
 const git_output_bytes_max = 1024 * 1024
 const list_bytes_max = 256 * 1024
 
@@ -76,12 +79,38 @@ export function packs_folder(home: string): string {
 }
 
 // A file of a pack, read only when it is a plain file within its limit: never through a link.
+// Null for anything else there, or nothing: a folder, a link, a file that cannot be read.
 function plain_read(file: string, bytes_max: number): string | null {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  assert(path.isAbsolute(file) && bytes_max > 0, 'a definite file is read, within a limit')
 
-  if (stat === undefined || !stat.isFile() || stat.size > bytes_max) return null
+  try {
+    const stat = fs.lstatSync(file)
+    return stat.isFile() && stat.size <= bytes_max ? fs.readFileSync(file, 'utf8') : null
+  } catch {
+    return null
+  }
+}
 
-  return fs.readFileSync(file, 'utf8')
+// Whether a fetched pack holds only plain files and folders: a link in it would lead an agent,
+// given the pack's folder, to wherever the link says.
+function links_none(folder: string): boolean {
+  const pending = [folder]
+  let seen = 0
+
+  while (pending.length > 0) {
+    const within = pending.pop()!
+
+    for (const entry of fs.readdirSync(within, { withFileTypes: true })) {
+      seen += 1
+
+      if (seen > pack_entries_max || !(entry.isFile() || entry.isDirectory())) return false
+
+      if (entry.isDirectory()) pending.push(path.join(within, entry.name))
+    }
+  }
+
+  assert(seen <= pack_entries_max, 'a pack is bounded')
+  return true
 }
 
 // The pack in a folder, or why the folder is not one.
@@ -107,9 +136,12 @@ export function packs_kept(home: string): PackKept[] {
   const kept: PackKept[] = []
 
   for (const entry of fs.readdirSync(shelf).sort().slice(0, 4 * packs_count_max)) {
-    if (!pack_name_pattern.test(entry)) continue
+    const folder = path.join(shelf, entry)
+    const is_folder = fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === true
 
-    const pack = pack_read(path.join(shelf, entry))
+    if (!pack_name_pattern.test(entry) || !is_folder) continue
+
+    const pack = pack_read(folder)
 
     if (!('refused' in pack) && pack.name === entry) kept.push(pack)
   }
@@ -141,8 +173,24 @@ export function list_kept(home: string): ListKept | null {
   }
 }
 
+// What a fetch that was cut short left beside the shelf's packs, once no fetch could still be
+// at work on it.
+function scratch_sweep(home: string, now_ms = Date.now()): void {
+  const shelf = packs_folder(home)
+
+  for (const entry of fs.readdirSync(shelf).slice(0, 4 * packs_count_max)) {
+    if (!entry.startsWith('.fetch-')) continue
+
+    const left = path.join(shelf, entry)
+    const age_ms = now_ms - (fs.lstatSync(left, { throwIfNoEntry: false })?.mtimeMs ?? now_ms)
+
+    if (age_ms > scratch_age_ms_max) fs.rmSync(left, { recursive: true, force: true })
+  }
+}
+
 // A folder beside the shelf's packs that no pack can be named as, and no one can foresee.
 function scratch(home: string): string {
+  scratch_sweep(home)
   const folder = path.join(packs_folder(home), `.fetch-${randomBytes(8).toString('hex')}`)
   assert(!fs.existsSync(folder), 'a scratch folder is new')
   return folder
@@ -223,15 +271,19 @@ export async function pack_get(
       return refused(`${said} says it is ${fetched.name} ${fetched.version}.`)
     }
 
-    pack_place(home, folder, place)
-    return { name: pack.name, version, was }
+    if (!links_none(folder)) return refused(`${said} holds a link, or too many files.`)
+
+    return pack_place(home, folder, place)
+      ? { name: pack.name, version, was }
+      : refused(`${said} could not be put in its place. Try again.`)
   } finally {
     fs.rmSync(folder, { recursive: true, force: true })
   }
 }
 
-// The fetched pack takes the place of the kept one, which is put back if that cannot be done.
-function pack_place(home: string, fetched: string, place: string): void {
+// The fetched pack takes the place of the kept one, which is put back if that cannot be done,
+// as when another fetch put the pack there meanwhile. Whether it took the place.
+function pack_place(home: string, fetched: string, place: string): boolean {
   assert(path.dirname(place) === packs_folder(home), 'a pack is kept on the shelf')
   assert(path.dirname(fetched) === packs_folder(home), 'a pack is moved within the shelf')
   const aside = `${scratch(home)}-old`
@@ -241,13 +293,14 @@ function pack_place(home: string, fetched: string, place: string): void {
 
   try {
     fs.renameSync(fetched, place)
-  } catch (error) {
+  } catch {
     if (had) fs.renameSync(aside, place)
 
-    throw error
+    return false
   }
 
   fs.rmSync(aside, { recursive: true, force: true })
+  return true
 }
 
 // Takes a pack off the shelf. Boards that were given it are told nothing of it from then on.
@@ -273,20 +326,22 @@ export function board_packs(folder: string): string[] {
     if (!Array.isArray(names)) return []
 
     const plain = names.filter((name) => typeof name === 'string' && pack_name_pattern.test(name))
-    return [...new Set(plain as string[])].sort().slice(0, packs_count_max)
+    return [...new Set(plain as string[])].sort().slice(0, board_packs_count_max)
   } catch {
     return []
   }
 }
 
-// Gives a board a pack, or takes it back. Its agents are told at their next start.
-export function board_pack_set(folder: string, name: string, on: boolean): string[] {
+// Gives a board a pack, or takes it back. Its agents are told at their next start. Null when
+// the board has as many packs as a board may: nothing is changed.
+export function board_pack_set(folder: string, name: string, on: boolean): string[] | null {
   assert(pack_name_pattern.test(name), 'a pack is named plainly')
   const others = board_packs(folder).filter((other) => other !== name)
   const names = (on ? [...others, name] : others).sort()
 
-  if (names.length > packs_count_max) return board_packs(folder)
+  if (names.length > board_packs_count_max) return null
 
+  fs.rmSync(board_file(folder), { recursive: true, force: true })
   text_write(board_file(folder), `${JSON.stringify(names)}\n`)
   assert(board_packs(folder).includes(name) === on, "the board's packs read back")
   return names

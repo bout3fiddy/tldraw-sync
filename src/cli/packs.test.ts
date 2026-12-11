@@ -208,3 +208,44 @@ test('the list is ours unless someone names their own, plainly', () => {
   expect(list_repo({ TLDRAW_SYNC_PACKS: '/tmp/my-packs' })).toBe('/tmp/my-packs')
   expect(list_repo({ TLDRAW_SYNC_PACKS: 'ext::sh -c id' })).toBe(packs_list_repo)
 })
+
+test('a release holding a link anywhere is refused', async () => {
+  fs.mkdirSync(path.join(pack_repo, 'scripts'))
+  fs.symlinkSync(os.homedir(), path.join(pack_repo, 'scripts', 'home'))
+  release('0.1.0', 'Look first.')
+  expect(refusal(await pack_get(home, listed(), git))).toMatch(/holds a link/)
+  expect(packs_kept(home)).toEqual([])
+})
+
+test('what is on the shelf that is no pack is passed by, and old scratch is swept', async () => {
+  release('0.1.0', 'Look first.')
+  const shelf = path.join(home, 'packs')
+  fs.mkdirSync(shelf, { recursive: true })
+  fs.writeFileSync(path.join(shelf, 'notes'), 'a stray file, named as a pack could be')
+  fs.mkdirSync(path.join(shelf, 'empty'))
+  fs.mkdirSync(path.join(shelf, '.fetch-0123456789abcdef-old'))
+  fs.mkdirSync(path.join(shelf, '.fetch-fedcba9876543210'))
+  const long_ago = new Date(Date.now() - 60 * 60_000)
+  fs.utimesSync(path.join(shelf, '.fetch-0123456789abcdef-old'), long_ago, long_ago)
+
+  expect(packs_kept(home)).toEqual([])
+  await pack_get(home, listed(), git)
+  expect(packs_kept(home).map((pack) => pack.name)).toEqual(['design'])
+  const left = ['.fetch-fedcba9876543210', 'design', 'empty', 'notes']
+  expect(fs.readdirSync(shelf).sort()).toEqual(left)
+})
+
+test('a board has a few packs at most, and what stands in the way of its list is replaced', () => {
+  const board = path.join(home, 'board')
+  fs.mkdirSync(path.join(board, 'packs.json'), { recursive: true })
+  expect(board_packs(board)).toEqual([])
+
+  for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+    expect(board_pack_set(board, name, true)).toContain(name)
+  }
+
+  expect(board_pack_set(board, 'i', true)).toBeNull()
+  expect(board_packs(board)).toHaveLength(8)
+  expect(board_pack_set(board, 'a', false)).toHaveLength(7)
+  expect(board_pack_set(board, 'i', true)).toContain('i')
+})
