@@ -299,21 +299,20 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
 
     const seen_now = viewing && (!follow_hub.active() || visible)
     const chat_on = lane === null ? null : lane_chat(joined, lane)
-    const next = reads_advanced(reads_by_chat(reads, joined), chat.answers_count, seen_now, chat_on)
+    const migrated = reads_by_chat(reads, joined)
+    const next = reads_advanced(migrated, chat.answers_count, seen_now, chat_on)
 
-    if (next === reads) return
-
-    reads_set(next)
-    reads_store(session, next)
-    if (seen_now && next.all !== null) {
-      const lane_seq = chat_on === null ? undefined : next.lanes[chat_on]
-      follow_hub.push_read({
-        board: session,
-        all: next.all,
-        ...(chat_on !== null && lane_seq !== undefined ? { chat: chat_on, seq: lane_seq } : {}),
-      })
+    if (next !== reads) {
+      reads_set(next)
+      reads_store(session, next)
     }
-  }, [session, loaded, viewing, visible, lane, joined, reads, chat.answers_count])
+    if (next.all !== null && follow_hub.active()) {
+      const remote = follow_hub.latest()?.reads[session]
+      if (reads_ahead(next, remote)) {
+        follow_hub.push_read({ board: session, all: next.all, lanes: next.lanes })
+      }
+    }
+  }, [session, loaded, viewing, visible, lane, joined, reads, chat.answers_count, remote_tick])
 
   const by_lane = useMemo(() => reads_by_lane(reads, joined), [reads, joined])
   const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, joined)
@@ -363,6 +362,13 @@ export function answer_seen(session: string, seq: number, chat: string | null): 
     follow_reads_changed()
   }
   follow_hub.push_read({ board: session, chat, seq })
+}
+
+// Whether this device holds any read mark (overall or per-lane) ahead of the host's marks.
+export function reads_ahead(local: Reads, remote: FollowReads | undefined): boolean {
+  if (local.all === null) return false
+  if (remote === undefined || local.all > remote.all) return true
+  return Object.entries(local.lanes).some(([key, mark]) => mark > (remote.lanes[key] ?? 0))
 }
 
 // Merge synced read watermarks from the host into this device's local marks, monotonically.

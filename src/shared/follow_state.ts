@@ -63,6 +63,7 @@ export type FollowReadPatch = {
   readonly all?: number
   readonly chat?: string | null
   readonly seq?: number
+  readonly lanes?: Readonly<Record<string, number>>
   readonly writer: string
 }
 
@@ -237,9 +238,22 @@ function read_patch_valid(patch: Record<string, unknown>): boolean {
   const all_ok = patch.all === undefined || count_valid(patch.all)
   const seq_ok = patch.seq === undefined || count_valid(patch.seq)
   const chat_ok = patch.chat === undefined || patch.chat === null || member_label_valid(patch.chat)
-  const has_mark = patch.all !== undefined || patch.seq !== undefined
-  const ok = board_ok && all_ok && seq_ok && chat_ok && has_mark
+  const lanes_ok = patch.lanes === undefined || lanes_map_valid(patch.lanes)
+  const has_mark =
+    patch.all !== undefined || patch.seq !== undefined || patch.lanes !== undefined
+  const ok = board_ok && all_ok && seq_ok && chat_ok && lanes_ok && has_mark
   assert(!ok || has_mark, 'valid read patch carries a mark')
+  return ok
+}
+
+function lanes_map_valid(value: unknown): boolean {
+  assert(value !== undefined, 'lanes map check receives a value')
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const pairs = Object.entries(value)
+  const ok =
+    pairs.length <= agents_shown_max &&
+    pairs.every(([key, mark]) => member_label_valid(key) && count_valid(mark))
+  assert(!ok || pairs.length <= agents_shown_max, 'lanes map stays bounded')
   return ok
 }
 
@@ -275,6 +289,11 @@ export function follow_reads_merge(current: FollowReads | undefined, patch: Foll
     patch.chat === undefined || patch.chat === null ? (patch.seq ?? 0) : 0,
   )
   const lanes: Record<string, number> = { ...prev_lanes }
+  if (patch.lanes !== undefined) {
+    for (const [key, mark] of Object.entries(patch.lanes)) {
+      lanes[key] = Math.max(lanes[key] ?? 0, mark)
+    }
+  }
   if (patch.chat !== undefined && patch.chat !== null && patch.seq !== undefined) {
     lanes[patch.chat] = Math.max(lanes[patch.chat] ?? 0, patch.seq)
   }

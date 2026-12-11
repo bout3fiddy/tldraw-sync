@@ -56,13 +56,27 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
     await expect(chat_button(stage)).toHaveAttribute('aria-expanded', 'false')
     await sketch_open(ipad)
 
-    // Switch follow on for this computer and wake both tabs with no reload.
+    // Pre-existing read divergence before follow turns on: iPad reads an answer, stage does not.
+    const prior_key = '00000000-0000-7000-8000-000000000098'
+    expect(bound('say', '--idempotency-key', prior_key, '--message', 'Before follow').code).toBe(
+      'message_sent',
+    )
+    await expect(unread(ipad)).toHaveText('1')
+    await expect(unread(stage)).toHaveText('1')
+    await chat_open(ipad)
+    await expect(unread(ipad)).toHaveCount(0)
+    await expect(unread(stage)).toHaveText('1')
+    await sketch_open(ipad)
+
+    // Switch follow on and wake both tabs: iPad's existing higher read mark seeds to the host
+    // and clears stage's stale unread badge automatically without reopening chat.
     expect(cli('feature-on', '--name', 'follow')).toMatchObject({ code: 'feature_on' })
     await wake(ipad)
     await wake(stage)
     await expect
       .poll(() => ipad.evaluate(async () => (await fetch('/api/follow')).status))
       .toBe(200)
+    await expect(unread(stage)).toHaveCount(0)
 
     // Agent sends an answer while both chats are closed -> both show unread 1.
     const key = '00000000-0000-7000-8000-000000000099'

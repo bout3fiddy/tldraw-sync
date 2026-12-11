@@ -1,7 +1,7 @@
 // Glue between the live-follow hub (`follow_client.ts`) and the app's screens: board/place
 // navigation, canvas page turns, localStorage pre-hydration, and remote read/draft sync.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Editor, TLPageId } from 'tldraw'
 import { member_label_valid } from '../shared/board_member'
 import type { Role } from '../shared/constants'
@@ -13,7 +13,9 @@ import {
   chat_lane_keep,
   draft_remote_apply,
   lane_stored,
+  reads_ahead,
   reads_merge_remote,
+  reads_stored,
 } from './chat_state'
 import { follow_hub, follow_reads_changed } from './follow_client'
 import type { Place } from './home_place'
@@ -64,14 +66,33 @@ function prehydrate_place(role: Role, place: FollowPlace): void {
   if (place.lane !== null) chat_lane_keep(place.board, place.lane)
 }
 
+// Push any existing local read marks that are ahead of the host so every device converges to the
+// exact union of everything already read across all boards and lanes.
+function seed_ahead_reads(
+  boards: readonly string[],
+  remote: Readonly<Record<string, import('../shared/follow_state').FollowReads>>,
+): void {
+  for (const board of boards) {
+    const local = reads_stored(board)
+    if (local.all !== null && reads_ahead(local, remote[board])) {
+      follow_hub.push_read({ board, all: local.all, lanes: local.lanes })
+    }
+  }
+}
+
 // Single client-side gate for the `follow` feature flag: enables the hub, merges synced read marks
 // and unsent drafts into local storage, and follows remote board/screen navigation live.
 export function use_follow_sync(
   role: Role,
   enabled: boolean,
+  boards: readonly string[],
   on_board: (id: string) => void,
   on_place: (to: Place) => void,
 ): void {
+  const boards_ref = useRef(boards)
+  boards_ref.current = boards
+  const boards_key = boards.join(',')
+
   useEffect(() => {
     follow_hub.enable(enabled)
     return () => {
@@ -81,12 +102,21 @@ export function use_follow_sync(
 
   useEffect(() => {
     if (!enabled) return
+    const latest = follow_hub.latest()
+    if (latest !== null && boards_ref.current.length > 0) {
+      seed_ahead_reads(boards_ref.current, latest.reads)
+    }
+  }, [enabled, boards_key])
+
+  useEffect(() => {
+    if (!enabled) return
     const stop_reads = follow_hub.on_reads((reads) => {
       let changed = false
       for (const [board, marks] of Object.entries(reads)) {
         if (reads_merge_remote(board, marks)) changed = true
       }
       if (changed) follow_reads_changed()
+      if (boards_ref.current.length > 0) seed_ahead_reads(boards_ref.current, reads)
     })
     const stop_drafts = follow_hub.on_draft(({ board, chat, text }) => {
       draft_remote_apply(board, chat, text)

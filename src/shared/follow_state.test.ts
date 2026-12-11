@@ -72,9 +72,24 @@ test('read marks merge monotonically and stay bounded per board', () => {
     writer: writer_a,
   }).state
 
-  // Lower marks never move backward.
+    // Lower marks never move backward.
   const stale = follow_apply(state, { kind: 'read', board: board_a, all: 2, writer: writer_b })
   expect(stale.changed).toBe(false)
+
+  // Whole-board lanes map merges monotonically across multiple lanes in one patch.
+  const bulk = follow_apply(state, {
+    kind: 'read',
+    board: board_a,
+    all: 4,
+    lanes: { 'm-0000000000000001-1': 3, 'm-0000000000000001-2': 9 },
+    writer: writer_b,
+  })
+  expect(bulk.changed).toBe(true)
+  expect(bulk.state.reads[board_a]).toEqual({
+    all: 4,
+    lanes: { 'm-0000000000000001-2': 9, 'm-0000000000000001-1': 5 },
+  })
+  state = bulk.state
 
   // Lane marks stay capped at agents_shown_max, keeping the newest marks.
   for (let i = 1; i <= agents_shown_max + 4; i++) {
