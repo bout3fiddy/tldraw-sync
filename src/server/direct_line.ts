@@ -84,6 +84,7 @@ export class DirectLine {
 
   // How many live connections are on the line's second channel: it cannot close under them.
   get live_streams(): number {
+    assert(this.lanes.live_streams <= 4 * streams_max, 'the streams kept are bounded')
     return this.lanes.live_streams
   }
 

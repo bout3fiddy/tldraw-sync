@@ -104,27 +104,27 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   void more().catch(() => undefined)
 
   const open = await Promise.race([opened, deps.wait(open_timeout_ms).then(() => false)])
-
   if (!open) {
     const page = mine.map((one) => found_read(one.candidate ?? '')).filter((one) => one !== null)
     return give_up({ why: direct_why(page as Found[], computer) })
   }
 
-  const live = await live_opened(peer, deps, met.live === true)
-  // The first channel may have closed while the second was waited on, or the connection under
-  // both failed: neither is said again once it has happened.
-  const lost = peer.connectionState === 'failed' || peer.connectionState === 'closed'
-  if (channel.readyState !== 'open' || lost) return give_up({ unmet: 'now' })
+  const live = await live_opened(peer, channel, deps, met.live === true)
+  if (live === 'lost') return give_up({ unmet: 'now' })
   return line_on(peer, channel, live, deps, ended, deps.now_ms() - started_ms)
 }
 
 // The line's second channel, for its live connections (shared/line_lanes.ts), where the
-// computer says it takes one: open, or null when it did not open in time.
+// computer says it takes one: open, or null when it did not open in time. `lost`, when the
+// first channel closed while the second was waited on, or the connection under both failed:
+// neither is said again once it has happened.
 async function live_opened(
   peer: RTCPeerConnection,
+  first: RTCDataChannel,
   deps: MeetDeps,
   taken: boolean,
-): Promise<RTCDataChannel | null> {
+): Promise<RTCDataChannel | null | 'lost'> {
+  assert(first.label === lane_label.board, 'the second channel follows the first')
   if (!taken) return null
   let live: RTCDataChannel
   try {
@@ -132,6 +132,7 @@ async function live_opened(
   } catch {
     return null
   }
+  assert(live.label === lane_label.live, 'the second channel is named so')
   live.binaryType = 'arraybuffer'
   const opened = new Promise<boolean>((resolve) => {
     live.onopen = () => resolve(true)
@@ -139,6 +140,8 @@ async function live_opened(
   })
   const open = await Promise.race([opened, deps.wait(live_wait_ms).then(() => false)])
   live.onopen = live.onclose = null
+  const gone = peer.connectionState === 'failed' || peer.connectionState === 'closed'
+  if (first.readyState !== 'open' || gone) return 'lost'
   if (open && live.readyState === 'open') return live
   live.close()
   return null
