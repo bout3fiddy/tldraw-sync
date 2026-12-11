@@ -191,7 +191,7 @@ button.media__tile:active {
   height: 100%;
   place-items: center;
   padding: calc(env(safe-area-inset-top) + 76px) calc(env(safe-area-inset-right) + 24px)
-    calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 24px);
+    max(32px, env(safe-area-inset-bottom)) calc(env(safe-area-inset-left) + 24px);
   scroll-snap-align: center;
   scroll-snap-stop: always;
 }

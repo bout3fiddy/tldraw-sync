@@ -150,7 +150,7 @@
 /* The plate at the foot of the canvas: how many comments wait, and the one Send for them. */
 .comments__tray {
   position: absolute;
-  bottom: calc(env(safe-area-inset-bottom) + var(--edge));
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
   left: 50%;
   display: grid;
   justify-items: center;

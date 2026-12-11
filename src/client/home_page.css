@@ -9,7 +9,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 40px)
-    calc(env(safe-area-inset-bottom) + 40px) 40px;
+    max(40px, env(safe-area-inset-bottom)) 40px;
   background: var(--vellum);
   color: var(--ink);
   font-family: var(--face-app);

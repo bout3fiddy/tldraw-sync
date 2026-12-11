@@ -20,7 +20,7 @@
   flex-direction: column;
   box-sizing: border-box;
   max-height: calc(100% - var(--edge));
-  padding: 0 calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 24px)
+  padding: 0 calc(env(safe-area-inset-right) + 16px) max(24px, env(safe-area-inset-bottom))
     calc(env(safe-area-inset-left) + 16px);
   border-radius: calc(28px * var(--turn)) calc(28px * var(--turn)) 0 0;
   corner-shape: var(--corner);

@@ -350,7 +350,7 @@ textarea.settings__field {
   }
 
   .board-packs__sheet {
-    padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
 

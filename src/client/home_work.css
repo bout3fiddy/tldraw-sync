@@ -683,7 +683,7 @@
     width: min(460px, 100%);
     max-height: none;
     padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 32px)
-      calc(env(safe-area-inset-bottom) + 28px) 32px;
+      max(28px, env(safe-area-inset-bottom)) 32px;
     box-shadow: -1px 0 0 var(--rule);
     animation-name: ask-sheet-arrive;
   }
