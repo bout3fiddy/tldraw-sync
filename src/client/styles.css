@@ -268,6 +268,16 @@ button {
     );
   }
 
+  /* Read down, the head slips up out of the way and the messages take its room; the stone that
+     takes the chat back down stays. The first move up brings it back (chat_pane.tsx). */
+  .board .chat__head {
+    transition: margin-top var(--standard);
+  }
+
+  .board[data-sheet='full'] .chat[data-reading='true'] .chat__head {
+    margin-top: calc(-1 * var(--head-h, 0px));
+  }
+
   .board[data-sheet='full'] .chat__standing,
   .board:has(.chat[data-cramped='true']) .chat__standing {
     min-height: var(--phone-stone);

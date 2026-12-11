@@ -273,6 +273,25 @@ function ChatEmpty({ role }: { role: Role }) {
   )
 }
 
+// A phone's chat pulled up gives its head row back to the messages while they are read down, and
+// shows it again at the first move up. Words arriving at the newest never move it: those are
+// followed from the foot, where the reader is not reading down.
+function read_away(element: HTMLElement, moved: number, gap: number) {
+  const chat = element.closest<HTMLElement>('.chat')
+  const head = chat?.querySelector<HTMLElement>('.chat__head')
+
+  if (!chat || !head) return
+
+  const reading = chat.dataset.reading === 'true'
+
+  if (!reading && moved > 4 && gap >= 48 && element.scrollTop > 48) {
+    head.style.setProperty('--head-h', `${head.offsetHeight}px`)
+    chat.dataset.reading = 'true'
+  } else if (reading && (moved < -4 || element.scrollTop <= 48)) {
+    chat.dataset.reading = 'false'
+  }
+}
+
 // Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
 // Then it says the reader is away from the newest, whether an answer has come in below since,
 // and how to go back there.
@@ -287,6 +306,9 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
     following.current = true
     set_away(false)
     set_fresh(false)
+    const chat = scroller.current?.closest<HTMLElement>('.chat')
+
+    if (chat) chat.dataset.reading = 'false'
   }, [lane])
   useEffect(() => {
     const element = scroller.current
@@ -296,12 +318,24 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
     // Only the reader's own move up the thread stops the following. Words that grow under
     // the last line are followed: an answer set in its type after it arrives, a picture loaded.
     let top = element.scrollTop
+    // The head giving its room back, or the sheet rising, resizes the thread, and what that
+    // moves is not reading.
+    let resized_at = 0
+    let shown = element.clientHeight
+    const resizing = new ResizeObserver(() => {
+      if (element.clientHeight !== shown) resized_at = performance.now()
+
+      shown = element.clientHeight
+    })
+    resizing.observe(element)
     const scrolled = () => {
       const gap = element.scrollHeight - element.scrollTop - element.clientHeight
+      const resized = performance.now() - resized_at < 300
 
       if (gap < 48) following.current = true
       else if (element.scrollTop < top - 1) following.current = false
 
+      if (!resized) read_away(element, element.scrollTop - top, gap)
       top = element.scrollTop
       set_away(gap >= 48 && !following.current)
 
@@ -316,6 +350,7 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
     element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
       grown.disconnect()
+      resizing.disconnect()
       element.removeEventListener('scroll', scrolled)
     }
   }, [])

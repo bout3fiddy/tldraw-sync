@@ -545,6 +545,53 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
   })
 })
 
+// Pulled up, the head row is in the way of reading: read down, it slips up and the messages take
+// its room; the first move up brings it back. The way back down, Chat's stone, stays.
+test('a phone chat pulled up gives its head to the messages while they are read down', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ bound, session, origin }) => {
+    const key = '00000000-0000-7000-8000-000000000043'
+    expect(bound('say', '--idempotency-key', key, '--message', pulled_up).code).toBe('message_sent')
+    const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
+
+    try {
+      await chat_open(page)
+      await grip(page).click()
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+      const head = page.locator('.chat__head')
+      const thread = page.locator('.chat__scroll')
+      const at = (to: number) => thread.evaluate((one, top) => (one.scrollTop = top), to)
+      // A thread still growing, as the sheet rises or the head goes, is not being read.
+      const settled = () =>
+        expect
+          .poll(async () => {
+            const before = await thread.evaluate((one) => one.clientHeight)
+            await page.waitForTimeout(350)
+            return before === (await thread.evaluate((one) => one.clientHeight))
+          })
+          .toBe(true)
+      const foot = async () => (await box(head)).y + (await box(head)).height
+      expect(await foot()).toBeGreaterThan(40)
+
+      // Read down from the middle of the thread: the head goes up out of the screen.
+      await settled()
+      await at(60)
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      await at(150)
+      await expect.poll(foot).toBeLessThanOrEqual(1)
+      await expect(chat_button(page)).toBeInViewport({ ratio: 1 })
+
+      // The first move up brings it back.
+      await settled()
+      await at(100)
+      await expect.poll(foot).toBeGreaterThan(40)
+    } finally {
+      await page.context().close()
+    }
+  })
+})
+
 // On 2026-12-08 the halfway chat rose only by its grip: a finger drawn up on the messages, as
 // anyone tries first, moved nothing. Now it rises from anywhere on it, and the messages still
 // scroll under a finger drawn down, and under any finger once it is up. A real finger, as
