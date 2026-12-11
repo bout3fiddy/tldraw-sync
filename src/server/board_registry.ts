@@ -55,6 +55,7 @@ import {
 import { credential_pattern, owner_pattern } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board } from './board'
+import { FollowStore } from './follow_store'
 import { generation_valid } from '../shared/generation'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -225,6 +226,7 @@ export class BoardRegistry {
     private filed: readonly BoardProject[],
     private arranged: readonly string[],
     private readonly incarnation = environment.id_create(),
+    readonly follow = new FollowStore(environment.disk),
   ) {}
 
   // The time by the boards' own clock, which a simulation keeps.
@@ -971,6 +973,7 @@ export class BoardRegistry {
     this.reconcile_needed.delete(id)
     this.listener_activity.delete(id)
     this.boards.delete(id)
+    this.follow.prune(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()

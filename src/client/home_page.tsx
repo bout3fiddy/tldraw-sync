@@ -27,6 +27,7 @@ import { NowPart, ProjectsPart } from './home_work'
 import { icon_done, icon_packs, icon_settings } from './icons'
 import './home_page.css'
 import { use_features } from './features_data'
+import { use_follow_reads_tick } from './follow_client'
 import { use_update_waiting } from './update_data'
 import { Button } from './button'
 
@@ -38,6 +39,7 @@ type Props = {
 
 export function HomePage({ sessions, onChoose, onGo }: Props) {
   const latest = use_latest()
+  use_follow_reads_tick()
   const slot = useContext(RailSlotContext)
   const list = sessions.list ?? []
   const boards = latest === null ? [] : carry_on(latest, list)

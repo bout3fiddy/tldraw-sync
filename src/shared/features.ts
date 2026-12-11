@@ -38,6 +38,15 @@ export const features = {
     commands: ['pack-list', 'pack-get', 'pack-remove', 'pack-give', 'pack-take'],
     places: ['packs'],
   },
+  follow: {
+    on: false,
+    asked: '2026-12-11',
+    decide_by: '2027-01-11',
+    needs: null,
+    routes: ['/api/follow'],
+    commands: [],
+    places: [],
+  },
 } as const satisfies Record<string, Flag>
 
 export type Feature = keyof typeof features

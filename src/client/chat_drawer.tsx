@@ -5,8 +5,9 @@
 // whether its chat was open. Its edge sets its width, and pulled on past the narrowest, takes
 // the chat with the finger and, let go far or fast enough, puts it away.
 
-import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
+import { follow_hub } from './follow_client'
 import { icon_chat, icon_chat_down } from './icons'
 import { ChatSize, use_chat_width } from './chat_resize'
 import { SheetEdge, sheet_query, type SheetRest } from './chat_sheet'
@@ -18,17 +19,31 @@ export const chat_drawer_id = 'board-chat'
 // Stored under the key the retired view tabs used. Only 'chat' opens the chat: any other
 // choice, such as the retired Side by side or Agent canvas, opens the canvas and is written
 // over.
-export function use_chat_open(role: Role): [boolean, (open: boolean) => void] {
+export function use_chat_open(role: Role, session?: string): [boolean, (open: boolean) => void] {
   const key = `tldraw-sync.view.${role}`
   const [open, open_set] = useState(() => chat_stored(key))
   const choose = useCallback(
     (next: boolean) => {
       open_set(next)
       chat_store(key, next)
+      if (session !== undefined) follow_hub.push_place({ board: session, chat_open: next })
     },
-    [key],
+    [key, session],
+  )
+  useEffect(
+    () =>
+      follow_hub.on_place((place) => {
+        if (session !== undefined && place.board !== null && place.board !== session) return
+        open_set(place.chat_open)
+        chat_store(key, place.chat_open)
+      }),
+    [key, session],
   )
   return [open, choose]
+}
+
+export function chat_open_stored(role: Role): boolean {
+  return chat_stored(`tldraw-sync.view.${role}`)
 }
 
 // Kept open or shut for the next board this device opens, as a board on its chat from an ask.

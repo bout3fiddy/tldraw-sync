@@ -28,6 +28,7 @@ import { stage_mount } from './stage_mount'
 import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './stage_preview'
 import { Surface } from './surface'
 import { Button } from './button'
+import { follow_page_turned, use_follow_page } from './follow_bindings'
 
 type Pairing = { url: string; modules: string[] }
 const offline_notice = 'The board has stopped. Start it again with “tldraw-sync start”.'
@@ -50,7 +51,7 @@ type SessionProps = StageProps & { failed: (text: string) => void }
 
 function StageSession({ session, title, started_ms, failed }: SessionProps) {
   const board = use_board_store('stage', session)
-  const [chat_open, chat_open_set] = use_chat_open('stage')
+  const [chat_open, chat_open_set] = use_chat_open('stage', session)
   const linked = use_linked(session)
   const following = useMemo(() => atom('stage following', true), [])
 
@@ -58,6 +59,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
   const views = useMemo(() => new NativeViewChoice(), [session])
   const image_hash = useRef<string>()
   const [editor, mount] = use_stage_editor(session, following, views, image_hash)
+  use_follow_page(session, editor)
   const preview = use_stage_preview(session, editor, image_hash, failed)
 
   const synced = board.status === 'synced-remote'
@@ -73,10 +75,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
   const go = use_stage_go(editor, following, chat_open, chat_open_set)
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
-
-  if (board.status === 'error') {
-    return <OpenFailure text={stage_unreachable} />
-  }
+  if (board.status === 'error') return <OpenFailure text={stage_unreachable} />
 
   // The words of the take being recorded on the iPad are shown over the canvas, as there.
   return (
@@ -95,7 +94,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
           <ScriptsLayer store={scripts} />
         </Surface>
         {preview && <StagePreview url={preview} />}
-        <StagePages editor={editor} title={title} started_ms={started_ms} following={following} />
+        <StagePages {...{ session, editor, title, started_ms, following }} />
         <div className="corner">
           <StageFit following={following} editor={editor} />
           <StagePair key={session} session={session} />
@@ -133,6 +132,7 @@ function use_stage_go(
 }
 
 type PagesProps = {
+  session: string
   editor: Editor | null
   title: string
   started_ms: number | null
@@ -141,10 +141,13 @@ type PagesProps = {
 
 // The Mac turns its own pages. A page turned to by hand lets go of following the board, as a
 // frame moved by hand does; recentring goes back to the page being drawn on.
-function StagePages({ editor, title, started_ms, following }: PagesProps) {
+function StagePages({ session, editor, title, started_ms, following }: PagesProps) {
   if (editor === null) return null
 
-  const turned = () => following.set(false)
+  const turned = () => {
+    following.set(false)
+    follow_page_turned(session, editor)
+  }
   return <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turned} />
 }
 

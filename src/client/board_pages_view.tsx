@@ -219,8 +219,8 @@ function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenPr
   }
   const turn = () => {
     if (full || !editable) return
-
     page_new(editor, listed)
+    onTurn?.()
     close()
   }
   const keys = (event: KeyboardEvent) => {
