@@ -123,6 +123,57 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
   })
 })
 
+test('a video whose media fetch fails falls back to fetching a blob URL on tap', async ({
+  browser,
+  browserName,
+}) => {
+  await board_linked(browser, async ({ ipad, bound, root }) => {
+    const file = film_made(root)
+    const kept = bound('picture', '--file', file)
+    expect(kept.code).toBe('video_kept')
+
+    // Simulate iPadOS PWA AVPlayer bypassing the service worker: direct media requests fail,
+    // while window.fetch() still succeeds over the page's road.
+    await ipad.route('**/api/video*', (route) => {
+      if (route.request().resourceType() === 'media') {
+        return route.fulfill({ status: 404, body: 'not found' })
+      }
+      return route.continue()
+    })
+
+    const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
+    const edit = path.join(root, 'place_fallback.json')
+    const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 0.5 } }]
+    const body = { base_sequence: scene.base_sequence, adds, updates: [], deletes: [] }
+    fs.writeFileSync(edit, JSON.stringify(body))
+    expect(bound('edit', '--file', edit).code).toBe('edit_written')
+
+    const video_el = ipad.locator('.tl-shape[data-shape-type="video"] video')
+    await expect(video_el).toHaveCount(1)
+
+    const editor = await canvas_editor(ipad)
+    const hand = browserName === 'webkit'
+    const at = await editor.evaluate((editor, hand) => {
+      if (hand) editor.setCurrentTool('hand')
+      const video = editor.getCurrentPageShapes().find((shape) => shape.type === 'video')!
+      const centre = editor.pageToViewport(editor.getShapePageBounds(video)!.center)
+      const frame = editor.getContainer().getBoundingClientRect()
+      return { x: frame.left + centre.x, y: frame.top + centre.y }
+    }, hand)
+
+    await ipad.touchscreen.tap(at.x, at.y)
+    await expect(video_el).toHaveAttribute('data-blob-src', 'yes')
+    const blob_src = await video_el.evaluate((el) => (el as HTMLVideoElement).src)
+    expect(blob_src.startsWith('blob:')).toBe(true)
+
+    if (browserName === 'webkit') {
+      await expect
+        .poll(() => video_el.evaluate((el) => (el as HTMLVideoElement).readyState >= 2))
+        .toBe(true)
+    }
+  })
+})
+
 // Whether a render of the video holds its green play mark, left of the white arrow in it.
 function play_mark_rendered(bound: Cli, id: string, root: string): boolean {
   const out = path.join(root, 'render.png')

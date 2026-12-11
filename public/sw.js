@@ -12,6 +12,7 @@
 const head_wait_ms = 20000
 const kept_name = 'board-media-1'
 const kept_bytes_max = 16 * 1024 * 1024
+const range_buffer_bytes_max = 2 * 1024 * 1024
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
@@ -124,6 +125,53 @@ async function by_page(event) {
     waiting.length > 0
       ? Promise.resolve(waiting.shift())
       : new Promise((resolve) => (piece_take = resolve))
+  const bodiless = [204, 205, 304].includes(first.head.status)
+  if (bodiless) {
+    port.postMessage({ stop: true })
+    port.close()
+    return new Response(null, first.head)
+  }
+
+  // Safari's AVPlayer can reject ReadableStream-backed 206 responses (such as the initial
+  // bytes=0-1 probe and small range chunks). Buffer small partial answers into a single byte
+  // array before handing them back.
+  const response_headers = new Headers(first.head.headers)
+  const content_length = Number(response_headers.get('content-length') || 'NaN')
+  const buffer_range =
+    first.head.status === 206 &&
+    Number.isFinite(content_length) &&
+    content_length > 0 &&
+    content_length <= range_buffer_bytes_max
+  if (buffer_range) {
+    const chunks = []
+    let total = 0
+    for (;;) {
+      port.postMessage({ more: true })
+      const data = await next()
+      if (data.piece) {
+        const chunk = new Uint8Array(data.piece)
+        total += chunk.byteLength
+        if (total > range_buffer_bytes_max) {
+          port.postMessage({ stop: true })
+          port.close()
+          return Response.error()
+        }
+        chunks.push(chunk)
+        continue
+      }
+      port.close()
+      if (!data.end || failed) return Response.error()
+      break
+    }
+    const whole = new Uint8Array(total)
+    let at = 0
+    for (const chunk of chunks) {
+      whole.set(chunk, at)
+      at += chunk.byteLength
+    }
+    return new Response(whole, first.head)
+  }
+
   const body = new ReadableStream({
     async pull(controller) {
       port.postMessage({ more: true })
@@ -138,10 +186,5 @@ async function by_page(event) {
       port.close()
     },
   })
-  const bodiless = [204, 205, 304].includes(first.head.status)
-  if (bodiless) {
-    port.postMessage({ stop: true })
-    port.close()
-  }
-  return new Response(bodiless ? null : body, first.head)
+  return new Response(body, first.head)
 }

@@ -4,7 +4,7 @@
 // with its sound, on the screen it was touched on; closing that stops it where it was, and the
 // next touch goes on from there.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   HTMLContainer,
   useEditor,
@@ -101,6 +101,52 @@ function shown_at(shape: TLVideoShape): number {
 const mark_size = (shape: TLVideoShape) =>
   Math.max(24, Math.min(shape.props.w, shape.props.h) * 0.16)
 
+// iPadOS standalone PWAs and some Safari builds bypass the service worker for AVPlayer media
+// requests, leaving <video src="/api/video?..."> unloaded over home/direct roads. Falling back to
+// window.fetch() -> Blob URL on tap rides the page's open road directly and gives AVPlayer a
+// local object URL it can decode and take full screen.
+const video_blob_cache_max = 4
+const video_blobs = new Map<string, string>()
+const video_blobs_loading = new Map<string, Promise<string | null>>()
+const video_load_event = 'board-video-load'
+
+function video_blob_load(src: string): Promise<string | null> {
+  assert(src.startsWith(`${path_canvas_video}?`), 'only board videos are fetched into blobs')
+  const cached = video_blobs.get(src)
+  if (cached !== undefined) {
+    video_blobs.delete(src)
+    video_blobs.set(src, cached)
+    return Promise.resolve(cached)
+  }
+  const inflight = video_blobs_loading.get(src)
+  if (inflight !== undefined) return inflight
+
+  const loaded = window
+    .fetch(src)
+    .then(async (response) => {
+      if (!response.ok) return null
+      const blob = await response.blob()
+      if (blob.size === 0) return null
+      const url = URL.createObjectURL(blob)
+      while (video_blobs.size >= video_blob_cache_max) {
+        const oldest = video_blobs.keys().next().value
+        if (oldest === undefined) break
+        const old_url = video_blobs.get(oldest)
+        video_blobs.delete(oldest)
+        if (old_url !== undefined) URL.revokeObjectURL(old_url)
+      }
+      video_blobs.set(src, url)
+      return url
+    })
+    .catch(() => null)
+    .finally(() => {
+      video_blobs_loading.delete(src)
+    })
+
+  video_blobs_loading.set(src, loaded)
+  return loaded
+}
+
 function BoardVideo({ shape }: { shape: TLVideoShape }) {
   const editor = useEditor()
   const asset_id = shape.props.assetId
@@ -110,34 +156,88 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
     [editor, asset_id],
   )
   const [still, still_set] = useState(true)
+  const [blob_url, blob_url_set] = useState<string | null>(() =>
+    src !== null ? (video_blobs.get(src) ?? null) : null,
+  )
+  const [loading, loading_set] = useState(false)
+  const film_ref = useRef<HTMLVideoElement | null>(null)
+  const want_play_ref = useRef(false)
   const mark = mark_size(shape)
+
+  useEffect(() => {
+    blob_url_set(src !== null ? (video_blobs.get(src) ?? null) : null)
+    loading_set(false)
+    want_play_ref.current = false
+  }, [src])
+
+  useEffect(() => {
+    const film = film_ref.current
+    if (film === null || src === null) return
+
+    let active = true
+    const on_load_ask = () => {
+      want_play_ref.current = true
+      loading_set(true)
+      void video_blob_load(src).then((url) => {
+        if (!active) return
+        loading_set(false)
+        if (url !== null) blob_url_set(url)
+      })
+    }
+
+    film.addEventListener(video_load_event, on_load_ask)
+    return () => {
+      active = false
+      film.removeEventListener(video_load_event, on_load_ask)
+    }
+  }, [src])
+
+  const effective_src = blob_url ?? src
 
   // The frame it shows while still is asked for by its time at the end of its address: Safari
   // shows none of a video it has only the length of.
   return (
     <HTMLContainer id={shape.id} className="board-video">
-      {src !== null && (
+      {effective_src !== null && (
         <video
+          ref={film_ref}
           className="board-video__film"
           data-board-video={shape.id}
-          src={`${src}#t=${shown_at(shape)}`}
+          data-blob-src={blob_url !== null ? 'yes' : undefined}
+          src={`${effective_src}#t=${shown_at(shape)}`}
           preload="metadata"
           playsInline
           draggable={false}
           aria-label={shape.props.altText || 'Video'}
+          onLoadedMetadata={(event) => {
+            if (!want_play_ref.current) return
+            want_play_ref.current = false
+            const film = event.currentTarget
+            try {
+              film.currentTime = 0
+            } catch {}
+            void film.play().catch(() => {})
+          }}
           onPlay={() => still_set(false)}
           onPause={() => still_set(true)}
         />
       )}
       {still && (
         <span
-          className="board-video__play"
+          className={`board-video__play${loading ? ' board-video__play--loading' : ''}`}
           style={{ width: mark * 1.5, height: mark }}
           aria-hidden="true"
         >
-          <svg viewBox="0 0 24 24" style={{ width: mark * 0.5, height: mark * 0.5 }}>
-            <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
-          </svg>
+          {loading ? (
+            <span
+              className="board-video__spinner"
+              style={{ width: mark * 0.45, height: mark * 0.45 }}
+            />
+          ) : (
+            <svg viewBox="0 0 24 24" style={{ width: mark * 0.5, height: mark * 0.5 }}>
+              <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
+            </svg>
+          )}
         </span>
       )}
     </HTMLContainer>
@@ -188,6 +288,13 @@ function video_play(film: Fullscreen): void {
 
   film.controls = true
   film.muted = false
+
+  // If the media element has not loaded directly (e.g. iPadOS PWA bypassing the service worker),
+  // ask BoardVideo to fetch the file through window.fetch() into a local Blob URL.
+  if (film.dataset.blobSrc !== 'yes' && (film.error !== null || film.readyState === 0)) {
+    film.dispatchEvent(new CustomEvent(video_load_event))
+    return
+  }
 
   // Played the first time from its start, whichever frame it showed while still. Safari throws
   // InvalidStateError if currentTime is set before metadata arrives, so wait for it when needed.

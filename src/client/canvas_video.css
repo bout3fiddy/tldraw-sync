@@ -30,3 +30,18 @@
   display: block;
   margin-left: 6%;
 }
+
+.board-video__spinner {
+  display: block;
+  box-sizing: border-box;
+  border: 2.5px solid rgba(255, 254, 251, 0.35);
+  border-top-color: #fffefb;
+  border-radius: 999px;
+  animation: board-video-spin 0.8s linear infinite;
+}
+
+@keyframes board-video-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
