@@ -92,8 +92,10 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await expect(canvas(page)).toBeVisible()
   await folded(page)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Coffee appSign-up')
+  // Round, and the size of the other stones: Chat's beside it.
   const stone = await box(page, '.title')
-  expect(stone.width).toBeLessThan(80)
+  expect(stone.width).toBe(stone.height)
+  expect(stone.height).toBe((await box(page, '.chat-toggle')).height)
   await shot_checked(page, 'ipad-folded.png')
 
   // Menu opens the strip, which takes the focus to its first button.
@@ -164,6 +166,10 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   await page.goto(`http://127.0.0.1:${port}/s/${long}/draw`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
+  const menu = await box(page, '.title')
+  const chat = await box(page, '.chat-toggle__button')
+  expect([menu.width, menu.height]).toEqual([chat.width, chat.height])
+  await shot_checked(page, 'phone-folded.png')
   await chat_open(page)
   await strip_open(page)
 
