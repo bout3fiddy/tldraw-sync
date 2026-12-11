@@ -74,7 +74,7 @@ export function feature_switched(options: Options, on: boolean): Outcome {
   assert(!now || on, 'a feature switched off is off')
   const needs = features[name].needs
   const held = on && !now ? `, but stays off while ${needs} is off` : ''
-  const human = `Switched ${name} ${on ? 'on' : 'off'} on this computer${held}.`
+  const human = `${name} is switched ${on ? 'on' : 'off'} on this computer now${held}.`
   return success(on ? 'feature_on' : 'feature_off', human, command, { name, on: now })
 }
 
