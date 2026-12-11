@@ -1,4 +1,5 @@
-// Each part comes in as it reaches the screen; the page sounds only when pressed, and quietly;
+// Each part comes in as it reaches the screen; the page sounds only when pressed, and quietly; the
+// film loops on the board in the opening, silent, and plays whole, with its sound, when pressed;
 // a pencil line draws down the margin as you scroll; the strip is swiped through, or stepped with
 // Back and Next; the recordings play while on screen, and a tap on a tile grows its board to play.
 const $ = (selector, root = document) => root.querySelector(selector)
@@ -73,7 +74,6 @@ function tone(frequency, { type = 'sine', at = 0, dur = 0.2, gain = 0.2, to = 0,
 }
 
 const voices = {
-  tok: (f, at = 0) => { tone(f, { at, dur: 0.24, gain: 0.2 }); tone(f * 4.01, { at, dur: 0.05, gain: 0.03 }) },
   whistle: (from, to, dur, at = 0) => tone(from, { at, dur, to, glide: dur * 0.92, gain: 0.07, attack: 0.05, hold: true, vibrato: from * 0.025 }),
   plink: (f, at = 0) => { tone(f, { at, dur: 0.55, gain: 0.11 }); tone(f * 2, { at, dur: 0.22, gain: 0.035 }) },
   pop: (f = 700, at = 0) => tone(f, { at, dur: 0.12, gain: 0.17, to: f * 1.9, glide: 0.07 }),
@@ -111,21 +111,21 @@ function split_letters(title) {
 }
 split_letters($('.bye__title'))
 
-// The opening title keeps to the screen. Its words are never broken, and its least size is set
-// for the page's own font on a phone 390 wide: a narrower phone, or a wider font where the
-// page's own has not come, would carry the title and its ring past the edge and widen the whole
-// page. So it is measured, and set smaller by as much as it runs over. The ring, the widest
-// part, is sized in the title's own letters, so all of it scales with the one size.
+// The opening title keeps to the screen. Its words are never broken, and at its least size each
+// fits a phone 320 wide in the page's own font; in a wider font, where the page's own has not
+// come, a word and its ring could run past the edge and widen the whole page. So the widest is
+// measured, and the title set smaller by as much as it runs over. The ring is sized in the
+// title's own letters, so all of it scales with the one size.
 const hello = $('#hello-title')
 function hello_fit() {
   hello.style.removeProperty('--title')
   const size = parseFloat(getComputedStyle(hello).fontSize)
-  const left = hello.getBoundingClientRect().left
+  const section = getComputedStyle(hello.parentElement)
+  const room = hello.parentElement.clientWidth - parseFloat(section.paddingLeft) - parseFloat(section.paddingRight)
   // The words are measured as laid out: they turn as they come in, the ring's box does not.
-  const lines = $$(':scope > .word', hello).map((word) => left + word.offsetWidth)
-  const right = Math.max($('.ring', hello).getBoundingClientRect().right, ...lines)
-  const room = document.documentElement.clientWidth - left
-  const wide = right - left
+  const ring = $('.ring', hello)
+  const words = $$(':scope > .word', hello).map((word) => word.offsetWidth)
+  const wide = Math.max(...words, ring.offsetWidth)
   if (wide > room) hello.style.setProperty('--title', `${Math.floor(size * room / wide)}px`)
 }
 // Measured now, when the screen changes, and when the words do: as the styles and the page's
@@ -273,15 +273,16 @@ track.addEventListener('keydown', (event) => {
 addEventListener('resize', strip_state)
 strip_state()
 
-// The recordings play while they are on screen.
+// The recordings play while they are on screen, and the film's loop on the board while the whole
+// film is not playing in its place.
 const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     const video = entry.target
-    if (entry.isIntersecting && !reduce && !board.open) video.play().catch(() => {})
+    if (entry.isIntersecting && !reduce && !board.open && !video.closest('.easel.playing')) video.play().catch(() => {})
     else video.pause()
   }
 }, { threshold: 0.35 })
-const recordings = $$('.tile video, .crew video, .pocket video')
+const recordings = $$('.easel__loop, .tile video, .crew video, .pocket video')
 recordings.forEach((video) => playing.observe(video))
 
 // A tap on a tile grows its board out of it, over the page; a tap outside, or Escape, shrinks it
@@ -344,7 +345,6 @@ addEventListener('message', (event) => {
 const cast = $('#cast')
 new IntersectionObserver(([entry]) => cast.classList.toggle('off', !entry.isIntersecting)).observe(cast)
 const cast_voices = {
-  pad: () => voices.tok(660),
   plant: () => voices.sprout(),
   bird: () => { voices.whistle(1500, 2300, 0.12); voices.whistle(1700, 2600, 0.12, 0.15) },
   cat: () => { voices.whistle(760, 1180, 0.16); voices.whistle(1180, 820, 0.24, 0.15) },
@@ -366,6 +366,28 @@ $$('.cast__who', cast).forEach((who) => {
     poke(who)
   })
   who.addEventListener('animationend', (event) => { if (event.animationName === 'cast-poke') who.classList.remove('poke') })
+})
+
+// The board in the opening plays a short loop of the film, silent. Play puts the whole film in its
+// place, from the start, with its sound and the browser's own controls; at its end the loop comes back.
+const easel = $('.easel')
+const easel_play = $('.easel__play', easel)
+const loop = $('.easel__loop', easel)
+const film = $('.easel__film', easel)
+easel_play.addEventListener('click', () => {
+  easel.classList.add('playing')
+  loop.pause()
+  film.hidden = false
+  film.currentTime = 0
+  film.play().catch(() => {})
+  film.focus({ preventScroll: true })
+})
+film.addEventListener('ended', () => {
+  easel.classList.remove('playing')
+  film.hidden = true
+  playing.unobserve(loop)
+  playing.observe(loop)
+  easel_play.focus({ preventScroll: true })
 })
 
 // Small things: copy the command, the sound switch.
