@@ -14,7 +14,7 @@ import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
 import { chat_lane_keep } from './chat_state'
-import { state_words, took_words } from './home_asks'
+import { ask_item_read, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { Disc } from './home_work'
 import { status_plain, time_of } from './chat_pane'
@@ -147,7 +147,10 @@ function use_item(ask: Ask | null): ChatItem | null {
           continue
         }
 
-        const found = chat.items?.find((one: ChatItem) => one.id === id) ?? null
+        const found = ask_item_read(chat, id)
+
+        if (found === undefined) continue
+
         item_set(found)
 
         if (found === null || found.reply !== null) return

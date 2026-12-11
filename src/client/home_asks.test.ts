@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test'
 import type { Ask, AskState } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
+import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import {
+  ask_item_read,
   ask_latest,
   asks_now,
   asks_squares,
@@ -127,4 +129,15 @@ test('times are said in few words', () => {
   expect(took_words(0, 30_000)).toBe('in under a minute')
   expect(took_words(0, 14 * 60_000)).toBe('in 14 min')
   expect(took_words(0, 3 * 60 * 60_000)).toBe('in 3 h')
+})
+
+// The open sheet went blank on the iPad (2026-12-11): a held question answered with nothing new
+// was read as the request gone.
+test('an open ask keeps its request when the chat has nothing new', () => {
+  const item = { id: 'a', reply: null } as unknown as ChatItem
+  const chat = (items: readonly ChatItem[] | null) =>
+    ({ session: 's', changes_count: 3, answers_count: 0, items, listening: [] }) as ChatResponse
+  expect(ask_item_read(chat(null), 'a')).toBeUndefined()
+  expect(ask_item_read(chat([item]), 'a')).toBe(item)
+  expect(ask_item_read(chat([]), 'a')).toBeNull()
 })

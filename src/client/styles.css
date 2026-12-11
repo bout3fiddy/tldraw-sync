@@ -2148,7 +2148,7 @@ button {
   margin-right: -10px;
 }
 
-.chat__work:has(> .chat__work-stop) {
+.chat__work[data-stop='true'] {
   border-radius: 20px calc(12px * var(--turn)) calc(12px * var(--turn)) 20px;
 }
 

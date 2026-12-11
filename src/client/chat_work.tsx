@@ -137,6 +137,7 @@ export function WorkLine({ steps, time_of, who, children, stop }: LineProps) {
       <div
         className="chat__work"
         data-quiet={silent !== null}
+        data-stop={stop !== undefined}
         onClick={() => steps.length > 0 && open_set(true)}
       >
         <span className="chat__work-who">{who}</span>
