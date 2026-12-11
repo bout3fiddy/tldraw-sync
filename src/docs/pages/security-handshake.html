@@ -1,51 +1,57 @@
 <section class="part"><div>
 <h1>The handshake server and your name</h1>
-<p class="lede">Two Cloudflare Workers sit outside your computer. Here is what each can see, and
-what each can do.</p>
+<p class="lede">Two Cloudflare Workers sit outside your computer. Here is what each one can see and
+what it can do.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="see">What Cloudflare sees</h2>
 <dl class="rows">
-<div><dt>The handshake server</dt><dd>The app’s files it serves, pairing, and the handshake: each side’s address and the certificate fingerprint it uses. Not the board: drawings, chat, pictures, voice and video go straight between the page and your computer, encrypted between the two.</dd></div>
-<div><dt>Names</dt><dd>Your name, a secret (stored only as a digest), your private address, and the one-time text for a certificate. Never the certificate or its key.</dd></div>
+<div><dt>Handshake server</dt><dd>Static app files, pairing requests, and WebRTC signaling (peer addresses and DTLS certificate fingerprints). It never sees board content: drawings, chat, images, voice, and video flow directly between your browser and your computer over encrypted WebRTC.</dd></div>
+<div><dt>Names Worker</dt><dd>Your subdomain name, a hashed secret, your local private IP address, and temporary DNS-01 challenge records for Let’s Encrypt. It never sees your TLS certificate or private key.</dd></div>
 </dl>
-<p>The pairing code the board shows uses the handshake server’s address when there is one, so a device
-paired that way opens its page from there, and meets your computer through it. At home it still uses your
-computer’s own HTTPS name first. To pair without Cloudflare, pair with your computer’s own HTTPS name.</p>
-<h2 id="trust">What you still trust it with</h2>
-<p>Board data no longer passes through Cloudflare, and it is encrypted between the page and your
-computer. The handshake server is still trusted for two things. It serves the app’s code. And it
-carries the handshake, including the certificate fingerprints each side uses to recognise the other,
-so a handshake server that misbehaved could still interfere. Traffic is never carried through
-Cloudflare as a fallback: when the two cannot meet, the board says so.</p>
-<h2 id="admits">What the handshake server admits</h2>
-<p>A device cookie whose digest your computer listed, or a live pairing code, which opens only a page
-load or the pairing request. Everything else is 404, with the same words each time, and the handshake server
-does not count refusals.</p>
-<p>Writes and WebSockets need the handshake server’s own origin, and a request another site made is refused
-unless it is a page navigation.</p>
-<h2 id="serves">What the handshake server serves</h2>
-<p>The page and its files come from the handshake server’s own copy of the app, checked against the app id your
-computer names, never from your computer. This is what keeps someone who runs tldraw-sync from
-putting a page of their own under <code>tldraw-sync.com</code>.</p>
-<h2 id="passes">What it passes on</h2>
-<p>A computer that meets devices itself is asked for no board data through it: the handshake server answers 404, except for a few paths named on <a href="architecture-handshake.html">its page</a>. From an older computer, only data: a type on a short allow list, with a single <code>Content-Type</code> header, and with <code>nosniff</code>
-and <code>default-src 'none'; sandbox</code>. No redirects, no SVG, no HTML. The handshake server writes the
-device cookie itself, keeping only the name, a 64-digit value and its own flags, so your computer
-cannot add a domain or <code>SameSite=None</code>. Every response sets HSTS and blocks framing, and
-<code>Cross-Origin-Resource-Policy</code> is same-origin.</p>
-<h2 id="probes">What a page may name</h2>
-<p>To meet a device away, your computer sends a probe to each place the page says it can be
-reached. So a page may not name a place no page is ever at: your computer itself
-(<code>127.x</code>, <code>::1</code>), a link’s own addresses (<code>169.254.x</code>,
-<code>fe80:</code>), an address for many (multicast) or none (<code>0.0.0.0</code>). An offer that
-names one is refused whole. Addresses on your home network stay, since a device at home is found
-there. A video sent down the line is handed on as it comes, never read whole into memory.</p>
-<h2 id="names">Your name</h2>
-<p>The names Worker answers a claim with a name and a secret, shown once; claims are limited to ten
-an hour for each address, and bodies to 1 KiB. It will point a name only at a private address
-(10/8, 172.16/12, 192.168/16, 100.64/10). Your computer fetches its certificate itself, by DNS-01,
-from Let’s Encrypt, with a new P-256 key made on your computer, renewed 21 days before it ends.</p>
+<p>Pairing QR codes default to the handshake server URL when configured so paired devices work away
+from home. On your local network, the browser still tries your computer’s local HTTPS address first.
+To pair without using Cloudflare at all, pair directly via your computer’s local HTTPS URL.</p>
+<h2 id="trust">Trust boundaries</h2>
+<p>Board data travels directly between your browser and your computer over DTLS-encrypted WebRTC
+and never passes through Cloudflare. You still trust the handshake server for two things: serving
+the frontend JavaScript bundle and relaying WebRTC signaling (including the DTLS fingerprints used
+to authenticate each peer). A compromised handshake server could interfere with either step. Traffic
+never falls back to proxying through Cloudflare when a direct connection fails.</p>
+<h2 id="admits">Admission control</h2>
+<p>The handshake server admits only requests carrying a device cookie whose digest matches one
+registered by your computer, or an active pairing code (limited to loading the page or completing
+pairing). All other requests return an identical 404 with no failure-count leakage.</p>
+<p>Writes and WebSocket upgrades require the handshake server’s own <code>Origin</code>; cross-site
+requests other than top-level page navigations are rejected.</p>
+<h2 id="serves">App integrity</h2>
+<p>Frontend assets are served from the handshake server’s own verified copy of the published
+release matching your computer’s advertised app ID, never proxied from your computer. This prevents
+an individual host from serving arbitrary HTML or JavaScript under <code>tldraw-sync.com</code>.</p>
+<h2 id="passes">Route and response hardening</h2>
+<p>For updated servers using direct WebRTC, the handshake server returns 404 for all board data
+routes and only forwards the narrow set of pairing and signaling endpoints listed on
+<a href="architecture-handshake.html">the architecture page</a>. For older servers that still proxy
+data, responses are restricted to an allowlist of safe MIME types with a single
+<code>Content-Type</code> header, <code>X-Content-Type-Options: nosniff</code>, and
+<code>Content-Security-Policy: default-src 'none'; sandbox</code>; redirects, SVG, and HTML are
+blocked. The Worker constructs the device cookie itself (retaining only the cookie name, 64-hex-char
+value, and hardened flags) so the host cannot inject a custom domain or <code>SameSite=None</code>.
+Every response sets HSTS, blocks framing, and enforces
+<code>Cross-Origin-Resource-Policy: same-origin</code>.</p>
+<h2 id="probes">ICE candidate filtering</h2>
+<p>During WebRTC setup, your computer probes the candidate addresses offered by the browser. To
+prevent SSRF-style probing, offers containing loopback (<code>127.x</code>, <code>::1</code>),
+link-local (<code>169.254.x</code>, <code>fe80:</code>), multicast, or unspecified
+(<code>0.0.0.0</code>) addresses are rejected outright. Private LAN addresses remain allowed so
+devices on the same network can connect directly. Videos transferred over a direct connection are
+streamed incrementally rather than buffered whole in memory.</p>
+<h2 id="names">HTTPS subdomains</h2>
+<p>The names Worker issues a subdomain and a one-time secret on claim (rate-limited to 10 claims
+per IP per hour, 1 KiB max body). Subdomains may only point to private IP ranges
+(<code>10/8</code>, <code>172.16/12</code>, <code>192.168/16</code>, <code>100.64/10</code>).
+Your computer generates its own P-256 private key locally, obtains a Let’s Encrypt certificate via
+DNS-01, and renews it 21 days before expiration.</p>
 <p class="next"><a href="architecture-handshake.html">The handshake server’s design →</a>
 <a href="remote-access.html">HTTPS and remote access →</a></p>
 </div></section>

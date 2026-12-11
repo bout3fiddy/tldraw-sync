@@ -1,48 +1,54 @@
 <section class="part"><div>
 <h1>Agents and permissions</h1>
-<p class="lede">An agent is a program with your sign-in, working on your computer. What it may do is
-set in <code>agents.toml</code>, and what it may do to a board is set by its key.</p>
+<p class="lede">Agents run locally under your OS user account using your existing CLI sign-ins.
+<code>agents.toml</code> controls what an agent can do on your machine, and its binding key controls
+which board it can access.</p>
 </div></section>
 <diagram name="agents"></diagram>
 <section class="part"><div>
-<h2 id="key">An agent’s key</h2>
-<p>A binding is <code>{session, owner, token, generation}</code>, a file readable by you alone, of at
-most 4 KiB, whose folders no one else can write. The token is an HMAC of the computer’s machine key
-over the board and the member, so it cannot be moved to another board. It is compared in constant
-time, opens only <code>/api/whiteboard/*</code>, and stops working when the member is revoked or
+<h2 id="key">Agent binding keys</h2>
+<p>A binding file stores <code>{session, owner, token, generation}</code>, is readable only by your
+user, is capped at 4 KiB, and must live in directories not writable by other users. The token is an
+HMAC derived from your computer’s machine key, the board ID, and the member ID, so it cannot be
+reused on another board. Tokens are verified in constant time, grant access only to
+<code>/api/whiteboard/*</code>, and stop working immediately when the member is revoked or
 replaced.</p>
-<h2 id="modes">Permissions</h2>
+<h2 id="modes">Permission modes</h2>
 <dl class="rows">
-<div><dt><code>ask</code></dt><dd>Allow or Deny on the board before a step the program would ask about. The default.</dd></div>
-<div><dt><code>auto</code></dt><dd>The program’s own reviewer lets safe steps go ahead and asks of the rest.</dd></div>
-<div><dt><code>never-ask</code></dt><dd>It acts without asking: Claude is started with <code>--dangerously-skip-permissions</code>, Codex with no sandbox and no approvals.</dd></div>
+<div><dt><code>ask</code></dt><dd>Prompts for <strong>Allow</strong> or <strong>Deny</strong> on the board before any action that requires approval. This is the default.</dd></div>
+<div><dt><code>auto</code></dt><dd>Lets the agent’s built-in safety reviewer approve safe actions automatically and prompts on the board for everything else.</dd></div>
+<div><dt><code>never-ask</code></dt><dd>Runs with no approval prompts: Claude launches with <code>--dangerously-skip-permissions</code>, and Codex runs without sandbox or approvals.</dd></div>
 </dl>
-<p>Antigravity cannot ask when headless, so under <code>ask</code> it refuses what it would ask about.
-Whoever is paired can answer Allow or Deny on the board, so pair only devices you trust to say yes.</p>
+<p>Headless Antigravity cannot display interactive prompts, so under <code>ask</code> it rejects
+actions that would require approval. Any paired device can respond to Allow/Deny prompts, so only
+pair devices you trust to approve actions on your computer.</p>
 <h2 id="drawer">The drawer</h2>
-<p>The drawer has only shell and file tools (Bash, Read, Write, Edit, Glob and Grep) and no MCP servers. It starts in the
-board’s folder, asks before it acts as its agent does, and reaches the board through its host.
-A spare drawer ends with its drawing, with a limit of two at once and three minutes each.</p>
-<h2 id="desk">The desk reads, and writes nothing</h2>
-<p>The small model beside an agent reads and searches any file, so it can tell you how its
-agent’s work is going. Its shell runs only what reads: <code>git status</code> and
-<code>log</code>, the board’s reading commands (<code>whiteboard-map</code>, <code>-scene</code>,
-<code>-render</code>), <code>whiteboard-ask</code>, and <code>gh</code>’s run, pr and issue
-<code>view</code>, <code>list</code> and <code>checks</code>, never <code>gh api</code>, which can
-write. A command that writes is refused, and no one can approve it: what it cannot find out goes
-to its agent, never to you as a question. It has no MCP, never skips permissions, and does not
-read a project’s own allowed commands. Codex’s desk runs read-only with no approvals.</p>
-<p>Because it reads any file the account can, keep secrets out of reach of the account that runs
-your agents, as for the agents themselves.</p>
-<h2 id="folder">Where it works</h2>
-<p>An agent starts in its board’s folder, or in the code that folder links to. It is not confined
-there by tldraw-sync: confinement is the program’s own sandbox and the mode you chose.</p>
-<h2 id="env">What it is given</h2>
-<p>The host starts the program with its own environment, and the board’s name. Keep secrets you do not
-want an agent to read out of the account that runs it.</p>
-<h2 id="leaves">What reaches a model provider</h2>
-<p>What the agent reads from a board, and what it reads on your computer, goes to Anthropic, OpenAI or
-Google as that program sends it. tldraw-sync makes no calls to a model itself.</p>
+<p>The drawer process is restricted to basic shell and file tools (Bash, Read, Write, Edit, Glob,
+and Grep) with no MCP servers. It starts in the board’s folder, inherits the main agent’s permission
+mode, and communicates with the board through the host. Temporary spare drawers exit once their
+drawing finishes (capped at two concurrent spares, three minutes each).</p>
+<h2 id="desk">Read-only desk</h2>
+<p>The desk model can read and search files to answer status questions while the main agent works,
+but its shell is locked to a strict read-only allowlist: <code>git status</code>,
+<code>git log</code>, board read commands (<code>whiteboard-map</code>, <code>-scene</code>,
+<code>-render</code>), <code>whiteboard-ask</code>, and read-only <code>gh</code> subcommands
+(<code>view</code>, <code>list</code>, and <code>checks</code> for runs, PRs, and issues, never
+<code>gh api</code>, which can mutate state). Any write command is rejected outright with no
+approval prompt; questions the desk cannot answer are forwarded to the main agent. The desk has no
+MCP servers, never bypasses permissions, and ignores project-level tool allowlists. Codex’s desk
+runs read-only with approvals disabled.</p>
+<p>Because the desk can read any file accessible to your OS user account, keep sensitive credentials
+outside that account’s reach, just as with the main agents.</p>
+<h2 id="folder">Working directory</h2>
+<p>Agents start in the board’s folder or its linked project directory. tldraw-sync does not enforce
+filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission
+mode you configure.</p>
+<h2 id="env">Environment</h2>
+<p>The host launches each agent with its own process environment plus the board name. Keep secrets
+you do not want exposed to agents out of that user account’s environment.</p>
+<h2 id="leaves">Model providers</h2>
+<p>Board content and local files read by an agent are sent to Anthropic, OpenAI, or Google by the
+agent CLI itself. tldraw-sync does not call any model APIs directly.</p>
 <p class="next"><a href="agents-toml.html">agents.toml →</a>
 <a href="architecture-agents.html">How the host works →</a></p>
 </div></section>

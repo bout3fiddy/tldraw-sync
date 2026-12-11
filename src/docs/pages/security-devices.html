@@ -1,45 +1,51 @@
 <section class="part"><div>
 <h1>Devices and pairing</h1>
-<p class="lede">The computer itself needs no pairing. Every other device holds a token of its own.</p>
+<p class="lede">Local access on the host computer needs no pairing. Every other device authenticates
+with a unique device token.</p>
 </div></section>
 <diagram name="pairing"></diagram>
 <section class="part"><div>
-<h2 id="code">The code</h2>
-<p>A code is 128 random bits in hex. It lasts ten minutes, pairs at most three devices (a Home Screen
-icon keeps its own storage, so one tablet may need more than one), and at most four codes live at once.
-It is in the QR code’s address, and pairing requests are logged without it.</p>
-<h2 id="token">The token</h2>
-<p>A device receives a token of 256 random bits. The computer stores only its SHA-256 digest, compares
-digests in constant time, and keeps up to 32 devices. When the list is full, no more can pair until you forget one. If the registry is corrupted, the server refuses to start and tells you to restore it.</p>
-<h2 id="cookie">The cookie</h2>
-<p><code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Path=/</code>, 400 days. Over HTTPS it is
-<code>Secure</code> and carries the <code>__Host-</code> prefix, which no sibling name under
-<code>tldraw-sync.com</code> can set. A page that holds a token itself may send it in a header, and
-trades it for the cookie.</p>
-<h2 id="origin">Writes and origins</h2>
-<p>Every write, and every WebSocket upgrade, must carry an <code>Origin</code> whose host is the
-board’s own, or exactly the handshake server’s. A missing or foreign origin is refused. That, with
-<code>SameSite=Lax</code>, prevents cross-site requests from writing to your board. Pages are
-sent with <code>X-Frame-Options: DENY</code>.</p>
-<h2 id="local">The computer itself</h2>
-<p>A request is treated as local only if all of these hold: no handshake server is in use; the address is
-<code>127.0.0.1</code>, <code>localhost</code> or <code>[::1]</code>; none of the proxy headers
-(<code>Forwarded</code>, <code>X-Forwarded-*</code>, <code>Tailscale-*</code> and the like) is
-present; and the socket’s own peer is the loopback. A request forwarded by a proxy, or by a name that
-points to loopback from the web, is not treated as local.</p>
-<p>Unpairing every device and the machine key are local only. A paired device, or the computer with its
-own key, can mint a pairing code or forget a single device.</p>
+<h2 id="code">Pairing codes</h2>
+<p>Each pairing code contains 128 random bits encoded in hex. It expires after ten minutes and pairs
+up to three devices (a Home Screen shortcut uses separate storage, so one tablet may consume more
+than one slot). At most four pairing codes can be active at once. Codes are stripped from server
+request logs.</p>
+<h2 id="token">Device tokens</h2>
+<p>Pairing issues a 256-bit random token to the device. The server stores only its SHA-256 digest,
+compares digests in constant time, and allows up to 32 paired devices. Once the limit is reached,
+you must forget an existing device before pairing another. If the device registry is corrupted, the
+server refuses to start and prompts you to restore it.</p>
+<h2 id="cookie">Session cookie</h2>
+<p>Device tokens are stored in an <code>HttpOnly</code>, <code>SameSite=Lax</code>,
+<code>Path=/</code> cookie lasting 400 days. Over HTTPS, it adds <code>Secure</code> and the
+<code>__Host-</code> prefix so no sibling subdomain under <code>tldraw-sync.com</code> can set or
+override it. Pages holding a token in memory may pass it via a header to exchange it for the
+cookie.</p>
+<h2 id="origin">Writes and origin checks</h2>
+<p>Every state-changing request and WebSocket upgrade must include an <code>Origin</code> header
+matching either the board’s own host or the exact handshake server origin. Missing or foreign
+origins are rejected. Combined with <code>SameSite=Lax</code>, this prevents cross-site request
+forgery. All pages also set <code>X-Frame-Options: DENY</code>.</p>
+<h2 id="local">Localhost trust rules</h2>
+<p>A request is treated as local only when all of the following hold: it did not arrive via the
+handshake server; the <code>Host</code> is <code>127.0.0.1</code>, <code>localhost</code>, or
+<code>[::1]</code>; no proxy headers (<code>Forwarded</code>, <code>X-Forwarded-*</code>,
+<code>Tailscale-*</code>, etc.) are present; and the underlying socket peer address is loopback.
+Requests forwarded through a proxy or external DNS pointing to loopback are not trusted as local.</p>
+<p><code>unpair</code> and access to the machine key are restricted to localhost. Any paired device
+(or a local caller with the machine key) can mint a pairing code or forget a single device.</p>
 <h2 id="settings">Changing settings</h2>
-<p>Settings can be changed by a paired device or by the computer with its own key, and no one
-else. Each change is logged with who made it. A prompt that contains hidden or direction-changing
-characters is refused. Starting an update is one of these changes: only a paired device can press it. Forgetting a device clears the pairing codes too, so a code it made cannot
-bring it back. Voice keys are accepted only over HTTPS or on the computer itself, never over plain
-HTTP on your network. A prompt is passed to the agent’s program on its command line, so other
-programs on the computer can read it: keep secrets out of it.</p>
+<p>Only a paired device or the host computer using its machine key can modify settings, and every
+change is logged with its source. Prompts containing hidden or bidirectional Unicode control
+characters are rejected. Triggering an update follows the same authorization rules. Forgetting a
+device also invalidates all active pairing codes so a code created by that device cannot be used to
+re-pair it. Voice API keys are accepted only over HTTPS or from localhost, never over plain HTTP on
+a LAN. Because global prompts are passed to agent CLIs on the command line (visible to other local
+processes), keep secrets out of them.</p>
 <h2 id="unpair">Losing a device</h2>
-<p>Forget one device in <a href="home-settings.html">Settings</a>.</p>
-<p><code>tldraw-sync unpair</code> wipes every digest and code, and closes every device’s open
-connections. Pair the ones you keep again.</p>
+<p>Revoke an individual device in <a href="home-settings.html">Settings</a>.</p>
+<p>Running <code>tldraw-sync unpair</code> wipes all stored token digests and active pairing codes,
+and immediately drops every connected device. Re-pair the devices you still own afterward.</p>
 <p class="next"><a href="pairing.html">Pair a device →</a>
 <a href="security-handshake.html">The handshake server →</a></p>
 </div></section>

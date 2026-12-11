@@ -1,12 +1,13 @@
 <section class="part"><div>
 <h1>Board scripts</h1>
-<p class="lede">A script is JavaScript kept on a shape. Your screen runs it in a sandbox.</p>
+<p class="lede">Interactive board scripts are JavaScript snippets attached to shapes and executed
+locally in a browser sandbox.</p>
 </div></section>
 <diagram name="scripts"></diagram>
 <section class="part"><div>
 <h2 id="limits">Limits</h2>
-<p>A device remembers which script you started and runs the same one again after a reload. Locked
-shapes and shapes with scripts cannot be changed by a script.</p>
-<p><a href="cli-script-try.html"><code>script-try</code></a> runs a script on the computer, outside
-the sandbox: try only scripts you trust.</p>
+<p>Each device remembers which script you activated and restarts it automatically after a page
+reload. Scripts cannot modify locked shapes or shapes that carry scripts.</p>
+<p><a href="cli-script-try.html"><code>script-try</code></a> runs a script directly on your
+computer outside the browser sandbox, so only run scripts you trust.</p>
 </div></section>

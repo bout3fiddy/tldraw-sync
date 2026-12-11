@@ -1,11 +1,11 @@
 <section class="part"><div>
 <h1>Connect your own agent</h1>
-<p class="lede">Any program that can run a command can take part: join a board, wait for requests,
-answer them. Agents run on the same computer as the board.</p>
+<p class="lede">Any program that can run CLI commands can act as a board agent: join a board, listen
+for incoming requests, and send replies. Agents run on the same computer as the board server.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="join">1. Join</h2>
-<p>A join writes a private binding file that ties your agent to one board.</p>
+<p>Joining creates a private binding file that authenticates your agent to a single board.</p>
 </div><div class="beside">
 <code-block title="Join">
 tldraw-sync whiteboard-join \
@@ -15,8 +15,9 @@ tldraw-sync whiteboard-join \
 </div></section>
 <section class="part"><div>
 <h2 id="listen">2. Listen</h2>
-<p>The listener prints one JSON line per request and stays attached. After a restart it is sent
-the unfinished ones again, so record what you have already done.</p>
+<p>The listener stays connected and prints one JSON object per line for each incoming request. If
+your listener restarts, the server replays unfinished requests, so track which request IDs you have
+already handled.</p>
 </div><div class="beside">
 <code-block title="Listen">
 tldraw-sync whiteboard-listen \
@@ -25,8 +26,9 @@ tldraw-sync whiteboard-listen \
 </div></section>
 <section class="part"><div>
 <h2 id="answer">3. Answer</h2>
-<p>Move the request through <code>received</code> and <code>working</code>, then end it with
-<code>updated</code> or <code>failed</code>. The message is what the person reads.</p>
+<p>Acknowledge each request as it moves through <code>received</code> and <code>working</code>, then
+finish with <code>updated</code> or <code>failed</code>. The <code>--message</code> text is shown
+directly to the user in chat.</p>
 </div><div class="beside">
 <code-block title="Answer">
 tldraw-sync whiteboard-ack \
@@ -37,9 +39,10 @@ tldraw-sync whiteboard-ack \
 </div></section>
 <section class="part"><div>
 <h2 id="draw">4. Draw</h2>
-<p>With the person’s say, read the scene and apply one edit. Undo on a device takes it back.
-<a href="cli-whiteboard-directives.html"><code>whiteboard-directives</code></a> prints the whole
-workflow for an agent to follow.</p>
+<p>When asked to edit the canvas, read the scene and submit an atomic edit. <strong>Undo</strong> on
+any device reverts the edit in one step. Run
+<a href="cli-whiteboard-directives.html"><code>whiteboard-directives</code></a> to print the full
+agent workflow reference.</p>
 </div><div class="beside">
 <code-block title="Read, then edit">
 tldraw-sync whiteboard-scene \

@@ -1,29 +1,31 @@
 <section class="part"><div>
 <h1>Interactive drawings</h1>
-<p class="lede">Ask for sliders, a clickable screen or a model that runs. The agent attaches a
-small script to ordinary shapes; tap the drawing to start it, tap empty canvas to stop.</p>
-<clip name="boards/alerts" size="1416x984">“What if we get twice the alerts?”: a drawing with sliders that simulates a queue of alerts.</clip>
+<p class="lede">Ask an agent for sliders, clickable prototypes, or live simulations. It attaches a
+sandboxed script to regular board shapes: tap the drawing to run it, and tap empty canvas to
+stop.</p>
+<clip name="boards/alerts" size="1416x984">“What if we get twice the alerts?” — an interactive drawing with sliders that simulates an alert queue.</clip>
 </div></section>
 <section class="part"><div>
 <h2 id="walkthrough">Try it</h2>
 <ol>
-<li>Ask the agent for something you want to try, such as “mock up room booking so I can tap
-through it”.</li>
-<li>When it has drawn it, tap the drawing. The script starts on your screen only.</li>
-<li>Tap, or drag a slider. What a script shows is for your screen; where a script saves a result,
-every screen shows it and Undo takes it back.</li>
-<li>Tap empty canvas to stop. What the script showed is put back.</li>
+<li>Ask the agent for an interactive mockup, such as “mock up room booking so I can tap through
+it”.</li>
+<li>Once it draws the mockup, tap the drawing. The script starts on your device only.</li>
+<li>Tap controls or drag sliders. Visual updates stay local to your screen; if a script saves a
+result to the board, it syncs to every connected device and can be reverted with
+<strong>Undo</strong>.</li>
+<li>Tap empty canvas to stop the script and restore the drawing’s original state.</li>
 </ol>
-<clip name="boards/choose" size="1416x984">“Help me choose a flat”: drag how much each thing matters and the best one rises.</clip>
+<clip name="boards/choose" size="1416x984">“Help me choose a flat” — adjust weight sliders to rank options live.</clip>
 <h2 id="limits">Good to know</h2>
 <ul>
-<li>A script runs with no network, and only after you touch it.</li>
-<li>If you change a script, start it again.</li>
-<li>Locked shapes, and shapes that carry scripts, can’t be changed by a script.</li>
+<li>Scripts have no network access and never run until you tap them.</li>
+<li>Editing a script requires restarting it before changes take effect.</li>
+<li>Scripts cannot modify locked shapes or shapes that have scripts attached.</li>
 </ul>
 <h2 id="agents">For agents</h2>
-<p>Try a script before it goes on the board with
+<p>Test a script locally before adding it to a board with
 <a href="cli-script-try.html"><code>script-try</code></a>. See
-<a href="architecture-scripts.html">how scripts are sandboxed</a> and the API in
+<a href="architecture-scripts.html">how scripts are sandboxed</a> and the scripting API in
 <a href="cli-whiteboard-edit.html"><code>whiteboard-edit</code></a>.</p>
 </div></section>

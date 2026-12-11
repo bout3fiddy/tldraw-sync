@@ -1,21 +1,22 @@
 <section class="part"><div>
 <h1>Codebase and tests</h1>
-<p class="lede">TypeScript throughout, run by Bun or Node, with a React and tldraw client.</p>
+<p class="lede">Written in TypeScript, running on Bun or Node, with a React and tldraw frontend.</p>
 <dl class="rows">
-<div><dt><code>src/client/</code></dt><dd>Draw page and the stage. The page’s end of the direct connection: <code>direct_meet.ts</code>, <code>direct_line.ts</code>, <code>direct_road.ts</code>, <code>roads.ts</code>.</dd></div>
-<div><dt><code>src/server/</code></dt><dd>Boards, sync, HTTP, pairing, HTTPS, and <code>handshake_keep.ts</code>. The computer’s end of the direct connection: <code>direct.ts</code>, <code>direct_line.ts</code>, <code>http_direct.ts</code>, <code>relay_carrier.ts</code>.</dd></div>
-<div><dt><code>src/cli/</code></dt><dd>Commands, listener, agent host.</dd></div>
-<div><dt><code>src/shared/</code></dt><dd>Types and limits both sides use, including <code>handshake_carries.ts</code> (what the handshake server carries), <code>line_parts.ts</code>, <code>relay_visitor.ts</code> and <code>direct_why.ts</code>.</dd></div>
-<div><dt><code>src/runtime/</code></dt><dd>What differs between Bun and Node.</dd></div>
-<div><dt><code>src/relay/</code></dt><dd>The handshake server Worker: <code>handshake_core.ts</code>, <code>handshake_app.ts</code>.</dd></div>
-<div><dt><code>src/names/</code></dt><dd>The HTTPS names Worker.</dd></div>
-<div><dt><code>src/simulation/</code></dt><dd>Deterministic whole-system tests.</dd></div>
-<div><dt><code>src/docs/</code></dt><dd>This documentation.</dd></div>
-<div><dt><code>tools/hear.py</code></dt><dd>Speech to text.</dd></div>
+<div><dt><code>src/client/</code></dt><dd>Draw page and stage view, plus the browser side of direct WebRTC connections (<code>direct_meet.ts</code>, <code>direct_line.ts</code>, <code>direct_road.ts</code>, <code>roads.ts</code>).</dd></div>
+<div><dt><code>src/server/</code></dt><dd>Board storage, sync, HTTP, pairing, HTTPS, <code>handshake_keep.ts</code>, and the server side of direct connections (<code>direct.ts</code>, <code>direct_line.ts</code>, <code>http_direct.ts</code>, <code>relay_carrier.ts</code>).</dd></div>
+<div><dt><code>src/cli/</code></dt><dd>CLI commands, request listener, and agent host.</dd></div>
+<div><dt><code>src/shared/</code></dt><dd>Shared types and protocol limits, including <code>handshake_carries.ts</code>, <code>line_parts.ts</code>, <code>relay_visitor.ts</code>, and <code>direct_why.ts</code>.</dd></div>
+<div><dt><code>src/runtime/</code></dt><dd>Runtime shims for Bun and Node differences.</dd></div>
+<div><dt><code>src/relay/</code></dt><dd>Handshake server Cloudflare Worker (<code>handshake_core.ts</code>, <code>handshake_app.ts</code>).</dd></div>
+<div><dt><code>src/names/</code></dt><dd>HTTPS subdomain Cloudflare Worker.</dd></div>
+<div><dt><code>src/simulation/</code></dt><dd>Deterministic whole-system simulation tests.</dd></div>
+<div><dt><code>src/docs/</code></dt><dd>Documentation generator and source pages.</dd></div>
+<div><dt><code>tools/hear.py</code></dt><dd>Speech-to-text helper.</dd></div>
 </dl>
-<h2 id="style">House style</h2>
-<p><code>TIGER_STYLE.md</code>: bound what grows, treat bad input as expected, assert invariants.
-When a bug escapes, add a test at the boundary that missed it.</p>
+<h2 id="style">Engineering style</h2>
+<p>Follows <code>TIGER_STYLE.md</code>: bound all queues and caches, treat malformed input as
+expected, and assert invariants. Whenever a bug escapes, add a regression test at the boundary that
+missed it.</p>
 </div><div class="beside">
 <code-block title="Test">
 bun test

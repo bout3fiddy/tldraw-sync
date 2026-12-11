@@ -1,37 +1,42 @@
 <section class="part"><div>
 <h1>Security</h1>
-<p class="lede">What protects your boards, where it stops, and what to know before relying on it.</p>
-<p>tldraw-sync runs on your computer. You pair each device, agents get a key for one board each, and
-what leaves the computer is listed on <a href="security-data.html">Your data</a>.</p>
+<p class="lede">How your boards are protected, where the security boundaries are, and what to know
+before relying on tldraw-sync.</p>
+<p>tldraw-sync runs locally on your computer. Each remote device must be paired, each agent receives
+a key scoped to a single board, and all external network traffic is documented in
+<a href="security-data.html">Your data</a>.</p>
 </div></section>
 <diagram name="trust"></diagram>
 <section class="part"><div>
-<h2 id="layers">Layers</h2>
+<h2 id="layers">Defense layers</h2>
 <dl class="rows">
-<div><dt>The handshake server</dt><dd>Admits only a paired cookie or a live pairing code. Anyone else gets 404, the same each time. It carries no board data. <a href="security-handshake.html">The handshake server</a></dd></div>
-<div><dt>The board server</dt><dd>Checks the device token and, for every write and WebSocket, the origin, whether the request came over a direct connection or not. <a href="security-devices.html">Devices</a></dd></div>
-<div><dt>Each agent’s key</dt><dd>Made for one board and one member, and revoked at once. <a href="security-agents.html">Agents</a></dd></div>
-<div><dt>Sandbox</dt><dd>A board’s script runs in a sandboxed frame with no network, storage or page access. <a href="security-scripts.html">Scripts</a></dd></div>
+<div><dt>Handshake server</dt><dd>Allows only requests with a valid paired cookie or live pairing code; all other requests receive an identical 404. Handles no board data. <a href="security-handshake.html">The handshake server</a></dd></div>
+<div><dt>Board server</dt><dd>Verifies the device token and checks the <code>Origin</code> header on every write and WebSocket upgrade, whether local or over WebRTC. <a href="security-devices.html">Devices</a></dd></div>
+<div><dt>Per-agent keys</dt><dd>Each agent binding is scoped to one board and one member, and can be revoked immediately. <a href="security-agents.html">Agents</a></dd></div>
+<div><dt>Script sandbox</dt><dd>Interactive board scripts run inside a sandboxed iframe with no network, storage, or DOM access. <a href="security-scripts.html">Scripts</a></dd></div>
 </dl>
-<h2 id="know">Know before you rely on it</h2>
+<h2 id="know">What to know</h2>
 <ul>
-<li><strong>A paired device has full access.</strong> It reads, draws, and starts, ends and allows
-agents. You can forget one device in Settings, or all of them with <code>unpair</code>.</li>
-<li><strong>You still trust the handshake server for two things.</strong> Away from home, board data
-goes straight between the page and your computer, encrypted between the two, and Cloudflare does not
-carry it. But the handshake server serves the app’s code, and it carries the handshake, including the
-certificate fingerprints each side uses to recognise the other. A handshake server that misbehaved
-could still interfere.</li>
-<li><strong>Plain HTTP also works at home.</strong> On your own network the board answers over plain
-HTTP as well as HTTPS; use the HTTPS name when that matters.</li>
-<li><strong><code>never-ask</code> means never ask.</strong> The agent acts without your approval, and can
-do anything you can on this computer.</li>
-<li><strong>An agent’s program sees what you give it.</strong> What it reads from a board goes to
-its model provider, and it is started with the host’s environment.</li>
-<li><strong>Trying a script on the computer is not sandboxed.</strong> <code>script-try</code> runs only
-what you give it from a file.</li>
+<li><strong>Paired devices have full access.</strong> Any paired device can view and edit boards,
+start or stop agents, and approve agent actions. Revoke individual devices in Settings, or revoke
+all devices with <code>tldraw-sync unpair</code>.</li>
+<li><strong>Remaining trust in the handshake server.</strong> Away from home, board data travels
+directly between your browser and your computer over encrypted WebRTC, bypassing Cloudflare.
+However, the handshake server still serves the frontend code and relays WebRTC signaling (including
+DTLS certificate fingerprints), so a compromised handshake server could interfere with those
+steps.</li>
+<li><strong>Local plain HTTP.</strong> On your local network, the server accepts plain HTTP
+alongside HTTPS; use your HTTPS address whenever local network security matters.</li>
+<li><strong><code>never-ask</code> grants full shell autonomy.</strong> Agents in this mode run
+without approval prompts and can do anything your OS user account can do.</li>
+<li><strong>Agent providers see what agents read.</strong> Board content and local files read by an
+agent are sent to its model provider (Anthropic, OpenAI, or Google), and agents inherit the host’s
+environment variables.</li>
+<li><strong><code>script-try</code> is not sandboxed.</strong> Running <code>script-try</code>
+executes a local file directly on your computer without browser sandboxing.</li>
 </ul>
 <h2 id="not">Scope</h2>
-<p>tldraw-sync is built for one person’s own devices and agents. It does not isolate users from
-each other, and it does not protect against a compromised host.</p>
+<p>tldraw-sync is designed for a single user’s own devices and agents. It does not provide
+multi-tenant isolation between untrusted users, nor does it defend against a compromised host
+machine.</p>
 </div></section>

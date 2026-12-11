@@ -1,44 +1,47 @@
 <section class="part"><div>
 <h1>The handshake server</h1>
-<p class="lede">A Cloudflare Worker that serves the app and lets a device and your computer find each
-other. It carries nothing of a board.</p>
+<p class="lede">A Cloudflare Worker that serves the web app and brokers WebRTC connections between
+remote devices and your computer. It never handles board data.</p>
 </div></section>
 <diagram name="handshake"></diagram>
 <section class="part"><div>
-<h2 id="three">Three jobs</h2>
+<h2 id="three">Responsibilities</h2>
 <ol>
-<li>It serves the app’s files, from its own copy of the published build.</li>
-<li>It carries pairing: the device cookie is set at its address.</li>
-<li>It carries the handshake: the page sends a WebRTC offer to <code>/api/direct</code>, and once,
-for late candidates, to <code>/api/direct/more</code>. Your computer answers.</li>
+<li>Serves the static web app from its own verified copy of the published build.</li>
+<li>Handles device pairing and sets the device cookie on its origin.</li>
+<li>Relays WebRTC signaling: the browser posts an offer to <code>/api/direct</code> (and once to
+<code>/api/direct/more</code> for trickle ICE candidates), and your computer replies with an
+answer.</li>
 </ol>
-<p>A STUN server, <code>stun.cloudflare.com:3478</code>, tells each side its outside address. There is
-no TURN relay.</p>
+<p>A STUN server (<code>stun.cloudflare.com:3478</code>) helps each peer discover its public
+address. There is no TURN relay.</p>
 <h2 id="flow">Request flow</h2>
 <ol>
-<li>The Worker looks at the request. With neither a device cookie nor a live pairing code it is
-turned away, the same way every time, before anything wakes.</li>
-<li>One Durable Object for each computer checks the cookie against the digests your computer sent,
-or the code against the active pairing codes, and for a write, the origin.</li>
-<li>The request is framed over the one WebSocket your computer holds open, and the answer comes back
-the same way. Only the paths above are carried.</li>
+<li>The Worker inspects each incoming request. Requests without a valid device cookie or active
+pairing code receive an identical 404 response before waking any Durable Object.</li>
+<li>One Durable Object per computer verifies the cookie against the token digests published by your
+computer (or checks an active pairing code) and validates the <code>Origin</code> header on
+writes.</li>
+<li>Allowed signaling and pairing requests are forwarded over the single outbound WebSocket your
+computer holds open, and the response returns over the same socket.</li>
 </ol>
-<h2 id="direct">Then a direct connection</h2>
-<p>Once the handshake is done, the page and your computer open a WebRTC data channel straight to each
-other, encrypted between the two with DTLS. Every board request, the live connection
-(<code>/sync</code>), pictures, recordings and video uploads go over it. Nothing of the board passes
-through Cloudflare. Your computer’s end uses the <code>werift</code> library.</p>
-<p>A computer that meets devices itself says so in its app frame (<code>direct</code>). The handshake
-server then answers 404 to board data, and carries only: a GET of a path that is not a board’s,
-<code>GET /api/road</code>, <code>POST /api/devices/pair</code>, <code>POST /api/devices/cookie</code>,
-<code>POST /api/direct</code> and <code>POST /api/direct/more</code>. A computer that does not say so
-is still carried as before, until it is updated.</p>
-<p>At home the page uses your computer’s own HTTPS name and tries it first.</p>
-<h2 id="blocked">When the two cannot meet</h2>
-<p>Some networks do not let the two find a way to each other. On a phone hotspot it worked over IPv6
-in about 0.6 s. When it cannot, the board says <em>Your computer cannot be reached from this
-network.</em> and then why. The last two reasons are not the network's, and the board says them
-alone:</p>
+<h2 id="direct">Direct WebRTC connection</h2>
+<p>Once signaling finishes, the browser and your computer open a direct, DTLS-encrypted WebRTC data
+channel (using <code>werift</code> on the host). All board API calls, live canvas sync
+(<code>/sync</code>), images, voice recordings, and video uploads travel over this direct channel,
+never through Cloudflare.</p>
+<p>Updated servers advertise direct-connection support (<code>direct</code>) in their app frame.
+Once advertised, the handshake server returns 404 for all board data routes and permits only static
+GETs, <code>GET /api/road</code>, <code>POST /api/devices/pair</code>,
+<code>POST /api/devices/cookie</code>, <code>POST /api/direct</code>, and
+<code>POST /api/direct/more</code>. Older servers that do not advertise <code>direct</code> remain
+proxied until updated.</p>
+<p>On your local network, the browser tries your computer’s local HTTPS address first.</p>
+<h2 id="blocked">When a direct connection fails</h2>
+<p>Some restrictive networks block peer-to-peer WebRTC (for reference, a mobile hotspot over IPv6
+typically connects in ~0.6 s). When a connection cannot be established, the board displays
+<em>Your computer cannot be reached from this network.</em> followed by a specific cause (the final
+two are non-network errors shown on their own):</p>
 <ul>
 <li>It lets nothing through but web pages.</li>
 <li>It has no IPv6 and gives every connection a different address, so the two cannot meet.</li>
@@ -47,37 +50,41 @@ alone:</p>
 <li>This device has too many pages of the board open. Close one and this one connects.</li>
 <li>This browser cannot connect straight to your computer.</li>
 </ul>
-<p>To learn where it is seen from outside, your computer asks a STUN server (Cloudflare’s, by
-default). If that server does not answer, it holds up one meeting, and is then left unasked for
-five minutes.</p>
-<p>How each meeting ended, its channel opened or the reason its person was told, is counted in
-<code>direct_tally.json</code> in the data folder. Counts only: no address, no device, no time.
-Read it with <code>cat</code> to see how often devices away get through.</p>
-<p>Traffic is never carried through Cloudflare as a fallback. The page tries again on its own, after
-1, 3, 8, 20 and 60 seconds, and when it comes back into view or the network returns.</p>
-<h2 id="lines">Lines</h2>
-<p>Your computer keeps 16 devices connected this way at once, and 4 lines for each: one line for each
-open page of that device. A page too many is told <em>This device has too many pages
-of the board open. Close one and this one connects.</em> A meeting that is
-not opened within 20 s is closed. A line is pinged every 10 s and closed after 35 s of silence. The
-frames are the relay’s frames, cut into parts of at most 16 KiB.</p>
-<p>A line has two channels: live connections (WebSockets, such as <code>/sync</code>) go on the second, everything else
-on the first. Each keeps its own messages in order and waits on no other, so a picture on its way
-holds up no stroke. A stream keeps to one channel from start to end
-(<code>shared/line_lanes.ts</code>). The page opens the second only when your computer says it takes
-one, and goes on by the first alone when it does not open.</p>
-<h2 id="app">The app comes from the handshake server</h2>
-<p>The handshake server serves the page and its files from builds of its own. Your computer names the
-build it runs by an <em>app id</em>, a digest of the app’s files; every push to main publishes that
-app as a pack under its id. The handshake server fetches the pack, takes it only if its files match
-the id, and keeps it. A build that was never published gets a page saying so.</p>
-<h2 id="passes">What passes from an older computer</h2>
-<p>For a page request, only whether the device is authorized. For the board’s routes, only data: JSON,
-pictures, video, audio and plain bytes, with a single <code>Content-Type</code>, with <code>nosniff</code> and a
-<code>sandbox</code> that runs nothing if it is opened. No redirects, and no SVG or HTML.</p>
+<p>To discover its external address, your computer queries a STUN server (Cloudflare’s by default).
+If STUN times out, it delays that single attempt and backs off for five minutes before querying STUN
+again.</p>
+<p>Connection outcomes (success or failure reason) are tallied in <code>direct_tally.json</code> in
+the data directory. Only aggregate counts are recorded (no IP addresses, device IDs, or timestamps).
+Inspect it with <code>cat</code> to see how reliably remote devices connect.</p>
+<p>Traffic never falls back to Cloudflare. The browser automatically retries after 1, 3, 8, 20, and
+60 seconds, as well as whenever the tab returns to focus or network connectivity changes.</p>
+<h2 id="lines">Connections and channels</h2>
+<p>Your computer accepts up to 16 concurrent remote devices, with up to 4 connections per device
+(one per open browser tab). Opening a fifth tab displays <em>This device has too many pages of the
+board open. Close one and this one connects.</em> Handshakes time out after 20 s; idle connections
+are pinged every 10 s and closed after 35 s without a response. Payloads use the relay framing
+format, chunked to at most 16 KiB per frame.</p>
+<p>Each connection opens two data channels: live WebSocket streams (such as <code>/sync</code>) use
+the second channel, while regular HTTP requests and media transfers use the first. Because each
+channel maintains ordering independently, large image uploads never stall live drawing strokes. A
+stream stays on one channel for its full lifetime (<code>shared/line_lanes.ts</code>). The browser
+opens the second channel only when the server advertises support, falling back to a single channel
+otherwise.</p>
+<h2 id="app">Verified app builds</h2>
+<p>The handshake server serves frontend assets from published release builds rather than from your
+computer. Your computer advertises its version via an <em>app id</em> (a digest of the build files);
+every push to <code>main</code> publishes that bundle under its ID. The handshake server fetches the
+bundle, verifies its digest matches the app ID, and caches it. Unpublished local builds display an
+error page.</p>
+<h2 id="passes">Legacy proxy restrictions</h2>
+<p>For older servers that still proxy through the handshake server, page requests only check
+authorization, and board routes allow only safe data types (JSON, images, video, audio, and raw
+bytes) with a single <code>Content-Type</code>, <code>X-Content-Type-Options: nosniff</code>, and a
+restrictive CSP sandbox. Redirects, SVG, and HTML are blocked.</p>
 <h2 id="bounds">Bounds</h2>
-<p>At most 64 streams at once, heads of 16 KiB, messages of 16 MiB, and a frame that breaks the rules
-cuts that computer off. The handshake server asks for new builds at most twenty times a minute.</p>
+<p>Connections are capped at 64 concurrent streams, 16 KiB header blocks, and 16 MiB messages. Any
+malformed frame disconnects the server immediately. Build fetches are rate-limited to 20 per
+minute.</p>
 <p class="next"><a href="security-handshake.html">What the handshake server means for security →</a>
 <a href="architecture-access.html">Pairing and access →</a></p>
 </div></section>

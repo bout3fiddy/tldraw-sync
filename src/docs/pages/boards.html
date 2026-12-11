@@ -1,23 +1,25 @@
 <section class="part"><div>
 <h1>Boards, projects and pages</h1>
-<p class="lede">A board has its own drawing, chat and agents. Projects group boards, and can hold
-projects. A board has up to 40 named pages, and each device shows its own page.</p>
-<p>The list of boards marks where an agent is listening.</p>
-<p>Deleting a board removes its data and its folder in <code>~/tldraw-sync/boards</code>; drawings it
-saved to the shared parts library stay.</p>
-<h2 id="menu">The menu at the top left</h2>
-<p>On the pen, a board opens with its top left folded into one button, <b>Menu</b>. Pressed, it
-opens into one strip: Boards, Home, the project’s name, which opens the project’s page, the
-board’s name, then the drawing’s views and pages. A press on the canvas, Escape, or going
-anywhere folds it again. Where the strip does not fit, the board’s name gives way first.</p>
-<p>A comment pinned to shapes on another page turns to that page when you press it in the chat.</p>
+<p class="lede">Each board has its own canvas, chat history, and agents. Projects organize boards and
+can be nested. A board supports up to 40 named pages, and each connected device can view a different
+page independently.</p>
+<p>The board list indicates which boards have an active agent listening.</p>
+<p>Deleting a board removes both its server data and its folder under
+<code>~/tldraw-sync/boards</code>. Drawings saved to the shared parts library are preserved.</p>
+<h2 id="menu">Top-left menu</h2>
+<p>In the drawing view, the top-left bar starts collapsed into a single <b>Menu</b> button. Tapping
+it expands a strip containing Boards, Home, the project name (linking to the project page), the
+board name, views, and pages. Tapping the canvas, pressing Escape, or navigating away collapses it
+again. When space is tight, the board name truncates first.</p>
+<p>Tapping a chat comment pinned to shapes on another page switches to that page automatically.</p>
 <h2 id="delete-page">Delete a page</h2>
-<p>Hold a page in the list of pages, or right-click it. The board asks, naming the page, before its
-drawing goes from every screen. Cancel keeps it; Undo on the device that deleted it brings it back.
-You can’t delete a board’s last page, and agents never delete pages.</p>
-<p>A device showing the deleted page switches to the previous page.</p>
+<p>Long-press or right-click a page in the page list to delete it. The board asks for confirmation
+with the page name before removing it from all connected screens. Canceling keeps the page;
+<strong>Undo</strong> on the device that deleted it restores it. You cannot delete a board’s last
+remaining page, and agents can never delete pages.</p>
+<p>Any other device viewing the deleted page automatically switches to the previous page.</p>
 </div><div class="beside">
-<code-block title="From the computer">
+<code-block title="From the CLI">
 tldraw-sync project-create --name Work
 tldraw-sync session-create --name Sign-up \
   --project &lt;id&gt;

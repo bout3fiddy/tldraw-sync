@@ -1,32 +1,37 @@
 <section class="part"><div>
 <h1>Board scripts</h1>
-<p class="lede">A script is JavaScript kept on a shape. It runs on your screen only after you touch the
-shape, in a sandbox.</p>
+<p class="lede">Interactive scripts are JavaScript snippets stored on shapes. They run inside a
+browser sandbox on your device and never execute until you tap the shape.</p>
 </div></section>
 <diagram name="scripts"></diagram>
 <section class="part"><div>
-<h2 id="box">The sandbox</h2>
-<p>The script runs in a Worker made inside a hidden <code>iframe</code> with
-<code>sandbox="allow-scripts"</code> and no <code>allow-same-origin</code>, so its origin is opaque. A
-policy inside the frame allows <code>default-src 'none'</code>, scripts from inline and blob only, and
-no forms or base address. The script has no network, no storage and no access to the page. The page
-listens only to that frame and checks every message it sends. Stopping removes the frame.</p>
-<h2 id="start">Starting</h2>
-<p>A board never runs a script by itself. The person at a screen starts it by touch, it is known by the
-hash of its source, and changed source must be started again. The stage makes no edits.</p>
-<h2 id="may">What it may do</h2>
-<p>Label, hide, show and pose shapes on that screen; move the view; play tones; and make one edit
-at a time through the board, as the person’s own, in one step Undo takes back. It cannot edit locked
-shapes or shapes that carry scripts, and can add only geo, text and note shapes.</p>
+<h2 id="box">Sandbox isolation</h2>
+<p>Each script executes inside a Web Worker hosted in a hidden <code>iframe</code> with
+<code>sandbox="allow-scripts"</code> and without <code>allow-same-origin</code>, giving it an opaque
+origin. The iframe enforces a strict CSP (<code>default-src 'none'</code>, allowing only inline and
+blob scripts, with no forms or base URL), so the script has no network, storage, or page DOM access.
+The host page accepts messages only from that iframe and validates every payload. Stopping the
+script destroys the iframe.</p>
+<h2 id="start">Activation</h2>
+<p>Scripts never auto-run. You must explicitly tap a shape to start its script; scripts are keyed by
+a hash of their source code, so any modification requires tapping again to restart. The read-only
+stage view never executes script edits.</p>
+<h2 id="may">Capabilities</h2>
+<p>A running script can update labels, visibility, and transforms locally on your screen, pan or
+zoom the viewport, play Web Audio tones, and submit single atomic edits to the shared board (which
+can be reverted in one <strong>Undo</strong> step). Scripts cannot modify locked shapes or shapes
+that carry scripts, and can only create <code>geo</code>, <code>text</code>, and <code>note</code>
+shapes.</p>
 <h2 id="limits">Limits</h2>
 <dl class="rows">
-<div><dt>Source</dt><dd>48 KiB.</dd></div>
-<div><dt>Edits</dt><dd>64 changes each, about 10 a second with a burst of 20.</dd></div>
-<div><dt>Per call</dt><dd>256 ids, 256 poses, 2000 characters of text, 16 KiB of props.</dd></div>
-<div><dt>Tones</dt><dd>256 waiting or sounding, 20 to 20 000 Hz, up to 30 s each.</dd></div>
-<div><dt>Scene passed to it</dt><dd>2000 shapes, 2048 bytes of meta each.</dd></div>
+<div><dt>Source size</dt><dd>48 KiB maximum.</dd></div>
+<div><dt>Edits</dt><dd>Up to 64 changes per edit; rate-limited to ~10/sec (burst of 20).</dd></div>
+<div><dt>Per call</dt><dd>256 IDs, 256 transforms, 2,000 text characters, 16 KiB of props.</dd></div>
+<div><dt>Tones</dt><dd>256 queued or active, 20–20,000 Hz, up to 30 s each.</dd></div>
+<div><dt>Scene snapshot</dt><dd>Up to 2,000 shapes, 2,048 bytes of metadata per shape.</dd></div>
 </dl>
 <h2 id="try">script-try</h2>
-<p><a href="cli-script-try.html"><code>script-try</code></a> runs on the computer without the sandbox, and
-only from source in a file you give it, never a script found in a scene.</p>
+<p><a href="cli-script-try.html"><code>script-try</code></a> runs a script locally on your computer
+outside the browser sandbox. It only executes source from a local file you specify, never a script
+pulled from a board scene.</p>
 </div></section>

@@ -40,7 +40,7 @@ const overview: Diagram = {
       card('draw', 'device', [12, 70, 180, 110], 'Draw page',
         'Tablet or phone: the canvas, the chat, pen and voice.'),
       card('stage', 'device', [12, 270, 180, 110], 'Stage',
-        'The computer’s own view. Renders the pictures agents ask for.'),
+        'Local read-only view. Renders snapshots when agents ask.'),
     ]),
     zone('Your computer', [256, 0, 484, 480], [
       card('server', 'board', [272, 70, 200, 110], 'Board server',
@@ -52,13 +52,13 @@ const overview: Diagram = {
       card('agent', 'agent', [540, 215, 180, 110], 'Your agent',
         'Your own sign-in, working in the folder you chose.'),
       card('ear', 'agent', [540, 355, 180, 110], 'Transcription',
-        'Turns speech into words: Whisper here, or a service you chose.'),
+        'Converts speech to text: local Whisper or a hosted API.'),
     ]),
     zone('Elsewhere', [760, 0, 200, 480], [
       card('handshake', 'cloud', [772, 70, 176, 110], 'Handshake server',
         'A Cloudflare Worker: app files, pairing, and the handshake when you are away.'),
       card('provider', 'agent', [772, 215, 176, 110], 'Model provider',
-        'Anthropic or OpenAI receives what the agent reads.'),
+        'Anthropic, OpenAI or Google receives what the agent reads.'),
     ]),
   ],
   arrows: [
@@ -85,7 +85,7 @@ const requests: Diagram = {
   sub: 'saved before it is acknowledged, claimed by one agent',
   height: 390,
   zones: [
-    zone('iPad', [0, 0, 232, 390], [
+    zone('Device', [0, 0, 232, 390], [
       card('send', 'device', [12, 40, 208, 118], 'Draw and send',
         'Words, voice, a talked sketch, a selection or pictures. Kept on the device until ' +
           'confirmed.'),
@@ -211,7 +211,7 @@ const access: Diagram = {
       card('names', 'cloud', [354, 40, 222, 110], 'Names',
         'Points your name at a private address. Never receives your key.'),
       card('handshake', 'cloud', [354, 280, 222, 120], 'Handshake server',
-        'Serves the app from its own builds and carries the handshake. Else 404.'),
+        'Serves verified app builds and relays WebRTC signaling. Otherwise 404.'),
     ]),
     zone('Your computer', [716, 0, 244, 440], [
       card('board', 'board', [730, 165, 218, 110], 'Board server',
@@ -229,8 +229,8 @@ const access: Diagram = {
     arrow('away', 'board', 'WebRTC, direct', 'device',
       [[116, 390], [116, 420], [900, 420], [900, 275]], [480, 420], true),
   ],
-  foot: 'Board data goes straight between the two, encrypted. Cloudflare never carries it. ' +
-    'Cannot meet → the board says so.',
+  foot: 'Board data flows directly between browser and computer, encrypted. Cloudflare never ' +
+    'sees it. If direct fails, the board tells you why.',
 }
 
 const scripts: Diagram = {
@@ -270,10 +270,10 @@ const trust: Diagram = {
   height: 430,
   zones: [
     zone('Visitors', [0, 0, 232, 430], [
-      card('stranger', 'device', [12, 40, 208, 100], 'A stranger',
-        'Has no cookie and no code. Learns nothing of yours.'),
-      card('paired', 'device', [12, 290, 208, 100], 'A paired device',
-        'Holds a token of its own as an HttpOnly cookie.'),
+      card('stranger', 'device', [12, 40, 208, 100], 'Unpaired visitor',
+        'No cookie and no pairing code. Sees no board data.'),
+      card('paired', 'device', [12, 290, 208, 100], 'Paired device',
+        'Authenticates with a unique token in an HttpOnly cookie.'),
     ]),
     zone('Cloudflare', [340, 0, 250, 430], [
       card('handshake', 'cloud', [354, 40, 222, 120], 'Handshake server',
@@ -314,8 +314,8 @@ const pairing: Diagram = {
         'Only the SHA-256 of each token, for at most 32 devices.'),
     ]),
     zone('Board server', [350, 0, 260, 380], [
-      card('gate', 'board', [364, 160, 232, 110], 'The gate',
-        'Takes a valid code and hands back a token of its own.'),
+      card('gate', 'board', [364, 160, 232, 110], 'Pairing endpoint',
+        'Exchanges a valid code for a unique device token.'),
     ]),
     zone('Your device', [700, 0, 260, 380], [
       card('qr', 'device', [714, 40, 232, 110], 'The code, scanned',
@@ -343,12 +343,12 @@ const handshake: Diagram = {
     zone('Visitor', [0, 0, 176, 430], [
       card('browser', 'device', [12, 60, 152, 110], 'A browser',
         'A paired cookie, or a live code.'),
-      card('stranger', 'device', [12, 270, 152, 100], 'A stranger',
-        'Nothing here.'),
+      card('stranger', 'device', [12, 270, 152, 100], 'Unpaired visitor',
+        'No cookie or code.'),
     ]),
     zone('Handshake server', [216, 0, 330, 430], [
       card('worker', 'cloud', [230, 40, 302, 100], 'Worker',
-        'Turns away what has neither cookie nor code, before anything wakes.'),
+        'Rejects requests without a cookie or pairing code before waking anything.'),
       card('handshakeobj', 'cloud', [230, 190, 302, 110], 'The handshake server',
         'One per computer. Checks cookie, code and origin; sets cookies; carries the handshake.'),
     ]),

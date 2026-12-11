@@ -1,15 +1,18 @@
 <section class="part"><div>
 <h1>Pair a device</h1>
-<p class="lede">Only a paired device opens your boards from anywhere but the computer itself. The code and its
-link open <a href="home-settings.html">Home</a>, not a particular board.</p>
+<p class="lede">Remote devices must be paired before they can access your boards. Pairing codes and
+links always open <a href="home-settings.html">Home</a> rather than a specific board.</p>
 <ol>
-<li>Run <code>tldraw-sync pair</code>, or use the code the installer or the board’s page on the computer shows.</li>
-<li>Scan it with your tablet or phone. From a device that is already paired, <strong>Pair another</strong>
-in <a href="home-settings.html">Settings</a> gives a code and link too.</li>
-<li>Add the page to the Home Screen. The icon is paired too.</li>
+<li>Run <code>tldraw-sync pair</code>, or scan the QR code shown by the installer or on the local
+board page.</li>
+<li>Open the link on your tablet or phone. You can also generate a new code from any paired device
+under <strong>Pair another</strong> in <a href="home-settings.html">Settings</a>.</li>
+<li>Add the page to your Home Screen if you want app-like access; the Home Screen shortcut inherits
+the pairing.</li>
 </ol>
-<p>A code lasts ten minutes and pairs up to three devices. Each browser pairs on its own: Safari and Chrome on one device are two
-devices. A paired device reads, draws, and starts, ends and allows agents.</p>
+<p>Each pairing code expires after ten minutes and can pair up to three devices. Browsers are paired
+independently, so Safari and Chrome on the same device count as two separate devices. A paired
+device can view and edit boards, start or end agents, and approve agent actions.</p>
 </div><div class="beside">
 <code-block title="Pair">
 tldraw-sync pair
@@ -20,9 +23,10 @@ tldraw-sync unpair
 </div></section>
 <section class="part"><div>
 <h2 id="lost">A lost device</h2>
-<p>To forget one device, open <a href="home-settings.html">Settings</a> from a paired device, find it
-by name and forget it. <code>unpair</code> forgets all devices at once, at home and away, and
-closes their connections; then pair the ones you keep again.</p>
+<p>To revoke a single device, open <a href="home-settings.html">Settings</a> on another paired device,
+find it by name, and forget it. Running <code>tldraw-sync unpair</code> revokes all paired devices
+at once (both local and remote) and drops their active connections; you will then need to re-pair
+the devices you still use.</p>
 <p><a href="architecture-access.html">How pairing and access work</a> ·
 <a href="security-devices.html">What protects a paired device</a></p>
 </div></section>

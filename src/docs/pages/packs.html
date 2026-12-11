@@ -1,41 +1,43 @@
 <section class="part"><div>
 <h1>Packs</h1>
-<p class="lede">A pack teaches a board's agents a craft. It is a folder with one page,
-<code>PACK.md</code>, that every agent of a board given the pack is told when it starts, and
-beside it the scripts and examples that page names.</p>
-<p>Hold a board in the list, choose <strong>Packs</strong>, and switch on the packs its agents
-should have. <strong>Get</strong> fetches a pack the computer does not keep yet and switches it
-on for that board. <strong>Packs</strong>, under the list of boards and at the head of Home on a
-phone, shows every pack: how many boards have each, a newer release to take, and
-<strong>Remove</strong>. An agent is told the pack's page when it starts, after your own instructions, and may read its
-folder. An agent already running is told with its next message: a pack switched on, a newer
-release, or a pack switched off, which it is told to stop using.</p>
+<p class="lede">A pack is a reusable skill bundle for board agents: a folder containing a
+<code>PACK.md</code> instruction file that is loaded when an agent starts, along with any helper
+scripts or examples it references.</p>
+<p>Long-press a board in the board list, choose <strong>Packs</strong>, and toggle on the packs you
+want its agents to use. <strong>Get</strong> downloads a pack not yet installed on your computer and
+enables it for that board. The <strong>Packs</strong> screen (under the board list, or at the top of
+Home on a phone) lists all packs, how many boards use each one, available updates, and a
+<strong>Remove</strong> action. Agents receive enabled <code>PACK.md</code> files on startup (after
+your global instructions) and can read files in the pack folder. Already-running agents are notified
+on their next message when a pack is enabled, updated, or disabled.</p>
 <h2 id="where">Where packs live</h2>
-<p>Each pack is a git repository of its own. A release is a tag there, <code>v0.2.0</code>, so
-the latest tag is the latest release: releasing a pack changes nothing anywhere else. The list
-of packs is another repository, holding only each pack's name, one line about it and where it
-lives. When a pack has a newer release, its line on Packs says <strong>Update to
-0.2.0</strong>; one tap takes it.</p>
-<p>Fetched packs are kept in <code>~/tldraw-sync/packs</code>, and the names a board is given in
-<code>packs.json</code> in the board's folder. A new release replaces the kept one whole, and a
-release that is not a whole pack is refused and changes nothing.</p>
+<p>Each pack is a standalone git repository whose releases are git tags (such as
+<code>v0.2.0</code>), so publishing a pack update is independent of tldraw-sync releases. The pack
+catalog is a separate repository listing each pack’s name, summary, and repository URL. When a newer
+release is available, the Packs screen shows <strong>Update to 0.2.0</strong> for a one-tap
+upgrade.</p>
+<p>Downloaded packs are stored in <code>~/tldraw-sync/packs</code>, and per-board assignments are
+saved in <code>packs.json</code> inside each board’s folder. Updates replace the installed pack
+atomically; malformed or incomplete releases are rejected without touching the existing copy.</p>
 <h2 id="write">Write a pack</h2>
 <ol>
-<li>Make a repository with <code>pack.json</code> and <code>PACK.md</code>. Keep the page to what
-an agent must do differently: it is read at every start, and may be at most 8000 characters.</li>
-<li>Put scripts and longer notes beside it, and name them in the page.</li>
-<li>Commit, tag the commit <code>v0.1.0</code> with the same version as <code>pack.json</code>,
-and push.</li>
-<li>Point <code>TLDRAW_SYNC_PACKS</code> at a list of your own, a repository or a folder holding
-<code>packs.json</code>, to try it before it is on ours.</li>
+<li>Create a git repository with <code>pack.json</code> and <code>PACK.md</code>. Keep
+<code>PACK.md</code> focused on concrete instructions for agents: it is loaded on every startup and
+capped at 8,000 characters.</li>
+<li>Place supporting scripts and longer references alongside it and link to them from
+<code>PACK.md</code>.</li>
+<li>Commit your changes, tag the commit (for example <code>v0.1.0</code>) to match the version in
+<code>pack.json</code>, and push.</li>
+<li>Set <code>TLDRAW_SYNC_PACKS</code> to your own catalog repository or local folder containing
+<code>packs.json</code> to test your pack before publishing it.</li>
 </ol>
-<p>Fetching a pack runs nothing from it. An agent runs a pack's scripts as it runs any other
-program, with the permissions you gave that agent, so give boards only packs you trust.</p>
+<p>Downloading a pack never executes code. When an agent runs a pack’s scripts, they execute with the
+same permissions as any other command that agent runs, so only enable packs you trust.</p>
 </div><div class="beside">
-<code-block title="A pack">
-pack.json     name, about, version, and a title if you like
-PACK.md       the page agents are told
-scripts/      programs the page names
+<code-block title="Pack layout">
+pack.json     name, about, version, and optional title
+PACK.md       instructions loaded into agent context
+scripts/      helper programs referenced by PACK.md
 </code-block>
 <code-block title="pack.json">
 {
@@ -45,10 +47,10 @@ scripts/      programs the page names
   "version": "0.1.0"
 }
 </code-block>
-<code-block title="From the command line">
+<code-block title="From the CLI">
 tldraw-sync pack-list
 tldraw-sync pack-get --name design
 tldraw-sync pack-give --session &lt;id&gt; --name design
-tldraw-sync pack-get          # update every pack kept
+tldraw-sync pack-get          # update all installed packs
 </code-block>
 </div></section>

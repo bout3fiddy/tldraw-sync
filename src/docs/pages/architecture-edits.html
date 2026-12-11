@@ -1,16 +1,17 @@
 <section class="part"><div>
 <h1>Edits and sync</h1>
-<p class="lede">Screens sync the canvas with a tldraw sync room over a WebSocket. Agents never join
-that room: they read the scene and propose edits.</p>
+<p class="lede">Browsers sync the canvas through a tldraw sync room over WebSocket. Agents stay
+outside the sync room and instead read snapshots and submit atomic edits.</p>
 </div></section>
 <diagram name="edits"></diagram>
 <section class="part"><div>
 <h2 id="conflicts">Conflicts</h2>
-<p>Each record is checked by its hash, so people can keep drawing elsewhere while an agent works.
-An edit is only rejected if a record it modifies has changed since it was read.</p>
-<h2 id="replay">Replay</h2>
-<p>The same edit file sent twice is applied once.</p>
+<p>Every record is checked by its SHA-256 hash, so you can keep drawing elsewhere on the canvas
+while an agent works. An edit is rejected only if a record it modifies changed after the agent read
+it.</p>
+<h2 id="replay">Idempotency</h2>
+<p>Submitting the same edit file twice applies it only once.</p>
 <h2 id="undo">Undo</h2>
-<p>The last 8 agent revisions are kept. Undo is refused if a shape it touched has changed since,
-and a deletion made before the board restarted can no longer be undone.</p>
+<p>The server keeps the last 8 agent revisions. Undo is rejected if a shape touched by that revision
+has since been modified, and deletions made prior to a server restart cannot be undone.</p>
 </div></section>

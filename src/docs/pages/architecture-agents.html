@@ -1,66 +1,68 @@
 <section class="part"><div>
 <h1>Agents and the host</h1>
-<p class="lede">An agent is a program you already use. The host starts it, keeps an open connection to the board, and
-limits it to the board it joined.</p>
+<p class="lede">An agent is an existing coding CLI you already use. The host launches it, maintains
+its connection to the board, and scopes its credentials to a single board.</p>
 </div></section>
 <diagram name="agents"></diagram>
 <section class="part"><div>
 <h2 id="join">Joining</h2>
-<p>An agent joins a board and is given a <em>binding</em>: a small file naming the board, its member
-and a key made for that pair. Every command the agent runs reads the file, so the board knows who is
-asking, and the key opens that board and no other.</p>
-<p>The board keeps a roster of members. <code>whiteboard-revoke</code> and
-<code>whiteboard-replace</code> change it, each against the roster’s revision so a stale change is
-refused, and the old key stops working at once.</p>
+<p>When an agent joins a board, it receives a <em>binding</em> file containing the board ID, member
+ID, and a per-board token. Every CLI command reads this file so the server can authenticate the
+caller and restrict access to that specific board.</p>
+<p>Each board maintains a versioned member roster. <code>whiteboard-revoke</code> and
+<code>whiteboard-replace</code> check the roster revision to reject stale updates and invalidate
+old keys immediately.</p>
 <h2 id="listener">The listener</h2>
-<p>For each agent the host runs a listener. It keeps an open connection to the board, receives each request as one
-JSON frame, has speech transcribed before the request is passed on, and acknowledges as the agent works. When it
-stops for any reason but the agent’s end, the host starts it again, and the board sends it the
-requests it had not finished.</p>
-<p>An agent stops only when you press <strong>End</strong>, delete the board, or delete its data.
-Signals that stop the listener do not end it.</p>
-<h2 id="context">What a new agent receives</h2>
-<p>The board writes <code>brief.md</code>: every page by name with its words in reading order, the
-agents on it and the last chat. The first request carries it, and the first request from each page
-carries that page’s note. The system prompt carries a primer made from the CLI’s own help each time
-an agent starts, so it cannot go stale. It names the agent’s binding once, for every command, and
-its own words are held to 9,000 characters, so how long a computer’s folder path is never stops an
-agent starting.</p>
-<h2 id="map">The map of the board</h2>
-<p>Shapes whose boxes lie within 80 units of each other, and chains of them, form one <em>region</em>.
-The board computes regions from the records alone, with no screenshot and no read of the whole scene,
-and groups a page again with a wider gap when a page has more than 12 regions. The brief gives each region as its
-area and its words.</p>
-<p><a href="cli-whiteboard-map.html"><code>whiteboard-map</code></a> gives the map as it is now, and with
-<code>--find</code> the shapes that hold some words, each with its page, box and region.
-<a href="cli-whiteboard-scene.html"><code>whiteboard-scene --area</code></a> then writes the records
-and hashes of one part of a page, enough to change it. To draw without covering anything, draw outside
-every region’s area.</p>
+<p>The host runs a listener process for each active agent. It holds an open connection to the board,
+receives each request as a JSON frame, transcribes voice recordings before forwarding them, and
+posts status updates as the agent works. If the listener exits unexpectedly, the host restarts it
+and the board replays any unfinished requests.</p>
+<p>An agent only terminates when you tap <strong>End</strong>, delete the board, or remove its
+data. Stopping or restarting the listener process does not remove the agent.</p>
+<h2 id="context">Initial agent context</h2>
+<p>The server maintains <code>brief.md</code> containing every page’s text in reading order, active
+agents, and recent chat. The first request includes this brief, and the first request on each page
+includes that page’s note. The system prompt also embeds a CLI primer generated dynamically from
+<code>--help</code> on every startup so it never goes stale. It states the binding path once and
+caps its own text at 9,000 characters so long filesystem paths never block agent startup.</p>
+<h2 id="map">Board map</h2>
+<p>Shapes whose bounding boxes fall within 80 units of each other (and chains of them) are grouped
+into a <em>region</em>. The server computes regions directly from shape records without taking a
+screenshot or sending the full scene, widening the grouping gap if a page has more than 12 regions.
+<code>brief.md</code> lists each region’s bounding box and text.</p>
+<p><a href="cli-whiteboard-map.html"><code>whiteboard-map</code></a> returns the live region map,
+and <code>--find</code> locates shapes matching a search term with their page, box, and region.
+Agents then call <a href="cli-whiteboard-scene.html"><code>whiteboard-scene --area</code></a> to
+read only the records and hashes needed for a targeted edit. To add new content without overlapping
+existing drawings, agents place shapes outside all reported regions.</p>
 <h2 id="desk">The desk</h2>
-<p>A Claude agent may have a desk: a small model that can read but not act. It reads any file, and its
-shell runs only what reads: git status and log, the board’s reading commands and
-<code>whiteboard-ask</code>, and <code>gh</code>’s run, pr and issue view, list and checks. A command
-that writes is refused, and no one can approve it, so what it cannot find out goes to the agent. It
-answers quick questions while the agent works, each answer marked “Answered by my desk while I
-work”, and in idle time writes the note of a page whose words have changed, at most twenty an hour,
-never shown on the board.</p>
+<p>Claude agents can run with a desk: a lightweight read-only model that answers quick questions
+while the main agent is busy. It can read files and run a strict allowlist of read-only shell
+commands: <code>git status</code>, <code>git log</code>, board read commands,
+<code>whiteboard-ask</code>, and read-only <code>gh</code> subcommands (<code>view</code>,
+<code>list</code>, and <code>checks</code> for runs, PRs, and issues). Any write command is
+automatically rejected with no approval prompt, and questions the desk cannot answer are forwarded
+to the main agent. Desk replies are labeled “Answered by my desk while I work.” During idle time,
+the desk also silently updates page notes when a page’s text changes (up to 20 updates per hour).</p>
 <h2 id="drawer">The drawer</h2>
-<p>An agent with <code>drawer</code> set in <a href="agents-toml.html">agents.toml</a> has a third
-program beside it and its desk. The drawer is Claude Code running the configured drawer model (<code>sonnet</code> by default),
-with the tools drawing takes, started in the board’s folder, and it asks before it acts as its agent does.</p>
-<p>With a drawer, the desk reads every message you send, busy or not, and replies <code>ANSWER</code>,
-<code>PASS</code> or <code>DRAW</code>. A message that asks only for a simple drawing goes to the
-drawer. Its steps show under the request, and its last words are the answer, in the agent’s name. What
-it can’t do, it hands back, and the agent takes the request as it came.</p>
-<p>The agent hands its drawer big plain drawings with
-<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a>, which returns at once. Small
-drawings, and anything that takes working out (music, charts, designed diagrams), stay with the
-agent. While the main drawer is busy, a quick drawing from you gets a spare drawer for that one
-drawing: at most two at once, each for at most three minutes.</p>
-<h2 id="programs">Three programs, one host</h2>
-<p>Claude Code is driven through its stream-json. Codex is run through <code>codex app-server</code>.
-Antigravity is driven through a small bridge that renames its events to Claude Code’s. The host
-treats all three the same way: a request in, steps and an answer out.</p>
+<p>When <code>drawer</code> is configured in <a href="agents-toml.html">agents.toml</a>, the host
+runs a third process alongside the main agent and desk. The drawer runs Claude Code with the
+configured drawer model (<code>sonnet</code> by default), limited to drawing tools, started in the
+board’s folder, and inheriting the agent’s permission mode.</p>
+<p>With a drawer enabled, the desk triages every incoming message (whether the main agent is busy or
+not) as <code>ANSWER</code>, <code>PASS</code>, or <code>DRAW</code>. Straightforward drawing
+requests go directly to the drawer; its progress appears under the request and its final reply is
+posted under the agent’s name. Anything it cannot handle is handed back to the main agent.</p>
+<p>The main agent can also offload large, straightforward drawings with
+<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a>, which returns immediately.
+Small edits and complex visual work (such as music notation, charts, or custom diagrams) stay with
+the main agent. If the main drawer is busy, incoming quick drawing requests spawn a temporary spare
+drawer (up to two concurrently, each capped at three minutes).</p>
+<h2 id="programs">Three providers, one host</h2>
+<p>Claude Code is driven via its <code>stream-json</code> interface, Codex via
+<code>codex app-server</code>, and Antigravity via a small adapter that translates its events to
+Claude Code’s format. The host handles all three identically: requests in, progress and replies
+out.</p>
 <p class="next"><a href="security-agents.html">What an agent may do →</a>
 <a href="architecture-requests.html">A request →</a></p>
 </div></section>

@@ -1,30 +1,30 @@
 <section class="part"><div>
 <h1>Limits and testing</h1>
-<p class="lede">Everything that grows is bounded, and the parts that guard you are tested the way an attacker
-would use them.</p>
+<p class="lede">Every unbounded queue and resource has an explicit cap, and security boundaries are
+tested against adversarial inputs.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="limits">Limits</h2>
 <dl class="rows">
-<div><dt>Boards</dt><dd>64 boards, 32 projects, nested 4 deep; 16 connections for each board; 1024 in all.</dd></div>
-<div><dt>Requests</dt><dd>2048 at once, then 503. Bodies over 32 MiB are refused up front, except video.</dd></div>
-<div><dt>Pictures</dt><dd>8 MiB each, 8192 px an edge; 64 on a page, 1,024 and 512 MiB on a board. A page already full refuses another (<code>page_pictures_full</code>).</dd></div>
-<div><dt>Voice</dt><dd>768 KB and 120 s, container format validated by magic bytes.</dd></div>
-<div><dt>Video</dt><dd>512 MiB each, 2 GiB a board, four uploads at once, type validated by magic bytes.</dd></div>
-<div><dt>Agent edits</dt><dd>1 MiB, 800 shapes, text of 2000 characters.</dd></div>
-<div><dt>Sync</dt><dd>Messages of 16 MiB; records of 256 KiB; 8192 on a canvas.</dd></div>
-<div><dt>Handshake server</dt><dd>64 streams, a 16 KiB header block, 64 headers, 16 MiB messages. A direct connection keeps the same bounds.</dd></div>
-<div><dt>Direct connections</dt><dd>16 devices at once on your computer, 4 lines for each, one for each open page of that device. A meeting not opened in 20 s is closed, and so is a line silent for 35 s. Frames are cut into parts of at most 16 KiB. An offer that names this computer, a link-local or multicast address, or none as a place to reach is refused.</dd></div>
+<div><dt>Boards</dt><dd>64 boards, 32 projects (nested up to 4 levels deep), 16 connections per board, 1,024 connections total.</dd></div>
+<div><dt>HTTP requests</dt><dd>2,048 concurrent requests (returns 503 above that). Request bodies over 32 MiB are rejected up front, except video uploads.</dd></div>
+<div><dt>Pictures</dt><dd>8 MiB max file size, 8,192 px max dimension, 64 per page, and 1,024 pictures / 512 MiB per board. Exceeding the per-page cap returns <code>page_pictures_full</code>.</dd></div>
+<div><dt>Voice</dt><dd>768 KB and 120 s max; container format validated by magic bytes.</dd></div>
+<div><dt>Video</dt><dd>512 MiB per file, 2 GiB per board, 4 concurrent uploads max; file type validated by magic bytes.</dd></div>
+<div><dt>Agent edits</dt><dd>1 MiB payload, 800 shapes, 2,000 characters of text per edit.</dd></div>
+<div><dt>Sync</dt><dd>16 MiB max message, 256 KiB max record, 8,192 shapes per canvas.</dd></div>
+<div><dt>Handshake server</dt><dd>64 concurrent streams, 16 KiB header block, 64 headers, 16 MiB max message (same bounds apply on direct connections).</dd></div>
+<div><dt>Direct connections</dt><dd>Up to 16 remote devices concurrently, 4 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, multicast, or unspecified addresses are rejected.</dd></div>
 </dl>
-<h2 id="tests">How it is tested</h2>
+<h2 id="tests">Testing</h2>
 <dl class="rows">
-<div><dt>Simulation</dt><dd>The real board and sync clients against a simulated network, disk and clock, with disconnects, failed writes and crashes drawn from a seed. A failing run replays exactly.</dd></div>
-<div><dt>The handshake server’s simulation</dt><dd>The handshake server and a computer’s client in one seeded world, with visitors who hold keys, revoked keys, codes, or nothing. It checks nothing reached the computer that should have been refused.</dd></div>
-<div><dt>The handshake server in workerd</dt><dd>The real Worker, in Cloudflare’s own runtime, against a real board, and against a computer that answers with pages, scripts, SVGs and redirects, none of which may reach the visitor.</dd></div>
-<div><dt>Browsers</dt><dd>Pairing from different networks, in a real browser.</dd></div>
+<div><dt>Board simulation</dt><dd>Runs the real board server and sync clients against a deterministic simulated network, disk, and clock with seeded disconnects, write failures, and crashes. Any failing seed replays identically.</dd></div>
+<div><dt>Handshake simulation</dt><dd>Tests the handshake server and host client together in a seeded world with valid cookies, revoked keys, pairing codes, and unauthenticated visitors to verify unauthorized traffic never reaches the host.</dd></div>
+<div><dt>workerd integration</dt><dd>Runs the real Cloudflare Worker in <code>workerd</code> against a live board server and a malicious host returning HTML, scripts, SVGs, and redirects, asserting none reach the browser.</dd></div>
+<div><dt>Browser tests</dt><dd>End-to-end Playwright tests covering pairing and board workflows in real browsers.</dd></div>
 </dl>
-<h2 id="review">Review</h2>
-<p>Changes to the handshake server and the server have been reviewed from several different attacker
-perspectives, and every finding has a test that failed before its fix.</p>
+<h2 id="review">Security review</h2>
+<p>Changes to the handshake server and core board server undergo adversarial security review, and
+every finding gets a regression test that fails before the fix.</p>
 <p class="next"><a href="codebase.html">Codebase and tests →</a></p>
 </div></section>

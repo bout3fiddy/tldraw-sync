@@ -1,46 +1,47 @@
 <section class="part"><div>
 <h1>Home and Settings</h1>
-<p class="lede">Home is what opens when no board is selected. Settings is where you set how your agents
-and devices behave. Both are in the list of boards.</p>
+<p class="lede">Home is the overview you see when no board is open. Settings controls how your agents
+and paired devices behave. Both are accessible from the board list.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="home">Home</h2>
-<p>Open Home from the list of boards: it is beside the boards on a tablet or computer, and within them on a
-phone. It is a work tracker for every board at once, in three parts, top to bottom.</p>
+<p>Open Home from the board list (shown beside the board list on a tablet or computer, and inside it
+on a phone). It tracks activity across all your boards in three sections, top to bottom:</p>
 <dl class="rows">
-<div><dt>Now</dt><dd>Two columns. <b>Working</b>: the agents at work, each with what it is doing and where. <b>To check</b>: answers that wait on you, each with a tick. Ticking one marks it checked, and its answer read in the chat, on every device. Past the first few, the rest fold under a line that says how many more.</dd></div>
-<div><dt>Carry on</dt><dd>The boards you touched last, as cards of words: the board’s name, one line saying what it is for, who is at work on it or when it was last touched, and how many pages it has. No picture is loaded.</dd></div>
-<div><dt>Projects</dt><dd>A row for each project: who works there, a line of up to 24 squares for the week’s asks (done, to check, needs attention, working, each drawn to its share), and how many were done this week. A row opens the project’s page.</dd></div>
+<div><dt>Now</dt><dd>Two columns: <b>Working</b> lists active agents with their current task and board; <b>To check</b> lists completed replies waiting for your review, each with a checkbox. Checking one marks it done and marks the reply read in chat across every device. Extra items collapse under a summary count.</dd></div>
+<div><dt>Carry on</dt><dd>Your most recently used boards as text cards showing the board name, its one-line description, active agents or last-touched time, and page count (without loading canvas thumbnails).</dd></div>
+<div><dt>Projects</dt><dd>One row per project showing active agents, a bar of up to 24 squares for the week’s requests (color-coded by done, to check, needs attention, and working), and the weekly completed count. Tapping a row opens the project page.</dd></div>
 </dl>
-<p>A request is named on Home by what was asked: a typed message by its title, a talk while
-sketching by the words that were heard.</p>
-<p>The line saying what a board is for is the one after <code>About:</code> in its
-<code>AGENTS.md</code>. The board’s agents keep it, and each is told to write it when it is missing or
-no longer true. Until a board has one, its card names its first pages.</p>
-<h2 id="project">A project’s page</h2>
-<p>Opened from Projects on Home, or from a project’s name in the list of boards. It is laid out as
-Home is: what waits on you across the project, with its ticks, beside who is at work, then a line
-for each busy board with its latest ask, two weeks of asks in bars, and how many it finished this
-week. On a phone the columns stand one under the other and a line leaves out its latest ask.</p>
-<p>Home is at <code>/draw</code> on the computer’s address. The code and link that pair a device open
-Home too, so a pairing address never leads to a board that happens to be first.</p>
+<p>Requests on Home are labeled by what you asked: typed messages use their title, and
+talk-while-sketching takes use the transcribed speech.</p>
+<p>Each board’s one-line description comes from the <code>About:</code> line in its
+<code>AGENTS.md</code>. Agents keep this line up to date; until one is written, the card lists the
+board’s first pages.</p>
+<h2 id="project">Project page</h2>
+<p>Open a project page from <strong>Projects</strong> on Home or by tapping a project name in the
+board list. It mirrors Home’s layout: pending reviews with checkboxes alongside active agents,
+followed by a row per active board showing its latest request, two weeks of activity bars, and this
+week’s completed count. On a phone, the columns stack vertically and the latest request text is
+hidden.</p>
+<p>Home lives at <code>/draw</code> on your server’s address. Pairing codes and links also open Home
+directly instead of dropping you into whichever board happens to be first.</p>
 <h2 id="settings">Settings</h2>
 <dl class="rows">
-<div><dt>Your words to agents</dt><dd>One prompt passed to every agent when it starts: Claude, ChatGPT and Antigravity. It is kept in <code>prompt.md</code>.</dd></div>
-<div><dt>How agents ask</dt><dd>Whether each agent asks before it acts: <code>ask</code>, <code>auto</code> or <code>never-ask</code>, as in <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
-<div><dt>This computer</dt><dd>The version the board runs. When a newer release is out, <b>Update to</b> its number shows here, with a dot on Settings in the list of boards. See <a href="installation.html#update">Update</a>.</dd></div>
-<div><dt>Paired devices</dt><dd>Each by name, with a button to forget it.</dd></div>
-<div><dt>Pair another</dt><dd>A code and link that pair one more device, from a device that is already paired.</dd></div>
-<div><dt>Voice</dt><dd>Where speech is transcribed. See <a href="voice.html">Voice</a>.</dd></div>
-<div><dt>Chime</dt><dd>The quiet sound when an answer arrives. It is set for this device only.</dd></div>
-<div><dt>The computer’s link</dt><dd>Copy the address of Home on this computer.</dd></div>
+<div><dt>Your words to agents</dt><dd>Global instructions passed to every agent on startup (Claude, ChatGPT, and Antigravity), stored in <code>prompt.md</code>.</dd></div>
+<div><dt>How agents ask</dt><dd>Per-agent approval mode (<code>ask</code>, <code>auto</code>, or <code>never-ask</code>), matching <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
+<div><dt>This computer</dt><dd>Shows the running server version. When an update is available, an <b>Update to</b> button appears here alongside a dot on Settings in the board list. See <a href="installation.html#update">Update</a>.</dd></div>
+<div><dt>Paired devices</dt><dd>Lists each paired device by name with a button to revoke it.</dd></div>
+<div><dt>Pair another</dt><dd>Generates a pairing QR code and link from an already-paired device.</dd></div>
+<div><dt>Voice</dt><dd>Configures where speech is transcribed. See <a href="voice.html">Voice</a>.</dd></div>
+<div><dt>Chime</dt><dd>Toggles the subtle notification sound when an agent replies (saved per device).</dd></div>
+<div><dt>The computer’s link</dt><dd>Copies the Home URL for this computer.</dd></div>
 </dl>
-<h2 id="board">A board’s own settings</h2>
-<p>A board’s menu lets you edit its prompt, which is its <code>AGENTS.md</code>: the notes the board’s
-agents start from. If an agent changed <code>AGENTS.md</code> while you were editing it, your save
-is refused so nothing is overwritten.</p>
-<h2 id="safe">Who can change them</h2>
-<p>Only a paired device, or the computer with its own key. See
+<h2 id="board">Board settings</h2>
+<p>Use a board’s menu to edit its prompt (<code>AGENTS.md</code>), which agents read when they
+start. If an agent modifies <code>AGENTS.md</code> while you are editing it, your save is rejected to
+prevent overwriting its changes.</p>
+<h2 id="safe">Who can change settings</h2>
+<p>Only a paired device or the host computer using its machine key can modify settings. See
 <a href="security-devices.html#settings">Devices and pairing</a>.</p>
 <p class="next"><a href="agents-toml.html">agents.toml →</a></p>
 </div></section>

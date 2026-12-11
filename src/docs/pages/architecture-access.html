@@ -1,22 +1,23 @@
 <section class="part"><div>
 <h1>Pairing and access</h1>
-<p class="lede">The computer itself needs no pairing. Everything else does.</p>
+<p class="lede">Local access from the host computer requires no pairing. Every other device must be
+paired.</p>
 </div></section>
 <diagram name="access"></diagram>
 <section class="part"><div>
 <h2 id="pairing">Pairing</h2>
 <ol>
-<li>The computer shows a random code that lasts ten minutes.</li>
-<li>The device opens the page with the code and receives a token of its own, as an
+<li>The computer generates a random pairing code valid for ten minutes.</li>
+<li>Opening the pairing URL on a device exchanges the code for a unique device token stored in an
 <code>HttpOnly</code> cookie.</li>
-<li>The computer keeps only a digest of each token, for at most 32 devices.</li>
+<li>The server stores only the SHA-256 digest of each token, up to 32 paired devices.</li>
 </ol>
-<p>An unpaired visitor gets the app’s static files and a page that says to pair, and nothing of
-yours.</p>
-<h2 id="more">Where the details are</h2>
+<p>Unpaired visitors receive only the static web app and a pairing prompt; no board data is
+exposed.</p>
+<h2 id="more">Related pages</h2>
 <ul>
-<li>What the handshake server serves and carries: <a href="architecture-handshake.html">The handshake server</a>.</li>
-<li>What it means for security: <a href="security-handshake.html">The handshake server and your name</a>.</li>
-<li>What leaves your computer: <a href="security-data.html#leaves">Your data</a>.</li>
+<li>What the handshake server serves and relays: <a href="architecture-handshake.html">The handshake server</a>.</li>
+<li>Security model and trust boundaries: <a href="security-handshake.html">The handshake server and your name</a>.</li>
+<li>Data that leaves your computer: <a href="security-data.html#leaves">Your data</a>.</li>
 </ul>
 </div></section>

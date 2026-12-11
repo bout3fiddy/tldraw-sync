@@ -1,33 +1,33 @@
 <section class="part"><div>
 <h1>Talk while you sketch</h1>
-<p class="lede">Hold the pen button to record while you draw. Speech is cut into phrases at your
-pauses, and each phrase is tied to the shapes you drew or touched while saying it.</p>
+<p class="lede">Hold the pen button to record voice while you draw. Your speech is split into phrases
+at pauses, and each phrase is linked to the shapes you drew or touched while speaking.</p>
 <figure class="shot"><img src="../media/panels/panel3.webp" width="1400" height="870"
-alt="A sketch of a sign-up flow; the words said with each shape hang above it." loading="lazy"></figure>
-<p>So “but what if <em>this</em> link has expired?” arrives with the envelope you tapped. Only the
-shapes you drew or pointed at are shared with the agent, not the whole board.</p>
+alt="A sketch of a sign-up flow with transcribed phrases shown above their corresponding shapes." loading="lazy"></figure>
+<p>When you say “but what if <em>this</em> link has expired?” while tapping an envelope, the agent
+receives that phrase paired with that shape. Only the shapes you drew or pointed at are sent to the
+agent.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="walkthrough">Try it</h2>
 <ol>
-<li>Open a board that has an <a href="agents.html">agent</a> on it.</li>
-<li>Hold the pen button. Draw a box and say what it is, then draw a second box and an arrow
-between them while you explain the step.</li>
-<li>Release the button, then send. Pauses between phrases don’t matter: each phrase is kept
-separate.</li>
-<li>The agent receives the phrases in order, each with the shapes drawn while you said it, and
-answers in the chat. If it changes the drawing, <strong>Undo</strong> takes the change back in one
-step.</li>
+<li>Open a board with an <a href="agents.html">agent</a> active.</li>
+<li>Hold the pen button, draw a box while describing it, then draw a second box and an arrow between
+them while explaining the step.</li>
+<li>Release the button and send. Natural pauses between thoughts are fine; each phrase is preserved
+separately.</li>
+<li>The agent receives the phrases in order, each paired with the shapes drawn during it, and
+replies in chat. Any edits it makes can be reverted in one step with <strong>Undo</strong>.</li>
 </ol>
-<clip name="boards/proto" size="1416x984">Circle what is wrong on a screen and send it: the agent changes the screens.</clip>
-<h2 id="mic">The microphone in the chat</h2>
-<p>The microphone in the chat is a plain voice message of up to two minutes, with no shapes tied
-to it. Holding the pen button is the way to talk about what you draw.</p>
+<clip name="boards/proto" size="1416x984">Circle an issue on a mockup and send it; the agent updates the screens.</clip>
+<h2 id="mic">Chat microphone</h2>
+<p>The microphone button in the chat panel records a standalone voice message up to two minutes
+long, without linking shapes. Hold the pen button whenever you want to narrate a sketch.</p>
 <h2 id="agents">For agents</h2>
-<p>Once every phrase is settled, the board writes the words heard to the request, so Home and the
-list of work name it by what you said.</p>
-<p>A take arrives with its phrases and the ids of the shapes drawn for each. The agent saves
-those shapes with
-<a href="cli-whiteboard-take.html"><code>whiteboard-take</code></a>; only they were shared.</p>
+<p>Once all phrases are transcribed, the board saves the transcript to the request so Home and the
+work list label it using what you said.</p>
+<p>Each take arrives with its phrases and associated shape IDs. Agents fetch those shapes with
+<a href="cli-whiteboard-take.html"><code>whiteboard-take</code></a>; no other shapes from the
+board are shared.</p>
 <p class="next"><a href="chat.html">Chat, pictures and video →</a></p>
 </div></section>

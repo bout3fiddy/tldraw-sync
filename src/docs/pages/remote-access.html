@@ -1,26 +1,26 @@
 <section class="part"><div>
 <h1>HTTPS and remote access</h1>
-<p class="lede">The installer gives your computer a name of its own under
-<code>tldraw-sync.com</code>. Voice and paste need HTTPS, and the name provides it.</p>
+<p class="lede">The installer assigns your computer a subdomain under <code>tldraw-sync.com</code>
+with automatic HTTPS, which browsers require for microphone access and clipboard paste.</p>
 <dl class="rows">
-<div><dt>On your network</dt><dd>The name points at your computer’s private address. It serves HTTPS on the board’s port plus 402, with a Let’s Encrypt certificate it renews itself.</dd></div>
-<div><dt>Away from home</dt><dd>The page loads from the handshake server, a Cloudflare Worker. It helps the page and your computer open a direct connection, and then board data goes straight between them. No port forwarding.</dd></div>
-<div><dt>Tailscale</dt><dd>On macOS, <code>status</code> also shows the board’s tailnet address. Tailscale HTTPS needs a tldraw license key of your own.</dd></div>
+<div><dt>On your local network</dt><dd>The subdomain resolves to your computer’s private IP and serves HTTPS on your board port + 402 using an auto-renewing Let’s Encrypt certificate.</dd></div>
+<div><dt>Away from home</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker), which brokers a direct WebRTC connection to your computer. No port forwarding is required.</dd></div>
+<div><dt>Tailscale</dt><dd>On macOS, <code>tldraw-sync status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key.</dd></div>
 </dl>
-<div class="note"><p><strong>What the handshake server can see.</strong> The app’s files, pairing, and the
-handshake, which includes the certificate fingerprints each side uses to recognise the other. Requests,
-live sync, pictures, recordings and video go over a WebRTC data channel between the page and your
-computer, encrypted between the two. Nothing of the board passes through Cloudflare. The pairing code
-the board shows uses the handshake server’s address when there is one, so a device paired that way
-opens its page from there.</p>
-<p><strong>At home the page skips it.</strong> It tries your computer’s own address first, and when it
-answers, everything goes there.</p>
-<p><strong>When the two cannot meet.</strong> On some networks the page and your computer cannot reach
-each other. The board then says <em>Your computer cannot be reached from this network.</em> and why.
-Traffic is never carried through Cloudflare instead. The page tries again on its own, and when it
-comes back into view or the network returns. A computer that has not been updated is still carried
-through the handshake server until it is.</p>
-<p>Plain HTTP stays open on your home network as well.</p></div>
-<p><a href="architecture-access.html">The diagram of both paths</a>
+<div class="note"><p><strong>What the handshake server sees.</strong> It serves the app’s static
+files and handles pairing and WebRTC signaling (including the DTLS certificate fingerprints used by
+each peer to authenticate the other). Requests, live sync, pictures, voice recordings, and video go
+over an encrypted peer-to-peer WebRTC data channel directly between your browser and your computer.
+Board data never passes through Cloudflare. Pairing QR codes use the handshake server URL when
+available so paired devices work both at home and away.</p>
+<p><strong>Local network shortcut.</strong> When you are on your home network, the app tries your
+computer’s local HTTPS address first and connects directly if it responds.</p>
+<p><strong>When a direct connection fails.</strong> Some restrictive networks block peer-to-peer
+WebRTC. In that case, the board displays <em>Your computer cannot be reached from this network.</em>
+along with the reason. Traffic never falls back to proxying through Cloudflare. The page retries
+automatically and whenever you return to the tab or reconnect to a network. Older servers that have
+not been updated yet continue to be proxied until upgraded.</p>
+<p>Plain HTTP also remains available on your local network.</p></div>
+<p><a href="architecture-access.html">Diagram of both connection paths</a> ·
 <a href="architecture-handshake.html">The handshake server</a></p>
 </div></section>

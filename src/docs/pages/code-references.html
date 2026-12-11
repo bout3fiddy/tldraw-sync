@@ -1,27 +1,27 @@
 <section class="part"><div>
 <h1>Code references</h1>
-<p class="lede">An agent can put a file, or some of its lines, on the canvas as text you can select, move
-and ask about, then point you to a line of it.</p>
-<clip name="boards/code" size="1416x984">“Where do we check if the link has expired?” The agent shows the file and pins notes to it.</clip>
+<p class="lede">Agents can place a source file (or a specific line range) on the canvas as selectable
+text and pin comments directly to individual lines.</p>
+<clip name="boards/code" size="1416x984">“Where do we check if the link has expired?” — the agent places the file on the canvas and pins notes to it.</clip>
 </div></section>
 <section class="part"><div>
 <h2 id="walkthrough">Try it</h2>
 <ol>
-<li>Ask about your code: “where do we check if the link has expired?”</li>
-<li>The agent puts the relevant lines on the canvas as a block of code, with the path and line
-numbers beside it.</li>
-<li>It answers with notes pinned to shapes. Tap a note in the chat, and the view comes to the
-shape. For a block of code, it scrolls to that line.</li>
+<li>Ask a question about your codebase, such as “where do we check if the link has expired?”</li>
+<li>The agent places the matching lines on the canvas as a code block with the file path and line
+numbers.</li>
+<li>Tap any pinned comment in chat to pan the canvas to that shape; for a code block, it also scrolls
+straight to the referenced line.</li>
 </ol>
-<p>The block is text, not a picture: select it, write over it, or ask about part of it. Past 24
-lines a block shows a window of that many, and you scroll it with a finger or the wheel.</p>
+<p>Code blocks are live text, so you can select, annotate, or ask follow-up questions about specific
+parts. Blocks longer than 24 lines display a scrollable 24-line window.</p>
 <h2 id="agents">For agents</h2>
-<p>Put lines on the canvas with
-<a href="cli-whiteboard-show.html"><code>whiteboard-show</code></a>. The command answers with the id
-of the new shape. Then pin comments with
+<p>Place code on the canvas with
+<a href="cli-whiteboard-show.html"><code>whiteboard-show</code></a>, which returns the new shape
+ID. Then pin comments using
 <a href="cli-whiteboard-ack.html"><code>whiteboard-ack</code></a> or
-<a href="cli-whiteboard-say.html"><code>whiteboard-say</code></a>, giving a line of the file after
-the shape:</p>
+<a href="cli-whiteboard-say.html"><code>whiteboard-say</code></a>, appending <code>@line</code>
+after the shape ID:</p>
 </div><div class="beside">
 <code-block title="Show lines 12 to 40">
 tldraw-sync whiteboard-show \
@@ -36,6 +36,6 @@ Comments on shapes:
 </div></section>
 <section class="part"><div>
 <h2 id="limits">Limits</h2>
-<p>A file must be UTF-8 text of at most 2000 lines. Files that look like secrets, such as
-<code>.env*</code>, keys and anything under <code>.ssh</code>, are never shown.</p>
+<p>Files must be UTF-8 text and at most 2,000 lines long. Files that look like secrets (such as
+<code>.env*</code>, private keys, and anything under <code>.ssh</code>) are blocked.</p>
 </div></section>

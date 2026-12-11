@@ -1,10 +1,12 @@
 <section class="part"><div>
 <h1>Run and troubleshoot</h1>
-<p class="lede">The installed board starts at login and restarts if it fails.</p>
+<p class="lede">Once installed, the board server starts automatically at login and restarts if it
+crashes.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="updating">Updating</h2>
-<p>Run the install script again. Boards and settings are kept.</p>
+<p>Re-run the install script (or run <code>tldraw-sync update</code>). Existing boards and settings
+are preserved.</p>
 </div><div class="beside">
 <code-block title="Update">
 curl -fsSL https://tldraw-sync.com/install | sh
@@ -12,8 +14,8 @@ curl -fsSL https://tldraw-sync.com/install | sh
 </div></section>
 <section class="part"><div>
 <h2 id="logs">Logs and data</h2>
-<p>Everything the board keeps is in its data folder: boards, chat, pictures, the paired devices and
-the HTTPS key. Back up that folder with the board stopped.</p>
+<p>All board state lives in the data directory: drawings, chat history, media, paired devices, and
+the HTTPS key. Stop the server before backing up this directory.</p>
 </div><div class="beside">
 <code-block title="Log">
 tail -f ~/.tldraw-sync/data/server.log
@@ -22,39 +24,42 @@ tail -f ~/.tldraw-sync/data/server.log
 <section class="part"><div>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <h3>“Pair this device first”</h3>
-<p>The code expired or has paired its three devices. Run <code>tldraw-sync pair</code> and scan the new one.</p>
+<p>The pairing code expired or already reached its three-device limit. Run
+<code>tldraw-sync pair</code> to generate a new one.</p>
 <h3>An agent does not start</h3>
-<p>Check that Claude Code, Codex or Antigravity is signed in on the computer, and that its <code>folder</code> in
-<code>agents.toml</code> exists. Each host logs under <code>data/agents/</code>.</p>
-<h3>Voice is not heard</h3>
-<p>The speech models may still be downloading. On a computer where local transcription is slow, choose a service
-in <a href="voice.html">voice.toml</a>.</p>
+<p>Verify that Claude Code, Codex, or Antigravity is signed in on your computer and that its
+<code>folder</code> path in <code>agents.toml</code> exists. Agent host logs are written under
+<code>data/agents/</code>.</p>
+<h3>Voice transcription isn’t working</h3>
+<p>Local speech models may still be downloading on first use. On machines where local transcription
+is slow, switch to a hosted API in <a href="voice.html">voice.toml</a>.</p>
 <h3>HTTPS works, but the canvas disappears</h3>
-<p>tldraw hides the canvas on an HTTPS page that has no license. The computer’s own
-<code>tldraw-sync.com</code> name carries one. A Tailscale name does not: its HTTPS needs a tldraw
-license key of your own, so use the computer’s own name, or plain HTTP on your tailnet.</p>
-<h3>A picture of the board times out</h3>
-<p>Pictures come from the stage, a Chrome tab on the computer. Chrome slows tabs that are hidden. The board
-keeps a hidden stage working, and closes a tab an agent opened once it is done. If
-<code>whiteboard-render</code> still says the page did not render in time, bring the stage tab to
-the front and ask again.</p>
+<p>tldraw hides the canvas on HTTPS origins without a valid license. Your computer’s
+<code>tldraw-sync.com</code> subdomain includes one, whereas a Tailscale domain does not. Either use
+your <code>tldraw-sync.com</code> address, supply your own tldraw license key, or use plain HTTP on
+your tailnet.</p>
+<h3>Board renders time out</h3>
+<p>Snapshots are rendered by the stage, a Chrome tab on your computer. Chrome throttles background
+tabs; the server works around this and automatically closes tabs opened by agents once rendering
+finishes. If <code>whiteboard-render</code> still times out, bring the stage tab to the foreground and
+retry.</p>
 <h3>Every device asks to pair again</h3>
-<p><code>unpair</code> forgets all devices at once, including Home Screen icons. Run
-<code>pair</code> and scan the new code on each device you keep. To remove just one device, forget
-it in <a href="home-settings.html">Settings</a> instead.</p>
+<p><code>tldraw-sync unpair</code> revokes all paired devices at once, including Home Screen
+shortcuts. Run <code>tldraw-sync pair</code> and re-pair the devices you still use. To revoke a
+single device instead, remove it in <a href="home-settings.html">Settings</a>.</p>
 <h3>Docker or native on Linux</h3>
-<p>On Linux the installer runs the board, its agents and speech transcription in Docker when your user
-can use Docker, with your home folder mounted at the same path so sign-ins and projects are the
-same ones. Without Docker it runs as a systemd service. Choose with
-<code>TLDRAW_SYNC_DOCKER=0</code> or <code>1</code> when you install; your boards in
-<code>~/.tldraw-sync/data</code> are kept either way.</p>
+<p>On Linux, the installer runs the server, agents, and speech transcription inside Docker if your
+user has Docker access, mounting your home directory at the same path so sign-ins and project paths
+work identically. Otherwise it installs a systemd service. Override this with
+<code>TLDRAW_SYNC_DOCKER=0</code> or <code>1</code> at install time; your boards in
+<code>~/.tldraw-sync/data</code> are preserved either way.</p>
 <h3>The port is in use</h3>
-<p>Install with another <code>TLDRAW_SYNC_PORT</code>.</p>
+<p>Re-run the installer with a different <code>TLDRAW_SYNC_PORT</code>.</p>
 </div><div class="beside">
-<code-block title="Is it running?">
+<code-block title="Check status">
 tldraw-sync status
 </code-block>
-<code-block title="Stop until the next login">
+<code-block title="Stop until next login">
 tldraw-sync stop
 </code-block>
 </div></section>

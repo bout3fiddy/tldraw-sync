@@ -1,28 +1,29 @@
 <section class="part"><div>
 <h1>Your data</h1>
-<p class="lede">What is kept, how it is protected on disk, and what leaves the computer.</p>
+<p class="lede">What tldraw-sync stores locally, how files are protected on disk, and what traffic
+leaves your computer.</p>
 </div></section>
 <section class="part"><div>
-<h2 id="leaves">What leaves the computer</h2>
+<h2 id="leaves">What leaves your computer</h2>
 <dl class="rows">
-<div><dt>Your agent’s provider</dt><dd>What the agent reads. Anthropic, OpenAI or Google, by the program you chose.</dd></div>
-<div><dt>Voice service</dt><dd>Recordings, only if you chose OpenAI or Groq. The default hears them on your computer.</dd></div>
-<div><dt>Cloudflare</dt><dd>The app’s files, pairing, and the handshake that lets a device and your computer connect, at the handshake server. Your name, address and certificate challenge, at the names Worker. No board data.</dd></div>
-<div><dt>Let’s Encrypt</dt><dd>The certificate order for your name.</dd></div>
-<div><dt>GitHub</dt><dd>The handshake server fetches the app’s packs from it. Your computer sends nothing there.</dd></div>
-<div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s license check reports the page’s address, with its query and fragment removed so a pairing code is not sent.</dd></div>
+<div><dt>Agent model providers</dt><dd>Whatever board content or local files an agent reads is sent to Anthropic, OpenAI, or Google by the agent CLI you configured.</dd></div>
+<div><dt>Voice API</dt><dd>Audio recordings are sent to OpenAI or Groq only if you opt into a hosted transcriber. By default, transcription runs locally.</dd></div>
+<div><dt>Cloudflare</dt><dd>The handshake server handles static app files, pairing, and WebRTC signaling; the names Worker stores your subdomain, private IP, and DNS-01 challenge records. No board data passes through Cloudflare.</dd></div>
+<div><dt>Let’s Encrypt</dt><dd>ACME certificate orders for your HTTPS subdomain.</dd></div>
+<div><dt>GitHub</dt><dd>The handshake server fetches published frontend builds from GitHub releases. Your computer sends nothing to GitHub.</dd></div>
+<div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s license verification sends the page origin with query strings and fragments stripped so pairing codes are never leaked.</dd></div>
 </dl>
-<p>There is no telemetry.</p>
+<p>tldraw-sync collects no telemetry.</p>
 <h2 id="disk">On disk</h2>
 <dl class="rows">
-<div><dt>Secrets</dt><dd>The machine key, binding files, the device registry, the HTTPS key, name and account, and <code>voice.toml</code> are written readable by you alone. Private files are read only if they are your own, a single link and not a symlink.</dd></div>
-<div><dt>Boards</dt><dd>Snapshots, journals and chat are written to a temporary file, flushed and renamed into place, with a checksum verified on every read.</dd></div>
-<div><dt>Pictures and video</dt><dd>Named by the SHA-256 of their bytes, in folders only you can open.</dd></div>
+<div><dt>Secrets</dt><dd>The machine key, agent binding files, device registry, HTTPS private key, subdomain credentials, and <code>voice.toml</code> are created with user-only permissions. Private files are refused if they are not owned by your user, have multiple hard links, or are symlinks.</dd></div>
+<div><dt>Boards</dt><dd>Snapshots, edit journals, and chat logs are written to a temporary file, fsynced, and atomically renamed into place, with checksums verified on every read.</dd></div>
+<div><dt>Media</dt><dd>Pictures and videos are content-addressed by SHA-256 inside user-only directories.</dd></div>
 </dl>
 <h2 id="integrity">Integrity</h2>
-<p>A damaged snapshot, journal or device registry prevents startup, so the board never starts empty over
-your work. The checksum guards against damage, not a person who can write your files: anyone with your
-account can read and change everything here.</p>
+<p>A corrupted snapshot, journal, or device registry halts server startup so the board never silently
+resets over your work. Checksums guard against disk corruption, not against a compromised OS user
+account; any process running as your user can read and modify these files.</p>
 <p class="next"><a href="architecture-storage.html">Storage →</a>
 <a href="operations.html">Where the data is →</a></p>
 </div></section>

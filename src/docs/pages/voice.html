@@ -1,14 +1,16 @@
 <section class="part"><div>
 <h1>Voice</h1>
-<p class="lede">The board records audio but does not transcribe it. The agent’s listener sends each recording
-to a speech-to-text program, so the agent receives text.</p>
-<p>The installer sets up one transcription program shared by every agent (<code>tools/hear.py</code>):</p>
+<p class="lede">The board server records audio, and each agent’s listener transcribes it with an
+external speech-to-text program before passing the text to the agent.</p>
+<p>The installer configures one shared transcription script (<code>tools/hear.py</code>) for all
+agents:</p>
 <dl class="rows">
-<div><dt>Apple silicon</dt><dd>mlx-whisper, on this computer.</dd></div>
-<div><dt>Linux</dt><dd>faster-whisper, on this computer; smaller models without a GPU.</dd></div>
-<div><dt>OpenAI or Groq</dt><dd>With your key. The sound is sent to that service.</dd></div>
+<div><dt>Apple silicon</dt><dd>Runs <code>mlx-whisper</code> locally on your computer.</dd></div>
+<div><dt>Linux</dt><dd>Runs <code>faster-whisper</code> locally (uses smaller models if no GPU is available).</dd></div>
+<div><dt>OpenAI or Groq</dt><dd>Sends audio to the chosen API using your API key.</dd></div>
 </dl>
-<p>Transcription is English only for now. Local transcription needs <code>uv</code>, which is not available on Intel Macs.</p>
+<p>Transcription currently supports English only. Local transcription requires <code>uv</code>, which
+is not available on Intel Macs.</p>
 </div><div class="beside">
 <code-block title="~/.config/tldraw-sync/voice.toml">
 # "here", "openai" or "groq"
@@ -21,7 +23,7 @@ tldraw-sync install --voice here
 </div></section>
 <section class="part"><div>
 <h2 id="own">Your own transcriber</h2>
-<p>Pass any program to the listener with <code>--transcriber</code>. If transcription fails, the
-request still arrives, without words, and the agent can fetch the recording with
-<a href="cli-whiteboard-voice.html"><code>whiteboard-voice</code></a>.</p>
+<p>You can pass a custom speech-to-text executable to the listener with <code>--transcriber</code>.
+If transcription fails, the request is still delivered without a transcript, and the agent can
+download the raw audio with <a href="cli-whiteboard-voice.html"><code>whiteboard-voice</code></a>.</p>
 </div></section>

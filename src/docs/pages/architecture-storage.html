@@ -1,27 +1,28 @@
 <section class="part"><div>
 <h1>Storage</h1>
-<p class="lede">Boards are plain files in the data folder. There is no database.</p>
+<p class="lede">Boards are stored as plain files in the data directory with no external database.</p>
 </div></section>
 <diagram name="storage"></diagram>
 <section class="part"><div>
-<h2 id="envelope">The envelope</h2>
-<p>A saved file is one header line, then its payload. The header carries the kind, size and
-checksum.</p>
+<h2 id="envelope">File envelope</h2>
+<p>Each persisted file begins with a single header line containing the record kind, payload size,
+and checksum, followed by the payload.</p>
 <h2 id="folders">Board folders</h2>
-<p>Apart from the data folder, each board has a working folder in
-<code>~/tldraw-sync/boards</code> where its agents start: notes and a brief the board writes, so a
-new agent doesn’t have to rediscover the board.</p>
-<h2 id="registry">The registry</h2>
-<p><code>sessions.registry</code> lists boards, projects and members. It is written before a change
-to it is served.</p>
-<h2 id="beside">Beside the boards</h2>
+<p>Alongside the server data directory, each board has a working directory under
+<code>~/tldraw-sync/boards</code> where its agents start. It holds agent notes and an auto-updated
+brief so new agents have immediate context.</p>
+<h2 id="registry">Registry</h2>
+<p><code>sessions.registry</code> tracks boards, projects, and members. Updates are flushed to disk
+before the server responds.</p>
+<h2 id="beside">Additional state files</h2>
 <dl class="rows">
-<div><dt><code>update.json</code></dt><dd>What became of the last update, so a failed one shows the installer’s last words in Settings.</dd></div>
-<div><dt><code>direct_tally.json</code></dt><dd>How meetings with devices away ended, as counts.</dd></div>
+<div><dt><code>update.json</code></dt><dd>Outcome of the most recent update, allowing Settings to display the installer’s final output if an update fails.</dd></div>
+<div><dt><code>direct_tally.json</code></dt><dd>Aggregate counters of remote WebRTC connection outcomes.</dd></div>
 </dl>
-<h2 id="simulation">Tested by simulation</h2>
-<p>The real board and sync clients run against a simulated network, disk and clock, with
-disconnects, failed writes and crashes drawn from a seed. A failing run replays exactly.</p>
+<h2 id="simulation">Simulation testing</h2>
+<p>The real board server and sync clients are tested against a deterministic simulated network,
+disk, and clock that inject disconnects, failed writes, and crashes from a random seed. Any failing
+seed replays identically.</p>
 </div><div class="beside">
 <code-block title="Header line">
 tldraw-sync 1 &lt;kind&gt; &lt;label&gt; &lt;size&gt; &lt;checksum&gt;

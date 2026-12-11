@@ -1,16 +1,16 @@
 <section class="part"><div>
 <h1>Architecture</h1>
-<p class="lede">One process on your computer owns the boards. Screens and agents are both its
-clients.</p>
+<p class="lede">A single process on your computer runs all of your boards. Both browsers and agents
+connect to it as clients.</p>
 </div></section>
 <diagram name="overview"></diagram>
 <section class="part"><div>
-<h2 id="parts">The parts</h2>
+<h2 id="parts">Components</h2>
 <dl class="rows">
-<div><dt>Board server</dt><dd>HTTP and WebSocket. A tldraw sync room, an edit journal and a chat for each board.</dd></div>
-<div><dt>Screens</dt><dd>The draw page on your devices syncs the canvas. The stage, a browser tab on the computer the board runs on, is read-only and renders pictures on request, even from a tab Chrome has hidden; a tab an agent opens for a picture is closed when it is done.</dd></div>
-<div><dt>Agent host</dt><dd>Starts Claude Code, Codex or Antigravity and relays between it and the board, through the same join, listen and ack any agent uses.</dd></div>
-<div><dt>Handshake server and names</dt><dd>Two small Cloudflare Workers: one serves the app and lets a device and your computer find each other when you are away, and one names your computer for HTTPS. Board data goes straight between the two.</dd></div>
+<div><dt>Board server</dt><dd>HTTP and WebSocket server hosting a tldraw sync room, an edit journal, and chat state for each board.</dd></div>
+<div><dt>Screens</dt><dd>The draw page on your devices syncs the live canvas. The stage (a read-only browser tab on the host computer) renders snapshots on demand, even while hidden by Chrome; any tab opened by an agent is closed once rendering completes.</dd></div>
+<div><dt>Agent host</dt><dd>Launches Claude Code, Codex, or Antigravity and relays requests and replies between the agent and the board using the same join, listen, and ack CLI commands available to any custom agent.</dd></div>
+<div><dt>Handshake server and names</dt><dd>Two Cloudflare Workers: one serves the web app and brokers WebRTC connections when you are away from home, and the other maps your computer’s HTTPS subdomain. All board data travels directly between your device and your computer.</dd></div>
 </dl>
 <p class="next"><a href="architecture-requests.html">A request →</a>
 <a href="architecture-edits.html">Edits and sync →</a>
