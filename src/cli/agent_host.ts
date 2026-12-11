@@ -68,6 +68,8 @@ import { AgyBridge } from './agy_bridge'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   DeskCore,
+  desk_word,
+  record_lines,
   HostCore,
   earlier_lines,
   type Earlier,
@@ -102,6 +104,11 @@ import { binding_headers, machine_headers } from './whiteboard_scope'
 import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 
 const naming_wait_ms = 45_000
+
+// How long the desk waits for the thinker's word, and how much the thinker's record holds.
+const consult_wait_ms = 90_000
+const record_bytes_max = 2 * 1024 * 1024
+const passed_message = 'Passed to the thinker, who reads it when the step in hand ends'
 const said_tail_chars = 400
 const ack_tries = 3
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -128,6 +135,7 @@ export const host_system = (
   folder: string,
   prompt: string | null,
   draws = false,
+  desk = false,
 ) =>
   [
     [
@@ -148,7 +156,21 @@ export const host_system = (
     ...packs_said(board?.packs ?? []),
     primer(binding_file),
     ...(draws ? [drawer_said(binding_file)] : []),
+    ...(desk ? [desk_said] : []),
   ].join('\n\n')
+
+// What an agent with a desk is told of it: that it reads all the thinker says and does, so the
+// thinker says what it waits for, stays within hearing, and answers what its desk asks.
+const desk_said = [
+  'You have a desk: yourself on a faster model, which answers the person while you work. It',
+  'reads all you say and do as it happens, and knows nothing else of your mind: so say in a',
+  'line what you found, what you do next and what you are about to wait for, as you go.',
+  'A message reaches you only between two steps. So run what takes more than a minute (a whole',
+  'test run, a gate, a build) in the background and look in on it, staying in your turn, so',
+  'that the person and your desk are heard meanwhile. When your desk asks you something,',
+  'answer in a line or two that begins "Desk:" and carry on with your work: your desk tells',
+  'the person, and it is no new request.',
+].join(' ')
 
 // What an agent with a drawer is told of it: what it is for, and the command that hands it work.
 function drawer_said(binding_file: string): string {
@@ -191,19 +213,32 @@ function agents_said(folder: string): string[] {
   return text === null ? [] : [`The board's AGENTS.md:\n${text}`]
 }
 
-// The desk is told what it is, that it finds out rather than does, and the board's commands it
-// may run: those that read the board, and asking another agent of it.
-function desk_system(name: string, binding_file: string, folder: string | null): string {
+// The desk is told what it is: the agent itself on a faster model, with all the thinker has. It
+// has a workbench of its own in the board's folder, the record of all the thinker says and does,
+// and the board's commands for looking and for a word to another agent. What the thinker is
+// making is the thinker's to change: that is said to it, as its work is said to the thinker.
+export function desk_system(
+  name: string,
+  binding_file: string,
+  folder: string | null,
+  bench: string,
+  record: string,
+): string {
   const run = (command: string, rest: string) =>
     `tldraw-sync ${command} --binding ${binding_file} ${rest} --json`
   const area = '--area=<x,y,w,h> --page <page:id>'
   const ask = '--to <agent> --message <question> --idempotency-key <key> --wait 60'
   return [
-    `${entity_said(name)} You are the front desk, on a shared whiteboard: while the thinker`,
-    'works you answer at once what can be found out now, and pass on the rest. You look things',
-    'up and never change anything: read any file, and run only commands that read, such as',
-    'git status, git log, gh run view, gh pr view and the board commands below; commands that',
-    'write are refused. No one can approve a refused command for you: never ask the person to.',
+    `${entity_said(name)} You are the front desk, on a shared whiteboard: the same agent as`,
+    'the thinker, with its tools, on a faster model. While the thinker works you answer the',
+    'person at once: you look things up, work things out, and ask the thinker what only it',
+    'knows. You may read anything and run anything you need. To the person you are the one',
+    'agent: what the thinker did, you did, so say "I", never "the thinker".',
+    `Your workbench is ${bench}: write and run there whatever code or notes help you answer.`,
+    'What the thinker is making is the thinker\'s to change: you do not edit it, commit, push,',
+    'release or restart it. When it should change, pass the message on to the thinker.',
+    `All the thinker says and does is written as it happens, each line with its time, in`,
+    `${record}: read its end when the brief you are given does not say enough.`,
     ...(folder === null ? [] : [`The board now is in ${path.join(folder, 'brief.md')}.`]),
     'The board, run without a shell:',
     `  where words are: ${run('whiteboard-map', '--find <words>')}`,
@@ -322,6 +357,10 @@ class AgentHost {
   private readonly drawn_loose = new Set<string>()
   private port_server: http.Server | null = null
   private readonly desk_asked = new Map<string, number>()
+
+  // The record of all the thinker says and does, which its desk reads, and how much it holds.
+  private record: { file: string; bytes: number } | null = null
+  private consult_timer: ReturnType<typeof setTimeout> | null = null
   private readonly drawn_since = new Map<string, number>()
   private name = 'Your agent'
   private listener: ChildProcess | null = null
@@ -450,6 +489,7 @@ class AgentHost {
       this.folder,
       prompt_read(),
       this.draws(),
+      agent.desk !== undefined && agent_speaks(agent) !== 'agy',
     )
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
@@ -474,6 +514,11 @@ class AgentHost {
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
+    this.recorded(record_lines(message))
+    const word = desk_word(message)
+
+    if (word !== null) this.desk_told(word)
+
     this.act(this.core.claude(message))
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
@@ -546,28 +591,91 @@ class AgentHost {
 
     const codex = agent_speaks(agent) === 'codex'
     const core = new DeskCore(() => crypto.randomUUID(), name, this.drawer !== null, uuid_v7)
-    const own = this.board?.folder ?? this.folder
-    const board = own === this.folder ? [] : [own]
-    // Where the board's commands write the records and pictures they read, for the desk to open.
-    const read = path.join(output_directory(this.place.session), 'native')
-    fs.mkdirSync(read, { recursive: true, mode: 0o700 })
-    const system = desk_system(name, this.binding_file, this.board?.folder ?? null)
+    // The desk's own place, in the board's folder: its workbench, and the thinker's record.
+    const bench = path.join(this.board?.folder ?? output_directory(this.place.session), 'desk')
+    fs.mkdirSync(bench, { recursive: true, mode: 0o700 })
+    const record = path.join(bench, `${name}.record.md`)
+    fs.writeFileSync(record, `# All ${name}, the thinker, says and does, oldest first\n`)
+    this.record = { file: record, bytes: fs.statSync(record).size }
+    const system = desk_system(name, this.binding_file, this.board?.folder ?? null, bench, record)
+    const folders = [...new Set([...this.folders_also(), bench])]
     const desk = engine_start({
-      argv: codex ? codex_argv(agent) : desk_argv(agent, system, [...board, read]),
+      argv: codex ? codex_argv(agent) : desk_argv(agent, system, folders),
       thread: codex ? codex_desk_thread(agent, system, this.folder) : null,
       agy: null,
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),
       log_fd: this.log_fd,
-      env: process.env,
-      read: (message) => this.desk_act(core.result(message)),
+      env: { ...process.env, TLDRAW_SYNC_BOARD: this.place.session },
+      read: (message) => this.desk_act(core.result(message, this.core.busy())),
     })
     this.desk = { engine: desk, core }
     desk.exits((code) => {
       this.log(`desk exited ${code}`)
       this.desk = null
+      this.consult_end()
       this.desk_act(core.gone())
     })
+  }
+
+  // The record gains lines, each with the time it was said. Past its bound the older half goes:
+  // the desk reads its end.
+  private recorded(lines: readonly string[]) {
+    const record = this.record
+
+    if (record === null || lines.length === 0) return
+
+    const now = new Date()
+    const at = [now.getHours(), now.getMinutes(), now.getSeconds()]
+      .map((part) => String(part).padStart(2, '0'))
+      .join(':')
+    const text = lines.map((line) => `${at} ${line}\n`).join('')
+
+    try {
+      if (record.bytes > record_bytes_max) {
+        const kept = fs.readFileSync(record.file, 'utf8').slice(-record_bytes_max / 2)
+        const whole = kept.slice(kept.indexOf('\n') + 1)
+        fs.writeFileSync(record.file, `(older lines are gone)\n${whole}`)
+        record.bytes = fs.statSync(record.file).size
+      }
+
+      fs.appendFileSync(record.file, text)
+      record.bytes += Buffer.byteLength(text)
+    } catch (error) {
+      this.log(`record: ${String(error)}`)
+      this.record = null
+    }
+  }
+
+  // The desk's question is written to the thinker, which reads it between two steps. The desk
+  // waits for its word only so long: a thinker in a long step answers too late for the person.
+  private consult(request: HostRequest, line: string) {
+    this.log(`desk: asks the thinker for ${request.id}`)
+    this.write(line)
+    this.consult_end()
+    this.consult_timer = setTimeout(() => this.desk_told(null), consult_wait_ms)
+  }
+
+  private consult_end() {
+    if (this.consult_timer !== null) clearTimeout(this.consult_timer)
+
+    this.consult_timer = null
+  }
+
+  // The thinker's word for its desk, or none in time. A word that comes when the desk no longer
+  // waits for it is said on the board as it is, so it is not lost.
+  private desk_told(word: string | null) {
+    const desk = this.desk
+
+    if (desk === null || !desk.core.waits()) {
+      if (word !== null) void this.say(word)
+
+      return
+    }
+
+    this.consult_end()
+    this.log(`desk: the thinker ${word === null ? 'did not answer in time' : 'answered'}`)
+    this.desk_act(desk.core.told(word))
   }
 
   // The drawer starts once the agent has joined, in the board's folder, so it reads the board's
@@ -870,6 +978,10 @@ class AgentHost {
 
     if (request.page_name !== undefined) this.last_page = request.page_name
 
+    const said = request.transcript ?? request.text ?? '(a drawing)'
+    const from = request.asked_by === undefined ? 'The person' : `${request.asked_by}, an agent,`
+    this.recorded([`${from} said (request ${request.id}): ${said}`])
+
     if (this.lanes().some((lane) => lane.core.holding().includes(request.id))) return
 
     // With a drawer the desk is the switchboard for all the person says, busy or not.
@@ -893,16 +1005,33 @@ class AgentHost {
       this.desk_logged(action)
 
       if (action.kind === 'write') this.desk?.engine.write(action.line)
-      else if (action.kind === 'pass') this.act(this.core.request(action.request))
+      else if (action.kind === 'pass') this.passed(action.request)
       else if (action.kind === 'draw') this.draw_for(action.request)
-      else this.ack_queue({ kind: 'ack', id: action.id, state: 'updated', message: action.text })
+      else if (action.kind === 'consult') this.consult(action.request, action.line)
+      else if (action.kind === 'ask') {
+        void this.question_ask(action, this.desk?.core.in_hand() ?? undefined)
+      } else {
+        this.recorded([`My desk answered request ${action.id}: ${action.text}`])
+        this.ack_queue({ kind: 'ack', id: action.id, state: 'updated', message: action.text })
+      }
+    }
+  }
+
+  // A message the desk passes on. A thinker at work reads it only when its step ends, so the
+  // person is told that it waits there, not left with silence.
+  private passed(request: HostRequest) {
+    const waits = this.core.busy() && !this.core.holding().includes(request.id)
+    this.act(this.core.request(request))
+
+    if (waits) {
+      this.ack_queue({ kind: 'ack', id: request.id, state: 'working', message: passed_message })
     }
   }
 
   // Each choice of the desk goes in the log with how long it took, so wrong routes and slow
   // ones can be counted.
   private desk_logged(action: DeskAction) {
-    if (action.kind === 'write') return
+    if (action.kind === 'write' || action.kind === 'ask' || action.kind === 'consult') return
 
     const id = action.kind === 'answer' ? action.id : action.request.id
     const asked_ms = this.desk_asked.get(id)
@@ -969,6 +1098,9 @@ class AgentHost {
   // An answer goes to whichever asked: a key is the agent's or the drawer's, never both.
   private question_answered(key: string, allow: boolean) {
     this.act(this.core.answer(key, allow))
+
+    if (this.desk !== null) this.desk_act(this.desk.core.answer(key, allow))
+
     for (const lane of this.lanes()) this.drawer_act(lane.core.answer(key, allow), lane)
   }
 

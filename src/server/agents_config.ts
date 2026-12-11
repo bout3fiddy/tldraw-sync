@@ -259,68 +259,28 @@ export function claude_models_argv(agent: AgentConfig): string[] {
   return argv
 }
 
-// The board's commands the desk may run without asking: those that read the board, and one that
-// asks another agent of it. Any other command runs only if Claude Code finds it only reads.
-export const desk_board_commands = [
-  'whiteboard-map',
-  'whiteboard-scene',
-  'whiteboard-render',
-  'whiteboard-ask',
-] as const
-
-// GitHub's commands that only read, so the desk can say how a gate run or a pull request
-// stands. Not gh api, which can write.
-export const desk_github_commands = [
-  'run view',
-  'run list',
-  'pr view',
-  'pr list',
-  'pr checks',
-  'issue view',
-  'issue list',
-] as const
-
-// What the desk may do without asking: read and search any file, as its agent's work is often
-// in a worktree outside its folders (a gate log in /tmp), and the commands above.
-export const desk_allowed = [
-  'Read',
-  'Grep',
-  'Glob',
-  ...desk_board_commands.map((command) => `Bash(tldraw-sync ${command}:*)`),
-  ...desk_github_commands.map((command) => `Bash(gh ${command}:*)`),
-] as const
-
-// The desk: the same command on a small model, which may only look, with no tools of the
-// person's own (MCP servers) and no memory of its own between runs. It has a shell, asking in
-// the default way: with no one to ask, a command that would write is refused, and git log,
-// git status and the commands above run. It reads any file: reading changes nothing. A project's
-// own settings are not read, so a project's allowed commands (npm install) do not reach it.
+// The desk: the agent's own command on a small, fast model, and nothing else apart. It has the
+// thinker's tools, its folders, the person's own settings and its way of asking: what the
+// thinker may do, the desk may. It keeps no session of its own between starts.
 export function desk_argv(
   agent: AgentConfig,
   system: string,
   folders: readonly string[] = [],
 ): string[] {
   assert(agent.desk !== undefined, 'only an agent with a desk starts one')
+  assert(agent_speaks(agent) === 'claude', 'this desk is Claude Code')
   const words = agent.start.split(/\s+/u)
-  assert(!agent.start.includes('--dangerously-skip-permissions'), 'a desk never skips asking')
-  return [
+  const argv = [
     ...stream_argv(words),
     '--model',
     agent.desk,
     ...folders.flatMap((folder) => ['--add-dir', folder]),
-    '--tools',
-    'Bash,Read,Grep,Glob',
-    '--allowedTools',
-    desk_allowed.join(','),
-    '--strict-mcp-config',
-    '--setting-sources',
-    'user',
-    '--permission-mode',
-    'default',
+    ...asking_argv(agent),
     '--no-session-persistence',
-    '--append-system-prompt',
-    system,
   ]
+  const skips = argv.includes('--dangerously-skip-permissions')
+  assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
+  return [...argv, '--append-system-prompt', system]
 }
 
 // The drawer: the same command on a small model, with the tools drawing takes (commands and
@@ -394,23 +354,16 @@ export function codex_thread(
   return thread
 }
 
-// The desk on Codex: the small model, which may only look, quickly, and keeps no history.
+// The desk on Codex: the small model, quickly, asking as its agent does, and keeping no history.
 export function codex_desk_thread(
   agent: AgentConfig,
   instructions: string,
   cwd = agent_folder(agent),
 ): CodexThread {
   assert(agent.desk !== undefined, 'only an agent with a desk starts one')
-  assert(path.isAbsolute(cwd), 'the desk looks in a definite folder')
-  return {
-    cwd,
-    instructions,
-    approval: 'never',
-    sandbox: 'read-only',
-    model: agent.desk,
-    effort: 'low',
-    ephemeral: true,
-  }
+  assert(path.isAbsolute(cwd), 'the desk works in a definite folder')
+  const asking = codex_asking[agent.permissions]
+  return { cwd, instructions, ...asking, model: agent.desk, effort: 'low', ephemeral: true }
 }
 
 // What install writes when there is no file yet: Claude, and ChatGPT when Codex is here, each

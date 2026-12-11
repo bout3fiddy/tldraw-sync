@@ -2,7 +2,15 @@
 // prints over stream-json, and the desk as the switchboard that sends it work.
 
 import { expect, test } from 'bun:test'
-import { DeskCore, desk_mark, type DeskAction, type HostRequest } from './agent_host_core'
+import {
+  DeskCore,
+  HostCore,
+  desk_mark,
+  desk_word,
+  record_lines,
+  type DeskAction,
+  type HostRequest,
+} from './agent_host_core'
 import {
   DrawerCore,
   drawer_full,
@@ -147,14 +155,113 @@ test('a desk beside a drawer may send a simple drawing to it; one without never 
 
 test('the desk speaks as its agent, looks things up, and has a key to ask another agent', () => {
   const { words } = desk(false)
+  const plain = words.replace(/\s+/gu, ' ')
   expect(words).toContain('The person says to you, Sprocket, on the board: add a card')
   expect(words).toContain('What you are doing now, each step with what it came back with:')
-  expect(words).toContain('You are Sprocket: say I')
-  expect(words.replace(/\s+/gu, ' ')).toContain('Look it up rather than say you cannot see it')
+  expect(words).toContain('You are Sprocket, and to the person you and the thinker are one')
+  expect(words).toContain('never "Sprocket is" or "the thinker is"')
+  expect(plain).toContain('Look it up rather than say you cannot see it')
   expect(words).toContain('--idempotency-key key-1')
   expect(words).not.toMatch(/What Sprocket is doing|Sprocket's drawer/u)
-  // What it is refused is the thinker's: no one can approve it, so it never asks for that.
-  expect(words.replace(/\s+/gu, ' ')).toContain('never ask the person for approval')
+  // What only the thinker knows it asks the thinker, and never says it cannot confirm.
+  expect(plain).toContain('reply ASK: and your question')
+  expect(plain).toContain('Ask rather than say you cannot confirm')
+  expect(plain).not.toMatch(/refused|approval|only read/u)
+})
+
+const said = (result: string) => ({ type: 'result', subtype: 'success', result })
+const written = (action: DeskAction | undefined): string =>
+  JSON.parse((action as Extract<DeskAction, { kind: 'write' }>).line).message.content[0].text
+
+test('the desk asks its thinker at work, and answers the person with its word', () => {
+  const { core, request } = desk(false)
+  const [consult, ...rest] = core.result(said('ASK: is the gate still running?'), true)
+  expect(rest).toEqual([])
+  expect(consult).toMatchObject({ kind: 'consult', request })
+  const asked = written(consult)
+  expect(asked).toContain('Your desk asks, so that it can answer the person now: is the gate')
+  expect(asked).toContain('(The person said to it: "add a card saying hello")')
+  expect(asked).toContain('begins "Desk:"')
+  expect(core.waits()).toBe(true)
+  // Nothing the desk prints while it waits ends the message; the next waits behind it.
+  expect(core.result(said('ANSWER: early'), true)).toEqual([])
+  expect(core.ask({ id: 'r2', state: 'received', text: 'and then?' }, 'brief')).toEqual([])
+  const [told] = core.told('Yes, 3 of 15 jobs left.')
+  expect(written(told)).toContain('The thinker answers: Yes, 3 of 15 jobs left.')
+  expect(core.waits()).toBe(false)
+  // A message is asked about once: a second ASK is passed on.
+  const again = desk(false)
+  again.core.result(said('ASK: one'), true)
+  again.core.told('this')
+  expect(again.core.result(said('ASK: two'), true)[0]).toEqual({ kind: 'pass', request })
+  const [answer, next] = core.result(said('ANSWER: 3 of 15 jobs are left.'), true)
+  const text = `3 of 15 jobs are left.\n\n${desk_mark}`
+  expect(answer).toEqual({ kind: 'answer', id: 'r1', text })
+  expect(written(next)).toContain('on the board: and then?')
+})
+
+test('a thinker that is free, or too long in a step, is not waited on', () => {
+  // With no work in hand there is no step to read a question after: the thinker takes it.
+  const free = desk(false)
+  expect(free.core.result(said('ASK: how far?'), false)).toEqual([
+    { kind: 'pass', request: free.request },
+  ])
+  const late = desk(false)
+  late.core.result(said('ASK: how far?'), true)
+  expect(written(late.core.told(null)[0])).toContain('The thinker has not answered yet')
+  expect(late.core.told('too late')).toEqual([])
+  // A desk that has gone leaves what it held, asked about or not, to the thinker.
+  const gone = desk(false)
+  gone.core.result(said('ASK: how far?'), true)
+  expect(gone.core.gone()).toEqual([{ kind: 'pass', request: gone.request }])
+  expect(gone.core.waits()).toBe(false)
+})
+
+test('a desk that asks before acting is answered as its agent is', () => {
+  const { core } = desk(false)
+  const request = { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' } }
+  const asked = core.result({ type: 'control_request', request_id: 'q1', request })
+  expect(asked).toEqual([{ kind: 'ask', key: 'uuid', tool: 'Bash', input: { command: 'ls' } }])
+  expect(core.in_hand()).toBe('r1')
+  expect(core.answer('other', true)).toEqual([])
+  const allowed = JSON.parse((core.answer('uuid', true)[0] as { line: string }).line)
+  expect(allowed.response).toMatchObject({ request_id: 'q1', response: { behavior: 'allow' } })
+})
+
+test("the record holds the thinker's words, steps and results; its desk word is read", () => {
+  const text = { type: 'text', text: 'The gate is running. Next I merge.' }
+  const input = { command: 'bun run gate', description: 'Run the gate' }
+  const use = { type: 'tool_use', id: 't1', name: 'Bash', input }
+  const spoke = { type: 'assistant', message: { content: [text, use] } }
+  expect(record_lines(spoke)).toEqual([
+    'I said: The gate is running. Next I merge.',
+    'Step: Run the gate\n    $ bun run gate',
+  ])
+  const back = { type: 'tool_result', tool_use_id: 't1', content: 'a\n15 passed', is_error: true }
+  expect(record_lines({ type: 'user', message: { content: [back] } })).toEqual([
+    '  It failed: a; 15 passed',
+  ])
+  expect(record_lines({ type: 'user', isReplay: true, message: { content: [text] } })).toEqual([])
+  expect(record_lines({ type: 'result', result: 'On main.' })).toEqual([
+    'My turn ended. I answered: On main.',
+  ])
+  const word = { type: 'text', text: 'Noted.\nDesk: 3 jobs left,\nthen I merge.\n\nNow the build.' }
+  expect(desk_word({ type: 'assistant', message: { content: [word] } })).toBe(
+    '3 jobs left,\nthen I merge.',
+  )
+  expect(desk_word(spoke)).toBeNull()
+  expect(desk_word({ type: 'result', result: 'Desk: no' })).toBeNull()
+})
+
+test("the desk's brief carries the thinker's latest words", () => {
+  const core = new HostCore(() => 'u1')
+  const [handed] = core.request({ id: 'r1', state: 'received', text: 'ship it' })
+  expect(handed).toMatchObject({ kind: 'write' })
+  core.claude({ type: 'user', isReplay: true, uuid: 'u1' })
+  const text = { type: 'text', text: 'Waiting on the gate, then I merge.' }
+  core.claude({ type: 'assistant', message: { content: [text] } })
+  const words = "The thinker's latest words:\nWaiting on the gate, then I merge."
+  expect(core.brief()).toContain(words)
 })
 
 test("the desk's answer is marked as the desk's, above any comments on shapes", () => {
