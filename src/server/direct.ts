@@ -10,6 +10,7 @@
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
+import { part_bytes_max } from '../shared/line_parts'
 import { DirectLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -24,6 +25,9 @@ const sweep_ms = 5_000
 const sdp_chars_max = 16 * 1024
 const candidate_chars_max = 512
 export const candidates_max = 32
+// What a second channel may bring before the first has made the line: a connection's opening
+// and its first words.
+const early_parts_max = 32
 const stun_default = ['stun:stun.cloudflare.com:3478']
 // A server that says where this computer is seen, and did not answer: it is not asked again
 // for this long, since each asking holds a meeting up until the library gives up on it.
@@ -85,6 +89,9 @@ type Peer = {
   line: DirectLine | null
   // The line's second channel, for its live connections, once the page has opened one.
   live: Channel | null
+  // What came by the second channel before the first had made the line: the two are not in
+  // step, and the first's opening may be the later to arrive. Heard once the line is made.
+  readonly early: Uint8Array[]
 }
 
 // `live`: this computer takes a second channel for a line's live connections
@@ -188,7 +195,7 @@ export class DirectPeers {
     const made_ms = this.deps.now_ms()
     const page = found_in(sdp).slice(0, candidates_max)
     const found: Candidate[] = []
-    const none = { told: 0, line: null, live: null }
+    const none = { told: 0, line: null, live: null, early: [] }
     const peer: Peer = { id, device, connection, made_ms, found, page, ...none }
     this.peers.set(id, peer)
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
@@ -303,6 +310,7 @@ export class DirectPeers {
     peer.line = line
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
     this.deps.tallied?.('opened')
+    for (const part of peer.early.splice(0)) this.live_heard(peer, part)
     channel.onMessage.subscribe((data) => {
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       // The library lets nothing thrown here be seen: a line that broke a rule of this
@@ -320,29 +328,42 @@ export class DirectPeers {
   }
 
   // The second channel of a line, which the page opens once its line is made: what comes by
-  // it is the line's, as what comes by the first. One for a meeting with no line yet, or a
-  // second such, is not ours. It closes with the line, and the line with it while it carries
-  // any live connection; one that closes carrying none is simply gone.
+  // it is the line's, as what comes by the first. A second such is not ours. It may be here
+  // before the first, which alone makes the line: the little it brings by then is kept for
+  // the line, and a meeting that never gets its line is swept as any unopened one. It closes
+  // with the line, and the line with it while it carries any live connection; one that closes
+  // carrying none is simply gone.
   private live_take(peer: Peer, channel: Channel): void {
     assert(channel.label === lane_label.live, 'the second channel is named as one')
-    const line = peer.line
-    if (line === null || peer.live !== null) return channel.close()
+    if (peer.live !== null) return channel.close()
     peer.live = channel
     channel.onMessage.subscribe((data) => {
-      if (peer.live !== channel) return
+      if (peer.live !== channel || !this.peers.has(peer.id)) return
       if (typeof data === 'string') return this.close(peer, 'text on the line')
-      try {
-        line.heard(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), 'live')
-      } catch (error) {
-        this.deps.log(`direct: a line broke: ${(error as Error).message.slice(0, 200)}`)
-        this.close(peer, 'it broke')
+      const part = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      if (peer.line !== null) return this.live_heard(peer, part)
+      if (peer.early.length >= early_parts_max || part.length > part_bytes_max) {
+        return this.close(peer, 'much said before the line')
       }
+      peer.early.push(part.slice())
     })
     channel.stateChanged.subscribe((state) => {
       if (state !== 'closed' || peer.live !== channel) return
       peer.live = null
-      if (line.live_streams > 0) this.close(peer, 'its second channel closed')
+      peer.early.length = 0
+      if ((peer.line?.live_streams ?? 0) > 0) this.close(peer, 'its second channel closed')
     })
+  }
+
+  private live_heard(peer: Peer, part: Uint8Array): void {
+    assert(peer.line !== null, 'what the second channel brings is heard by the line')
+    // As on the first channel: nothing thrown here would be seen.
+    try {
+      peer.line.heard(part, 'live')
+    } catch (error) {
+      this.deps.log(`direct: a line broke: ${(error as Error).message.slice(0, 200)}`)
+      this.close(peer, 'it broke')
+    }
   }
 
   private close(peer: Peer, reason: string | null): void {

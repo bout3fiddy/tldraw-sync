@@ -14,7 +14,7 @@ import {
   parts_cut,
 } from '../shared/line_parts'
 import { Lanes, type Lane } from '../shared/line_lanes'
-import { device_cookie, type Header } from '../shared/relay_frames'
+import { device_cookie, streams_max, type Header } from '../shared/relay_frames'
 import { RelayCarrier } from './relay_carrier'
 
 export type LineOptions = {
@@ -68,6 +68,9 @@ export class DirectLine {
       },
       left: (reason) => this.end(reason),
       head: (headers) => line_head(headers, options.device, options.origin),
+      // The page opens `streams_max` at most, and its two channels are not in step: one
+      // stream's opening may be heard before another's end.
+      streams: 2 * streams_max,
     })
   }
 

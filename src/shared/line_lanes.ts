@@ -6,6 +6,8 @@
 // opens on `live` is answered there, and everything else goes on `board`. Frames of different
 // streams may then arrive in another order than they were sent, which every stream already
 // allows: one for a stream that is over is let fall (relay_client_core.ts, relay_visitor.ts).
+// The count of streams does not: an opening may be heard before the end that made room for
+// it, so the computer takes twice what the page may open (direct_line.ts).
 
 import { assert } from './assert'
 import { frame, streams_max } from './relay_frames'
