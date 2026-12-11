@@ -103,11 +103,13 @@ export function StepsList({ steps, time_of }: Pick<StepsProps, 'steps' | 'time_o
 }
 
 // Ends the step being taken and the request with it. Pressed once, it waits for the board.
-export function StopButton({ stop }: { stop: () => void }) {
+// In the tray it is a stone set in the tray's corner; on a line of the thread, where nothing
+// holds a stone, it is `edged`.
+export function StopButton({ stop, edged = false }: { stop: () => void; edged?: boolean }) {
   const [pressed, pressed_set] = useState(false)
   return (
     <Button
-      kind="stop"
+      kind={edged ? 'stop-edged' : 'stop'}
       className="chat__work-stop"
       aria-label="Stop"
       aria-busy={pressed}
