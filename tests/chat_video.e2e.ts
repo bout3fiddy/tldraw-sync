@@ -17,6 +17,7 @@ import {
   read_event,
   send_ready,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off' })
 
@@ -68,7 +69,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await expect(tile.getByRole('alert')).toHaveText(unsent)
     await field(ipad).fill('Why does the hinge stick here?')
     await expect(send_ready(ipad)).toHaveCount(0)
-    await ipad.screenshot({ path: test.info().outputPath('composer-failed.png') })
+    await shot_checked(ipad, 'composer-failed.png')
     held.refuse(false)
     await tile.getByRole('button', { name: 'Send video again' }).click()
 
@@ -76,7 +77,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await expect(tile).toHaveAttribute('data-state', 'arriving')
     await expect(tile.getByRole('progressbar', { name: 'Sent' })).toBeVisible()
     await expect(send_ready(ipad)).toHaveCount(0)
-    await tile.screenshot({ path: test.info().outputPath('composer-tile-arriving.png') })
+    await shot_checked(tile, 'composer-tile-arriving.png')
     held.release()
 
     // Arrived, it is held for the message with a frame of it and its length where the browser
@@ -86,8 +87,8 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     const label = await tile.locator('.chat__take-label').textContent()
     expect(label).toMatch(/^Video( · 0:02)?$/)
     await expect(send_ready(ipad)).toHaveCount(1)
-    await tile.screenshot({ path: test.info().outputPath('composer-tile.png') })
-    await ipad.screenshot({ path: test.info().outputPath('composer.png') })
+    await shot_checked(tile, 'composer-tile.png')
+    await shot_checked(ipad, 'composer.png')
     await send_ready(ipad).click()
 
     // Sent, the thread shows it as a tile of its own above the words, a frame where this
@@ -98,10 +99,10 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await expect(play).toBeVisible()
     await expect(play.locator('img')).toHaveCount(framed)
     await expect(tile).toHaveCount(0)
-    await sent.screenshot({ path: test.info().outputPath('thread-tile.png') })
-    await ipad.screenshot({ path: test.info().outputPath('thread.png') })
+    await shot_checked(sent, 'thread-tile.png')
+    await shot_checked(ipad, 'thread.png')
     await film_opened(ipad, play, bytes.length)
-    await ipad.screenshot({ path: test.info().outputPath('opened.png') })
+    await shot_checked(ipad, 'opened.png')
     await ipad.keyboard.press('Escape')
     await expect(ipad.getByRole('dialog', { name: 'Video' })).toHaveCount(0)
     await expect(field(ipad)).toBeVisible()

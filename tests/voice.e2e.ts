@@ -32,6 +32,7 @@ import {
   say,
 } from './microphone_fake'
 import { screen_quarters } from './picture_file'
+import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', permissions: ['microphone'] })
 
@@ -73,7 +74,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     const picture = ipad.getByRole('group', { name: 'Picture · 400 × 300' })
     await expect(picture).toBeVisible()
     await expect(pause).toBeVisible()
-    await ipad.screenshot({ path: test.info().outputPath('recording.png') })
+    await shot_checked(ipad, 'recording.png')
 
     // Paused, the wave stands still; gone on with, it is the same recording.
     await ipad.waitForTimeout(1200)
@@ -86,12 +87,12 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await ipad.waitForTimeout(1500)
     expect(await loud.count()).toBe(drawn)
     await expect(bars).not.toHaveCount(0)
-    await ipad.screenshot({ path: test.info().outputPath('paused.png') })
+    await shot_checked(ipad, 'paused.png')
     await go_on.click()
     await expect(pause).toBeVisible()
     await expect(ipad.locator('.chat__wave[data-live="true"] b')).toHaveCount(1)
     await ipad.waitForTimeout(1200)
-    await ipad.screenshot({ path: test.info().outputPath('continued.png') })
+    await shot_checked(ipad, 'continued.png')
 
     // Each row lets only itself go: the picture leaves, the recording stays, and it is put back.
     await ipad.getByRole('button', { name: 'Remove picture' }).click()
@@ -114,7 +115,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await expect(sent.locator('.chat__said .visually-hidden')).toHaveText('Voice')
     await expect(ipad.locator('.chat__take')).toHaveCount(0)
     await expect(record).toBeVisible()
-    await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+    await shot_checked(ipad, 'sent.png')
 
     // On a narrow screen the wave gives way, inside the bubble.
     const wide = ipad.viewportSize()!
@@ -126,7 +127,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     })
     expect(edges.wave).toBeLessThanOrEqual(edges.slip - 8)
     expect(edges.tall).toBeLessThan(30)
-    await ipad.screenshot({ path: test.info().outputPath('sent-narrow.png') })
+    await shot_checked(ipad, 'sent-narrow.png')
     await ipad.setViewportSize(wide)
 
     // The agent is told a recording came, saves exactly those bytes, and answers in text.
@@ -176,7 +177,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     await expect.poll(() => loud.count()).toBeGreaterThan(8)
     expect(await said()).toBe('play-and-record')
     await ipad.waitForTimeout(1200)
-    await ipad.screenshot({ path: test.info().outputPath('recording-send.png') })
+    await shot_checked(ipad, 'recording-send.png')
     await ipad.getByRole('button', { name: 'Send recording' }).click()
     await expect(messages(ipad).locator('.chat__mine .chat__said')).toHaveCount(2)
     await expect.poll(said).toBe('play-and-record')
@@ -201,14 +202,14 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
     expect(told('--state', 'received', '--heard', 'move the gate left')).toBe('acknowledged')
     await expect(recording.locator('.chat__heard')).toHaveText('move the gate left')
     await expect(recording.locator('.chat__heard')).toHaveAttribute('data-hearing', 'false')
-    await ipad.screenshot({ path: test.info().outputPath('heard.png') })
+    await shot_checked(ipad, 'heard.png')
     expect(told('--state', 'working', '--draft', 'Moving the')).toBe('acknowledged')
     const writing = ipad.locator('.chat__answer[data-writing="true"]')
     await expect(writing).toContainText('Moving the')
     await expect(writing).toHaveAttribute('aria-busy', 'true')
     expect(told('--state', 'working', '--draft', 'Moving the gate left')).toBe('acknowledged')
     await expect(writing).toContainText('Moving the gate left')
-    await ipad.screenshot({ path: test.info().outputPath('writing.png') })
+    await shot_checked(ipad, 'writing.png')
     expect(told('--state', 'updated', '--message', 'Moved the gate left.')).toBe('acknowledged')
     await expect(writing).toHaveCount(0)
     await expect(answers(ipad, 'Moved the gate left.')).toBeVisible()
@@ -315,7 +316,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await expect(told).toHaveCount(0)
     await microphone_dead(ipad, true)
     await expect(told).toHaveText(/^The microphone gives no sound/)
-    await ipad.screenshot({ path: test.info().outputPath('dead.png') })
+    await shot_checked(ipad, 'dead.png')
     await microphone_dead(ipad, false)
     await expect(told).toHaveCount(0)
     await row.getByRole('button', { name: 'Discard recording' }).click()

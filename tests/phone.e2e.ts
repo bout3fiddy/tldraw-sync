@@ -34,6 +34,7 @@ import {
   start_disposable,
   surface,
 } from './whiteboard_board'
+import { layout_faults } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -162,13 +163,13 @@ async function message_field(page: Page) {
   expect(mic.x).toBeGreaterThanOrEqual(clip.x + clip.width)
   expect(await input.evaluate((one) => one.scrollHeight <= one.clientHeight)).toBe(true)
   expect(await lines_cut(input)).toBe(0)
-  await page.screenshot({ path: test.info().outputPath('phone-field-five.png') })
+  await shot(page, 'phone-field-five.png')
 
   await input.fill([...five, ...five].join('\n'))
   expect((await box(input)).height).toBe(6 * 24)
   expect(await input.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(true)
   expect(await lines_cut(input)).toBe(0)
-  await page.screenshot({ path: test.info().outputPath('phone-field-ten.png') })
+  await shot(page, 'phone-field-ten.png')
   await input.evaluate((one) => (one.scrollTop = 0))
   expect(await lines_cut(input)).toBe(0)
 
@@ -276,7 +277,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const after = await middle(page)
               expect(Math.abs(after.y - before.y)).toBeLessThan(1)
               expect(Math.abs(after.x - before.x)).toBeLessThan(1)
-              await page.screenshot({ path: test.info().outputPath('phone-half.png') })
+              await shot(page, 'phone-half.png')
             },
           ],
           [
@@ -299,7 +300,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
                 await expect(row.locator('.chat__room-line')).toBeHidden()
               }
 
-              await page.screenshot({ path: test.info().outputPath('phone-chats.png') })
+              await shot(page, 'phone-chats.png')
               await chats.click()
               await expect(page.locator('.chat__rooms')).toBeHidden()
             },
@@ -316,7 +317,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               expect(head.x + head.width).toBeLessThanOrEqual(toggle.x)
               const middle_of = (one: { y: number; height: number }) => one.y + one.height / 2
               expect(Math.abs(middle_of(head) - middle_of(toggle))).toBeLessThan(4)
-              await page.screenshot({ path: test.info().outputPath('phone-full.png') })
+              await shot(page, 'phone-full.png')
               await grip(page).click()
               await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
               expect(Math.abs((await rested_top(page)) - upright.height * 0.46)).toBeLessThan(2)
@@ -387,7 +388,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const shown = await buttons_shown(list)
               for (const name of shown) expect(name).toMatch(/^(Fold|New board in) /)
               await expect(list.getByRole('button', { name: /^Actions for / })).toHaveCount(4)
-              await page.screenshot({ path: test.info().outputPath('phone-boards.png') })
+              await shot(page, 'phone-boards.png')
 
               // Folded, a project says how many boards it holds, in its plus's place.
               await list.getByRole('button', { name: 'Fold Coffee app' }).click()
@@ -428,7 +429,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const under = (await box(first)).y - (named.y + named.height)
               expect(under).toBeGreaterThanOrEqual(0)
               expect(under).toBeLessThanOrEqual(8)
-              await page.screenshot({ path: test.info().outputPath('phone-new-project.png') })
+              await shot(page, 'phone-new-project.png')
               await field.fill('Kitchen')
               await field.press('Enter')
               const made = list.locator('.rail__project-head', { hasText: 'Kitchen' })
@@ -459,7 +460,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const head = await box(page.locator('.chat__head-row'))
               const toggle = await box(page.locator('.corner'))
               expect(head.y + head.height).toBeLessThan(toggle.y + toggle.height + 4)
-              await page.screenshot({ path: test.info().outputPath('phone-sideways.png') })
+              await shot(page, 'phone-sideways.png')
             },
           ],
           [
@@ -656,14 +657,14 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
       await expect(disc).toHaveCSS('outline-style', 'none')
       expect(await blur_px(disc)).toBe(0)
       await expect(disc).toHaveCSS('filter', 'none')
-      await page.screenshot({ path: test.info().outputPath('phone-chats-full.png') })
+      await shot(page, 'phone-chats-full.png')
 
       // The iPad keeps its list as it was, beside the drawing.
       await page.setViewportSize(ipad_portrait)
       await chats_open(page)
       await rested_top(page)
       await expect(room(page, 'Agent').locator('.chat__disc')).toHaveCSS('outline-style', 'none')
-      await page.screenshot({ path: test.info().outputPath('ipad-chats.png') })
+      await shot(page, 'ipad-chats.png')
     } finally {
       await page.context().close()
     }
@@ -707,8 +708,14 @@ async function read_to_edges(page: Page, answer: Locator, link: Locator, size: s
     .locator('.chat__scroll')
     .evaluate((thread) => thread.scrollWidth - thread.clientWidth)
   expect(sideways, size).toBeLessThanOrEqual(0)
-  await page.screenshot({ path: test.info().outputPath(`${size}-answer.png`) })
+  await shot(page, `${size}-answer.png`)
 }
+// A picture of the screen, once nothing on it lies over or runs past anything else.
+async function shot(page: Page, name: string) {
+  expect.soft(await layout_faults(page), name).toEqual([])
+  await page.screenshot({ path: test.info().outputPath(name) })
+}
+
 type Rect = { x: number; y: number; width: number; height: number }
 type Cli = (...args: string[]) => any
 type Row = { page: Page; root: string; cli: Cli; binding: string; session: string }
@@ -870,7 +877,7 @@ async function name_long({ page, cli, session }: Row) {
   expect(await name.evaluate((element) => getComputedStyle(element).textOverflow)).toBe(
     'ellipsis',
   )
-  await page.screenshot({ path: test.info().outputPath('row-long-name.png') })
+  await shot(page, 'row-long-name.png')
   expect(rename('Product Vision v3').status).toBe('success')
   await expect(name).toHaveText('Product Vision v3')
 }
@@ -901,7 +908,7 @@ async function row_closed(row: Row) {
   expect((await box(name)).width).toBeLessThanOrEqual(1)
   await row_apart(page, { Boards: boards, View: views, Pages: pages, Chat: chat })
   expect(await uncut(views.locator('.views__name'))).toBe(true)
-  await page.screenshot({ path: test.info().outputPath('row-views-news.png') })
+  await shot(page, 'row-views-news.png')
 }
 
 // Halfway, Chat is evergreen over the drawing, and the chat's head is a row of its own.
@@ -915,7 +922,7 @@ async function row_half(page: Page) {
   expect(green).toBe('rgb(47, 93, 70)')
   await row_apart(page, { Agent: agent, Start: plus })
   await reach_44(plus)
-  await page.screenshot({ path: test.info().outputPath('row-half.png') })
+  await shot(page, 'row-half.png')
 }
 
 // Pulled up, the head is the top row: the agent, the plus, and Chat as the way back down.
@@ -934,7 +941,7 @@ async function row_full(page: Page) {
   const [start_at, chat_at] = [await box(plus), await box(chat)]
   expect(Math.abs(chat_at.x - (start_at.x + start_at.width) - 8)).toBeLessThan(1)
   expect(Math.abs(upright.width - (chat_at.x + chat_at.width) - 12)).toBeLessThan(1)
-  await page.screenshot({ path: test.info().outputPath('row-full.png') })
+  await shot(page, 'row-full.png')
   await chat.click()
   await expect(chat).toHaveAttribute('aria-expanded', 'false')
   await expect(drawer(page)).toHaveCount(0)
@@ -952,7 +959,7 @@ async function row_ipad(page: Page) {
   expect((await box(chat)).width).toBeGreaterThan(80)
   expect((await box(name)).width).toBeGreaterThan(40)
   expect((await box(views)).height).toBe(52)
-  await page.screenshot({ path: test.info().outputPath('row-ipad.png') })
+  await shot(page, 'row-ipad.png')
 }
 
 // On 2026-12-08 the phone wore the iPad's 52px pills: together wider than the screen, the

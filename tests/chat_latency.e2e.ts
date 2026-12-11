@@ -4,6 +4,7 @@
 
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 import { answers, board_linked, chat_open, chat_send, mine } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -105,7 +106,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     expect(told('--state', 'working', '--message', 'Running the browser tests')).toBe('success')
     await expect(place.getByRole('status', { name: 'Running the browser tests' })).toBeVisible()
     await expect(line).toHaveCount(0)
-    await ipad.screenshot({ path: test.info().outputPath('line.png') })
+    await shot_checked(ipad, 'line.png')
 
     // Touching the row opens it under its head: the message it is on, then the words that open
     // its steps, and the caret turns down to close it.
@@ -142,7 +143,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     await expect(tray).toHaveCount(0)
     const folded = answer.getByRole('button', { name: /^Show 3 steps · / })
     await expect(folded).toHaveText(/^3 steps · under a minute/)
-    await ipad.screenshot({ path: test.info().outputPath('answered.png') })
+    await shot_checked(ipad, 'answered.png')
     await folded.click()
     const opened = answer.getByRole('button', { name: 'Hide 3 steps' })
     await expect(opened.locator('li')).toHaveCount(3)

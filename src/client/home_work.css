@@ -45,9 +45,9 @@
   list-style: none;
 }
 
-/* Folded cards open under those shown, the same distance apart. */
-.work__cards + .fold > .work__cards,
-.fold > .work__cards {
+/* Folded cards open under those shown, the same distance apart. A fold holds them in its
+   inner box, so the rule names that. */
+.fold__in > .work__cards {
   padding-top: 10px;
 }
 

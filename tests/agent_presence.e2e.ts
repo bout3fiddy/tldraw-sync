@@ -24,6 +24,7 @@ import {
   standing_trouble,
   type Cli,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
@@ -73,14 +74,14 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
       await listening(cli, session, 1)
       await shown(ipad, true)
       await shown(stage, true)
-      await ipad.screenshot({ path: test.info().outputPath('closed-connected.png') })
+      await shot_checked(ipad, 'closed-connected.png')
 
       // Open, the pill at the head of the chat names the agent that is there.
       await chat_open(ipad)
       await expect(pill).toHaveAccessibleName('Agent. Chats')
       await expect(pill).toHaveAttribute('data-present', 'true')
       await expect(standing_trouble(ipad)).toHaveCount(0)
-      await ipad.screenshot({ path: test.info().outputPath('open-connected.png') })
+      await shot_checked(ipad, 'open-connected.png')
     } finally {
       await leave()
     }
@@ -91,9 +92,9 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
     await expect(pill).toHaveAccessibleName('Agent, not connected. Chats')
     await shown(ipad, false)
     await shown(stage, false)
-    await ipad.screenshot({ path: test.info().outputPath('open-gone.png') })
+    await shot_checked(ipad, 'open-gone.png')
     await sketch_open(ipad)
-    await ipad.screenshot({ path: test.info().outputPath('closed-gone.png') })
+    await shot_checked(ipad, 'closed-gone.png')
   })
 })
 
@@ -122,7 +123,7 @@ test('on a board with several agents, the list of chats says whose agent is conn
       await expect(chat('Agent')).toHaveAttribute('data-present', 'false')
       await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, not connected. Chats')
       await expect(mark(ipad)).toHaveAttribute('data-present', 'true')
-      await ipad.screenshot({ path: test.info().outputPath('chats-one-there.png') })
+      await shot_checked(ipad, 'chats-one-there.png')
     } finally {
       await leave()
     }
@@ -130,6 +131,6 @@ test('on a board with several agents, the list of chats says whose agent is conn
     await listening(cli, session, 0)
     await expect(chat('Second')).toHaveAttribute('data-present', 'false', { timeout: told_ms })
     await expect(mark(ipad)).toHaveAttribute('data-present', 'false')
-    await ipad.screenshot({ path: test.info().outputPath('chats-none-there.png') })
+    await shot_checked(ipad, 'chats-none-there.png')
   })
 })

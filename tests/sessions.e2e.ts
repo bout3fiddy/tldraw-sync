@@ -18,6 +18,7 @@ import { child_ready, child_start, child_stop, contexts_close } from './board_ch
 import { pen_take, rail_new, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 import { rail_hold, rail_slide } from './rail_slide'
+import { shot_checked } from './layout_faults'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -316,7 +317,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await expect(tempo.getByRole('link', { name: 'Loose sketch' })).toBeVisible()
   await expect(boards_in(tempo).first()).toContainText('Loose sketch')
   await expect(list.getByRole('heading', { name: 'In no project' })).toBeVisible()
-  await page.screenshot({ path: test.info().outputPath('rail-project.png') })
+  await shot_checked(page, 'rail-project.png')
   await rearrange(page, origin, [loose, inside])
 
   // The caret only folds its boards away: it is not a board and opens nothing.
@@ -332,7 +333,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   // Held and let go where it lifted, a board brings its menu, which files nothing: a board is
   // moved by hand.
   await rail_hold(page, list.getByRole('link', { name: 'Loose sketch' }))
-  await page.screenshot({ path: test.info().outputPath('rail-menu.png') })
+  await shot_checked(page, 'rail-menu.png')
   await expect(list.getByRole('menuitem')).toHaveText(['Rename', 'Prompt', 'Delete'])
   await page.keyboard.press('Escape')
 
@@ -385,7 +386,7 @@ async function rearrange(page: Page, origin: string, [first, second]: [string, s
   await expect(tempo.locator('[data-held]')).toHaveCount(1)
   await page.mouse.move(x, to.y + to.height - 4, { steps: 6 })
   await expect(links.nth(1)).toContainText('Loose sketch')
-  await page.screenshot({ path: test.info().outputPath('rail-held.png') })
+  await shot_checked(page, 'rail-held.png')
   await page.mouse.up()
   await expect(tempo.locator('[data-held]')).toHaveCount(0)
   await expect.poll(boards).toEqual([second, first])
@@ -740,7 +741,7 @@ test('a board held at the foot of a long list stays put, and its menu opens in s
   await expect(list.locator('.rail__nav [data-held]')).toHaveCount(1)
   await page.waitForTimeout(400)
   expect(await scrolled()).toBe(top)
-  await page.screenshot({ path: test.info().outputPath('rail-foot-held.png') })
+  await shot_checked(page, 'rail-foot-held.png')
   await page.mouse.up()
   await expect(menu).toBeVisible()
   await page.keyboard.press('Escape')
@@ -755,6 +756,6 @@ test('a board held at the foot of a long list stays put, and its menu opens in s
     expect(shown.y).toBeGreaterThanOrEqual(room.y)
     expect(shown.y + shown.height).toBeLessThanOrEqual(room.y + room.height)
   }).toPass({ timeout: 2000 })
-  await page.screenshot({ path: test.info().outputPath('rail-foot-menu.png') })
+  await shot_checked(page, 'rail-foot-menu.png')
   await expect(menu).toBeVisible()
 })

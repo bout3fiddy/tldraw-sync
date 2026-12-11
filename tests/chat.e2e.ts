@@ -42,6 +42,7 @@ import {
   type Linked,
   standing_trouble,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 // Disposable host bindings belong neither in traces nor in screenshots.
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
@@ -103,7 +104,7 @@ test('a board with unread answers is marked in the list of boards on another boa
     expect(say(3).code).toBe('message_sent')
     await expect(marks).toHaveText('2')
     await expect(boards.getByRole('link', { name: /2 new answers/ })).toHaveCount(1)
-    await ipad.screenshot({ path: test.info().outputPath('rail-unread.png') })
+    await shot_checked(ipad, 'rail-unread.png')
 
     // On the board itself the count is on Chat, and read there it is gone from the list too.
     await boards.getByRole('link', { name: /2 new answers/ }).click()
@@ -166,7 +167,7 @@ test('a dot stands before a board in the list while an agent is there, at work o
       expect(Math.abs(dot.x - caret.x)).toBeLessThanOrEqual(1)
       expect(Math.abs(dot.y - (await middle(row.locator('.rail__row'))).y)).toBeLessThanOrEqual(1)
       expect(dot.right).toBeLessThan(name.left - 6)
-      await ipad.screenshot({ path: test.info().outputPath('rail-listening.png') })
+      await shot_checked(ipad, 'rail-listening.png')
     } finally {
       await agent.leave()
     }
@@ -206,7 +207,7 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       // On the board itself, and from another one.
       await expect(at_work).toHaveCount(1)
       await expect(plants).toHaveCount(1)
-      await ipad.screenshot({ path: test.info().outputPath('rail-plant-here.png') })
+      await shot_checked(ipad, 'rail-plant-here.png')
       await rail_new(boards, 'New board')
       await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
       await open()
@@ -236,7 +237,7 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       const count = await place('.rail__unread')
       expect(Math.abs(2 * count.left + count.width - alone.width)).toBeLessThanOrEqual(1)
       expect(count.width).toBeLessThan(alone.width - 6)
-      await ipad.screenshot({ path: test.info().outputPath('rail-plant.png') })
+      await shot_checked(ipad, 'rail-plant.png')
 
       // Folded away in a project, its heading has both.
       await rail_new(boards, 'New project')
@@ -248,7 +249,7 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       const heading = boards.getByRole('link', { name: /^Garden.*, agent working, 1 new answer/ })
       await expect(heading).toBeVisible()
       await expect(at_work).toHaveCount(0)
-      await ipad.screenshot({ path: test.info().outputPath('rail-plant-project.png') })
+      await shot_checked(ipad, 'rail-plant-project.png')
       await boards.getByRole('button', { name: 'Fold Garden' }).click()
       await expect(at_work).toHaveCount(1)
       await expect(plants).toHaveCount(1)

@@ -15,6 +15,7 @@ import {
   sketch_open,
   stroke,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -67,7 +68,7 @@ test('comments are pinned to shapes, follow them, and are sent as one message', 
     await pen.click()
     await add(ipad).tap()
     await expect(box_field(ipad)).toBeFocused()
-    await ipad.screenshot({ path: test.info().outputPath('box.png') })
+    await shot_checked(ipad, 'box.png')
     await box_field(ipad).fill('Make this\nbolder')
     await box_field(ipad).press('Enter')
     await expect(box_field(ipad)).toHaveCount(0)
@@ -91,7 +92,7 @@ test('comments are pinned to shapes, follow them, and are sent as one message', 
     await expect(box_field(ipad)).toHaveCount(0)
     await expect(marker(ipad, 2)).toHaveAccessibleName('Comment 2: Remove')
     await expect(tray(ipad)).toContainText('2 comments')
-    await ipad.screenshot({ path: test.info().outputPath('markers.png') })
+    await shot_checked(ipad, 'markers.png')
 
     // A reload keeps both.
     await ipad.reload()
@@ -141,7 +142,7 @@ test('comments are pinned to shapes, follow them, and are sent as one message', 
       await expect(slip).not.toContainText('shape:')
     }
 
-    await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+    await shot_checked(ipad, 'sent.png')
     await sketch_open(ipad)
   })
 })
@@ -193,7 +194,7 @@ test('a comment is removed, markers renumber, and a lost Mac holds the Send', as
     expect(cli('stop').status).toBe('success')
     await expect(tray(ipad)).toContainText('Lost the Mac')
     await expect(send(ipad)).toBeDisabled()
-    await ipad.screenshot({ path: test.info().outputPath('held.png') })
+    await shot_checked(ipad, 'held.png')
     expect(bound('poll').code).toBe('not_running')
   })
 })

@@ -29,6 +29,7 @@ import {
   send_button,
   start_disposable,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
@@ -40,7 +41,7 @@ const upright = { width: 393, height: 659 }
 const box = async (locator: Locator) => (await locator.boundingBox())!
 
 async function shot(page: Page, name: string) {
-  await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
+  await shot_checked(page, `${name}.png`)
 }
 
 // Once whatever moves in the chat has come to rest.

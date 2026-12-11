@@ -4,6 +4,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { answers, board_linked, chat_send } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -56,7 +57,7 @@ test('a reader scrolled up is taken to the newest message by one press', async (
     const well = (await ipad.locator('.chat__composer').boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
     expect(box.y + box.height).toBeLessThanOrEqual(well.y)
-    await ipad.screenshot({ path: test.info().outputPath('away.png') })
+    await shot_checked(ipad, 'away.png')
 
     // The list of chats open, the stone waits, so it never stands on the list.
     const chats = ipad.locator('[aria-controls="chat-rooms"]')
@@ -72,7 +73,7 @@ test('a reader scrolled up is taken to the newest message by one press', async (
     await expect(stone).toHaveAccessibleName('New answer, go to newest message')
     await expect(stone).toHaveText('New answer')
     expect(await gap(ipad)).toBeGreaterThan(1000)
-    await ipad.screenshot({ path: test.info().outputPath('fresh.png') })
+    await shot_checked(ipad, 'fresh.png')
 
     // One press, and the newest answer is in sight with the stone gone.
     await stone.click()

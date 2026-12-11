@@ -16,6 +16,7 @@ import {
   ipad_portrait,
   navigation_ms,
 } from './whiteboard_board'
+import { layout_faults } from './layout_faults'
 
 test.use({ trace: 'off' })
 
@@ -166,7 +167,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
 // sheet's body scrolled sideways; the panel lay over the page. Long titles, more to check than
 // are shown, the rest opened, an ask opened at the side: on an iPad either way and a phone.
 async function overflows(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+  const wide = await page.evaluate(() => {
     const wide: string[] = []
     const main = document.querySelector('main.home')
 
@@ -196,6 +197,7 @@ async function overflows(page: Page): Promise<string[]> {
 
     return wide
   })
+  return [...wide, ...(await layout_faults(page))]
 }
 
 test('long asks fit their columns, and an ask opened at the side leaves the page in view', async ({

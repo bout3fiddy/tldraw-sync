@@ -21,6 +21,7 @@ import {
   room_names,
   soon,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off' })
 
@@ -166,7 +167,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(field).toBeHidden()
       const list = (await chats_list(ipad).boundingBox())!
       expect(list.y + list.height).toBeGreaterThan(ipad.viewportSize()!.height - 40)
-      await ipad.screenshot({ path: test.info().outputPath('chats.png') })
+      await shot_checked(ipad, 'chats.png')
       await pill.click()
       await expect(chats_list(ipad)).toHaveCount(0)
       await expect(field).toBeVisible()
@@ -178,7 +179,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(names.first()).toHaveAttribute('data-next', 'true')
       const rows = [await names.nth(0).boundingBox(), await names.nth(1).boundingBox()]
       expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 2)
-      await ipad.screenshot({ path: test.info().outputPath('list.png') })
+      await shot_checked(ipad, 'list.png')
       await field.press('ArrowDown')
       await expect(names.nth(1)).toHaveAttribute('data-next', 'true')
       await expect(names.first()).toHaveAttribute('data-next', 'false')
@@ -201,7 +202,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await field_holds(field, '')
       await open('Second')
       await expect(field).toHaveAttribute('aria-placeholder', 'Message')
-      await ipad.screenshot({ path: test.info().outputPath('lane.png') })
+      await shot_checked(ipad, 'lane.png')
 
       // Each agent has its own colour, the same in the list, on the pill and over its answers.
       const tint = (el: Element) => getComputedStyle(el).getPropertyValue('--agent').trim()
@@ -270,7 +271,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       )
       await expect(room(ipad, 'Second')).toHaveAccessibleName(/^Second\W+working/)
       await expect(room(ipad, 'Agent')).toHaveAttribute('data-working', 'false')
-      await ipad.screenshot({ path: test.info().outputPath('working.png') })
+      await shot_checked(ipad, 'working.png')
       await pill.click()
       const done = ['--message', 'Done']
       expect(ack(1, readers[1]!.lines[0]!.id, 'updated', ...done)).toBe('acknowledged')
@@ -280,7 +281,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await expect(answers(ipad, 'Done')).toHaveCount(0)
       await chats_open(ipad)
       await expect(room(ipad, 'Second').locator('.chat__room-news')).toHaveText('1 new')
-      await ipad.screenshot({ path: test.info().outputPath('unread.png') })
+      await shot_checked(ipad, 'unread.png')
       await choose('Second')
       await expect(answers(ipad, 'Done')).toHaveCount(1)
       await expect(pill.locator('.chat__agent-unread')).toHaveCount(0)
@@ -302,7 +303,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await field_holds(field, 'kept for the first')
       await choose('Second')
       await field_holds(field, 'for the second, unsent')
-      await ipad.screenshot({ path: test.info().outputPath('colours.png') })
+      await shot_checked(ipad, 'colours.png')
 
       // Second is ended from its chat. Its chat stays on screen, and among the earlier ones,
       // and what was read there is still read, through a reload. On 2026-12-09 it was new again

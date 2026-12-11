@@ -34,6 +34,7 @@ import {
   stroke,
   surface,
 } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', permissions: ['microphone'] })
 
@@ -182,7 +183,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       expect(grown.height).toBe(rest.height + 104)
       expect(await pen.boundingBox()).toEqual(pen_rest)
       expect(grown.x + grown.width).toBeLessThan((await cards.first().boundingBox())!.x)
-      await ipad.screenshot({ path: test.info().outputPath('running.png') })
+      await shot_checked(ipad, 'running.png')
       const second = (await shape_ids(ipad)).filter((id) => !before.includes(id) && id !== first)
       expect(second).toHaveLength(2)
 
@@ -195,7 +196,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await expect(green(ipad)).toHaveCount(0)
       await ipad.waitForTimeout(1200)
       await expect(cards.filter({ hasText: 'phrase 2' })).toHaveText(/^phrase 2 heard in \d+ bytes$/)
-      await ipad.screenshot({ path: test.info().outputPath('paused.png') })
+      await shot_checked(ipad, 'paused.png')
       await say(ipad, false)
       await ipad.waitForTimeout(300)
       await rail.getByRole('button', { name: 'Carry on talking' }).click()
@@ -219,7 +220,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await expect(draft.locator('li').nth(0).locator('svg path')).toHaveCount(1)
       await expect(draft.locator('li').nth(1).locator('svg path')).toHaveCount(2)
       await expect(draft).not.toContainText('undecodable')
-      await ipad.screenshot({ path: test.info().outputPath('draft.png') })
+      await shot_checked(ipad, 'draft.png')
 
       // Sent with a line under it, it reads the same in the thread.
       await field(ipad).fill('is this the right order?')
@@ -230,7 +231,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await expect(sent.getByRole('group', { name: 'Talked while sketching' })).toContainText(
         'phrase 2 heard',
       )
-      await ipad.screenshot({ path: test.info().outputPath('sent.png') })
+      await shot_checked(ipad, 'sent.png')
 
       // The agent's line carries the phrases in order, each with its words and its shapes.
       const next = await heard.lines.next()
@@ -376,7 +377,7 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
     await expect(rows.nth(4).locator('svg path')).toHaveCount(1)
     await expect(rows.nth(4).locator('svg')).toHaveAttribute('width', '48')
     await ipad.waitForTimeout(400)
-    await ipad.screenshot({ path: test.info().outputPath('phrases.png') })
+    await shot_checked(ipad, 'phrases.png')
   })
 })
 
@@ -437,7 +438,7 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       await say(ipad, false)
       await expect(said_before).toHaveText(/^phrase 3 heard in \d+ bytes$/)
       await expect(green(ipad)).toHaveCount(1)
-      await ipad.screenshot({ path: test.info().outputPath('tapped.png') })
+      await shot_checked(ipad, 'tapped.png')
       await say(ipad, true)
       await expect(said).toContainText('phrase 4 so far')
       await say(ipad, false)
@@ -459,7 +460,7 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       expect(Math.abs(words.x + words.width - (chat.x + chat.width))).toBeLessThan(2)
       expect(words.y - (chat.y + chat.height)).toBeGreaterThan(20)
       expect(words.y - (chat.y + chat.height)).toBeLessThan(36)
-      await ipad.screenshot({ path: test.info().outputPath('hung.png') })
+      await shot_checked(ipad, 'hung.png')
 
       // A finger on those words gives nothing to what is drawn under them.
       const middle = words.y + words.height / 2
@@ -508,7 +509,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       await microphone_wake(ipad)
       await expect(talking).toHaveAccessibleName('Starting')
       await expect(rail.getByRole('button', { name: 'Pause talking' })).toBeDisabled()
-      await ipad.screenshot({ path: test.info().outputPath('starting.png') })
+      await shot_checked(ipad, 'starting.png')
       expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
 
       // Stopped while it opens: the cell folds, and the microphone that arrives is closed.
@@ -577,7 +578,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       await expect(cards.locator('li')).toHaveCount(1)
       await expect(cards.nth(3).locator('li')).toHaveText(/^phrase 1 heard in \d+ bytes$/)
       await expect(cards.nth(0)).toHaveText(/^Take 1phrase 1 heard in \d+ bytes$/)
-      await ipad.screenshot({ path: test.info().outputPath('several.png') })
+      await shot_checked(ipad, 'several.png')
       await cards.nth(0).getByRole('button', { name: 'Show take 1 of 4' }).click()
       await expect(cards.nth(0).locator('li')).toHaveCount(1)
       await expect(cards.nth(3).locator('li')).toHaveCount(0)
@@ -592,7 +593,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       const sent = mine(ipad, 'all three of these')
       await expect(sent.getByRole('group')).toHaveCount(3)
       await expect(sent.getByRole('group').nth(2)).toContainText(/phrase 1 heard/)
-      await ipad.screenshot({ path: test.info().outputPath('several-sent.png') })
+      await shot_checked(ipad, 'several-sent.png')
 
       // The agent's line names them in order: `take` is the first, `takes` all of them.
       const next = await heard.lines.next()
@@ -657,7 +658,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       await expect.poll(() => loud.count()).toBeGreaterThan(4)
       await field(ipad).fill('and this as well')
       await expect(cards).toHaveCount(1)
-      await ipad.screenshot({ path: test.info().outputPath('take-and-voice.png') })
+      await shot_checked(ipad, 'take-and-voice.png')
       await send_button(ipad).click()
       await say(ipad, false)
 
@@ -669,7 +670,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       await expect(ipad.locator('.chat__take')).toHaveCount(0)
       await field_holds(field(ipad), '')
       await expect(record).toBeVisible()
-      await ipad.screenshot({ path: test.info().outputPath('take-and-voice-sent.png') })
+      await shot_checked(ipad, 'take-and-voice-sent.png')
 
       // The agent hears one request: the take's line and phrases, the recording, the words.
       const event = JSON.parse(String((await heard.lines.next()).value))
@@ -735,7 +736,7 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
       await expect(rows.nth(1)).toContainText('phrase 2 so far')
       await expect(rows.nth(1).locator('svg')).toHaveAttribute('width', '20')
       await expect(ipad.getByRole('log', { name: 'What you are saying' })).toHaveCount(0)
-      await ipad.screenshot({ path: test.info().outputPath('writing-along.png') })
+      await shot_checked(ipad, 'writing-along.png')
       await say(ipad, false)
       await expect(rows.nth(1)).toHaveText(/^phrase 2 heard in \d+ bytes$/)
 
@@ -798,7 +799,7 @@ test('the Mac shows the words said while sketching on the iPad, and only watches
       expect(Math.abs(tie.y + tie.height / 2 - ink.y)).toBeLessThan(6)
       expect(tie.x + tie.width / 2).toBeGreaterThan(ink.x - 2)
       expect(tie.x + tie.width / 2).toBeLessThan(ink.x + ink.width + 2)
-      await stage.screenshot({ path: test.info().outputPath('stage-talking.png') })
+      await shot_checked(stage, 'stage-talking.png')
 
       // A pause folds them to a pill, as on the iPad.
       await say(ipad, false)
@@ -811,7 +812,7 @@ test('the Mac shows the words said while sketching on the iPad, and only watches
       await expect(strip).toContainText(/phrase 2 so far heard/)
       await say(ipad, false)
       await expect(strip).toContainText(/phrase 2 heard in \d+ bytes/)
-      await stage.screenshot({ path: test.info().outputPath('stage-said.png') })
+      await shot_checked(stage, 'stage-said.png')
 
       // The Mac only watches: it has nothing to pause or stop, and a click on the words or the
       // stroke changes nothing on the iPad.

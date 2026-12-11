@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { board_linked, stroke } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -174,7 +175,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
       await expect(whole.locator('.board-block__numbers')).toHaveText('1\n2\n3\n4')
     }
 
-    await ipad.screenshot({ path: test.info().outputPath('pad_top.png') })
+    await shot_checked(ipad, 'pad_top.png')
 
     // One finger dragged up the block scrolls its lines by as far as it went, and the
     // canvas stays where it was.
@@ -186,7 +187,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await expect.poll(() => row_off(ipad, 11, 0)).toBeLessThan(0.75)
     await expect.poll(() => row_off(ipad, 34, 23)).toBeLessThan(0.75)
     expect((await seen(ipad)).camera).toBe(before.camera)
-    await ipad.screenshot({ path: test.info().outputPath('pad_middle.png') })
+    await shot_checked(ipad, 'pad_middle.png')
 
     // The other screen's window is its own.
     await expect(title(stage)).toHaveText('long.ts · 1–24 of 60')
@@ -227,7 +228,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await finger_drag(ipad, hold, { x: 0, y: -400 })
     await expect(title(ipad)).toHaveText('long.ts · 37–60 of 60')
     expect((await seen(ipad)).camera).toBe(back.camera)
-    await ipad.screenshot({ path: test.info().outputPath('pad_end.png') })
+    await shot_checked(ipad, 'pad_end.png')
     await finger_drag(ipad, { ...hold, y: back.top + 30 }, { x: 0, y: 2000 })
     await expect(title(ipad)).toHaveText('long.ts · 1–24 of 60')
 
@@ -251,7 +252,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await expect(ipad.locator('.board-block__stock')).toHaveCount(1)
 
     await stage_scrolls(stage)
-    await stage.screenshot({ path: test.info().outputPath('stage_end.png') })
+    await shot_checked(stage, 'stage_end.png')
 
     // The board keeps every line as plain text, and no scroll was ever written to it.
     const kept = (await held(origin, session)).find((shape) => shape.id === block.shape)!
@@ -341,7 +342,7 @@ test('a thousand lines are one block that scrolls to its last line', async ({ br
     await expect(shown(ipad)).toHaveAttribute('data-below', 'false')
     await expect.poll(() => row_off(ipad, 1000, 23)).toBeLessThan(0.75)
     expect((await seen(ipad)).camera).toBe(box.camera)
-    await ipad.screenshot({ path: test.info().outputPath('pad_thousand_end.png') })
+    await shot_checked(ipad, 'pad_thousand_end.png')
 
     // Every line is coloured, the last as the first: the tokenizer reads a block whole.
     const final = shown(ipad).locator('.board-block__paint > p').filter({ hasText: 'line_1000 ' })
@@ -409,7 +410,7 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
 
     // The usual frame, not the worst: the stage also pictures the board once after a change.
     expect(frames.median_ms).toBeLessThan(34)
-    await stage.screenshot({ path: test.info().outputPath('stage_longest_end.png') })
+    await shot_checked(stage, 'stage_longest_end.png')
 
     // Lines too long for one record are refused with those that fit, and those are a block.
     const long = path.join(root, 'wide.ts')

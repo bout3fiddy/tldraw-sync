@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { child_start, child_stop } from './board_child'
 import { rail_hold, rail_slide } from './rail_slide'
 import { rail_new, rail_rest } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -91,7 +92,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
     'false',
   )
   await expect(rowing_region.getByRole('link', { name: /^Rowing club/ })).toContainText('1 board')
-  await page.screenshot({ path: test.info().outputPath('nested.png') })
+  await shot_checked(page, 'nested.png')
 
   // Touching the name stands the list in the project: only what it holds, named for it.
   await rowing_region.getByRole('link', { name: /^Rowing club/ }).click()
@@ -99,7 +100,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(list.getByRole('navigation', { name: 'In Rowing club' })).toBeVisible()
   await expect(list.getByRole('region', { name: 'Work' })).toHaveCount(0)
   await expect(list.getByRole('link', { name: 'Senior four' })).toBeVisible()
-  await page.screenshot({ path: test.info().outputPath('standing.png') })
+  await shot_checked(page, 'standing.png')
 
   // The plus's menu opens between the header and the rows, which stay in the list under it:
   // it once took the list's whole height and pushed every board out.
@@ -107,7 +108,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(list.getByRole('menu', { name: 'New' })).toBeVisible()
   await rail_rest(list)
   await expect(list.getByRole('link', { name: 'Senior four' })).toBeInViewport({ ratio: 1 })
-  await page.screenshot({ path: test.info().outputPath('new-menu.png') })
+  await shot_checked(page, 'new-menu.png')
   await page.keyboard.press('Escape')
   await expect(list.getByRole('menu')).toHaveCount(0)
 
@@ -177,7 +178,7 @@ async function move_and_delete(page: Page, ids: Record<string, string>) {
   // top, with its board, and brings no menu.
   await rail_slide(page, tempo_name, -1, head(ids.rowing!).and(list.locator('[data-target]')))
   await expect(list.getByRole('menu')).toHaveCount(0)
-  await page.screenshot({ path: test.info().outputPath('move.png') })
+  await shot_checked(page, 'move.png')
   await expect
     .poll(async () => (await listed(page)).projects.find((one: Json) => one.id === ids.tempo).parent)
     .toBe(ids.rowing)
@@ -261,5 +262,5 @@ test('a project opened at the foot of the list brings its boards into sight', as
   await expect(region.getByRole('link', { name: 'Landing page' })).toBeInViewport({ ratio: 1 })
   await expect(fold).toBeInViewport({ ratio: 1 })
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
-  await page.screenshot({ path: test.info().outputPath('foot-opened.png') })
+  await shot_checked(page, 'foot-opened.png')
 })

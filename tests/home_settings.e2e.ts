@@ -11,10 +11,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { board_linked, chat_open, ipad_landscape, navigation_ms, scan } from './whiteboard_board'
+import { layout_faults } from './layout_faults'
 
 test.use({ trace: 'off' })
 
 async function shot(page: Page, name: string) {
+  expect.soft(await layout_faults(page), name).toEqual([])
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 

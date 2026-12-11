@@ -8,6 +8,7 @@ import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
 import { board_linked, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
+import { shot_checked } from './layout_faults'
 
 const pill = (page: Page) => page.getByRole('button', { name: /^Pages/ })
 const page_in_front = async (page: Page) =>
@@ -97,7 +98,7 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     // The page in front, held and deleted: both screens turn to the page before it.
     await finger_hold(ipad, pages.getByRole('button', { name: /^Page 3, Today, you are here/ }), 600)
     const front = ipad.getByRole('dialog', { name: 'Delete page 3?' })
-    await ipad.screenshot({ path: test.info().outputPath('page-delete-asked.png') })
+    await shot_checked(ipad, 'page-delete-asked.png')
     await front.getByRole('button', { name: 'Delete page' }).click()
     await expect(front).toHaveCount(0)
     await expect(pages.getByRole('button', { name: /^Page \d/ })).toHaveCount(2)
@@ -107,7 +108,7 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     expect(await page_in_front(other)).toBe(second)
     const left = (await canvas_editor(other)).evaluate((editor) => editor.getPages().map((page) => page.id))
     expect((await left).sort()).toEqual([first, second].sort())
-    await ipad.screenshot({ path: test.info().outputPath('page-deleted.png') })
+    await shot_checked(ipad, 'page-deleted.png')
 
     // From the keyboard, Shift+F10 asks too, with Cancel ready; Escape is Cancel.
     await pages.getByRole('button', { name: /^Page 1, Today/ }).focus()
@@ -182,7 +183,7 @@ test('a tall page is pictured inside its card, on the iPad and the phone', async
       await pill(ipad).click()
       await picture_inside(ipad)
       await ipad.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
-      await ipad.screenshot({ path: test.info().outputPath(`pages-${size.width}.png`) })
+      await shot_checked(ipad, `pages-${size.width}.png`)
       await ipad.keyboard.press('Escape')
       await expect(ipad.getByRole('dialog', { name: 'Pages' })).toHaveCount(0)
     }
@@ -213,7 +214,7 @@ test('a page is named where it stands, and the agent is told its name', async ({
     await field.press('Escape')
     await expect(pages).toBeVisible()
     await expect(pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Login flow')
-    await ipad.screenshot({ path: test.info().outputPath('pages-named.png') })
+    await shot_checked(ipad, 'pages-named.png')
 
     // Put away mid-word, the name is kept as typed.
     await pages.getByRole('button', { name: 'Rename Login flow' }).click()
@@ -229,7 +230,7 @@ test('a page is named where it stands, and the agent is told its name', async ({
     await ipad.setViewportSize({ width: 393, height: 852 })
     await pill(ipad).click()
     await expect(pages.getByRole('button', { name: /^Sign-in flow, page 2, Today/ })).toBeVisible()
-    await ipad.screenshot({ path: test.info().outputPath('pages-named-phone.png') })
+    await shot_checked(ipad, 'pages-named-phone.png')
     await pages.getByRole('button', { name: 'Rename Sign-in flow' }).click()
     await field.fill('  ')
     await field.press('Enter')
@@ -295,7 +296,7 @@ test('the Mac turns its own page, and following again goes back to the page draw
     await expect(pages.getByRole('button', { name: /^Name / })).toHaveCount(0)
     await expect(pages.locator('.pages__shot img')).toHaveCount(2)
     await stage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
-    await stage.screenshot({ path: test.info().outputPath('pages-mac.png') })
+    await shot_checked(stage, 'pages-mac.png')
     await pages.getByRole('button', { name: /^Page 1/ }).click()
     await expect(pages).toHaveCount(0)
     await expect(pill(stage)).toHaveAccessibleName('Pages, page 1 of 2')
