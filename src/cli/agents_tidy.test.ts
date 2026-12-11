@@ -5,8 +5,8 @@ import path from 'node:path'
 import { folder_ensure } from './board_context'
 import { tidy_accept, tidy_at_chars, tidy_prompt, tidy_run, tidy_wanted } from './agents_tidy'
 
-const long = (extra: string) =>
-  `# Mechanics\n\nAbout: how the board works.\n\n${'- 2026-12-09: a decision.\n'.repeat(300)}${extra}`
+const entries = '- 2026-12-09: a decision.\n'.repeat(300)
+const long = (extra: string) => `# Mechanics\n\nAbout: how the board works.\n\n${entries}${extra}`
 
 function board(text: string): string {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agents-tidy-')))
@@ -29,7 +29,8 @@ test('the ask carries the file as content and the size to reach', () => {
 
 test('a tidy is kept only when shorter, under the mark, and with its About line', () => {
   const before = long('')
-  expect(tidy_accept(before, '# Mechanics\nAbout: how the board works.\n- decided')).toContain('decided')
+  const short = '# Mechanics\nAbout: how the board works.\n- decided'
+  expect(tidy_accept(before, short)).toContain('decided')
   expect(tidy_accept(before, '```\n# Mechanics\nAbout: x\n```')).toBe('# Mechanics\nAbout: x')
   expect(tidy_accept(before, '# Mechanics\n- decided')).toBeNull()
   expect(tidy_accept(before, '')).toBeNull()
@@ -38,7 +39,8 @@ test('a tidy is kept only when shorter, under the mark, and with its About line'
 
 test('a tidy writes the short file and keeps the old one beside it', async () => {
   const folder = board(long(''))
-  const writes = ['sh', '-c', 'cat > /dev/null; printf "# Mechanics\\n\\nAbout: how the board works.\\n"']
+  const answer = 'printf "# Mechanics\\n\\nAbout: how the board works.\\n"'
+  const writes = ['sh', '-c', `cat > /dev/null; ${answer}`]
   expect(await tidy_run(writes, folder, 'Mechanics').done).toBe(true)
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(
     '# Mechanics\n\nAbout: how the board works.\n',
