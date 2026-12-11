@@ -42,6 +42,11 @@ import { TalkThreads } from './talk_threads'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned, use_follow_page } from './follow_bindings'
+import { use_features } from './features_data'
+import { use_board_menu } from './board_menu'
+import { use_board_multiplayer } from './multiplayer_data'
+import { InviteSheet, OwnerMultiplayerStrip } from './multiplayer_owner'
+import { Button } from './button'
 
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
@@ -56,17 +61,13 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   use_follow_page(session, editor)
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  const views = useMemo(() => new NativeViewChoice(), [session])
-  const log = useMemo(() => new UndoLog(), [session])
+  const { views, log, comments, marks, scripts } = use_draw_stores(session)
   const logging = use_undo_log(log, editor, online)
-  const comments = useMemo(() => new CommentStore(session), [session])
-  useEffect(() => () => comments.dispose(), [comments])
-  const marks = useMemo(() => new AgentMarks(session), [session])
-  const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
   const talk_board = use_talk_board(session, editor, take, chat_open)
   const fit_pending_set = use_fit_pending(chat_open, editor)
+  const mp = use_draw_multiplayer(session, title)
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
   if (board.status === 'error') {
@@ -75,45 +76,89 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   view_render_expect(board.store, views)
 
   const turn_page = editor === null ? undefined : () => follow_page_turned(session, editor)
-  const page = (
-    <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
-      <Surface
-        store={board.store}
-        initial_tool="draw"
-        onMount={mount}
-        visibility={scripts.visibility}
-        tools={pencil_tools}
-      >
-        {editor !== null && <ToolStrip paste={() => picture_paste(editor, session, notice_show)} />}
-        {editor !== null && <ShapeComments store={comments} />}
-        {editor !== null && <TalkMarks take={take} />}
-        {editor !== null && <TalkThreads take={take} />}
-        <TalkStrip take={take} />
-        <AgentMarksLayer store={marks} />
-        <PlaceWash />
-        <ScriptsLayer store={scripts} />
-        <NativeViews choice={views} />
-      </Surface>
-      {editor !== null && (
-        <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
-      )}
-      {notice && <Notice floating text={notice} />}
-      {logging && <UndoLogPanel log={log} />}
-      <DrawChat
-        chat={chat}
-        comments={comments}
-        marks={marks}
-        title={title}
-        setOpen={chat_open_set}
-        onOpenCanvas={() => {
-          chat_open_set(false)
-          fit_pending_set(true)
-        }}
-      />
-      {!linked && !online && !blocked && <Notice floating icon={icon_offline} text={lost_text} />}
-    </main>
+  const close_canvas = () => {
+    chat_open_set(false)
+    fit_pending_set(true)
+  }
+  const paste = async () => {
+    if (editor) await picture_paste(editor, session, notice_show)
+  }
+  return (
+    <TalkBoard.Provider value={talk_board}>
+      <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
+        <DrawSurface
+          store={board.store}
+          editor={editor}
+          mount={mount}
+          paste={paste}
+          comments={comments}
+          take={take}
+          marks={marks}
+          scripts={scripts}
+          views={views}
+        />
+        {editor && (
+          <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
+        )}
+        {notice && <Notice floating text={notice} />}
+        {logging && <UndoLogPanel log={log} />}
+        <DrawChat
+          chat={chat}
+          comments={comments}
+          marks={marks}
+          title={title}
+          setOpen={chat_open_set}
+          extra={mp.chat_extra}
+          onOpenCanvas={close_canvas}
+        />
+        {mp.overlay}
+        {!linked && !online && !blocked && <Notice floating icon={icon_offline} text={lost_text} />}
+      </main>
+    </TalkBoard.Provider>
   )
-  return <TalkBoard.Provider value={talk_board}>{page}</TalkBoard.Provider>
+}
+
+function DrawSurface(props: {
+  store: Parameters<typeof Surface>[0]['store']
+  editor: Editor | null
+  mount: Parameters<typeof Surface>[0]['onMount']
+  paste: () => Promise<void>
+  comments: CommentStore
+  take: TalkTake
+  marks: AgentMarks
+  scripts: BoardScripts
+  views: NativeViewChoice
+}) {
+  const { store, editor, mount, paste, comments, take, marks, scripts, views } = props
+  return (
+    <Surface
+      store={store}
+      initial_tool="draw"
+      onMount={mount}
+      visibility={scripts.visibility}
+      tools={pencil_tools}
+    >
+      {editor && <ToolStrip paste={paste} />}
+      {editor && <ShapeComments store={comments} />}
+      {editor && <TalkMarks take={take} />}
+      {editor && <TalkThreads take={take} />}
+      <TalkStrip take={take} />
+      <AgentMarksLayer store={marks} />
+      <PlaceWash />
+      <ScriptsLayer store={scripts} />
+      <NativeViews choice={views} />
+    </Surface>
+  )
+}
+
+function use_draw_stores(session: string) {
+  const views = useMemo(() => new NativeViewChoice(), [session])
+  const log = useMemo(() => new UndoLog(), [session])
+  const comments = useMemo(() => new CommentStore(session), [session])
+  useEffect(() => () => comments.dispose(), [comments])
+  const marks = useMemo(() => new AgentMarks(session), [session])
+  const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
+  return { views, log, comments, marks, scripts }
 }
 
 // What the chat and the canvas are told of this board, the same until one of these changes.
@@ -210,6 +255,7 @@ function DrawChat({
   marks,
   title,
   setOpen,
+  extra,
   onOpenCanvas,
 }: {
   chat: Parameters<typeof use_board_chat>[0]
@@ -217,6 +263,7 @@ function DrawChat({
   marks: AgentMarks
   title: string
   setOpen: (open: boolean) => void
+  extra?: import('react').ReactNode
   onOpenCanvas: () => void
 }) {
   const talk = use_board_chat(chat)
@@ -248,6 +295,7 @@ function DrawChat({
           linked={chat.linked}
           online={chat.online}
           {...talk}
+          extra={extra}
           onOpenCanvas={onOpenCanvas}
         />
       </ChatDrawer>
@@ -256,6 +304,69 @@ function DrawChat({
 }
 
 const lost_text = 'Lost the computer. Keep drawing: strokes sync when it is back.'
+
+function use_draw_multiplayer(session: string, title: string) {
+  const flags = use_features()
+  const mp_on = flags?.multiplayer === true
+  const mp = use_board_multiplayer(session, mp_on)
+  const [invite_open, invite_open_set] = useState(false)
+  const menu = useMemo(
+    () =>
+      mp_on ? [{ label: 'Invite guest', run: () => invite_open_set(true), disabled: false }] : [],
+    [mp_on],
+  )
+  use_board_menu(menu)
+  if (!mp_on) return { chat_extra: null, overlay: null }
+
+  const chat_extra = (
+    <OwnerMultiplayerStrip
+      drafts={mp.state.drafts}
+      messages={mp.state.messages}
+      guests={mp.state.guests}
+      knocks={mp.state.knocks}
+      onOpenInvite={() => invite_open_set(true)}
+      onDecide={mp.decide_draft}
+      onPostPeople={mp.post_people}
+    />
+  )
+  const active = mp.state.guests.length > 0 || mp.state.knocks.length > 0
+  const label =
+    mp.state.knocks.length > 0
+      ? `${mp.state.knocks[0]!.name} knocking`
+      : `${mp.state.guests[0]?.name ?? 'Guest'} · in room`
+  const initial = (mp.state.knocks[0]?.name ?? mp.state.guests[0]?.name ?? 'G').slice(0, 1)
+  const overlay = (
+    <>
+      {active && (
+        <div className="mp-pill">
+          <span className="mp-disc" aria-hidden="true">
+            {initial}
+          </span>
+          <Button kind="action" onClick={() => invite_open_set(true)}>
+            {label}
+          </Button>
+        </div>
+      )}
+      {invite_open && (
+        <InviteSheet
+          board_title={title}
+          invite={mp.invite}
+          knocks={mp.state.knocks}
+          guests={mp.state.guests}
+          guest_shapes_count={mp.state.guest_shapes_count}
+          error={mp.error}
+          onCreate={() => void mp.invite_create()}
+          onAdmit={(id) => void mp.admit(id)}
+          onDeny={(id) => void mp.deny(id)}
+          onKick={(id) => void mp.kick(id)}
+          onEndRoom={() => void mp.end_room()}
+          onClose={() => invite_open_set(false)}
+        />
+      )}
+    </>
+  )
+  return { chat_extra, overlay }
+}
 
 function use_draw_mount(
   session: string,

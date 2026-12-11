@@ -1,0 +1,390 @@
+/* Multiplayer surfaces in the Herbarium register: quiet slate-blue guest badge, hairline-divided
+   Draft & Approve prompts with zero boxy fills, and word-only actions. Every type size comes
+   from type.css and every button from buttons.css. */
+
+:root {
+  --guest: #386485;
+  --guest-wash: #edf3f7;
+}
+
+.mp-pill {
+  position: fixed;
+  top: var(--edge);
+  right: calc(var(--edge) + var(--floating) + 10px);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 12px 2px 4px;
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+}
+
+.mp-disc {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--round);
+  background: var(--guest);
+  color: var(--sheet);
+  font: var(--text-count);
+}
+
+.mp-pill__name {
+  color: var(--guest);
+  font: var(--text-label);
+}
+
+.mp-sheet__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mp-sheet__title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-heading);
+}
+
+.mp-sheet__sub {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-qr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.mp-qr-box {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 144px;
+  height: 144px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--vellum);
+}
+
+.mp-qr-meta {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mp-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.mp-rule {
+  width: 100%;
+  height: 1px;
+  margin: 10px 0;
+  border: 0;
+  background: var(--rule);
+}
+
+.mp-section-label {
+  margin: 0 0 8px;
+  color: var(--guest);
+  font: var(--text-label);
+}
+
+.mp-knock-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.mp-knock-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mp-knock-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mp-knock-name {
+  color: var(--ink);
+  font: var(--text-body);
+  font-weight: 600;
+}
+
+.mp-knock-hint {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.mp-actions__left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* Pending guest drafts inline in owner chat: hairlines and a quiet slate-blue bar, never a box. */
+.mp-drafts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.mp-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 12px;
+  border-left: 2px solid var(--guest);
+}
+
+.mp-draft__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mp-draft__who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--guest);
+  font: var(--text-label);
+}
+
+.mp-draft__hash {
+  color: var(--lead);
+  font: var(--text-code);
+}
+
+.mp-draft__text {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+.mp-draft__edit {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--vellum);
+  color: var(--ink);
+  font: var(--text-body);
+  resize: vertical;
+}
+
+.mp-draft__attach {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--vellum);
+}
+
+.mp-draft__attach-head {
+  color: var(--ink);
+  font: var(--text-small);
+  font-weight: 600;
+}
+
+.mp-draft__attach-words {
+  color: var(--lead);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.mp-error {
+  margin: 4px 0 0;
+  color: var(--rose);
+  font: var(--text-small);
+}
+
+/* Guest Knock screen and stripped Guest Board layout. */
+.mp-knock-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--vellum);
+}
+
+.mp-knock-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 380px;
+  padding: 24px;
+  border-radius: var(--card);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+}
+
+.mp-knock-panel__title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-title);
+}
+
+.mp-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control);
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--vellum);
+  color: var(--ink);
+  font: var(--text-body);
+}
+
+.mp-guest-shell {
+  display: flex;
+  width: 100vw;
+  height: 100dvh;
+  background: var(--vellum);
+  overflow: hidden;
+}
+
+.mp-guest-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.mp-guest-bar {
+  position: absolute;
+  top: var(--edge);
+  left: var(--edge);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 8px;
+  border-radius: var(--round);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+}
+
+.mp-guest-bar__board {
+  color: var(--ink);
+  font: var(--text-label);
+}
+
+.mp-guest-bar__badge {
+  padding: 2px 8px;
+  border-radius: var(--round);
+  background: var(--guest-wash);
+  color: var(--guest);
+  font: var(--text-small);
+  font-weight: 600;
+}
+
+.mp-guest-drawer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(400px, 100vw);
+  height: 100%;
+  border-left: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.mp-guest-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mp-guest-tabs {
+  display: flex;
+  gap: 16px;
+}
+
+.mp-guest-feed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow-y: auto;
+}
+
+.mp-people-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mp-people-msg__who {
+  color: var(--guest);
+  font: var(--text-small);
+  font-weight: 600;
+}
+
+.mp-people-msg__who[data-kind='owner'] {
+  color: var(--green);
+}
+
+.mp-guest-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+}
+
+@media (max-width: 759px) {
+  .mp-guest-shell {
+    flex-direction: column;
+  }
+
+  .mp-guest-drawer {
+    width: 100%;
+    height: 48%;
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}

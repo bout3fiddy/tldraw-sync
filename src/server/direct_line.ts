@@ -32,7 +32,7 @@ export type LineOptions = {
 
 // What a page may not say of itself on its own line: who it is, where it is from, and what only
 // this computer's own lines say.
-const stamped = new Set(['cookie', 'origin', 'authorization', 'x-board-device'])
+const stamped = new Set(['cookie', 'origin', 'authorization', 'x-board-device', 'x-board-guest'])
 
 export function line_head(headers: readonly Header[], device: string, origin: string): Header[] {
   assert(/^[0-9a-f]{64}$/.test(device), 'a line is opened for a device by its token')

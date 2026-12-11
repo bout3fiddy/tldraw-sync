@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
+import { shape_is_guest } from '../shared/multiplayer'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
 
 export const brief_chars_max = 8000
@@ -304,7 +305,7 @@ export type PageSeen = {
 export function pages_seen(records: readonly SceneRecord[]): PageSeen[] {
   const by_id = new Map(records.map((record) => [record.id, record]))
   const pages = records.filter((record) => record.typeName === 'page')
-  const shapes = records.filter((record) => record.typeName === 'shape')
+  const shapes = records.filter((record) => record.typeName === 'shape' && !shape_is_guest(record))
 
   return pages.map((page) => {
     const mine = shapes.filter((shape) => page_of(shape, by_id) === page.id)
@@ -495,7 +496,9 @@ export function page_items(
   }
 
   for (const shape of records) {
-    if (shape.typeName !== 'shape' || page_of(shape, by_id) !== page) continue
+    if (shape.typeName !== 'shape' || shape_is_guest(shape) || page_of(shape, by_id) !== page) {
+      continue
+    }
 
     const connector = shape.type === 'arrow' || shape.type === 'line'
     const bound = ends.get(shape.id)

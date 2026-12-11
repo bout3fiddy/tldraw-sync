@@ -112,7 +112,10 @@ const writes_queued_max = 16
 
 assert(native_trail_max === revisions_retained_max, 'the trail names every retained revision')
 
-type Room = TLSocketRoom<TLRecord>
+type Room = Pick<
+  TLSocketRoom<TLRecord, never>,
+  'getCurrentSnapshot' | 'getRecord' | 'updateStore' | 'getCurrentDocumentClock'
+>
 
 export class NativeScene {
   private tail: Promise<unknown> = Promise.resolve()

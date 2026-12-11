@@ -57,7 +57,15 @@ import {
 } from '../shared/canvas_video'
 import { video_hash_pattern, type VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
+import { BoardMultiplayer } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
+import {
+  guest_shapes_max,
+  shape_as_guest,
+  shape_guest_stamp,
+  shape_is_guest,
+  type GuestStamp,
+} from '../shared/multiplayer'
 import { VoiceEarly } from './voice_early'
 import {
   asset_stays,
@@ -86,7 +94,8 @@ export type ImageResult =
   | { kind: 'image'; bytes: Uint8Array; document_hash: string }
   | { kind: 'empty' }
   | { kind: 'stale'; reason: 'stage_absent' | 'stage_slow' | 'busy' }
-type Session = { role: Role; socket: WebSocketMinimal }
+type Session = { role: Role; socket: WebSocketMinimal; guest: GuestStamp | null }
+type SyncMeta = { readonly guest: GuestStamp | null }
 type Image = { document_hash: string; bytes: Uint8Array }
 type DocumentState = { clock: number; hash: string; shapes_count: number }
 type Waiter = { resolve: (result: ImageResult) => void; timer: TimerHandle }
@@ -100,9 +109,10 @@ export class Board {
   private save_deadline_ms: number | null = null
   private clock_saved: number
   private closed = false
-  private readonly room: TLSocketRoom<TLRecord>
+  private readonly room: TLSocketRoom<TLRecord, SyncMeta>
   readonly session: string
   readonly native: NativeScene
+  readonly multiplayer = new BoardMultiplayer()
 
   // Talk while sketching: what was said beside what was drawn (`board_takes.ts`).
   readonly takes: BoardTakes
@@ -138,13 +148,24 @@ export class Board {
     // offers otherwise is left out, and the page takes the board's word for it.
     const kept = (hash: string) => this.picture_kept(hash)
     const shown = (hash: string) => this.video_shown(hash) !== null
-    const authorizeRecord: TLRecordAuthorizers<TLRecord, void> = {
+    const guest_count = () => this.shapes().filter(shape_is_guest).length
+    const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
       user: () => null,
-      asset: ({ next, prev }) => (next === null ? prev : this.asset_own(next) ? next : null),
-      shape: ({ next, prev }) =>
-        next === null ? prev : picture_shape_problem(next, kept, false, shown) ? null : next,
+      document: ({ session, next, prev }) => (session.meta.guest !== null ? null : next ?? prev),
+      page: ({ session, next, prev }) => (session.meta.guest !== null ? null : next ?? prev),
+      asset: ({ session, next, prev }) => {
+        if (session.meta.guest !== null) return null
+        return next === null ? prev : this.asset_own(next) ? next : null
+      },
+      binding: ({ session, next, prev }) => {
+        if (session.meta.guest === null) return next ?? prev
+        const target = next ?? prev
+        const from = this.room.getRecord(target.fromId)
+        return shape_guest_stamp(from)?.id === session.meta.guest.id ? target : null
+      },
+      shape: (args) => shape_authorize(args, kept, shown, guest_count),
     }
-    this.room = new TLSocketRoom<TLRecord>({ schema, storage, authorizeRecord })
+    this.room = new TLSocketRoom<TLRecord, SyncMeta>({ schema, storage, authorizeRecord })
     opened = true
     this.clock_saved = this.room.getCurrentDocumentClock()
     this.session = environment.session ?? board_default_id
@@ -375,7 +396,12 @@ export class Board {
     return dropped
   }
 
-  session_open(session_id: string, role: Role, socket: WebSocketMinimal): boolean {
+  session_open(
+    session_id: string,
+    role: Role,
+    socket: WebSocketMinimal,
+    guest: GuestStamp | null = null,
+  ): boolean {
     assert(!this.closed, 'board is open')
     assert(session_id.length > 0, 'session id is not empty')
     const previous = this.sessions.get(session_id)
@@ -383,8 +409,13 @@ export class Board {
     if (previous) previous.socket.close()
     else if (this.sessions.size === sessions_count_max) return false
 
-    this.sessions.set(session_id, { role, socket })
-    this.room.handleSocketConnect({ sessionId: session_id, socket, isReadonly: role === 'stage' })
+    this.sessions.set(session_id, { role, socket, guest })
+    this.room.handleSocketConnect({
+      sessionId: session_id,
+      socket,
+      isReadonly: role === 'stage',
+      meta: { guest },
+    })
     assert(this.sessions.size <= sessions_count_max, 'sessions are bounded')
     return true
   }
@@ -657,6 +688,46 @@ export class Board {
     if (typeof result !== 'string') this.takes_words_keep()
 
     return result
+  }
+
+  // Enqueue a frozen, owner-approved guest draft directly from its frozen shape snapshot (never
+  // re-reading live canvas shapes, so a guest cannot swap content between preview and Accept).
+  queue_accepted_guest_draft(
+    draft: {
+      readonly request_id: string
+      readonly text: string
+      readonly guest_name: string
+      readonly bundle_hash: string
+      readonly shapes: readonly DocumentRecord[]
+    },
+    shared = false,
+  ) {
+    assert(!this.closed, 'an evicted board cannot queue an accepted draft')
+    assert(draft.text.length > 0, 'an accepted guest draft carries words')
+    const has_shapes = draft.shapes.length > 0
+    const hash = has_shapes ? document_hash(draft.shapes) : this.document_state().hash
+    const selection = has_shapes
+      ? { session: this.session, ids: draft.shapes.map((s) => s.id), hash }
+      : undefined
+    const request: EventRequest = {
+      request_id: draft.request_id,
+      text: draft.text,
+      include_sketch: false,
+      ...(selection !== undefined && { selection }),
+    }
+    const context = {
+      shared,
+      revision_sent: this.native.revision,
+      ...(has_shapes && { selected_shapes: [...draft.shapes] }),
+    }
+    return this.events.queue(
+      'sketch_notify',
+      hash,
+      this.environment.time.now_ms(),
+      crypto.randomUUID(),
+      request,
+      context,
+    )
   }
 
   // A request that sends takes is given their words once every take it names has been heard,
@@ -949,4 +1020,57 @@ function record_stays(record: Stays, session: string, kept: Kept): boolean {
   }
 
   return asset_stays(record, session, kept.pictures, kept.named)
+}
+
+type ShapeAuth = Parameters<NonNullable<TLRecordAuthorizers<TLRecord, SyncMeta>['shape']>>[0]
+
+// Server-side shape authorization: owner writes check media ownership; guest writes are locked
+// out of owner/other-guest shapes, stripped of scripts, bounded in count, and stamped as guest.
+function shape_authorize(
+  args: ShapeAuth,
+  kept: (hash: string) => boolean,
+  shown: (hash: string) => boolean,
+  guest_count: () => number,
+): ShapeAuth['next'] | ShapeAuth['prev'] {
+  assert(typeof kept === 'function' && typeof shown === 'function', 'media checks are provided')
+  const guest = args.session.meta.guest
+
+  if (guest === null) {
+    return args.next === null
+      ? args.prev
+      : picture_shape_problem(args.next, kept, false, shown)
+        ? null
+        : args.next
+  }
+
+  if (args.type === 'delete') {
+    return shape_guest_stamp(args.prev)?.id === guest.id ? args.prev : null
+  }
+
+  if (shape_has_script(args.next)) return null
+
+  if (args.type === 'update') {
+    if (shape_guest_stamp(args.prev)?.id !== guest.id) return null
+    const next_stamp = shape_guest_stamp(args.next)
+    if (next_stamp === null || next_stamp.id !== guest.id || next_stamp.name !== guest.name) {
+      return null
+    }
+    if (picture_shape_problem(args.next, kept, false, shown)) return null
+    return args.next
+  }
+
+  if (guest_count() >= guest_shapes_max) return null
+  if (picture_shape_problem(args.next, kept, false, shown)) return null
+
+  const stamped = shape_as_guest(args.next, guest)
+  assert(shape_guest_stamp(stamped)?.id === guest.id, 'guest shape carries server stamp')
+  return stamped
+}
+
+function shape_has_script(record: { readonly meta?: Record<string, unknown> }): boolean {
+  assert(record !== null && typeof record === 'object', 'shape record is an object')
+  const meta = record.meta
+  const found = meta !== undefined && meta !== null && typeof meta === 'object' && 'script' in meta
+  assert(typeof found === 'boolean', 'script check returns a boolean')
+  return found
 }

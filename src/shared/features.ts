@@ -66,6 +66,16 @@ export const features = {
     commands: [],
     places: [],
   },
+  // Board-scoped guest multiplayer: 1-time QR, Knock-to-Admit, guest gate, and Draft & Approve.
+  multiplayer: {
+    on: false,
+    asked: '2026-12-11',
+    decide_by: '2027-01-11',
+    needs: null,
+    routes: ['/api/multiplayer'],
+    commands: [],
+    places: [],
+  },
 } as const satisfies Record<string, Flag>
 
 export type Feature = keyof typeof features

@@ -79,6 +79,8 @@ export type ChatProps = {
 
   // Starts, ends and answers the board's agents. Without it the chat offers none of that.
   actions?: AgentActions
+  // Optional inline panel rendered above the composer (e.g. multiplayer drafts when flagged on).
+  extra?: import('react').ReactNode
 }
 
 const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -135,6 +137,7 @@ export function ChatPane(props: ChatProps) {
         </div>
       </div>
       {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
+      {props.extra}
       <Grow stands>{tray}</Grow>
       {carry !== null ? (
         <AgentsStart

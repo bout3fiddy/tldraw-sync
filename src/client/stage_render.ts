@@ -23,6 +23,7 @@ import {
 import { board_query } from '../shared/board_session'
 import { document_hash_pattern } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
+import { shape_is_guest } from '../shared/multiplayer'
 import { block_card_box } from './block_reach'
 import type { NativeViewChoice } from './native_view_choice'
 import { page_write } from './page_generation'
@@ -128,9 +129,11 @@ function named_box(editor: Editor, page: TLPageId, ids: readonly string[]): Box 
   return area_valid(box_plain(box)) ? box : { error: 'too_large' }
 }
 
-// Every shape on the page whose drawn box meets `box`, in the order they are painted.
+// Every non-guest shape on the page whose drawn box meets `box`, in paint order.
+// Guest shapes stay invisible in agent PNG renders so untrusted pixels never reach an agent.
 function shapes_inside(editor: Editor, page: TLPageId, box: Box): TLShape[] {
   return painted(editor, page).filter((shape) => {
+    if (shape_is_guest(shape)) return false
     const drawn = drawn_box(editor, shape)
     return (
       drawn !== undefined &&

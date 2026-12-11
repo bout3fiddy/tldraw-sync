@@ -4,6 +4,7 @@
 // before the board sees them; the board decides every write against the room as it is.
 
 import { record_packed, record_plain } from '../shared/ink_points'
+import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardMember } from '../shared/board_member'
 import { assert } from '../shared/assert'
 import { picture_shape_problem } from '../shared/board_picture'
@@ -39,14 +40,23 @@ const edit_fields = [
 export function native_scene_route(board: Board): Response {
   const scene = board.native.scene_read()
   assert(scene.base_sequence === board.native.revision + 1, 'hashes and base describe one read')
+  // Unapproved guest shapes stay invisible to agents reading the native scene.
+  const visible = scene.records.filter((record) => !shape_is_guest(record))
+  const hashes = Object.fromEntries(
+    visible
+      .filter((record) => record.id in scene.hashes)
+      .map((record) => [record.id, scene.hashes[record.id]!]),
+  )
   return json_no_store({
     protocol: whiteboard_protocol,
     session: board.session,
     native: true,
-    ...scene,
+    base_sequence: scene.base_sequence,
+    hashes,
+    view_controls: scene.view_controls,
 
     // Hashes are of the records as kept; strokes are shown with their points written out.
-    records: scene.records.map(record_plain),
+    records: visible.map(record_plain),
   })
 }
 

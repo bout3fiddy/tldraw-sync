@@ -30,12 +30,18 @@ import { text_copy } from './text_copy'
 import { update_waits, use_update, type Update } from './update_data'
 import './settings_page.css'
 import { Button } from './button'
+import { use_features } from './features_data'
+import { use_profile_name } from './multiplayer_data'
+import { person_name_length_max } from '../shared/multiplayer'
 
 type View = { at: 'top' } | { at: 'agent'; name: string } | { at: 'voice' } | { at: 'pair' }
 const top: View = { at: 'top' }
 
 export function SettingsPage({ onHome }: { onHome: () => void }) {
   const [settings, reload] = use_settings()
+  const flags = use_features()
+  const mp_on = flags?.multiplayer === true
+  const profile = use_profile_name(mp_on)
   const [view, view_set] = useState<View>(top)
   const back = () => view_set(top)
 
@@ -55,6 +61,17 @@ export function SettingsPage({ onHome }: { onHome: () => void }) {
     <SettingsFrame title="Settings" back="Home" onBack={onHome}>
       <div className="settings__columns">
         <div className="settings__column">
+          {mp_on && profile.loaded && (
+            <Section name="Your name">
+              <KeptField
+                label="Your name"
+                placeholder="How guests see you"
+                length_max={person_name_length_max}
+                kept={profile.name}
+                save={profile.save}
+              />
+            </Section>
+          )}
           <Section name="System prompt">
             <KeptField
               label="System prompt"

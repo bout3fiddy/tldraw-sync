@@ -28,8 +28,17 @@ import { SessionShell } from './session_rail'
 import { PacksPage } from './packs_page'
 import { SettingsPage } from './settings_page'
 import { StagePage } from './stage_page'
+import { GuestBoardPage, GuestEndedPage, GuestKnockPage } from './guest_page'
+import { use_multiplayer_me } from './multiplayer_data'
 
 export function App({ role, initial }: { role: Role; initial: string | null }) {
+  const flags = use_features()
+  const guest_screen = use_guest_screen(flags)
+  if (guest_screen !== null) return guest_screen
+  return <OwnerApp role={role} initial={initial} />
+}
+
+function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const { board, board_set, place, choose, go, open, follow_board, follow_go } = use_address(
     role,
     initial,
@@ -63,7 +72,6 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
     board_set(null)
   }, [board, role, session])
 
-  // The project a board is in is said with its name, wherever the name is said.
   const filed = session === null ? null : project_of(sessions.projects, session.id)
   use_app_title(screen, session, filed, opened)
 
@@ -192,6 +200,42 @@ function use_address(role: Role, initial: string | null) {
 
   const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
   return { board, board_set, place, choose, go, open, follow_board, follow_go }
+}
+
+function guest_code_from_url(): string | null {
+  const code = new URLSearchParams(window.location.search).get('guest')
+  return code !== null && /^[0-9a-f]{32}$/.test(code) ? code : null
+}
+
+function guest_mode_hint(): boolean {
+  try {
+    return window.sessionStorage.getItem('tldraw-sync.guest-mode') === '1'
+  } catch {
+    return false
+  }
+}
+
+function use_guest_screen(flags: ReturnType<typeof use_features>) {
+  const raw_code = guest_code_from_url()
+  const hinted = raw_code !== null || guest_mode_hint()
+  const mp_on = flags?.multiplayer === true
+  const me = use_multiplayer_me(mp_on && raw_code === null)
+
+  if (flags === null && hinted) return <Notice text="Opening the shared board" />
+  if (!mp_on) return null
+  if (raw_code !== null) return <GuestKnockPage code={raw_code} />
+  if (me.kind === 'loading' && hinted) return <Notice text="Opening the shared board" />
+  if (me.kind === 'revoked') return <GuestEndedPage />
+  if (me.kind === 'guest') {
+    return (
+      <GuestBoardPage
+        guest={me.guest}
+        board_name={me.board_name}
+        owner_name={me.owner_name}
+      />
+    )
+  }
+  return null
 }
 
 // Where the list stands, and the board on screen. Where the list stood as the page opened picks
