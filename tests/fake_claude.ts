@@ -10,7 +10,11 @@
 //   "Which packs?"   -> what this message told it of the board's packs
 //   anything else    -> reads a file, then answers with the words
 //
-// Started as a desk it replies DRAW to a message with "draw:" and PASS to any other; started as
+//   "busy:"          -> works for a few seconds, hearing its desk meanwhile
+//   "Your desk asks" -> tells its desk, in a line that begins "Desk:", and carries on
+//
+// Started as a desk it replies DRAW to a message with "draw:", asks its thinker for one with
+// "consult:" and answers with the thinker's word, and replies PASS to any other; started as
 // a drawer it takes a step and answers "Drew: " and the words, after a while with "long:", or
 // hands up one with "handup:".
 //
@@ -82,7 +86,19 @@ for await (const line of createInterface({ input: process.stdin })) {
   const words = text.split('\n\n')[1] ?? ''
 
   if (system.includes('the front desk')) {
-    result(text.split('\n')[0]!.includes('draw:') ? 'DRAW' : 'PASS')
+    const first = text.split('\n')[0]!
+    const word = /^The thinker answers: (.*)$/u.exec(first)?.[1]
+
+    if (word !== undefined) result(`ANSWER: ${word}`)
+    else if (first.includes('consult:')) result('ASK: how far along are you?')
+    else result(first.includes('draw:') ? 'DRAW' : 'PASS')
+
+    continue
+  }
+
+  if (text.startsWith('Your desk asks')) {
+    const said = { type: 'text', text: 'Desk: two of three steps are done.' }
+    say({ type: 'assistant', message: { content: [said] } })
     continue
   }
 
@@ -106,6 +122,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     result(`Changed: ${changed || 'nothing'}. On now: ${now}.`)
   } else if (words.includes('Which model?')) {
     result(`I work with ${model}.`)
+  } else if (words.includes('busy:')) {
+    tool('Bash', { command: 'bun run build', description: 'Build it' })
+    setTimeout(() => result(`Built: ${words}`), 5000)
   } else if (words.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })

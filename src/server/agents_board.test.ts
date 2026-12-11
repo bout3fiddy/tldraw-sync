@@ -19,8 +19,8 @@ import {
   claude_argv,
   codex_argv,
   codex_thread,
+  codex_desk_thread,
   desk_argv,
-  desk_board_commands,
   drawer_argv,
   note_argv,
   type AgentConfig,
@@ -466,30 +466,30 @@ test("an agent may use its board's folder beside its own; desk notes run without
   })
 })
 
-test('a desk looks with a shell that only reads, the board read by its own commands', () => {
+test("a desk is the agent's own command on a small model, with all its agent has", () => {
   const [claude] = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"') as AgentConfig[]
-  const argv = desk_argv({ ...claude!, permissions: 'never-ask' }, 'desk', ['/b/Mechanics'])
-  const after = (flag: string) => argv[argv.indexOf(flag) + 1]
-  expect(after('--model')).toBe('haiku')
-  expect(after('--tools')).toBe('Bash,Read,Grep,Glob')
-  // It asks as the default does, so with no one to ask a command that writes is refused,
-  // whatever the agent itself may do; a project's own allowed commands do not reach it.
-  expect(after('--permission-mode')).toBe('default')
-  expect(argv).not.toContain('--dangerously-skip-permissions')
-  expect(argv).not.toContain('--permission-prompt-tool')
-  expect(after('--setting-sources')).toBe('user')
-  const allowed = after('--allowedTools')!.split(',')
-  // It reads any file, as its agent's work may be in a worktree outside its folders, and
-  // runs the board's commands and GitHub's that only read: never Write, Edit or gh api.
-  expect(allowed.slice(0, 3)).toEqual(['Read', 'Grep', 'Glob'])
-  for (const c of desk_board_commands) expect(allowed).toContain(`Bash(tldraw-sync ${c}:*)`)
-  const board = /^Bash\(tldraw-sync whiteboard-(map|scene|render|ask):\*\)$/u
-  const github = /^Bash\(gh (run|pr|issue) (view|list|checks):\*\)$/u
-  const reads = (rule: string) => /^(Read|Grep|Glob)$/u.test(rule) || board.test(rule)
-  expect(allowed.every((rule) => reads(rule) || github.test(rule))).toBe(true)
-  expect(allowed).toContain('Bash(gh run view:*)')
-  expect(after('--add-dir')).toBe('/b/Mechanics')
-  expect(argv.at(-2)).toBe('--append-system-prompt')
+  const free = desk_argv({ ...claude!, permissions: 'never-ask' }, 'desk', ['/b/Mechanics'])
+  const after = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1]
+  expect(after(free, '--model')).toBe('haiku')
+  expect(after(free, '--add-dir')).toBe('/b/Mechanics')
+  // Nothing is taken from it: no list of tools, no list of commands, the person's own settings
+  // and servers as its agent has them. It asks as its agent asks.
+  for (const flag of ['--tools', '--allowedTools', '--strict-mcp-config', '--setting-sources']) {
+    expect(free).not.toContain(flag)
+  }
+  expect(free).toContain('--dangerously-skip-permissions')
+  expect(free).toContain('--no-session-persistence')
+  expect(free.at(-2)).toBe('--append-system-prompt')
+  const asking = desk_argv({ ...claude!, permissions: 'ask' }, 'desk')
+  expect(asking).not.toContain('--dangerously-skip-permissions')
+  expect(after(asking, '--permission-prompt-tool')).toBe('stdio')
+  const codex = { ...claude!, start: 'codex', permissions: 'never-ask' as const }
+  expect(codex_desk_thread(codex, 'desk', '/b/Tempo')).toMatchObject({
+    model: 'haiku',
+    approval: 'never',
+    sandbox: 'danger-full-access',
+    ephemeral: true,
+  })
 })
 
 test('a drawer is the agent\'s command on a small model, with the tools drawing takes', () => {

@@ -27,18 +27,15 @@ pair devices you trust to approve actions on your computer.</p>
 and Grep) with no MCP servers. It starts in the board’s folder, inherits the main agent’s permission
 mode, and communicates with the board through the host. Temporary spare drawers exit once their
 drawing finishes (capped at two concurrent spares, three minutes each).</p>
-<h2 id="desk">Read-only desk</h2>
-<p>The desk model can read and search files to answer status questions while the main agent works,
-but its shell is locked to a strict read-only allowlist: <code>git status</code>,
-<code>git log</code>, board read commands (<code>whiteboard-map</code>, <code>-scene</code>,
-<code>-render</code>), <code>whiteboard-ask</code>, and read-only <code>gh</code> subcommands
-(<code>view</code>, <code>list</code>, and <code>checks</code> for runs, PRs, and issues, never
-<code>gh api</code>, which can mutate state). Any write command is rejected outright with no
-approval prompt; questions the desk cannot answer are forwarded to the main agent. The desk has no
-MCP servers, never bypasses permissions, and ignores project-level tool allowlists. Codex’s desk
-runs read-only with approvals disabled.</p>
-<p>Because the desk can read any file accessible to your OS user account, keep sensitive credentials
-outside that account’s reach, just as with the main agents.</p>
+<h2 id="desk">The desk</h2>
+<p>The desk is the main agent on a smaller model, with the same tools, folders, settings and
+permission mode: under <code>never-ask</code> it runs any command without asking, and under
+<code>ask</code> its questions appear on the board under the request it is answering. It is told to
+write only in its workbench in the board’s folder and to leave the main agent’s work alone, but
+nothing enforces that: treat the desk as you treat the main agent.</p>
+<p>The host keeps a record of what the main agent says and does, commands and the ends of their
+output included, in the board’s folder (<code>desk/&lt;name&gt;.record.md</code>, at most 2 MB).
+Keep sensitive credentials outside your OS user account’s reach, just as with the main agents.</p>
 <h2 id="folder">Working directory</h2>
 <p>Agents start in the board’s folder or its linked project directory. tldraw-sync does not enforce
 filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission

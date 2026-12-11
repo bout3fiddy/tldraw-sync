@@ -153,6 +153,7 @@ type EarlierMessage = {
 
 const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const brief_steps_max = 12
+const brief_words_chars = 1500
 
 // A step the agent took, and what it came back with once it has, for the desk's brief: so the
 // desk says how a step went, not only that it ran. A command left running in the background
@@ -186,6 +187,9 @@ export class HostCore {
   // What the person asked of each request held, and the latest steps taken: the desk's brief.
   private readonly wants = new Map<string, string>()
   private steps: Step[] = []
+
+  // The thinker's own latest words, said between steps: what it found, plans and waits for.
+  private words = ''
   private naming = false
   private interrupting = false
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
@@ -360,6 +364,7 @@ export class HostCore {
     return [
       asked.length > 0 ? `Working on:\n${asked.join('\n')}` : 'Not working on anything.',
       steps.length > 0 ? `Latest steps, oldest first:\n${steps.join('\n')}` : '',
+      this.words === '' ? '' : `The thinker's latest words:\n${this.words}`,
     ]
       .filter((part) => part !== '')
       .join('\n')
@@ -393,6 +398,10 @@ export class HostCore {
     const actions: HostAction[] = []
 
     for (const block of blocks) {
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+        this.words = cut(block.text.trim(), brief_words_chars)
+      }
+
       if (!block || typeof block !== 'object' || block.type !== 'tool_use') continue
 
       const step = step_text(String(block.name), (block.input ?? {}) as Record<string, unknown>)
@@ -723,11 +732,82 @@ export function name_from(words: string): string | null {
   return name
 }
 
+function cut(text: string, chars: number): string {
+  assert(chars > 0, 'a cut keeps something')
+  const points = [...text]
+  return points.length <= chars ? text : `${points.slice(0, chars - 1).join('')}…`
+}
+
+const record_words_chars = 3000
+const record_command_chars = 300
+
+// What the thinker's record gains from one line the thinker prints: its own words in full, each
+// step with its command, what a step came back with, and the answer a turn ended on. The desk
+// reads the record, so it knows what the thinker knows. The host adds the time to each.
+export function record_lines(message: Record<string, unknown>): string[] {
+  const content = (message.message as { content?: unknown } | undefined)?.content
+  const blocks: Record<string, unknown>[] = Array.isArray(content) ? content : []
+
+  if (message.type === 'assistant') {
+    return blocks.flatMap((block) => {
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+        return [`I said: ${cut(block.text.trim(), record_words_chars)}`]
+      }
+
+      if (block?.type !== 'tool_use') return []
+
+      const input = (block.input ?? {}) as Record<string, unknown>
+      const step = step_text(String(block.name), input)
+      const command = typeof input.command === 'string' ? input.command.trim() : ''
+      const run = command === '' ? '' : `\n    $ ${cut(command, record_command_chars)}`
+      return step === null ? [] : [`Step: ${step}${run}`]
+    })
+  }
+
+  if (message.type === 'user' && message.isReplay !== true) {
+    return blocks
+      .filter((block) => block?.type === 'tool_result')
+      .map((block) => {
+        const said = last_lines(result_words(block.content), 6)
+        const how = block.is_error === true ? 'It failed' : 'It came back'
+        return `  ${how}: ${said === '' ? 'nothing printed' : said}`
+      })
+  }
+
+  if (message.type === 'result' && typeof message.result === 'string') {
+    return [`My turn ended. I answered: ${cut(message.result.trim(), record_words_chars)}`]
+  }
+
+  return []
+}
+
+// What the thinker says to its desk, when the desk has asked it something: the words after
+// "Desk:" at the start of a line of its own, to the end of that paragraph, said between steps
+// without ending its work.
+const desk_word_said = /^Desk:\s*(\S[\s\S]*)$/mu
+
+export function desk_word(message: Record<string, unknown>): string | null {
+  if (message.type !== 'assistant') return null
+
+  const content = (message.message as { content?: unknown } | undefined)?.content
+
+  for (const block of Array.isArray(content) ? content : []) {
+    const said = block?.type === 'text' && typeof block.text === 'string' ? block.text : ''
+    const word = desk_word_said.exec(said)?.[1]?.split(/\n\s*\n/u)[0]?.trim()
+
+    if (word !== undefined && word !== '') return word
+  }
+
+  return null
+}
+
 export type DeskAction =
   | { kind: 'write'; line: string }
   | { kind: 'answer'; id: string; text: string }
   | { kind: 'pass'; request: HostRequest }
   | { kind: 'draw'; request: HostRequest }
+  | { kind: 'consult'; request: HostRequest; line: string }
+  | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
 
 const desk_answer = /^\s*ANSWER:\s*/u
 
@@ -744,16 +824,26 @@ function desk_said(words: string): string {
     : `${said.slice(0, comments)}\n\n${desk_mark}${said.slice(comments)}`
 }
 const desk_draw = /^\s*DRAW\b/u
+const desk_consult = /^\s*ASK:\s*(\S[\s\S]*)$/u
+const consult_chars = 600
 
-// The desk: a small fast model beside Claude, for while Claude is busy. It is handed each message
-// that comes then, with a brief of the work in hand and how each step went, and either answers
-// it at once, under the same name and as I, looking up what it needs, or passes it on to Claude,
-// which reads it when its current step ends. One message at a time; the rest wait in order.
+// The desk: the agent itself on a small fast model, beside the thinker, for while it is busy. It
+// is handed each message that comes then, with a brief of the work in hand, how each step went
+// and the thinker's latest words, and either answers it at once, under the same name and as I,
+// looking up or working out what it needs, or asks the thinker a question and answers with what
+// it says, or passes the message on to the thinker, which reads it when its current step ends.
+// One message at a time; the rest wait in order.
 // Beside an agent with a drawer the desk is its switchboard: it is handed every message of the
 // person's, busy or not, and may also send one that asks only for a simple drawing to the drawer.
 export class DeskCore {
   private readonly waiting: { request: HostRequest; brief: string }[] = []
   private current: HostRequest | null = null
+
+  // Whether the desk waits on the thinker's word for the message in hand, and whether it has
+  // asked for one: a message is asked about once.
+  private consulting = false
+  private consulted = false
+  private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
 
   // key mints the idempotency key the desk asks another agent with, one for each message.
   constructor(
@@ -772,18 +862,79 @@ export class DeskCore {
     return this.current === null ? this.next() : []
   }
 
-  result(message: Record<string, unknown>): DeskAction[] {
-    if (message.type !== 'result' || this.current === null) return []
+  // Each line the desk prints. thinking says whether the thinker has work in hand: only then is
+  // there a step for a question to be read after; a free thinker takes the message itself.
+  result(message: Record<string, unknown>, thinking = false): DeskAction[] {
+    if (message.type === 'control_request') return this.asked(message)
+
+    if (message.type !== 'result' || this.current === null || this.consulting) return []
 
     const request = this.current
-    this.current = null
     const words = typeof message.result === 'string' ? message.result : ''
-    const answered = message.subtype === 'success' && desk_answer.test(words)
-    const drawn = this.draws && message.subtype === 'success' && desk_draw.test(words)
+    const fine = message.subtype === 'success'
+    const question = fine && thinking && !this.consulted ? desk_consult.exec(words)?.[1] : undefined
+
+    if (question !== undefined) {
+      this.consulting = true
+      this.consulted = true
+      return [{ kind: 'consult', request, line: this.consult_line(request, question.trim()) }]
+    }
+
+    this.current = null
+    const answered = fine && desk_answer.test(words)
+    const drawn = this.draws && fine && desk_draw.test(words)
     const told: DeskAction = answered
       ? { kind: 'answer', id: request.id, text: answer_text(desk_said(words), false) }
       : { kind: drawn ? 'draw' : 'pass', request }
     return [told, ...this.next()]
+  }
+
+  // The thinker's word for the desk: what it answers the question with, or null when it has
+  // said nothing by the time the desk stops waiting. The desk then answers the person.
+  told(word: string | null): DeskAction[] {
+    if (this.current === null || !this.consulting) return []
+
+    this.consulting = false
+    const text =
+      word === null
+        ? [
+            'The thinker has not answered yet: it is in a long step, and reads your question',
+            'when that ends. Reply ANSWER: with what you do know now, and that you have asked',
+            'the thinker; or PASS, for the thinker to answer the person itself.',
+          ].join(' ')
+        : [
+            `The thinker answers: ${word}`,
+            '',
+            'Now reply ANSWER: and the answer, as the person will read it; or PASS.',
+          ].join('\n')
+    return [{ kind: 'write', line: user_line(this.uuid(), text) }]
+  }
+
+  // Whether the desk waits on the thinker's word.
+  waits(): boolean {
+    return this.consulting
+  }
+
+  // The request the desk has in hand, under which a question of its own before acting is put.
+  in_hand(): string | null {
+    return this.current?.id ?? null
+  }
+
+  // The person answered a question the desk asked before acting.
+  answer(key: string, allow: boolean): DeskAction[] {
+    const ask = this.asks.get(key)
+
+    if (ask === undefined) return []
+
+    this.asks.delete(key)
+    const response = allow
+      ? { behavior: 'allow', updatedInput: ask.input }
+      : { behavior: 'deny', message: 'The person said no on the board.' }
+    const line = JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: ask.request_id, response },
+    })
+    return [{ kind: 'write', line }]
   }
 
   // Whether the desk has nothing to answer, so its back office may run.
@@ -795,8 +946,34 @@ export class DeskCore {
   gone(): DeskAction[] {
     const held = [...(this.current ? [this.current] : []), ...this.waiting.map((w) => w.request)]
     this.current = null
+    this.consulting = false
     this.waiting.length = 0
     return held.map((request) => ({ kind: 'pass', request }))
+  }
+
+  private asked(message: Record<string, unknown>): DeskAction[] {
+    const request = message.request as Record<string, unknown> | undefined
+    const request_id = message.request_id
+
+    if (request?.subtype !== 'can_use_tool' || typeof request_id !== 'string') return []
+
+    const key = this.uuid()
+    const input = (request.input ?? {}) as Record<string, unknown>
+    this.asks.set(key, { request_id, input })
+    return [{ kind: 'ask', key, tool: String(request.tool_name), input }]
+  }
+
+  // What the thinker reads between two steps: the desk's question, and how to answer it without
+  // ending its work or taking it for a new request.
+  private consult_line(request: HostRequest, question: string): string {
+    const words = cut(request.transcript ?? request.text ?? '', consult_chars)
+    const text = [
+      `Your desk asks, so that it can answer the person now: ${cut(question, consult_chars)}`,
+      `(The person said to it: "${words}")`,
+      'Answer in a line or two that begins "Desk:", then carry on with what you were doing.',
+      'This is no new request and does not change your work: your desk tells the person.',
+    ].join('\n')
+    return user_line(this.uuid(), text)
   }
 
   private next(): DeskAction[] {
@@ -805,6 +982,7 @@ export class DeskCore {
     if (first === undefined) return []
 
     this.current = first.request
+    this.consulted = false
     const words = first.request.transcript ?? first.request.text ?? ''
     const text = [
       `The person says to you, ${this.name}, on the board: ${words}`,
@@ -812,18 +990,22 @@ export class DeskCore {
       'What you are doing now, each step with what it came back with:',
       first.brief,
       '',
-      'Answer it yourself when you can find the answer now: how far along you are, how a step or',
-      'a test run went, whether work is committed or pushed, where something is in the code or on',
-      'the board, a short fact, or a word to another agent of the board. Look it up rather than',
-      'say you cannot see it: read files, and run commands that only read, such as git log.',
+      'Answer it yourself when you can find or work out the answer now: how far along you are,',
+      'how a step or a test run went, whether work is committed or pushed, where something is in',
+      'the code or on the board, a short fact, a small job done in your workbench, or a word to',
+      'another agent of the board. Look it up rather than say you cannot see it: the record of',
+      'all the thinker said and did, files, and any command you need.',
       'Then reply ANSWER: and the answer, in a few plain sentences, as the person will read it.',
       'Say when what you tell was so, when it may have changed since: "at 10:12 the run had 3',
-      'jobs left". What you cannot find out, because a command or a file is refused, is the',
-      "thinker's: reply PASS, and never ask the person for approval, which cannot reach you.",
-      `You are ${this.name}: say I, as in "I'm running the browser tests",`,
-      `never "${this.name} is".`,
-      'Anything else, such as new work, a change to what you are doing, or a question that needs',
-      'thinking through, reply PASS alone.',
+      'jobs left".',
+      'What only the thinker knows, and neither the brief nor the record says (what it does',
+      'next, why it waits, whether it is stuck, what it makes of a result), ask it: reply ASK:',
+      'and your question, in a line. Its answer is brought to you, and you then answer the',
+      'person. Ask rather than say you cannot confirm, or guess.',
+      `You are ${this.name}, and to the person you and the thinker are one: say I, as in`,
+      `"I'm running the browser tests", never "${this.name} is" or "the thinker is".`,
+      'New work on what the thinker is making, a change to it, a decision, or a question that',
+      'needs thinking through, reply PASS alone: the thinker reads the message itself.',
       `If you ask another agent, give --idempotency-key ${this.key()}.`,
       ...(this.draws ? this.drawing_said() : []),
     ].join('\n')

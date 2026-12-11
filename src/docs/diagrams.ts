@@ -395,7 +395,7 @@ const agents: Diagram = {
       card('listener', 'board', [359, 40, 242, 100], 'Listener',
         'Keeps a connection open to the board, transcribes speech, passes on one request.'),
       card('desk', 'agent', [359, 160, 242, 110], 'Desk',
-        'A small read-only model. Answers while the agent works.'),
+        'The agent on a small, fast model. Answers while the agent works.'),
       card('ask', 'board', [359, 278, 242, 80], 'Allow or Deny',
         'Shown on the board when a step needs it.'),
     ]),
