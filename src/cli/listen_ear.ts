@@ -162,7 +162,7 @@ export function ear_open(
 
     if (sound === null) return line
 
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-ear-'))
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `board-ear-${binding.session}-`))
     const name = `${said_name(request.voice)}.${extensions[sound.type] ?? 'audio'}`
     const file = path.join(directory, name)
 
@@ -220,7 +220,7 @@ export async function voice_early_hear(
 
     if (sound === null) continue
 
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-early-'))
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `board-early-${binding.session}-`))
     const name = `voice-${sound.draft}-so-far.${extensions[sound.type] ?? 'audio'}`
     const file = path.join(directory, name)
 

@@ -5,6 +5,8 @@
 #   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
 #   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
 #   "av<19; sys_platform != 'darwin' or platform_machine != 'arm64'",  # 19 broke faster-whisper 1.2.1
+#   "onnxruntime",
+#   "tokenizers",
 # ]
 # ///
 # The ear: one resident transcriber for every agent on this computer: on Apple silicon with
@@ -24,6 +26,17 @@
 # it is sent, only what came after the last pause is new.
 import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, threading, time
 import tomllib, urllib.request, uuid, wave
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from voice_cleanup import (
+    BoardVocabCache,
+    CleanupTagger,
+    ensure_cleanup_model,
+    is_prompt_echo,
+    model_ready,
+    session_from_path,
+)
 
 HOME = os.environ.get("TLDRAW_SYNC_EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
@@ -43,24 +56,43 @@ SERVICES = {  # where each service hears, and with which model
 
 
 # Where recordings are heard: here, unless voice.toml names a service and the key for it.
+# Also reads optional vocabulary hints, sounds-like replacements, and cleanup switch.
 def chosen():
+    base = {"hear": "here", "cleanup": True, "vocab": [], "sounds_like": {}}
+    if os.environ.get("TLDRAW_SYNC_VOICE_CLEANUP") == "0":
+        base["cleanup"] = False
     try:
         with open(CONFIG, "rb") as file:
             told = tomllib.load(file)
     except FileNotFoundError:
-        return {"hear": "here"}
+        return base
     except (OSError, tomllib.TOMLDecodeError) as error:
         print(f"voice.toml: {error}; hearing here", file=sys.stderr, flush=True)
-        return {"hear": "here"}
+        return base
+    if isinstance(told.get("cleanup"), bool) and os.environ.get("TLDRAW_SYNC_VOICE_CLEANUP") != "0":
+        base["cleanup"] = told["cleanup"]
+    if isinstance(told.get("vocab"), list):
+        base["vocab"] = [term for term in told["vocab"] if isinstance(term, str)]
+    if isinstance(told.get("sounds_like"), dict):
+        base["sounds_like"] = {
+            k: v for k, v in told["sounds_like"].items()
+            if isinstance(k, str) and isinstance(v, str)
+        }
     hear, key = told.get("hear", "here"), told.get("key")
     if hear == "here":
-        return {"hear": "here"}
+        return base
     if hear not in SERVICES or not isinstance(key, str) or not key:
         print(f"voice.toml: hear {hear!r} is one of here, {', '.join(SERVICES)}, and a service"
               " needs its key; hearing here", file=sys.stderr, flush=True)
-        return {"hear": "here"}
+        return base
     url, model = SERVICES[hear]
-    return {"hear": hear, "key": key, "url": told.get("url", url), "model": told.get("model", model)}
+    return {
+        **base,
+        "hear": hear,
+        "key": key,
+        "url": told.get("url", url),
+        "model": told.get("model", model),
+    }
 
 
 def config_stamp():
@@ -93,13 +125,20 @@ def models_mlx():
 
     models = {name: load_model(name, dtype=mx.float16) for name in (QUICK, GOOD)}
 
-    def heard(sound, name):
+    def heard(sound, name, prompt=""):
         ModelHolder.model, ModelHolder.model_path = models[name], name  # no reload
-        words = mlx_whisper.transcribe(
-            sound, path_or_hf_repo=name, language="en", condition_on_previous_text=False,
-            word_timestamps=True, hallucination_silence_threshold=1.0,
-        )
-        return " ".join(words["text"].split())
+        kwargs = {
+            "path_or_hf_repo": name,
+            "language": "en",
+            "condition_on_previous_text": False,
+            "word_timestamps": True,
+            "hallucination_silence_threshold": 1.0,
+        }
+        if prompt:
+            kwargs["initial_prompt"] = prompt
+        words = mlx_whisper.transcribe(sound, **kwargs)
+        text = " ".join(words["text"].split())
+        return "" if is_prompt_echo(text, prompt) else text
 
     return SAMPLE_RATE, load_audio, heard
 
@@ -117,12 +156,18 @@ def models_faster():
     named = FASTER_GPU if gpu else FASTER_CPU
     models = {name: WhisperModel(named[name], device=device, compute_type=kind) for name in named}
 
-    def heard(sound, name):
-        said, _ = models[name].transcribe(
-            sound, language="en", condition_on_previous_text=False,
-            word_timestamps=True, hallucination_silence_threshold=1.0,
-        )
-        return " ".join(" ".join(part.text for part in said).split())
+    def heard(sound, name, prompt=""):
+        kwargs = {
+            "language": "en",
+            "condition_on_previous_text": False,
+            "word_timestamps": True,
+            "hallucination_silence_threshold": 1.0,
+        }
+        if prompt:
+            kwargs["initial_prompt"] = prompt
+        said, _ = models[name].transcribe(sound, **kwargs)
+        text = " ".join(" ".join(part.text for part in said).split())
+        return "" if is_prompt_echo(text, prompt) else text
 
     return 16000, lambda path: decode_audio(path, sampling_rate=16000), heard
 
@@ -148,7 +193,7 @@ def models_service(service):
             made.writeframes((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
         return out.getvalue()
 
-    def heard(sound, name):
+    def heard(sound, name, prompt=""):
         if isinstance(sound, str):
             with open(sound, "rb") as file:
                 data, called = file.read(), os.path.basename(sound)
@@ -156,6 +201,8 @@ def models_service(service):
             data, called = wav(sound), "stretch.wav"
         mark = uuid.uuid4().hex
         fields = {"model": service["model"], "language": "en", "response_format": "text"}
+        if prompt:
+            fields["prompt"] = prompt
         body = b"".join(
             f'--{mark}\r\nContent-Disposition: form-data; name="{field}"\r\n\r\n{value}\r\n'.encode()
             for field, value in fields.items()
@@ -168,7 +215,8 @@ def models_service(service):
             "Content-Type": f"multipart/form-data; boundary={mark}",
         })
         with urllib.request.urlopen(asked, timeout=30) as answer:
-            return " ".join(answer.read().decode("utf-8").split())
+            text = " ".join(answer.read().decode("utf-8").split())
+            return "" if is_prompt_echo(text, prompt) else text
 
     return SAMPLE_RATE, load_audio, heard
 
@@ -192,6 +240,8 @@ def fetch():
     from huggingface_hub import HfApi, snapshot_download
     from huggingface_hub.constants import HF_HUB_CACHE
 
+    if chosen()["cleanup"]:
+        ensure_cleanup_model(HOME, quiet=True)
     if chosen()["hear"] != "here":
         print("done", flush=True)
         return
@@ -258,18 +308,60 @@ def ear():
     import numpy as np
 
     stamp, packages = config_stamp(), packages_stamp()
+    settings = chosen()
     SAMPLE_RATE, load_audio, heard = models()
+    vocab_cache = BoardVocabCache()
+    cleanup_box: dict[str, CleanupTagger | None] = {"tagger": None}
+
+    def load_cleanup():
+        folder = ensure_cleanup_model(HOME)
+        if folder is None:
+            return
+        try:
+            cleanup_box["tagger"] = CleanupTagger(folder)
+            print("ear: cleanup tagger ready", file=sys.stderr, flush=True)
+        except Exception as error:
+            print(f"ear: cleanup tagger disabled: {error}", file=sys.stderr, flush=True)
+
+    if settings["cleanup"]:
+        cached = Path(os.environ.get("TLDRAW_SYNC_CLEANUP_DIR") or Path(HOME) / "cleanup-v3")
+        if model_ready(cached):
+            load_cleanup()
+        else:
+            threading.Thread(target=load_cleanup, daemon=True).start()
+
     jobs = queue.PriorityQueue()  # a voice message still being recorded waits behind the rest
     order = iter(range(1 << 62))
     state = {"listeners": 0, "quiet_since": time.time()}
 
+    def finish_text(raw, vocab, whole):
+        if not raw:
+            return ""
+        text = vocab.apply_sounds_like(raw)
+        tagger = cleanup_box["tagger"] if (whole and settings["cleanup"]) else None
+        if tagger is None:
+            return text
+        try:
+            return tagger.clean(text, protected_terms=vocab.terms)
+        except Exception as error:
+            print(f"ear: cleanup failed, keeping raw: {error}", file=sys.stderr, flush=True)
+            return text
+
     # Recordings from every listener wait their turn, and are heard on the thread that loaded
     # the models.
     def hear(path):
+        vocab = vocab_cache.get(
+            settings["vocab"], settings["sounds_like"], session_from_path(path)
+        )
+        prompt = vocab.whisper_prompt()
         voice = re.match(r"voice-([0-9a-f-]{36})(-so-far)?\.", os.path.basename(path))
         if voice:
-            return hear_voice(path, voice.group(1), voice.group(2) is None)
-        return heard(path, QUICK if "-so-far" in os.path.basename(path) else GOOD)
+            whole = voice.group(2) is None
+            raw = hear_voice(path, voice.group(1), whole, prompt)
+            return finish_text(raw, vocab, whole)
+        partial = "-so-far" in os.path.basename(path)
+        raw = heard(path, QUICK if partial else GOOD, prompt)
+        return finish_text(raw, vocab, not partial)
 
     drafts = {}  # draft: where its next stretch starts, the words before it, when last heard
     sent = {}  # draft: when its message was heard whole; later sound of it is not heard
@@ -294,28 +386,28 @@ def ear():
                 cuts.append((at - pause // 2) * frame)
         return cuts
 
-    def hear_voice(path, draft, whole):
+    def hear_voice(path, draft, whole, prompt=""):
         now = time.time()
         for old in [d for d, kept in drafts.items() if now - kept["at"] > 900]:
             del drafts[old]
         for old in [d for d, at in sent.items() if now - at > 900]:
             del sent[old]
         if draft in sent:
-            return "" if not whole else heard(path, GOOD)
+            return "" if not whole else heard(path, GOOD, prompt)
         if whole and draft not in drafts:
-            return heard(path, GOOD)  # never heard while recorded: all of it, at once
+            return heard(path, GOOD, prompt)  # never heard while recorded: all of it, at once
         kept = drafts.setdefault(draft, {"start": 0, "words": [], "at": 0})
         kept["at"] = now
         sound = load_audio(path)
         quiet = quiet_frames(sound)
         for cut in pauses(quiet, kept["start"]):
             if cut - kept["start"] >= SAMPLE_RATE:  # a stretch is a second at least
-                kept["words"].append(heard(sound[kept["start"] : cut], GOOD))
+                kept["words"].append(heard(sound[kept["start"] : cut], GOOD, prompt))
                 kept["start"] = cut
         if whole:
             # The last words, unless what follows the last pause is quiet: heard already.
             if not quiet[kept["start"] // frame :].all():
-                kept["words"].append(heard(sound[kept["start"] :], GOOD))
+                kept["words"].append(heard(sound[kept["start"] :], GOOD, prompt))
             del drafts[draft]
             sent[draft] = now
         return " ".join(words for words in kept["words"] if words)

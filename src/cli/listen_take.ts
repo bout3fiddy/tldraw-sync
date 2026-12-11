@@ -88,9 +88,9 @@ async function hear_ask(url: string, binding: Binding, signal: AbortSignal) {
 // Runs the transcriber on one phrase's sound, in a private file named for the phrase. The name
 // says whether it is the whole of it, so a transcriber may be quick while the person speaks
 // and take its time over the words that are kept.
-async function heard_words(sound: Heard, hearer: Hearer): Promise<string> {
+async function heard_words(sound: Heard, session: string, hearer: Hearer): Promise<string> {
   assert(sound.bytes.length > 0, 'there is sound to hear')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-take-'))
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), `board-take-${session}-`))
   const name = `phrase-${sound.phrase}${sound.whole ? '' : '-so-far'}`
   const file = path.join(directory, `${name}.${extensions[sound.type] ?? 'audio'}`)
 
@@ -126,7 +126,7 @@ export async function takes_hear(
     // Whatever the transcriber made of it is told, even nothing: the board then offers the
     // phrase again only when there is more of it. Words for the sound so far never settle a
     // phrase, though another listener was given it whole meanwhile.
-    const words = await heard_words(sound, hearer).catch(() => '')
+    const words = await heard_words(sound, binding.session, hearer).catch(() => '')
     const { take, phrase, pieces, whole } = sound
     const body = JSON.stringify({ take, phrase, pieces, words, whole })
     const route = `${whiteboard_path}take/heard?${query}`
