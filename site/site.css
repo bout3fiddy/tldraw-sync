@@ -79,22 +79,23 @@ a { color: inherit }
 .ring path {
   fill: none;
   stroke: var(--green);
-  stroke-width: calc(var(--title) * .048);
+  stroke-width: max(3px, calc(var(--title) * .048));
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
   stroke-dasharray: 1 1;
 }
+.hello__lede span { white-space: nowrap }
 .hello__lede { max-width: 22em; margin: 0; color: var(--green); font: 700 clamp(25px, calc(20px + 1.25vw), 38px)/1.1 Caveat, cursive; rotate: -1.4deg; text-wrap: balance }
 .hello__sub { max-width: 600px; margin: 0; color: var(--muted); font: 500 clamp(16px, calc(14.5px + .38vw), 20px)/1.5 Figtree, system-ui, sans-serif; text-wrap: balance }
 .hello__get { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 6px }
-.hello__get .button { padding: 16px 30px; font-size: 17px }
+.hello__get .button { padding: 16px 30px; font-size: 17px; box-shadow: none }
 .hello__free { margin: 0; color: var(--muted); font: 500 15px/20px Figtree, system-ui, sans-serif; text-wrap: balance }
 
 /* the stage: the film on the doodles' own whiteboard, with the cast about it. It is laid out as
    drawn, 1440 wide, and scales with the page: --u is one unit of that drawing. A phone has its own. */
-.stage { --loop: 10s; container-type: inline-size; width: min(100%, 1440px); margin: clamp(24px, 5vh, 48px) auto 0 }
-.stage__box { --u: calc(100cqw / 1440); position: relative; height: calc(730 * var(--u)) }
+.stage { --loop: 10s; container-type: inline-size; width: min(100%, 1440px); margin-inline: auto }
+.stage__box { --u: calc(100cqw / 1440); position: relative; height: calc(730 * var(--u)); margin-top: calc(-30 * var(--u)) }
 .stage__box > * { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--w) * var(--u)) }
 .stage__box > svg { height: auto }
 .cast--plant { --x: 103; --y: 443.5; --w: 218.75 }
@@ -140,6 +141,7 @@ a { color: inherit }
 /* the cast: the fern sketches on the board and talks, the bird sings on its edge, the cat and the
    person love it; each one answers a tap in its own voice */
 .cast { overflow: visible; pointer-events: none }
+.cast__ground path { vector-effect: non-scaling-stroke; stroke-width: max(1.6px, calc(3 * var(--u))) }
 .cast__who { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; transform-box: fill-box; transform-origin: 50% 100% }
 .cast__hit { fill: transparent }
 .cast__who:focus { outline: none }
@@ -428,13 +430,22 @@ a { color: inherit }
   .actions { flex-direction: column; align-items: stretch; width: min(100%, 320px) }
   .command { white-space: normal; text-align: left; border-radius: 26px; padding: 16px 22px }
   .command .mono { font-size: 14px; line-height: 20px; overflow-wrap: anywhere }
-  .footer__word { font-size: 38px }
-  .top { padding: 16px 16px 0 }
-  .nav { flex: 1; gap: 12px; padding: 7px 7px 7px 14px }
+  .footer__word { font-size: min(38px, 9.4vw) }
+  .top { padding: 10px 16px 0 }
+  .nav { flex: 1; gap: 10px; padding: 5px 5px 5px 12px }
+  .brand { gap: 8px; font-size: min(17px, 5.3vw) }
+  .brand__logo { width: 26px; height: 26px }
+  .nav__link { min-height: 40px; font-size: 14px }
+  .nav__get { min-height: 40px; padding: 0 16px; font-size: 14px }
+  .hello { gap: 16px; padding-top: 40px }
+  .hello__get { gap: 12px; padding-top: 4px }
+  .hello__get .button { padding: 14px 28px; font-size: 16px }
+  .hello__free { font-size: 13px; line-height: 18px }
+  .cast__ground path { stroke-width: max(1.6px, calc(2.4 * var(--u))) }
   .nav__links { margin-left: auto }
   .nav__wide { display: none }
   .nav__narrow { display: inline }
-  .stage__box { --u: calc(100cqw / 390); height: calc(345 * var(--u)) }
+  .stage__box { --u: calc(100cqw / 390); height: calc(345 * var(--u)); margin-top: calc(9 * var(--u)) }
   .cast--plant { --x: 21.6; --y: 239.8; --w: 73.5 }
   .easel { --x: 22; --y: 41; --w: 346; padding: calc(8 * var(--u)); border-radius: calc(10 * var(--u)) }
   .easel__edge path { stroke-width: max(2px, calc(2.8 * var(--u))) }
