@@ -61,6 +61,7 @@ import {
   seen_read,
   type NoteRun,
 } from './page_notes'
+import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
 import { model_pattern } from '../shared/agent_models'
 import { AgyBridge } from './agy_bridge'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
@@ -327,10 +328,10 @@ class AgentHost {
   private brief_writing: Promise<void> | null = null
   private brief_again = false
 
-  // The desk's back office: a page note at a time, only while all is quiet.
+  // The desk's back office, only while all is quiet: a page note or a tidy of AGENTS.md at a time.
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
-  private note: NoteRun | null = null
+  private note: NoteRun | TidyRun | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
 
   constructor(private readonly place: Place) {
@@ -1069,7 +1070,7 @@ class AgentHost {
     }
   }
 
-  // Claude's desk writes the page notes, Codex's none.
+  // Claude's desk writes the page notes and tidies AGENTS.md, Codex's none.
   private back_office_start() {
     const { agent } = this.place
 
@@ -1092,9 +1093,24 @@ class AgentHost {
 
     if (now - this.notes_hour.from_ms > 3_600_000) this.notes_hour = { from_ms: now, count: 0 }
 
+    if (this.notes_hour.count >= notes_per_hour_max) return
+
+    // A long AGENTS.md comes first: its newest lines are the ones an agent would miss.
+    if (tidy_wanted(board.folder) !== null) {
+      this.notes_hour.count++
+      const tidy = tidy_run(note_argv(this.place.agent), board.folder, board.title)
+      this.note = tidy
+      void tidy.done.then((written) => {
+        this.note = null
+        this.quiet_since_ms = Date.now()
+        this.log(`AGENTS.md ${written ? 'tidied' : 'not tidied'}`)
+      })
+      return
+    }
+
     const page = page_next(this.pages, seen_read(board.folder), this.last_page)
 
-    if (page === null || this.notes_hour.count >= notes_per_hour_max) return
+    if (page === null) return
 
     this.notes_hour.count++
     const run = note_run(note_argv(this.place.agent), board.folder, board.title, page)
