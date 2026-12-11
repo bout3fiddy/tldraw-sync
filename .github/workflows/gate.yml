@@ -206,7 +206,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
       - run: bun run build --logLevel warn
-      - run: bunx playwright test --project chromium tests/site.e2e.ts
+      # The file stands first: after --project it is read as a project's name.
+      - run: bunx playwright test tests/site.e2e.ts --project chromium
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
