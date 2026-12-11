@@ -117,7 +117,7 @@ createRoot(root).render(
     {native ? (
       <App role={page.role} initial={page.id} />
     ) : (
-      <Notice text="Unsupported board. Open a board on a native Mac server." />
+      <Notice text="Unsupported board. Open a board on a tldraw-sync computer." />
     )}
   </StrictMode>,
 )

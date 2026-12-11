@@ -84,7 +84,7 @@ async function expect_corner(stage: Page) {
   await expect(button).toHaveText('')
   await expect(button).toHaveAttribute('title', 'Recenter board')
   const center = (await button.boundingBox())!
-  const pair = (await stage.getByRole('button', { name: 'Open on phone or iPad' }).boundingBox())!
+  const pair = (await stage.getByRole('button', { name: 'Open on a phone or tablet' }).boundingBox())!
   const chat = (await stage.locator('.chat-toggle__button').boundingBox())!
   expect(center.width).toBeGreaterThanOrEqual(44)
   expect(center.height).toBeGreaterThanOrEqual(44)

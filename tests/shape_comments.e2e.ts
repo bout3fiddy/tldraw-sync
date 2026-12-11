@@ -192,7 +192,7 @@ test('a comment is removed, markers renumber, and a lost Mac holds the Send', as
 
     // With the Mac gone the comments wait, and say why.
     expect(cli('stop').status).toBe('success')
-    await expect(tray(ipad)).toContainText('Lost the Mac')
+    await expect(tray(ipad)).toContainText('Lost the computer')
     await expect(send(ipad)).toBeDisabled()
     await shot_checked(ipad, 'held.png')
     expect(bound('poll').code).toBe('not_running')

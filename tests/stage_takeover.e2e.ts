@@ -10,7 +10,7 @@ test('the local stage has no host controls and chat survives a terminal handoff'
   browser,
 }) => {
   await board_linked(browser, async ({ stage, ipad, cli, bound, root, session, origin }) => {
-    await expect(stage.getByRole('button', { name: 'Open on phone or iPad' })).toBeVisible()
+    await expect(stage.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible()
     const move = { name: 'Move a host here', includeHidden: true }
     await expect(stage.getByRole('button', move)).toHaveCount(0)
     await expect(stage.getByRole('dialog', move)).toHaveCount(0)

@@ -60,7 +60,7 @@ export async function scene_fetch(port: number, binding: Binding): Promise<Scene
   ) {
     return failure('invalid_response', 'Unexpected response from the board.', {
       action: 'ask_human',
-      message: 'Upgrade the Mac board and the CLI together.',
+      message: 'Update the board and the CLI together.',
     })
   }
 
@@ -196,7 +196,7 @@ export async function native_edit(port: number, binding: Binding, options: Optio
   ) {
     return failure('invalid_response', 'Unexpected response from the board.', {
       action: 'ask_human',
-      message: 'Upgrade the Mac board and the CLI together.',
+      message: 'Update the board and the CLI together.',
     })
   }
 
@@ -256,7 +256,7 @@ export async function native_picture(port: number, binding: Binding, options: Op
   if (session !== binding.session || picture_hash_of(asset_id) !== hash || !sized) {
     return failure('invalid_response', 'Unexpected response from the board.', {
       action: 'ask_human',
-      message: 'Upgrade the Mac board and the CLI together.',
+      message: 'Update the board and the CLI together.',
     })
   }
 
@@ -388,7 +388,7 @@ export function refusal(answer: ApiAnswer, help: string): Outcome {
     return failure(
       'not_running',
       'The board is not answering.',
-      { action: 'ask_human', message: 'Check the board daemon on the Mac.' },
+      { action: 'ask_human', message: 'Check the board daemon on the computer.' },
       exit_codes.not_running,
     )
   }

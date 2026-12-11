@@ -162,7 +162,7 @@ const usage = (message: string): Outcome =>
 const invalid_reply = () =>
   failure('invalid_response', 'Unexpected response from the board.', {
     action: 'ask_human',
-    message: 'Upgrade the Mac board and the CLI together.',
+    message: 'Update the board and the CLI together.',
   })
 
 export async function show_block(port: number, binding: Binding, options: Options) {

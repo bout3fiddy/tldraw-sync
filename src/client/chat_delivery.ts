@@ -538,7 +538,7 @@ export async function send_event(session: string, send: Send): Promise<Outcome> 
   const capability = await status.json()
 
   if (capability.protocol !== whiteboard_protocol || capability.session !== session) {
-    return { ok: null, message: 'Upgrade and restart the Mac board. Your message is kept.' }
+    return { ok: null, message: 'Update and restart the board. Your message is kept.' }
   }
 
   // Fence the POST as well: an older daemon replacing the one just checked must not strip text.
@@ -607,7 +607,7 @@ function receipt_checked(value: unknown, send: Send): Receipt {
     !Number.isSafeInteger(e.created_at_ms) ||
     !event_states.some((state) => state === e.state)
   ) {
-    throw new SendError('No exact confirmation. Upgrade the Mac board before retrying.')
+    throw new SendError('No exact confirmation. Update the board before retrying.')
   }
 
   return { id: e.id, state: e.state!, created_at_ms: e.created_at_ms!, sketch_hash: e.sketch_hash }

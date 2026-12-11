@@ -30,7 +30,7 @@ import { Button } from './button'
 export type Voice = ReturnType<typeof use_voice>
 
 const no_levels: readonly number[] = []
-const insecure_text = 'Voice needs a secure link. Open this board over https, or on the Mac.'
+const insecure_text = 'Voice needs a secure link. Open this board over https, or on the computer.'
 
 type Phase = 'idle' | 'starting' | 'recording' | 'paused'
 

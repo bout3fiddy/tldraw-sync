@@ -167,7 +167,7 @@ function use_comment_port(comments: CommentStore, talk: Talk) {
   const latest = useRef(composer)
   latest.current = composer
   const reason = !composer_props.online
-    ? 'Lost the Mac'
+    ? 'Lost the computer'
     : !composer_props.linked || chat.denied
       ? 'No agent linked'
       : composer.busy || composer.pending !== null
@@ -252,7 +252,7 @@ function DrawChat({
   )
 }
 
-const lost_text = 'Lost the Mac. Keep drawing: strokes sync when it is back.'
+const lost_text = 'Lost the computer. Keep drawing: strokes sync when it is back.'
 
 function use_draw_mount(
   session: string,

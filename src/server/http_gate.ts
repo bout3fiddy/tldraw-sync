@@ -122,7 +122,7 @@ export function pair_page(spent: boolean): Response {
   const words = spent
     ? 'That code was used up or is too old. Show the code on your computer again, ' +
       'and scan it once more.'
-    : 'On your computer, open the board and press <b>Open on phone or iPad</b>. ' +
+    : 'On your computer, open the board and press <b>Open on a phone or tablet</b>. ' +
       'Then scan the code with this device.'
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

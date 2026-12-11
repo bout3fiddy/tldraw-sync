@@ -109,7 +109,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
     return json_error(405, 'method_not_allowed', 'Use GET to read, and POST to update.')
   }
 
-  if (!writer) return json_error(403, 'unpaired', 'Only a paired device updates the Mac.')
+  if (!writer) return json_error(403, 'unpaired', 'Only a paired device updates the computer.')
 
   const refused = update_refused()
 

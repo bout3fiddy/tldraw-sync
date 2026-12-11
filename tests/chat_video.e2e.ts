@@ -66,7 +66,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     held.refuse(true)
     await input.setInputFiles(film)
     await expect(tile).toHaveAttribute('data-state', 'failed')
-    const unsent = 'The video did not reach the Mac. Send it again.'
+    const unsent = 'The video did not reach the computer. Send it again.'
     await expect(tile.getByRole('alert')).toHaveText(unsent)
     await field(ipad).fill('Why does the hinge stick here?')
     await expect(send_ready(ipad)).toHaveCount(0)

@@ -192,7 +192,7 @@ function board_content(
   failed: boolean,
 ) {
   if (listing) {
-    return <Notice text={failed ? 'The Mac is not answering.' : 'Finding the board…'} />
+    return <Notice text={failed ? 'The computer is not answering.' : 'Finding the board…'} />
   }
 
   if (board === null) return null

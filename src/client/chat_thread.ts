@@ -122,7 +122,7 @@ export type Entry = Mine | Answer | Asked;
 const receipt_labels: Record<ReceiptState, string> = {
   sending: "Sending",
   unconfirmed: "Not confirmed",
-  queued: "Queued on the Mac",
+  queued: "Queued on the computer",
   received: "Received by your agent",
   working: "Agent is working",
   updated: "Done",

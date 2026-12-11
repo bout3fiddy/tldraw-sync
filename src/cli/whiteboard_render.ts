@@ -99,8 +99,11 @@ async function stage_opened(binding: Binding, no_open: boolean): Promise<Outcome
 
   return failure(
     'stage_closed',
-    'The Mac page that renders the board is closed.',
-    { action: 'ask_human', message: `Open ${found.status.stage_url} on the Mac, then ask again.` },
+    'The stage that renders the board is closed.',
+    {
+      action: 'ask_human',
+      message: `Open ${found.status.stage_url} on the computer, then ask again.`,
+    },
     exit_codes.not_ready,
   )
 }
@@ -123,7 +126,7 @@ function render_saved(answer: ApiAnswer, binding: Binding, options: Options): Ou
   ) {
     return failure('invalid_response', 'Unexpected response from the board.', {
       action: 'ask_human',
-      message: 'Upgrade the Mac board and the CLI together.',
+      message: 'Update the board and the CLI together.',
     })
   }
 
@@ -143,8 +146,8 @@ function render_refusal(answer: ApiAnswer): Outcome {
 
   if (code === 'render_not_ready' || code === 'stage_closed') {
     const message = code === 'stage_closed'
-      ? 'The Mac page that renders the board is closed.'
-      : 'The Mac page did not render the picture in time.'
+      ? 'The stage that renders the board is closed.'
+      : 'The stage did not render the picture in time.'
     return failure(code, message, { action: 'retry', command: retry }, exit_codes.not_ready)
   }
 

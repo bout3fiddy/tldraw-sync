@@ -50,7 +50,7 @@ const tidy_points: Point[] = [
   { x: 100, y: 80, z: 0.5 },
 ]
 
-const missed_notice = 'Too much changed while this iPad was away. Undo starts again from here.'
+const missed_notice = 'Too much changed while this device was away. Undo starts again from here.'
 const order_notice = 'An earlier change was taken back elsewhere. Undo starts again from here.'
 const expired_notice = 'That change is too old for the board to take back. Undo ends here.'
 
@@ -226,9 +226,9 @@ test('a revision the board will not take back ends Undo there; a lost one just w
   pad.remote([stroke(pad, 'shape:rough', tidy_points)], { sequence: 1, reverts: null })
 
   // The Mac did not answer: nothing changes, and Undo still means the agent's revision.
-  pad.answers = [{ kind: 'failed', message: 'The Mac did not answer. Try again.' }]
+  pad.answers = [{ kind: 'failed', message: 'The computer did not answer. Try again.' }]
   await pad.press('undo')
-  expect(pad.notices).toEqual(['The Mac did not answer. Try again.'])
+  expect(pad.notices).toEqual(['The computer did not answer. Try again.'])
   expect(pad.editor.getCanUndo()).toBe(true)
 
   // Refused: the person's box under it is not undone, since that would drop the agent's work.
@@ -612,7 +612,7 @@ test('a held step taken back out of turn ends history with its own notice', () =
 type Change = { id: string; before: TLRecord | null; after: TLRecord | null }
 type Revision = NativeMarker & { reverted_by: number | null; changes: Change[] }
 
-const away_notice = 'The Mac did not answer. Try again.'
+const away_notice = 'The computer did not answer. Try again.'
 
 class Room {
   readonly shapes = new Map<string, TLRecord>()

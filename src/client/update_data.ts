@@ -54,7 +54,7 @@ async function update_start(): Promise<string | null> {
     const said = (await response.json().catch(() => null)) as { message?: unknown } | null
     return typeof said?.message === 'string' ? said.message : 'Not updated.'
   } catch {
-    return 'Not updated: the Mac did not answer.'
+    return 'Not updated: the computer did not answer.'
   }
 }
 

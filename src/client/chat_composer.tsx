@@ -37,7 +37,7 @@ const caption_id = 'chat-caption'
 
 const lost_text = {
   draw:
-    'Lost the Mac. Your words are kept on this iPad. Send again when it is back: ' +
+    'Lost the computer. Your words are kept on this device. Send again when it is back: ' +
     'nothing is sent twice.',
   stage: 'The board has stopped. Your words are kept here until it is back.',
 } as const
@@ -511,11 +511,11 @@ function use_picture_drop(attachment: Attachment, film: (video: File) => void) {
 // Phone, or a board called Contacts, has it offer the person's own phone numbers or addresses
 // over the field, whatever autocomplete says. The chip at the head says whom it goes to.
 function field_hint({ linked, composer, online, chat, actions }: ChatProps): string {
-  if (!online) return 'Reconnect to the Mac to chat here'
+  if (!online) return 'Reconnect to the computer to chat here'
 
   if (!linked && actions && chat.startable.length > 0) return 'Start an agent to chat here'
 
-  if (!linked) return 'Link an agent on the Mac to chat here'
+  if (!linked) return 'Link an agent on the computer to chat here'
 
   if (!composer.readable) return 'Cannot read this board’s draft. Check the chat.'
 
@@ -529,7 +529,7 @@ function caption_text({ composer, linked }: ChatProps): string | null {
 
   if (composer.pending !== null) return 'One message is waiting above.'
 
-  if (composer.busy) return 'Sending. The words stay until the Mac has them.'
+  if (composer.busy) return 'Sending. The words stay until the computer has them.'
 
   if (!linked) return 'Nothing is sent and nothing is queued for later.'
 

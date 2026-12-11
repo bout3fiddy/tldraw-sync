@@ -124,7 +124,7 @@ function AgentPage({ agent, onBack, onKept }: AgentProps) {
           />
           {refusal !== null && <p className="settings__refusal">{refusal}</p>}
         </Section>
-        <Section name="Set on the Mac">
+        <Section name="Set on the computer">
           <div className="settings__list">
             <SaidRow name="Model" value={agent.model ?? 'Its own'} />
             <SaidRow name="Works in" value={agent.folder} />

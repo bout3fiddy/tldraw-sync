@@ -868,7 +868,7 @@ async function crop_submit_route(
   }
 }
 
-const video_missing = 'The Mac no longer has this video. Remove it and choose it again.'
+const video_missing = 'The computer no longer has this video. Remove it and choose it again.'
 
 const pictures_too_large =
   'These pictures are too large to send together. Remove one, or send it in its own message.'
@@ -1039,7 +1039,7 @@ function event_response(
 
   if (event === 'selection_too_large') return json_error(413, event, selection_too_large)
 
-  if (event === 'clock') return json_error(400, 'check_clock', 'Check the date on your iPad.')
+  if (event === 'clock') return json_error(400, 'check_clock', 'Check the date on this device.')
 
   if (event === 'expired') return json_error(409, 'expired', 'Retry expired. Check board status.')
 
@@ -1195,7 +1195,7 @@ async function say_route(
   assert(lookup.board.session === session, 'standalone sends stay on their board')
   const sent = lookup.board.say(value.key, value.message, author)
 
-  if (sent === 'clock') return json_error(400, sent, 'Check the date on the Mac.')
+  if (sent === 'clock') return json_error(400, sent, 'Check the date on the computer.')
 
   if (sent === 'expired') return json_error(409, sent, 'Expired key. Check the board chat.')
 
@@ -1304,7 +1304,7 @@ async function ask_route(
     return json_error(409, asked, 'Too many agents asked in a row. Answer from what you have.')
   }
 
-  if (asked === 'clock') return json_error(400, 'check_clock', 'Check the date on the Mac.')
+  if (asked === 'clock') return json_error(400, 'check_clock', 'Check the date on the computer.')
 
   if (asked === 'expired') return json_error(409, asked, 'Expired key. Ask again with a new key.')
 

@@ -1010,7 +1010,7 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 }
 
 const film_waiting = {
-  arriving: 'The video is still on its way to the Mac.',
+  arriving: 'The video is still on its way to the computer.',
   failed: 'The video did not arrive. Send it again, or remove it.',
 } as const
 
@@ -1058,7 +1058,7 @@ async function composer_aside(
     return { kind: 'refused', message: 'The last message is still being sent.' }
   }
 
-  if (!props.online || !props.linked) return { kind: 'refused', message: 'Lost the Mac.' }
+  if (!props.online || !props.linked) return { kind: 'refused', message: 'Lost the computer.' }
 
   let request: Send
 

@@ -101,7 +101,7 @@ test('a reconnect that hangs is made again by the page, with no reload', async (
       // The network drops, and what comes back takes each new connection and says nothing.
       way.state.silent = true
       way.cut()
-      await expect(notice).toContainText('Lost the Mac')
+      await expect(notice).toContainText('Lost the computer')
       await expect.poll(() => way.state.held).toBeGreaterThan(0)
 
       // The board can be reached again. The attempt in hand still hangs: only a new one gets

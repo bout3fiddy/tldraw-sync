@@ -92,7 +92,7 @@ export function revert_request(session: string): Revert {
         body: JSON.stringify({ sequence, seen }),
       })
     } catch {
-      return { kind: 'failed', message: 'The Mac did not answer. Try again.' }
+      return { kind: 'failed', message: 'The computer did not answer. Try again.' }
     }
 
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
@@ -128,7 +128,7 @@ export function revert_answer(
     return { kind: 'refused', message: 'The agent’s change has changed since. It stays.' }
   }
 
-  return { kind: 'failed', message: 'The Mac could not undo that just now. Try again.' }
+  return { kind: 'failed', message: 'The computer could not undo that just now. Try again.' }
 }
 
 export type HistoryState = {

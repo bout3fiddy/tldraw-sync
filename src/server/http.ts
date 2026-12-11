@@ -635,7 +635,7 @@ function settings_asker(
   const paired = device_token(request, relay, device_paired) !== null
   assert(!mac || local, 'only loopback is the Mac')
   assert(!relay || !mac, 'nothing over the handshake server is the Mac')
-  const who = mac ? 'the Mac' : device_named(request)
+  const who = mac ? 'this computer' : device_named(request)
   return { writer: mac || paired, unheard: local || request_secure(url, relay), who }
 }
 
@@ -1195,7 +1195,7 @@ function image_response(result: ImageResult): Response {
     return text(
       503,
       'The drawing has changed and the presentation page is not open to ' +
-        'render it. Open the board address in a browser on the Mac, then fetch again.',
+        'render it. Open the board address in a browser on the computer, then fetch again.',
     )
   }
 

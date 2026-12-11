@@ -460,7 +460,7 @@ function board_prompt_keep(
   if (stands === null) return words_unplain()
 
   if (stands.length > agents_chars_max) {
-    const message = 'These words are too long to change here. Edit AGENTS.md on the Mac.'
+    const message = 'These words are too long to change here. Edit AGENTS.md on the computer.'
     return json_error(409, 'board_prompt_long', message)
   }
 

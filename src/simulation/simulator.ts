@@ -187,7 +187,7 @@ class Simulator {
   private revert_over_network(): Revert {
     return (sequence, seen) =>
       new Promise((resolve) => {
-        const lost = { kind: 'failed', message: 'The Mac did not answer. Try again.' } as const
+        const lost = { kind: 'failed', message: 'The computer did not answer. Try again.' } as const
         const answer = (outcome: NativeOutcome) => {
           this.revert_decided(outcome)
           const { status, body } = native_reply_json(native_outcome_reply(session, outcome))

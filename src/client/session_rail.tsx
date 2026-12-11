@@ -509,7 +509,7 @@ function use_making(
 
     if (outcome.kind === 'full') return problem_set('There are as many boards as there can be.')
 
-    if (outcome.kind === 'failed') return problem_set('The Mac did not answer. Try again.')
+    if (outcome.kind === 'failed') return problem_set('The computer did not answer. Try again.')
 
     const id = outcome.session.id
     sessions.merge(outcome.session, true)
@@ -914,7 +914,7 @@ function BoardRows({ boards, headed, row }: RowsProps) {
 function RailStatus({ sessions }: { sessions: SessionsState }) {
   if (sessions.list !== null) return <p className="rail__problem">No boards yet.</p>
 
-  const text = sessions.failed ? 'The Mac is not answering.' : 'Loading the boards'
+  const text = sessions.failed ? 'The computer is not answering.' : 'Loading the boards'
   return (
     <p className="rail__problem" role="status">
       {text}
@@ -1011,7 +1011,7 @@ function RailItem(props: ItemProps) {
           session={session}
           onDone={(renamed) => {
             editing_set(false)
-            problem_set(renamed === 'failed' ? 'Not renamed: the Mac did not answer.' : null)
+            problem_set(renamed === 'failed' ? 'Not renamed: the computer did not answer.' : null)
 
             if (renamed !== null && renamed !== 'failed') onRenamed(renamed)
 

@@ -189,7 +189,7 @@ export function pair_first(): Response {
   p { margin: 0; }
 </style></head>
 <body><main><h1>Pair this device first</h1><p>On your computer, open the board and press
-<b>Open on phone or iPad</b>. Then scan the code with this device.</p></main></body></html>
+<b>Open on a phone or tablet</b>. Then scan the code with this device.</p></main></body></html>
 `
   const headers = {
     ...handshake_headers,

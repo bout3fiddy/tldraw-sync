@@ -170,6 +170,6 @@ function usage(message: string): Outcome {
 function unexpected(): Outcome {
   return failure('invalid_response', 'Unexpected response from the board.', {
     action: 'ask_human',
-    message: 'Upgrade the Mac board and the CLI together.',
+    message: 'Update the board and the CLI together.',
   })
 }

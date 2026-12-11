@@ -286,7 +286,7 @@ export async function pair_main(): Promise<number> {
   const urls = [shown.kind === 'answer' ? shown.body.url : null, found.status.draw_url]
   const reached = urls.find((url): url is string => typeof url === 'string' && URL.canParse(url))!
   const pairing = pairing_device(`${new URL(reached).origin}${path_draw}`, code)
-  say('  Scan this with your phone or iPad camera, or open the address on it, within ten')
+  say('  Scan this with your phone or tablet camera, or open the address on it, within ten')
   say('  minutes. Add the page it opens to the Home Screen and the icon is paired too:')
   say(pairing_terminal(pairing))
   say(`  ${pairing.url}`)

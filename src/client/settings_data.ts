@@ -71,7 +71,7 @@ export async function write(path: string, body: object): Promise<string | null> 
     const said = (await response.json().catch(() => null)) as { message?: unknown } | null
     return typeof said?.message === 'string' ? said.message : 'Not saved.'
   } catch {
-    return 'Not saved: the Mac did not answer.'
+    return 'Not saved: the computer did not answer.'
   }
 }
 

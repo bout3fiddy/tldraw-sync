@@ -98,7 +98,7 @@ const usage = (command: string, message: string) =>
 const invalid_reply = () =>
   failure('invalid_response', 'Unexpected response from the board.', {
     action: 'ask_human',
-    message: 'Check the bound session and upgrade the Mac board.',
+    message: 'Check the bound session and update the board.',
   })
 const protocol_text = String(whiteboard_protocol)
 const upgrade = () =>
@@ -250,7 +250,7 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
     receipt?.key !== key || receipt.session !== binding.session ||
     typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1
   ) {
-    return failure('send_unconfirmed', 'The Mac did not confirm the send.', {
+    return failure('send_unconfirmed', 'The computer did not confirm the send.', {
       action: 'ask_human', message: 'Retry only with the same binding, key and exact text.',
     })
   }
@@ -503,12 +503,12 @@ async function link(options: Options): Promise<Outcome> {
     return failure(
       'stage_closed',
       'The bound stage could not be opened.',
-      { action: 'ask_human', message: `Open ${stage_url} on the Mac and link again.` },
+      { action: 'ask_human', message: `Open ${stage_url} on the computer and link again.` },
       4,
     )
   }
 
-  const opened = `Open this link on the iPad, or scan the stage QR code.\n${draw_url}`
+  const opened = `Open this link on a tablet or phone, or scan the stage QR code.\n${draw_url}`
   return success('linked', opened, draw_url, {
     session,
     owner,
@@ -616,11 +616,11 @@ async function relink_denied(port: number, binding: Binding): Promise<Outcome> {
 
   return failure(
     'binding_session_missing',
-    `The bound board ${session} is not in this Mac daemon’s registry.`,
+    `The bound board ${session} is not in this computer’s board registry.`,
     {
       action: 'ask_human',
       message:
-        'Keep the binding file and check the Mac data directory. To start a new link, ' +
+        'Keep the binding file and check the board’s data directory. To start a new link, ' +
         'confirm with the user and rerun whiteboard-link with a new private binding path.',
     },
     1,
@@ -810,7 +810,7 @@ function refusal(answer: ApiAnswer): Outcome {
     return failure(
       'not_running',
       'The board is not answering.',
-      { action: 'ask_human', message: 'Check the board daemon on the Mac.' },
+      { action: 'ask_human', message: 'Check the board daemon on the computer.' },
       2,
     )
 

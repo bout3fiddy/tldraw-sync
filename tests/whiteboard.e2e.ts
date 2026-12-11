@@ -208,8 +208,8 @@ async function stage_seen(stage: Page): Promise<StageSeen> {
 // Escape puts it away.
 async function geometry_stage(stage: Page, info: TestInfo, name: string) {
   await expect.poll(async () => stage_problems(await stage_seen(stage))).toEqual([])
-  const pair = stage.getByRole('button', { name: 'Open on phone or iPad' })
-  const sheet = stage.getByRole('complementary', { name: 'Open on phone or iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on a phone or tablet' })
+  const sheet = stage.getByRole('complementary', { name: 'Open on a phone or tablet' })
   const canvas = await surface(stage).boundingBox()
   await expect(pair).toHaveAttribute('aria-expanded', 'false')
   await expect(sheet).toHaveCount(0)
@@ -426,7 +426,7 @@ async function delivery(ipad: Page, bound: Cli) {
   await field_holds(field(ipad), '')
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
   await expect(mine(ipad, question).getByRole('img', { name: /Selection · 1 shape/ })).toBeVisible()
-  await expect(mine(ipad, question).locator('.chat__receipt')).toContainText('Queued on the Mac')
+  await expect(mine(ipad, question).locator('.chat__receipt')).toContainText('Queued on the computer')
   const words = await words_alone(ipad, bound)
   await answered(ipad, bound, { question, words })
   await sketch_open(ipad)
@@ -446,7 +446,7 @@ async function words_alone(ipad: Page, bound: Cli): Promise<string> {
   expect(bound('poll').events).toHaveLength(1)
   await field(ipad).press('Enter')
   await field_holds(field(ipad), '')
-  await expect(mine(ipad, 'r and d?').locator('.chat__receipt')).toContainText('Queued on the Mac')
+  await expect(mine(ipad, 'r and d?').locator('.chat__receipt')).toContainText('Queued on the computer')
   await expect(mine(ipad, 'r and d?').locator('.chat__sketch')).toHaveCount(0)
   return words
 }

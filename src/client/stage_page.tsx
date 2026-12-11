@@ -36,6 +36,8 @@ const offline_notice = 'The board has stopped. Start it again with “tldraw-syn
 // The stage reads and sends chat as the iPad does, by the board's link alone.
 type StageProps = { session: string; title: string; started_ms: number | null }
 
+const stage_unreachable = 'Could not connect. Check that the board is running on the computer.'
+
 export function StagePage(props: StageProps) {
   const [problem, set_problem] = useState('')
 
@@ -73,7 +75,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
 
   if (board.status === 'error') {
-    return <OpenFailure text="Could not connect. Check that the board is running on the Mac." />
+    return <OpenFailure text={stage_unreachable} />
   }
 
   // The words of the take being recorded on the iPad are shown over the canvas, as there.
@@ -234,8 +236,8 @@ function StagePair({ session }: { session: string }) {
           kind="icon"
           className="pair__button"
           ref={trigger}
-          title="Open on phone or iPad"
-          aria-label="Open on phone or iPad"
+          title="Open on a phone or tablet"
+          aria-label="Open on a phone or tablet"
           aria-expanded={open}
           aria-controls={pair_sheet_id}
           onClick={(event) => {
@@ -258,7 +260,7 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
     <aside
       id={pair_sheet_id}
       className="pair__sheet"
-      aria-label="Open on phone or iPad"
+      aria-label="Open on a phone or tablet"
       tabIndex={-1}
     >
       <div className="pair__tile">
@@ -274,7 +276,7 @@ function PairSheet({ session, onClose }: { session: string; onClose: () => void 
       </div>
       <div className="pair__words">
         <header className="pair__head">
-          <h2 className="pair__title">Open on phone or iPad</h2>
+          <h2 className="pair__title">Open on a phone or tablet</h2>
           <Button kind="close" className="pair__close" aria-label="Close" onClick={onClose} />
         </header>
         <p className="pair__how">Point its camera at the code.</p>

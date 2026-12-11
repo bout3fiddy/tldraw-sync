@@ -413,12 +413,14 @@ function startable_here({ actions, chat, online }: ChatProps): boolean {
 function standing_text(props: ViewProps): Standing | null {
   const { online, chat, present } = props
 
-  if (!online) return { text: props.role === 'draw' ? 'Lost the Mac' : 'The board has stopped' }
+  if (!online) {
+    return { text: props.role === 'draw' ? 'Lost the computer' : 'The board has stopped' }
+  }
 
   if (startable_here(props)) return null
 
   if (!props.linked || chat.denied) {
-    return { text: 'No agent linked. Link one on the Mac to chat here.' }
+    return { text: 'No agent linked. Link one on the computer to chat here.' }
   }
 
   // Where there is a chat, its pill says whether its agent is connected.

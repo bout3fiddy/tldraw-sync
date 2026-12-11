@@ -517,11 +517,11 @@ function code_read(data: Buffer, width: number, height: number): string | null {
 }
 
 export async function scan(stage: Page) {
-  const pair = stage.getByRole('button', { name: 'Open on phone or iPad' })
+  const pair = stage.getByRole('button', { name: 'Open on a phone or tablet' })
   const qr = stage.locator('.guide__code')
   await expect(pair).toBeVisible()
   await expect(pair).toHaveText('')
-  await expect(pair).toHaveAttribute('title', 'Open on phone or iPad')
+  await expect(pair).toHaveAttribute('title', 'Open on a phone or tablet')
   await expect(qr).toHaveCount(0)
   await expect(stage.locator('.guide__address')).toHaveCount(0)
   await pair.press('Enter')

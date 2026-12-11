@@ -223,7 +223,7 @@ export class TalkTake implements TakeShown {
     if (this.ability !== 'ready') {
       this.trouble.set(
         this.ability === 'insecure'
-          ? 'Talking needs a secure link. Open this board over https, or on the Mac.'
+          ? 'Talking needs a secure link. Open this board over https, or on the computer.'
           : 'This browser cannot record.',
       )
       return
@@ -584,7 +584,7 @@ export class TalkTake implements TakeShown {
 
     if (run.queued >= queued_max) {
       run.failed = true
-      this.trouble.set('The Mac is not keeping up. The take ended with what it has.')
+      this.trouble.set('The computer is not keeping up. The take ended with what it has.')
       return
     }
 
@@ -792,7 +792,7 @@ async function take_post(session: string, body: object): Promise<string | null> 
     await rested(view_retry_ms)
   }
 
-  return 'Lost the Mac. The take ended with what it had heard.'
+  return 'Lost the computer. The take ended with what it had heard.'
 }
 
 // The take as the board has it, held by the board until it differs from `rev`. Null when

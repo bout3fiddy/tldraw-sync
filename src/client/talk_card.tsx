@@ -242,7 +242,9 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
 
     if (lost.length > 0) {
       const which = takes.length === 1 ? 'This take' : `Take ${lost.join(' and ')}`
-      return refusal_set(`Not sent: ${which} could not be read from the Mac. Discard it, or retry.`)
+      return refusal_set(
+        `Not sent: ${which} could not be read from the computer. Discard it, or retry.`,
+      )
     }
 
     if (await composer.send_led(takes_text(ids))) take.sent(ids)

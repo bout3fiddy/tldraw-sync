@@ -100,7 +100,7 @@ export function video_send(session: string, file: File, progress: (part: number)
       },
       () => {
         window.clearTimeout(stall)
-        reject(new FilmError('The video did not reach the Mac. Send it again.'))
+        reject(new FilmError('The video did not reach the computer. Send it again.'))
       },
     )
   })
@@ -122,7 +122,7 @@ function film_answer(status: number, body: unknown, file: File): VideoKept | Fil
 
   if (told && typeof answer.message === 'string') return new FilmError(answer.message)
 
-  return new FilmError('The Mac did not keep the video. Send it again.')
+  return new FilmError('The computer did not keep the video. Send it again.')
 }
 
 // Its length and one frame near its start, as far as this browser can play it.

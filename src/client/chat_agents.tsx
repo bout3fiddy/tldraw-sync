@@ -20,8 +20,8 @@ import { use_media } from './use_media'
 import './chat_agents.css'
 import { Button } from './button'
 
-export const unpaired_text = 'Pair this iPad first: run tldraw-sync pair on the Mac.'
-const refused_text = 'The Mac did not do that. Try again.'
+export const unpaired_text = 'Pair this device first: run tldraw-sync pair on the computer.'
+const refused_text = 'The computer did not do that. Try again.'
 
 const outcome_text = (outcome: AgentOutcome | null) =>
   outcome === 'unpaired' ? unpaired_text : outcome === 'refused' ? refused_text : null

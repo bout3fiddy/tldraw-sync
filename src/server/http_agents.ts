@@ -178,7 +178,9 @@ export async function agent_start_route(
   const agent = state.agents().find((known) => known.name === name)
   assert(agent === undefined || typeof name === 'string', 'an agent is started by its name')
 
-  if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent on this Mac.')
+  if (agent === undefined) {
+    return json_error(404, 'unknown_agent', 'No such agent on this computer.')
+  }
 
   // A model is the agent's own, or one its program offers.
   const named = typeof model === 'string' && model_pattern.test(model)
@@ -301,7 +303,7 @@ export function device_code_route(request: Request, mac: boolean, relay: boolean
   const now_ms = state.now_ms()
   const code = state.devices.code(now_ms)
   assert(/^[0-9a-f]{32}$/.test(code), 'a pairing code is 128 bits of hex')
-  console.error(`pairing: a code minted for ${mac ? 'the Mac' : device_named(request)}`)
+  console.error(`pairing: a code minted for ${mac ? 'this computer' : device_named(request)}`)
   return json_no_store({ code, until_ms: now_ms + device_code_ms })
 }
 
@@ -390,7 +392,7 @@ export function device_code_mint(): string | null {
 }
 
 export const unpaired = () => {
-  const words = 'Pair this device with the Mac first: run tldraw-sync pair there.'
+  const words = 'Pair this device with the computer first: run tldraw-sync pair there.'
   return json_error(403, 'unpaired', words)
 }
 

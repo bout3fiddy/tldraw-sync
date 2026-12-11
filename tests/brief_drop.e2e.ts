@@ -32,7 +32,7 @@ test('a momentary drop shows no notice; a lost Mac does, until it is back', asyn
     expect(await ipad.evaluate(() => (window as unknown as { noticed: number }).noticed)).toBe(0)
 
     await ipad.context().setOffline(true)
-    await expect(notice).toContainText('Lost the Mac')
+    await expect(notice).toContainText('Lost the computer')
     await ipad.context().setOffline(false)
     await expect(notice).toHaveCount(0)
   })

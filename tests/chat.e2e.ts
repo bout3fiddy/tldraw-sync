@@ -369,7 +369,7 @@ async function sends({ ipad, bound, cli, session }: Linked) {
   await chat_send(ipad, 'And words alone.')
   expect((await alone).postDataJSON()).not.toHaveProperty('sketch_hash')
   await expect(mine(ipad, 'And words alone.').locator('.chat__receipt')).toContainText(
-    'Queued on the Mac',
+    'Queued on the computer',
   )
   await expect(mine(ipad, 'And words alone.').locator('.chat__sketch')).toHaveCount(0)
   const events = bound('poll').events as Json[]
@@ -586,7 +586,7 @@ async function lost({ ipad, bound }: Linked) {
   await send_button(ipad).click()
   await expect(mine(ipad, 'Save first, then ack.')).toHaveCount(1)
   await expect(mine(ipad, 'Save first, then ack.')).toHaveAttribute('data-local', 'false')
-  await expect(mine(ipad, 'Save first, then ack.')).toContainText('Queued on the Mac')
+  await expect(mine(ipad, 'Save first, then ack.')).toContainText('Queued on the computer')
   await expect(ipad.locator('.chat__caption')).toHaveCount(0)
   expect(bound('poll').events).toHaveLength(1)
   await ipad.reload()
@@ -641,7 +641,7 @@ async function refused({ ipad, bound }: Linked) {
   await ipad.route('**/api/status?*', (route) => route.fulfill({ json: { protocol: 3 } }))
   await send_button(ipad).click()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'true')
-  await expect(mine(ipad, words)).toContainText('Upgrade and restart the Mac board')
+  await expect(mine(ipad, words)).toContainText('Update and restart the board')
   await ipad.unroute('**/api/status?*')
   expect(bound('poll').events).toHaveLength(2)
 

@@ -65,7 +65,7 @@ export function ProjectSection(props: SectionProps) {
     if (name === null || name === project.name) return
 
     const renamed = await project_rename(project.id, name)
-    onProblem(renamed === null ? 'Not renamed: the Mac did not answer.' : null)
+    onProblem(renamed === null ? 'Not renamed: the computer did not answer.' : null)
 
     if (renamed !== null) sessions.file((all) => projects_with(all, renamed))
   }

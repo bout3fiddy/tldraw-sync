@@ -96,6 +96,6 @@ function device_forget_one(
 
   assert(!serving.devices.list(null).some((device) => device.id === id), 'a forgotten device left')
   closed(id)
-  console.error(`pairing: one device forgotten by ${mac ? 'the Mac' : device_named(request)}`)
+  console.error(`pairing: one device forgotten by ${mac ? 'this computer' : device_named(request)}`)
   return json_no_store({ status: 'success', code: 'forgotten', id })
 }

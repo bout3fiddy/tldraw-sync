@@ -177,7 +177,7 @@ async function board_ready(status: DaemonStatus, code: string, options: Options)
     code === 'started' ? 'The board is running.' : 'The board was already running.',
     '',
     ...(pairing === null ? []
-      : ['Scan with your phone or iPad camera to draw:', '', pairing_terminal(pairing), '']),
+      : ['Scan with your phone or tablet camera to draw:', '', pairing_terminal(pairing), '']),
     `  Draw      ${status.draw_url}`,
     `  Present   ${status.stage_url}${stage_opened ? '  (opened in your browser)' : ''}`,
     `  Fetch     ${command_fetch}`,
@@ -259,7 +259,7 @@ export async function status(
   const human = [
     `The board is running on port ${board.port} (pid ${board.pid}).`,
     `  Board     ${board.session} (${name})`,
-    `  Draw      ${board.draw_url}  ${board.pen_connected ? 'iPad connected' : 'no iPad'}`,
+    `  Draw      ${board.draw_url}  ${board.pen_connected ? 'device connected' : 'no device'}`,
     ...(tailnet_draw_url === null ? [] : [`  Tailnet   ${tailnet_draw_url}`]),
     `  Present   ${board.stage_url}  ${board.stage_connected ? 'open' : 'not open'}`,
     `  Drawing   ${board.shapes_count} ${board.shapes_count === 1 ? 'shape' : 'shapes'}`,
@@ -319,7 +319,7 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
     if (image.kind === 'unknown_session') return session_unknown(session)
     if (image.kind === 'empty') {
       return failure('board_empty', 'The board is empty.',
-        { action: 'ask_human', message: 'Draw something on the iPad, then ask again.' },
+        { action: 'ask_human', message: 'Draw something on a tablet or phone, then ask again.' },
         exit_codes.board_empty)
     }
     // The image is behind the drawing. Without the board's Mac page, nothing will render it.
@@ -331,7 +331,7 @@ export async function image_current(options: Options): Promise<ImageCurrent | Ou
       stage_opened = true
     }
   }
-  return failure('image_not_ready', 'The Mac page did not render the drawing in time.',
+  return failure('image_not_ready', 'The stage did not render the drawing in time.',
     { action: 'retry', command: retry }, exit_codes.not_ready)
 }
 
@@ -343,14 +343,14 @@ export async function stage_open(
   no_open: boolean,
   opened_before: boolean,
 ): Promise<Outcome | null> {
-  const ask = `Open ${board.stage_url} in a browser on the Mac, then ask again.`
+  const ask = `Open ${board.stage_url} in a browser on the computer, then ask again.`
   if (no_open) {
     return failure('stage_closed',
-      'The drawing changed, and the Mac page that renders it is closed.',
+      'The drawing changed, and the stage that renders it is closed.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }
   if (!opened_before && !browser_open(stage_lent_url(board.stage_url))) {
-    return failure('stage_closed', 'The Mac page that renders the drawing could not be opened.',
+    return failure('stage_closed', 'The stage that renders the drawing could not be opened.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }
   for (let waited_ms = 0; waited_ms < stage_open_wait_ms_max; waited_ms += poll_interval_ms) {
@@ -359,7 +359,7 @@ export async function stage_open(
     if (found.status.stage_connected) return null
     await sleep(poll_interval_ms)
   }
-  return failure('image_not_ready', 'The Mac page was opened but did not connect in time.',
+  return failure('image_not_ready', 'The stage was opened but did not connect in time.',
     { action: 'ask_human', message: ask }, exit_codes.not_ready)
 }
 
@@ -420,7 +420,7 @@ export async function serve(options: Options): Promise<Outcome> {
   assert(result.kind === 'serving', 'every other result was handled')
   const stage_url = `http://localhost:${result.port}`
   const lines = [
-    ...(options.terminal ? ['Scan with your phone or iPad camera to draw:', '',
+    ...(options.terminal ? ['Scan with your phone or tablet camera to draw:', '',
       pairing_terminal(result.pairing), ''] : []),
     `  Draw      ${result.pairing.url}`,
     `  Present   ${stage_url}`,

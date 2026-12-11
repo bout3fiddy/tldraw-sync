@@ -469,7 +469,7 @@ export const script_api: readonly Row[] = [
   },
   {
     names: ['on:tap'],
-    help: told("board.on('tap', ({id}) => {})", 'a finger tap on a shape (a click on the Mac)'),
+    help: told("board.on('tap', ({id}) => {})", 'a finger tap on a shape (a click with a mouse)'),
   },
   {
     names: ['on:drag', 'grab'],
@@ -477,7 +477,7 @@ export const script_api: readonly Row[] = [
       'board.grab(ids)',
       'these shapes can be dragged there, in place of those before',
       "board.on('drag', ({id, phase, x, y}) => {})",
-      'a finger on one of them, or the hand on the Mac: x, y is where,',
+      'a finger on one of them, or a mouse: x, y is where,',
       "in the terms of that shape's x, y, its parent's; phase start,",
       'move, end, or cancel when the person pinches or writes instead.',
       'A still press starts and ends at one place, and is a tap as well',

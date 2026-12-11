@@ -63,11 +63,11 @@ function render_response(session: string, result: RenderResult): Response {
   assert(board_id_pattern.test(session), 'a picture is of one board')
 
   if (result.kind === 'stage_absent') {
-    return json_error(409, 'stage_closed', 'The Mac page that renders the board is closed.')
+    return json_error(409, 'stage_closed', 'The stage that renders the board is closed.')
   }
 
   if (result.kind !== 'answer') {
-    const message = 'The Mac page did not render the picture in time.'
+    const message = 'The stage did not render the picture in time.'
     return json_error(503, 'render_not_ready', message)
   }
 
@@ -87,7 +87,7 @@ function render_response(session: string, result: RenderResult): Response {
     return json_error(413, 'shapes_too_far_apart', message)
   }
 
-  return json_error(503, 'render_failed', 'The Mac page could not render the picture.')
+  return json_error(503, 'render_failed', 'The stage could not render the picture.')
 }
 
 function picture_response(session: string, answer: Exclude<RenderAnswer, { error: unknown }>) {

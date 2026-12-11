@@ -116,7 +116,7 @@ const expired_notices: Record<Direction, string> = {
 }
 
 const interruption_notices: Record<Interruption, string> = {
-  missed: 'Too much changed while this iPad was away. Undo starts again from here.',
+  missed: 'Too much changed while this device was away. Undo starts again from here.',
   out_of_order: 'An earlier change was taken back elsewhere. Undo starts again from here.',
 }
 

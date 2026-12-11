@@ -55,7 +55,7 @@ export async function https_setup(setup: HttpsSetup): Promise<HttpsOutcome> {
       const shown = await setup.shown().catch(() => null)
 
       if (shown?.startsWith(origin)) {
-        setup.say(`  ✓ https at ${origin}: voice and paste work on the phone or iPad`)
+        setup.say(`  ✓ https at ${origin}: voice and paste work on the phone or tablet`)
         return 'https'
       }
 
