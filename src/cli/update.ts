@@ -177,7 +177,10 @@ async function install_run(quiet: boolean): Promise<{ code: number; tail: string
   })
   // Only its plain last lines: no colour, no redrawn rows.
   const plain = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '\n')
-  const lines = plain.split('\n').map((one) => one.trim()).filter(Boolean)
+  const lines = plain
+    .split('\n')
+    .map((one) => one.trim())
+    .filter(Boolean)
   return { code, tail: lines.slice(-2).join(' ') }
 }
 

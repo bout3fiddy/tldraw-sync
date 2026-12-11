@@ -44,7 +44,9 @@ let latest: Latest | null = null
 let asking: Promise<void> | null = null
 
 function latest_ask(now_ms: number): Promise<void> {
+  assert(Number.isSafeInteger(now_ms), 'asked at a moment')
   asking ??= version_latest().then((version) => {
+    assert(version === null || version_valid(version), 'a release has a version of three numbers')
     latest = { version: version ?? latest?.version ?? null, at_ms: now_ms }
     asking = null
   })
@@ -61,6 +63,7 @@ export function update_answer(
   assert(known === null || version_valid(known), 'a release has a version of three numbers')
   const base = { version: version_here, latest: known, refused, from: null, words: null }
   const age_ms = record === null ? Infinity : now_ms - record.at_ms
+  assert(record === null || version_valid(record.to), 'an update goes to a release')
 
   if (record?.state === 'updating' && age_ms < updating_ms_max) {
     return { ...base, latest: record.to, state: 'updating' }
@@ -74,7 +77,9 @@ export function update_answer(
   const failed = record?.state === 'failed' || stuck
 
   if (record !== null && failed && record.from === version_here && age_ms < failed_shown_ms) {
-    const words = stuck ? 'The update did not finish.' : (record.words ?? 'The update did not finish.')
+    const words = stuck
+      ? 'The update did not finish.'
+      : (record.words ?? 'The update did not finish.')
     return { ...base, state: 'failed', words }
   }
 
@@ -83,12 +88,18 @@ export function update_answer(
 
 export async function update_route(request: Request, writer: boolean, who: string) {
   const now_ms = Date.now()
+  assert(who.length > 0, 'the asker is named for the log')
 
   if (request.method === 'GET') {
     if (latest === null) await latest_ask(now_ms)
     else if (now_ms - latest.at_ms > latest_fresh_ms) void latest_ask(now_ms)
 
-    const answer = update_answer(update_record_read(), latest?.version ?? null, update_refused(), now_ms)
+    const answer = update_answer(
+      update_record_read(),
+      latest?.version ?? null,
+      update_refused(),
+      now_ms,
+    )
     return json_no_store(answer)
   }
 
@@ -119,6 +130,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
     return json_error(409, 'up_to_date', `On ${version_here}, the latest.`)
   }
 
+  assert(version_valid(to) && to !== version_here, 'an update goes to another release')
   update_record_write({ state: 'updating', from: version_here, to, at_ms: now_ms })
   console.error(`update: ${version_here} to ${to}, asked by ${who}`)
   update_launch()

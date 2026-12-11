@@ -476,7 +476,7 @@ textarea.settings__field {
 }
 
 .settings__update[data-state='ready'] .settings__update-name {
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .settings__update-words {

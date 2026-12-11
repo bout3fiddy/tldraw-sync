@@ -265,9 +265,7 @@ function UpdateRow() {
 
   return (
     <div className="settings__row settings__update" data-state={said.state} aria-live="polite">
-      <span className="settings__row-icon">
-        {said.state === 'done' ? icon_check_small : said.state === 'updating' ? <Spinner /> : icon_update}
-      </span>
+      <span className="settings__row-icon">{update_icon(said.state)}</span>
       {lines}
     </div>
   )
@@ -303,11 +301,19 @@ function update_said(update: Update | null, refusal: string | null): Said | null
   return { name, note: note ?? 'The board restarts. Agents carry on.', press, state: 'ready' }
 }
 
+function update_icon(state: string) {
+  if (state === 'done') return icon_check_small
+
+  return state === 'updating' ? <Spinner /> : icon_update
+}
+
+// Under way, for as long as it takes: a quarter of a ring going round a faint one.
 function Spinner() {
+  const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 2 }
   return (
-    <svg className="settings__spinner" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.2" />
-      <path d="M12 4a8 8 0 0 1 8 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg className="settings__spinner" width="20" height="20" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="8" opacity="0.2" {...line} />
+      <path d="M12 4a8 8 0 0 1 8 8" strokeLinecap="round" {...line} />
     </svg>
   )
 }
