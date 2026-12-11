@@ -5,6 +5,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { answers, board_linked, chat_button, chat_open, chat_send } from './whiteboard_board'
+import { strip_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -87,6 +88,7 @@ test('the list of boards is pulled away to the left, and slides away', async ({ 
   await board_linked(browser, async ({ ipad }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const open = ipad.getByRole('button', { name: 'Boards', exact: true })
+    await strip_open(ipad)
     await open.click()
     await expect(boards).toBeVisible()
 

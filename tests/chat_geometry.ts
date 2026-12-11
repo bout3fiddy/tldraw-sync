@@ -9,6 +9,7 @@ import {
   sketch_open,
   type Linked,
 } from './whiteboard_board'
+import { strip_open } from './top_strip'
 
 const edge = (page: Page) => page.getByRole('separator', { name: 'Chat width' })
 const drawer = (page: Page) => page.getByRole('complementary', { name: 'Chat' })
@@ -136,6 +137,7 @@ export async function resize_chat({ ipad, cli, session }: Linked) {
   await split(ipad, 720)
 
   // Docking the rail changes the available board, without changing the window size.
+  await strip_open(ipad)
   await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
   await ipad.getByRole('button', { name: 'Keep the list open' }).click()
   await split(ipad, 552)

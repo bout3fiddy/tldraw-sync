@@ -17,6 +17,7 @@ import {
   standing_trouble,
   type Linked,
 } from './whiteboard_board'
+import { strip_open } from './top_strip'
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 
@@ -37,6 +38,7 @@ function link(board: Linked, owner: string) {
 }
 
 async function choose(page: Page, id: string) {
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await page.locator(`a[href="/s/${id}/draw"]`).click()
   await chat_open(page)
@@ -52,6 +54,7 @@ async function ready(page: Page) {
 }
 
 async function pairing_controls_absent(page: Page) {
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const row = page.locator('li', { has: page.locator('[aria-current="page"]') })
   await row.getByRole('link').click({ button: 'right' })

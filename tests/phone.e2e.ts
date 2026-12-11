@@ -35,6 +35,7 @@ import {
   surface,
 } from './whiteboard_board'
 import { layout_faults } from './layout_faults'
+import { strip_menu, strip_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -250,9 +251,10 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
           [
             'upright, the name stays and the tools lie along the bottom',
             async () => {
+              await strip_open(page)
               await expect(page.locator('.title__name')).toContainText('Sign-up')
               await expect(page.locator('.title__name')).toBeInViewport({ ratio: 1 })
-              await expect(page.locator('.title__project')).toBeHidden()
+              await expect(page.locator('.title__project')).toBeInViewport({ ratio: 1 })
               await tools_seen(page)
               const tools = await box(strip(page))
               expect(tools.width).toBeGreaterThan(tools.height)
@@ -353,6 +355,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
           [
             'the list of boards takes the whole screen, with nothing over it',
             async () => {
+              await strip_open(page)
               await page.getByRole('button', { name: 'Boards', exact: true }).click()
               const list = page.getByRole('complementary', { name: 'Boards' })
               await expect(list).toBeVisible()
@@ -374,6 +377,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
             'the list of boards: one face on one lane, no dots, held for its menu',
             async () => {
               expect(cli('session-create', '--name', 'Menu').status).toBe('success')
+              await strip_open(page)
               await page.getByRole('button', { name: 'Boards', exact: true }).click()
               const list = page.getByRole('complementary', { name: 'Boards' })
               const untitled = list.getByRole('link', { name: 'Untitled board' })
@@ -413,6 +417,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
           [
             'a new project is named where it will stand, with nothing opening under it',
             async () => {
+              await strip_open(page)
               await page.getByRole('button', { name: 'Boards', exact: true }).click()
               const list = page.getByRole('complementary', { name: 'Boards' })
               const first = list.locator('.rail__project-head').first()
@@ -444,6 +449,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
             async () => {
               await page.setViewportSize(sideways)
               await tools_seen(page)
+              await strip_open(page)
               await expect(page.locator('.title__project')).toBeVisible()
               await chat_open(page)
               await expect(grip(page)).toHaveCount(0)
@@ -852,7 +858,10 @@ function answer_say({ cli, binding }: Row) {
 }
 
 const top_row = (page: Page) => ({
+  menu: strip_menu(page),
+  strip: page.locator('.title'),
   boards: page.getByRole('button', { name: 'Boards', exact: true }),
+  home: page.locator('.headline').getByRole('link', { name: 'Home' }),
   name: page.locator('.title__name'),
   views: page.getByRole('button', { name: /Views of this drawing$/ }),
   pages: page.getByRole('button', { name: /^Pages/ }),
@@ -864,17 +873,18 @@ const top_row = (page: Page) => ({
 
 // A name too long for the row ends in an ellipsis, short of the pages and Chat.
 async function name_long({ page, cli, session }: Row) {
-  const { boards, name, pages, chat } = top_row(page)
+  const { strip, name, pages, chat } = top_row(page)
+  const board = name.locator('.title__board')
   const long = 'Onboarding sketches for the second launch of the coffee app'
   const rename = (to: string) => cli('session-rename', '--session', session, '--name', to)
   expect(rename(long).status).toBe('success')
   await expect(name).toHaveText(long)
-  await row_apart(page, { Boards: boards, Name: name, Pages: pages, Chat: chat })
-  const [pill, pages_at, chat_at] = [await box(name), await box(pages), await box(chat)]
+  await row_apart(page, { Strip: strip, Pages: pages, Chat: chat })
+  const [pill, pages_at, chat_at] = [await box(strip), await box(pages), await box(chat)]
   expect(Math.abs(pages_at.x - (pill.x + pill.width) - 8)).toBeLessThan(1)
   expect(Math.abs(chat_at.x - (pages_at.x + pages_at.width) - 8)).toBeLessThan(1)
-  expect(await uncut(name)).toBe(false)
-  expect(await name.evaluate((element) => getComputedStyle(element).textOverflow)).toBe(
+  expect(await uncut(board)).toBe(false)
+  expect(await board.evaluate((element) => getComputedStyle(element).textOverflow)).toBe(
     'ellipsis',
   )
   await shot(page, 'row-long-name.png')
@@ -882,42 +892,48 @@ async function name_long({ page, cli, session }: Row) {
   await expect(name).toHaveText('Product Vision v3')
 }
 
-// Closed: Boards is its icon, the board’s name a pill of its own, the pages a stone, and Chat
-// its bubble, with the count of news on it. Given views, the view on show stands for the name,
-// which stays a heading for a screen reader.
+// Closed: the row is folded into Menu, and Chat is its bubble. Opened, the strip is one stone of
+// Boards and Home as icons and the board's name, then the pages a stone, and Chat, with the
+// count of news on it. Given views, the view on show keeps its room and the name gives way,
+// staying a heading for a screen reader.
 async function row_closed(row: Row) {
   const { page } = row
-  const { boards, name, views, pages, chat, count } = top_row(page)
+  const { menu, strip, boards, home, name, views, pages, chat, count } = top_row(page)
   await expect(name).toHaveText('Product Vision v3')
-  await row_apart(page, { Boards: boards, Name: name, Pages: pages, Chat: chat })
+  await row_apart(page, { Menu: menu, Chat: chat })
+  await reach_44(menu)
+  await strip_open(page)
+  await row_apart(page, { Strip: strip, Pages: pages, Chat: chat })
   expect(await uncut(name)).toBe(true)
   expect(Math.abs((await box(boards)).width - 40)).toBeLessThan(1)
+  expect(Math.abs((await box(home)).width - 40)).toBeLessThan(1)
   expect(Math.abs((await box(pages)).width - 40)).toBeLessThan(1)
   await reach_44(boards)
+  await reach_44(home)
   await reach_44(pages)
   await reach_44(chat)
   await name_long(row)
   answer_say(row)
   await expect(count).toBeVisible()
   await expect(chat).toHaveAccessibleName(/^Chat\W.*1 new answer$/)
-  await row_apart(page, { Boards: boards, Name: name, Pages: pages, Chat: chat })
+  await row_apart(page, { Strip: strip, Pages: pages, Chat: chat })
   expect(Math.abs((await box(chat)).width - 40)).toBeLessThan(1)
   views_write(row)
   await expect(views).toHaveText('Full Vision')
   await expect(page.getByRole('heading', { name: 'Product Vision v3' })).toHaveCount(1)
-  expect((await box(name)).width).toBeLessThanOrEqual(1)
-  await row_apart(page, { Boards: boards, View: views, Pages: pages, Chat: chat })
+  await row_apart(page, { Strip: strip, View: views, Pages: pages, Chat: chat })
+  await reach_44(home)
   expect(await uncut(views.locator('.views__name'))).toBe(true)
   await shot(page, 'row-views-news.png')
 }
 
 // Halfway, Chat is evergreen over the drawing, and the chat's head is a row of its own.
 async function row_half(page: Page) {
-  const { boards, views, pages, chat, count, plus, agent } = top_row(page)
+  const { strip, views, pages, chat, count, plus, agent } = top_row(page)
   await chat_open(page)
   await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
   await expect(count).toHaveCount(0)
-  await row_apart(page, { Boards: boards, View: views, Pages: pages, Chat: chat })
+  await row_apart(page, { Strip: strip, View: views, Pages: pages, Chat: chat })
   const green = await chat.evaluate((element) => getComputedStyle(element).backgroundColor)
   expect(green).toBe('rgb(47, 93, 70)')
   await row_apart(page, { Agent: agent, Start: plus })
@@ -927,7 +943,7 @@ async function row_half(page: Page) {
 
 // Pulled up, the head is the top row: the agent, the plus, and Chat as the way back down.
 async function row_full(page: Page) {
-  const { boards, views, chat, plus, agent } = top_row(page)
+  const { strip, views, chat, plus, agent } = top_row(page)
   await grip(page).click()
   await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
   expect(await rested_top(page)).toBe(0)
@@ -947,7 +963,7 @@ async function row_full(page: Page) {
   await expect(drawer(page)).toHaveCount(0)
   await expect(chat.locator('.chat-toggle__icon')).toBeVisible()
   await expect(chat.locator('.chat-toggle__down')).toBeHidden()
-  await row_apart(page, { Boards: boards, View: views, Chat: chat })
+  await row_apart(page, { Strip: strip, View: views, Chat: chat })
 }
 
 // The iPad keeps its pills: the word Chat, and the board's name beside its views.

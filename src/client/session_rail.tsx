@@ -71,12 +71,15 @@ import {
   path_home,
   path_packs,
   path_settings,
+  place_project,
   RailSlotContext,
   type Place as HomePlace,
   type Screen,
 } from './home_place'
 import { use_media } from './use_media'
 import { use_update_waiting } from './update_data'
+import { strip_folds_here } from './top_strip'
+import { TopStrip, use_strip } from './top_strip_view'
 
 type ShellProps = {
   role: Role
@@ -86,7 +89,7 @@ type ShellProps = {
   // The name of the board on screen, shown beside the button for the list, after the name of
   // its project when it is in one.
   title: string | null
-  project: string | null
+  project: BoardProject | null
 
   // The project the list stands in, or null at the top. See `use_stand`.
   stand: string | null
@@ -126,7 +129,9 @@ export function SessionShell(props: ShellProps) {
   const empty = sessions.list?.length === 0
   const shown = empty || docked || open || inline
 
-  const { close, choose, go } = use_shell_moves(props, open_set, pinned_set, toggle)
+  const strip = use_strip(active, shown, toggle)
+  const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold)
+  const { close, choose, go, place } = moves
   const mode = inline ? 'inline' : docked ? 'docked' : open ? 'open' : 'closed'
   const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
@@ -158,12 +163,13 @@ export function SessionShell(props: ShellProps) {
           </RailSlotContext.Provider>
         </TitleSlotContext.Provider>
       </BoardMenuContext.Provider>
-      <div className="headline">
-        {!shown && (
-          <Headline toggle={toggle} title={title} project={project} onOpen={() => open_set(true)} />
-        )}
-        <div className="headline__slot" ref={slot_set} />
-      </div>
+      <HeadRow
+        shown={shown}
+        slot={slot_set}
+        {...{ role, toggle, title, project, strip }}
+        onOpen={() => open_set(true)}
+        onPlace={place}
+      />
       {presence.mounted && lies_over && (
         <div className="rail-scrim" onPointerDown={close} {...presence.props} />
       )}
@@ -175,10 +181,11 @@ export function SessionShell(props: ShellProps) {
 // What the shell does when the list is closed by hand, and when a board or a place is chosen
 // from it: in the drawer, choosing hands the screen straight back.
 function use_shell_moves(
-  { onChoose, onScreen }: Pick<ShellProps, 'onChoose' | 'onScreen'>,
+  { onChoose, onScreen, onStand }: Pick<ShellProps, 'onChoose' | 'onScreen' | 'onStand'>,
   open_set: (open: boolean) => void,
   pinned_set: (pinned: boolean) => void,
   toggle: RefObject<HTMLButtonElement>,
+  fold: () => void,
 ) {
   const close = useCallback(() => {
     open_set(false)
@@ -189,28 +196,75 @@ function use_shell_moves(
     (id: string) => {
       onChoose(id)
       open_set(false)
+      fold()
     },
-    [onChoose, open_set],
+    [onChoose, open_set, fold],
   )
   const go = useCallback(
     (to: HomePlace) => {
       onScreen(to)
       open_set(false)
+      fold()
     },
-    [onScreen, open_set],
+    [onScreen, open_set, fold],
   )
-  return { close, choose, go }
+
+  // A place the pen's row goes to: a project's page stands the list in it, as its name in the
+  // list does.
+  const place = useCallback(
+    (to: HomePlace) => {
+      const within = place_project(to)
+
+      if (within !== null) onStand(within)
+
+      go(to)
+    },
+    [onStand, go],
+  )
+  return { close, choose, go, place }
 }
 
 type HeadlineProps = {
+  role: Role
   toggle: RefObject<HTMLButtonElement>
   title: string | null
-  project: string | null
+  project: BoardProject | null
+  strip: { open: boolean; unfold: () => void }
   onOpen: () => void
+  onPlace: (to: HomePlace) => void
 }
 
-// The button for the list, and the name of the board on screen.
-function Headline({ toggle, title, project, onOpen }: HeadlineProps) {
+type HeadRowProps = HeadlineProps & { shown: boolean; slot: (node: HTMLElement | null) => void }
+
+// The top left: the headline while the list of boards is not shown, and the slot beside it for
+// a control of the drawing on show, which folds with the pen's row.
+function HeadRow({ shown, slot, ...head }: HeadRowProps) {
+  return (
+    <div className="headline" data-folded={strip_folds_here(head.role) && !head.strip.open}>
+      {!shown && <Headline {...head} />}
+      <div className="headline__slot" ref={slot} />
+    </div>
+  )
+}
+
+// The button for the list, and the name of the board on screen. The pen's folds into Menu, and
+// opens with Home and its project's page beside the list: see top_strip.ts.
+function Headline({ role, toggle, title, project, strip, onOpen, onPlace }: HeadlineProps) {
+  if (strip_folds_here(role)) {
+    return (
+      <TopStrip
+        toggle={toggle}
+        open={strip.open}
+        title={title}
+        project={project}
+        rail={rail_id}
+        onUnfold={strip.unfold}
+        onBoards={onOpen}
+        onPlace={onPlace}
+      />
+    )
+  }
+
   return (
     <div className="title">
       <button
@@ -225,7 +279,7 @@ function Headline({ toggle, title, project, onOpen }: HeadlineProps) {
       >
         {icon_boards}
       </button>
-      {title !== null && <Title name={title} project={project} />}
+      {title !== null && <Title name={title} project={project?.name ?? null} />}
     </div>
   )
 }

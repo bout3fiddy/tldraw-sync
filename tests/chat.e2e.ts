@@ -43,6 +43,7 @@ import {
   standing_trouble,
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
+import { strip_open } from './top_strip'
 
 // Disposable host bindings belong neither in traces nor in screenshots.
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
@@ -91,10 +92,12 @@ test('a board with unread answers is marked in the list of boards on another boa
     const marks = boards.getByTestId('rail-unread')
     await sketch_open(ipad)
     await expect(unread(ipad)).toHaveCount(0)
+    await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await rail_new(boards, 'New board')
     await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
     const elsewhere = ipad.url()
+    await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(boards.locator('.rail__link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
@@ -113,6 +116,7 @@ test('a board with unread answers is marked in the list of boards on another boa
     await chat_open(ipad)
     await expect(unread(ipad)).toHaveCount(0)
     await ipad.goto(elsewhere)
+    await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(boards.locator('.rail__link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
@@ -147,6 +151,7 @@ test('a dot stands before a board in the list while an agent is there, at work o
     }
     await chat_send(ipad, 'Are you there?')
     await ipad.goto(`${origin}/s/${session}/draw`)
+    await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await rail_new(boards, 'New project')
     await boards.getByRole('textbox', { name: 'Project name' }).fill('Garden')
@@ -186,7 +191,10 @@ test('a plant stands in the list of boards where an agent is at work, while it i
     const plants = boards.locator('.rail__plant')
     // Boards at work: a folded project's name, a link too, says so on its own.
     const at_work = boards.getByRole('listitem').getByRole('link', { name: /, agent working/ })
-    const open = () => ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+    const open = async () => {
+      await strip_open(ipad)
+      await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
+    }
 
     // Within what it lies in, so that neither the wind nor the list sliding in is measured.
     const place = (mark: string) =>
@@ -418,6 +426,7 @@ async function news({ ipad, bound }: Linked) {
 async function boards_apart({ ipad, bound, cli, session }: Linked) {
   const boards = ipad.getByRole('complementary', { name: 'Boards' })
   const board_open = async (id: string) => {
+    await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     await boards.locator(`a[href="/s/${id}/draw"]`).click()
     await expect(ipad).toHaveURL(new RegExp(`/s/${id}/draw$`))

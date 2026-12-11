@@ -12,6 +12,7 @@ import {
   select_stroke,
   selection_button,
 } from './whiteboard_board'
+import { strip_open } from './top_strip'
 
 // Every element on show with a ring or a hairline round it, by its class.
 function ringed(page: Page): Promise<string[]> {
@@ -46,6 +47,7 @@ test('touch never draws a focus ring; Tab does', async ({ browser }) => {
     expect(await selection_button(ipad).evaluate((e) => e.matches(':focus-visible'))).toBe(true)
     expect(await ringed(ipad)).toEqual([])
 
+    await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards', exact: true }).tap()
     expect(await ringed(ipad)).toEqual([])
     await ipad.keyboard.press('Escape')

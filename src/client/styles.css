@@ -507,6 +507,76 @@ button {
   white-space: nowrap;
 }
 
+/* The pen's row folds into one stone, Menu: the list's icon and a caret saying it opens
+   sideways. Folded, the drawing's views and pages fold with it, and the board's name stays the
+   page's heading for a screen reader alone. */
+.headline > .title--strip[data-folded='true'] {
+  flex: none;
+  min-width: 0;
+  padding: var(--frame);
+}
+
+.headline[data-folded='true'] .headline__slot {
+  display: none;
+}
+
+.title--strip[data-folded='true'] .title__name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.title__menu {
+  grid-auto-flow: column;
+  gap: 2px;
+  width: auto;
+  padding: 0 10px 0 12px;
+}
+
+.title__menu svg + svg {
+  color: var(--lead);
+}
+
+/* Open: Boards, Home, then the name. The project's name is a way to its page; where the name
+   does not fit, the board's gives way first, then the project's. */
+.headline > .title--strip:not([data-folded='true']) {
+  min-width: calc(2 * var(--control) + var(--frame) + 28px);
+}
+
+.title--strip .title__name {
+  display: flex;
+  align-items: baseline;
+  padding-left: 6px;
+}
+
+.title--strip .title__project {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: none;
+  text-overflow: ellipsis;
+}
+
+.title--strip .title__project::after {
+  content: none;
+}
+
+.title--strip .title__board {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title--strip .title__project + .title__board::before {
+  content: '›';
+  margin: 0 0.4em;
+  color: var(--lead);
+}
+
 /* The top right: Chat, and on the stage Pair iPad beside it. Above the chat's drawer, so the
    button that opened it closes it. */
 .corner {
@@ -980,7 +1050,7 @@ button {
     box-shadow: var(--lift-near);
   }
 
-  .headline:has(.views) .title {
+  .headline:has(.views) .title:not(.title--strip) {
     flex: none;
   }
 
@@ -1012,7 +1082,7 @@ button {
     padding: 0;
   }
 
-  .headline:has(.views) .title__name,
+  .headline:has(.views) .title:not(.title--strip) .title__name,
   .chat-toggle__label {
     position: absolute;
     width: 1px;
@@ -1021,6 +1091,57 @@ button {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /* The pen's row is one stone, folded or open: its buttons and its name lie within it, the
+     name taking the room the row has, its board's part giving way first. */
+  /* A little room between its buttons, so each one's reach of 44 is its own. */
+  .headline .title--strip,
+  .headline > .title--strip[data-folded='true'] {
+    gap: 6px;
+    padding: 0;
+    border-radius: var(--round);
+    background: var(--sheet);
+    box-shadow: var(--lift-near);
+    pointer-events: auto;
+  }
+
+  .headline .title--strip .rail-toggle {
+    background: none;
+    box-shadow: none;
+  }
+
+  .headline .title--strip .title__menu {
+    width: auto;
+    padding: 0 8px 0 10px;
+  }
+
+  .headline > .title--strip:not([data-folded='true']) {
+    min-width: calc(2 * var(--phone-stone) + 30px);
+  }
+
+  .title--strip .title__name {
+    align-items: center;
+    padding: 0 16px 0 2px;
+    background: none;
+    box-shadow: none;
+  }
+
+  /* Given views, the view on show stands for the board's name, which stays a heading for a
+     screen reader. The project's name stays, as far as it fits; with none, the stone is its two
+     buttons. */
+  .headline:has(.views) .title--strip .title__board,
+  .headline:has(.views) .title--strip .title__name:not(:has(.title__project)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .headline:has(.views) > .title--strip:not([data-folded='true']):not(:has(.title__project)) {
+    min-width: 0;
   }
 
   /* Seen at 40px, pressed at 44. */
@@ -1490,7 +1611,7 @@ button {
    if it must be. The list of boards takes the whole screen, and the Chat button goes while it is
    open, so nothing lies over the list. */
 @media (max-width: 720px) {
-  .title__project {
+  .title:not(.title--strip) .title__project {
     display: none;
   }
 

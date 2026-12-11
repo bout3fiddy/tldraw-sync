@@ -19,6 +19,7 @@ import {
   start_disposable,
   step,
 } from './whiteboard_board'
+import { strip_menu, strip_open } from './top_strip'
 
 type Shape = { id: string; type: string; x: number; y: number; props: Record<string, unknown> }
 
@@ -134,19 +135,27 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     })
 
     await step('the pill keeps its place beside the name; its list opens under it', async () => {
+      await strip_open(ipad)
       const pill = async () => (await views_pill(ipad).boundingBox())!
       const name = (await ipad.locator('.title').boundingBox())!
       const rested = await pill()
       expect(rested.x).toBeCloseTo(name.x + name.width + 8, 0)
       expect([rested.y, rested.height]).toEqual([name.y, name.height])
 
-      // Moving the canvas, and opening the chat over it, leave the pill where it was.
+      // Moving the canvas leaves the pill where it was. Opening the chat over it leaves the pill
+      // as it was, beside the name: on an upright iPad the open row is too long for what the
+      // chat leaves, so the name gives way and the pill moves up beside it.
       await ipad.mouse.move(...(await middle(ipad, 'house')))
       await ipad.mouse.wheel(140, 260)
       await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
       expect(await pill()).toEqual(rested)
       await chat_open(ipad)
-      expect(await pill()).toEqual(rested)
+      const beside = await pill()
+      const named = (await ipad.locator('.title').boundingBox())!
+      expect([beside.y, beside.height]).toEqual([rested.y, rested.height])
+      expect(beside.width).toBeCloseTo(rested.width, 0)
+      expect(beside.x).toBeCloseTo(named.x + named.width + 8, 0)
+      expect(beside.x).toBeLessThanOrEqual(rested.x)
 
       // The list stays on the canvas, clear of the chat.
       await views_open(ipad)
@@ -182,6 +191,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
 
       for (const width of [375, 820]) {
         await ipad.setViewportSize({ width, height: 1180 })
+        await strip_open(ipad)
         const name = (await ipad.locator('.title').boundingBox())!
         const pill = (await views_pill(ipad).boundingBox())!
         const corner = (await ipad.locator('.corner').boundingBox())!
@@ -263,6 +273,7 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     })
 
     await step('the shared drawing has no bulk ownership actions', async () => {
+      await strip_open(ipad)
       await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
       const row = ipad.locator('li', { has: ipad.locator('[aria-current="page"]') })
       await row.getByRole('link').click({ button: 'right' })
@@ -317,13 +328,17 @@ test('a missing pen lift cannot disable subsequent finger taps', async ({ browse
     await fit_drawing(ipad)
     await at_rest(ipad, '.tl-shape[data-shape-id="shape:scene-house"]')
     await pen_take(ipad)
+    await strip_open(ipad)
     const pill = views_pill(ipad)
     const ink = ipad.locator('.tl-shape[data-shape-type="draw"]')
 
     // The Pencil writes straight through the pill, and through its open list, which it puts away.
+    // Its press lands on the canvas, so the row folds out of its way.
     await pen_drag(ipad, await hit_center(pill), { x: 24, y: 0 })
     await expect(ink).toHaveCount(1)
     await expect.poll(async () => (await ink.boundingBox())?.width ?? 0).toBeGreaterThan(20)
+    await expect(strip_menu(ipad)).toBeVisible()
+    await strip_open(ipad)
     await expect(pill).toHaveAttribute('aria-expanded', 'false')
     await views_open(ipad)
     await pen_drag(ipad, await hit_center(radio(ipad, 'WINTER')), { x: 0, y: 20 })

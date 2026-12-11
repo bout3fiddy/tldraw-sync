@@ -16,6 +16,7 @@ import { child_start, child_stop } from './board_child'
 import { rail_hold, rail_slide } from './rail_slide'
 import { rail_new, rail_rest } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
+import { strip_open } from './top_strip'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -81,6 +82,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
 
   // At the top, a project's projects sit under its heading, and one folded counts its boards.
   await page.goto(`http://127.0.0.1:${port}/s/${bridge}/draw`)
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const list = rail(page)
   const work_region = list.getByRole('region', { name: 'Work' })
@@ -116,6 +118,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await rail_new(list, 'New board')
   await expect(page).toHaveTitle('Untitled board · Rowing club · Board')
   const fresh = /\/s\/([0-9a-f]{16})/.exec(page.url())![1]!
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await rail_new(list, 'New project')
   await list.getByRole('textbox', { name: 'Project name' }).fill('Regatta 2027')
@@ -134,6 +137,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(heading(page)).toHaveText('Rowing club')
   await list.getByRole('link', { name: 'Untitled board' }).click()
   await expect(page).toHaveTitle('Untitled board · Rowing club · Board')
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await list.getByRole('button', { name: 'Up to all boards' }).click()
   await expect(heading(page)).toHaveText('Boards')
@@ -211,6 +215,7 @@ test('the list stands under one line of name, whole or cut short', async ({ page
     ['The rowing club’s winter training camp in Portugal', false],
   ] as const) {
     await page.goto(`http://127.0.0.1:${port}/s/default/draw?in=${await named(name)}`)
+    await strip_open(page)
     await page.getByRole('button', { name: 'Boards', exact: true }).click()
     await expect(heading(page)).toHaveText(name)
     const box = await heading(page).evaluate((h) => ({
@@ -246,6 +251,7 @@ test('a project opened at the foot of the list brings its boards into sight', as
 
   const first = await board('Sketches', await made('Project 1'))
   await page.goto(`http://127.0.0.1:${port}/s/${first}/draw`)
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const list = rail(page)
   await rail_rest(list)

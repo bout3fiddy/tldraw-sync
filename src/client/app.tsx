@@ -72,7 +72,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
       sessions={sessions}
       active={active}
       title={session === null ? null : board_label(session)}
-      project={project}
+      project={filed}
       stand={standing}
       onStand={stand_set}
       onChoose={choose}

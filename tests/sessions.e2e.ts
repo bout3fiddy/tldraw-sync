@@ -19,6 +19,7 @@ import { pen_take, rail_new, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 import { rail_hold, rail_slide } from './rail_slide'
 import { shot_checked } from './layout_faults'
+import { strip_open } from './top_strip'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -101,6 +102,7 @@ async function stroke(page: Page, offset_px: number): Promise<void> {
 
 const rail = (page: Page) => page.getByRole('complementary', { name: 'Boards' })
 const rail_open = async (page: Page) => {
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await expect(rail(page)).toBeVisible()
 }

@@ -1,6 +1,7 @@
 // The board menu and camera geometry as a person sees them, without calling an editor API.
 
 import { expect, type Locator, type Page } from '@playwright/test'
+import { strip_open } from './top_strip'
 import { soon } from './whiteboard_board'
 
 // A fit leaves space on all four sides. Measure the edges, not a transformed element's
@@ -55,6 +56,7 @@ export async function at_rest(page: Page, selector: string): Promise<string> {
 // Runs one action from the board's own menu: the menu of the board on screen's row in the list,
 // brought by a right-click as by a hold.
 export async function board_menu(page: Page, item: string | RegExp) {
+  await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const rail = page.getByRole('complementary', { name: 'Boards' })
   const active = rail.locator('li', { has: page.locator('[aria-current="page"]') })
@@ -74,6 +76,8 @@ export const views_pill = (page: Page) =>
   page.getByRole('button', { name: /Views of this drawing$/ })
 
 export async function views_open(page: Page) {
+  await strip_open(page)
+
   if ((await views_pill(page).getAttribute('aria-expanded')) !== 'true') {
     await views_pill(page).click()
   }
@@ -82,6 +86,8 @@ export async function views_open(page: Page) {
 }
 
 export async function views_close(page: Page) {
+  await strip_open(page)
+
   if ((await views_pill(page).getAttribute('aria-expanded')) === 'true') {
     await views_pill(page).click()
   }

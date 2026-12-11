@@ -18,6 +18,7 @@ import {
   send_ready,
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
+import { strip_open } from './top_strip'
 
 test.use({ trace: 'off' })
 
@@ -167,6 +168,7 @@ test('a video on its way goes on while Home is open, and is held on return', asy
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const board = boards.locator(`[data-board="${session}"] .rail__link`)
     const away = async () => {
+      await strip_open(ipad)
       await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
       await boards.getByRole('link', { name: 'Home' }).click()
       await expect(tile).toHaveCount(0)
