@@ -23,6 +23,7 @@ import {
   packs_shown,
   type Git,
 } from './packs'
+import { feature_switch } from './features_kept'
 
 let root = ''
 let home = ''
@@ -172,6 +173,26 @@ test('a board is given packs by name, and its agents are told those on the shelf
 
   expect(board_pack_set(board, 'design', false)).toEqual([])
   expect(packs_on(home, board)).toEqual([])
+})
+
+test('with packs switched off on the computer a board has none, then all again', async () => {
+  const board = path.join(home, 'boards', 'Board (ef9c147c3f000012)')
+  fs.mkdirSync(board, { recursive: true })
+  board_pack_set(board, 'design', true)
+  release('0.1.0', 'Look first.')
+  await pack_get(home, listed(), git)
+  const told = packs_now_said(new Map(), packs_on(home, board))
+  expect([...told.told.keys()]).toEqual(['design'])
+
+  feature_switch(home, 'packs', false)
+  expect(packs_on(home, board)).toEqual([])
+  const off = packs_now_said(told.told, packs_on(home, board))
+  expect(off.said.join(' ')).toMatch(/switched off/)
+
+  // Nothing kept was touched: the shelf and what the board was given are as they were.
+  expect(board_packs(board)).toEqual(['design'])
+  feature_switch(home, 'packs', true)
+  expect(packs_on(home, board).map((pack) => pack.name)).toEqual(['design'])
 })
 
 test('an agent already running is told a pack switched on, renewed or off', async () => {

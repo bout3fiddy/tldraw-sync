@@ -77,6 +77,7 @@ import {
   type Screen,
 } from './home_place'
 import { use_media } from './use_media'
+import { use_features } from './features_data'
 import { use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
@@ -395,9 +396,10 @@ type Fixed = 'home' | 'packs' | 'settings'
 // A dot on Settings says a newer release waits for the Mac.
 function PlacesUnder({ screen, onGo }: { screen: Screen; onGo: (to: Fixed) => void }) {
   const waits = use_update_waiting()
+  const flags = use_features()
   return (
     <>
-      <PlaceRow to="packs" here={screen === 'packs'} onGo={onGo} />
+      {flags?.packs === true && <PlaceRow to="packs" here={screen === 'packs'} onGo={onGo} />}
       <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
     </>
   )

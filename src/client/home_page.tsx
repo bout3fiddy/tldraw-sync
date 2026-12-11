@@ -26,6 +26,7 @@ import { opens } from './home_rows'
 import { NowPart, ProjectsPart } from './home_work'
 import { icon_done, icon_packs, icon_settings } from './icons'
 import './home_page.css'
+import { use_features } from './features_data'
 import { use_update_waiting } from './update_data'
 
 type Props = {
@@ -103,18 +104,21 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
 
 function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
   const waits = use_update_waiting()
+  const flags = use_features()
   return (
     <header className="home__top">
       <h1 className="home__title">Home</h1>
-      <button
-        type="button"
-        className="home__settings"
-        aria-label="Packs"
-        title="Packs"
-        onClick={() => onGo('packs')}
-      >
-        {icon_packs}
-      </button>
+      {flags?.packs === true && (
+        <button
+          type="button"
+          className="home__settings"
+          aria-label="Packs"
+          title="Packs"
+          onClick={() => onGo('packs')}
+        >
+          {icon_packs}
+        </button>
+      )}
       <button
         type="button"
         className="home__settings"

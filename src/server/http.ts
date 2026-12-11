@@ -101,6 +101,7 @@ import {
 import { path_latest } from '../shared/board_latest'
 import { latest_route } from './http_latest'
 import { project_paths, projects_route } from './http_projects'
+import { feature_closed, feature_refusal, features_path, features_route } from './http_features'
 import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
 import { update_path, update_route } from './http_update'
@@ -658,6 +659,11 @@ function api_route(
   if (target !== null && !board_id_pattern.test(target)) {
     return json_error(400, 'malformed_session', 'A session id is 16 hex digits, or default.')
   }
+
+  if (url.pathname === features_path) return features_route(request, settings_home())
+
+  // A feature switched off has no routes: asked here once, for every flagged route there is.
+  if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
   if (settings_paths.includes(url.pathname)) {
     const asker = settings_asker(request, url, server, options)

@@ -233,3 +233,79 @@ test('a pack is got, switched on for a board, updated, switched off and removed'
     own.restore()
   }
 })
+
+// Packs are behind a flag (src/shared/features.ts). Switched off on the computer, nothing of
+// them is left on the iPad or a phone, and nothing else moves; switched on, they are back whole.
+test('packs switched off on the computer are nowhere, and switched on are back', async ({
+  browser,
+}) => {
+  const own = packs_own()
+
+  try {
+    await board_linked(browser, async ({ ipad, stage, cli, session }) => {
+      const scanned = await scan(stage)
+      const origin = network_origin(scanned)
+      cli('session-create', '--name', 'Posters')
+      await ipad.setViewportSize(ipad_landscape)
+      await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
+      await ipad.goto(`${origin}/draw`)
+      const rail = ipad.getByRole('complementary', { name: 'Boards' })
+      const row = rail.getByRole('link', { name: 'Packs' })
+      const looked = () =>
+        ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const answered = (pathname: string) =>
+        ipad.evaluate(async (address) => (await fetch(address)).status, pathname)
+      await expect(row).toBeVisible()
+      expect(await answered('/api/packs')).toBe(200)
+
+      // Off: the page lying open drops the row when it is next looked at, with no reload.
+      expect(cli('feature-off', '--name', 'packs')).toMatchObject({ code: 'feature_off' })
+      await looked()
+      await expect(row).toHaveCount(0)
+      await expect(rail.getByRole('link', { name: 'Settings' })).toBeVisible()
+      await expect(rail.getByRole('link', { name: 'Home' })).toBeVisible()
+      await shot(ipad, '1-off-ipad')
+
+      // A board's menu has its other lines and no Packs; the routes and commands are not there.
+      await rail.getByRole('link', { name: /Posters/ }).click({ button: 'right' })
+      const lines = ipad.locator('.rail__menu').getByRole('menuitem')
+      await expect(lines.first()).toHaveText(/Rename/)
+      await expect(ipad.getByRole('menuitem', { name: 'Prompt' })).toBeVisible()
+      await expect(ipad.getByRole('menuitem', { name: 'Packs' })).toHaveCount(0)
+      await ipad.evaluate(() =>
+        Promise.all(document.getAnimations().map((moving) => moving.finished)),
+      )
+      await shot(ipad, '2-off-menu')
+      await ipad.keyboard.press('Escape')
+      expect(await answered('/api/packs')).toBe(404)
+      expect(cli('pack-list')).toMatchObject({ status: 'failure', code: 'feature_off' })
+      expect(cli('feature-list')).toMatchObject({ features: [{ name: 'packs', on: false }] })
+
+      // The address of the Packs page is Home's now, opened afresh or from a saved link.
+      await ipad.goto(`${origin}/draw?at=packs`)
+      await expect(ipad).toHaveURL(`${origin}/draw`)
+      await expect(ipad).toHaveTitle('Home · Board')
+      await expect(ipad.getByRole('main', { name: 'Packs' })).toHaveCount(0)
+
+      // On a phone Home keeps Settings at its head and has no Packs beside it.
+      await ipad.setViewportSize(phone)
+      await ipad.goto(`${origin}/draw`)
+      await expect(ipad.getByRole('button', { name: /^Settings/ })).toBeVisible()
+      await expect(ipad.getByRole('button', { name: 'Packs' })).toHaveCount(0)
+      await fits_page(ipad)
+      await shot(ipad, '3-off-phone')
+
+      // On again: the button is back at the next look, and the page behind it answers.
+      expect(cli('feature-on', '--name', 'packs')).toMatchObject({ code: 'feature_on' })
+      await looked()
+      await ipad.getByRole('button', { name: 'Packs' }).click()
+      await expect(ipad).toHaveURL(`${origin}/draw?at=packs`)
+      const packs = ipad.getByRole('main', { name: 'Packs' })
+      const more = packs.getByRole('region', { name: 'More packs' })
+      await expect(more.getByRole('listitem')).toHaveCount(3)
+      expect(cli('pack-list')).toMatchObject({ status: 'success' })
+    })
+  } finally {
+    own.restore()
+  }
+})

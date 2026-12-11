@@ -105,6 +105,9 @@ export const commands = [
   'pack-remove',
   'pack-give',
   'pack-take',
+  'feature-list',
+  'feature-on',
+  'feature-off',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
@@ -302,6 +305,9 @@ Usage: tldraw-sync <command> [options]
   pack-remove     Remove a pack from this computer
   pack-give       Give a board a pack: its agents are told the pack's page
   pack-take       Take a pack back from a board
+  feature-list    List the features behind a flag, and whether each is on
+  feature-on      Switch a flagged feature on, on this computer
+  feature-off     Switch a flagged feature off, on this computer
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake   Route requests to a named private local receiver
@@ -450,6 +456,18 @@ Give a board a pack kept here. Agents started on the board from then on are told
 page, after the person's own instructions, and may read its folder. Needs the board running.`,
   'pack-take': `Usage: tldraw-sync pack-take --session <id> --name <pack> [--json | --quiet]
 Take a pack back from a board. Needs the board running.`,
+  'feature-list': `Usage: tldraw-sync feature-list [--json | --quiet]
+A feature still in doubt is behind a flag: it can be switched off whole, and is in time kept
+for good or removed. This prints each flagged feature, whether it is on, whether that is as
+released or switched on this computer, and the day by which to decide. JSON gives features
+(name, on, switched, decide_by, overdue).`,
+  'feature-on': `Usage: tldraw-sync feature-on --name <feature> [--json | --quiet]
+Switch a flagged feature on, on this computer, whatever a release says of it. It holds from
+the next thing asked: nothing is started again. An open page shows it when it is next looked at.`,
+  'feature-off': `Usage: tldraw-sync feature-off --name <feature> [--json | --quiet]
+Switch a flagged feature off, on this computer. Its pages, its routes and its commands are then
+not there, and agents are told nothing of it; what it kept on disk is left as it is, so
+feature-on brings it back whole.`,
   'project-create': `Usage: tldraw-sync project-create --name <name> [--in <id>] [--json | --quiet]
 Create an empty project, at the top or inside the project --in names. Its name is plain text
 on one line, at most ${board_name_length_max} characters. Projects go ${project_depth_max} deep at

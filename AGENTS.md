@@ -42,6 +42,19 @@ bun run gate main       # how main stands
 Replay a simulation failure with `SEED=<seed> STEPS=<steps> bun test simulation`. Use temporary
 board data for tests. A cold host needs `bunx playwright install chromium --only-shell`.
 
+## Flags
+
+A feature still in doubt is behind a flag: one line in `src/shared/features.ts` naming its routes,
+commands and places. It is closed at the four gates named there, never by a check at each use.
+
+- Put something new a person would see or use behind a flag, off, until they say it is finished,
+  and say so in your answer. No flag for fixes, refactors or changes to what already exists.
+- Only the person's word switches a flag on for everyone, or ends it: kept (take the line away)
+  or dropped (take the line, and the code the failing build then points to).
+- `tldraw-sync feature-list` says how each stands; tell the person of one past its day.
+  `feature-on` and `feature-off --name <feature>` switch this computer only.
+- Each flag has a journey that switches it off and finds nothing of it (tests/packs.e2e.ts).
+
 ## Release
 
 `bun run release patch|minor|major` (`--dry-run` shows what it would be) puts the number on main,

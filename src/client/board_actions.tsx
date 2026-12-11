@@ -11,6 +11,7 @@ import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
 import { icon_delete, icon_packs, icon_prompt, icon_rename } from './icons'
 import { BoardPacks } from './board_packs'
+import { use_features } from './features_data'
 import { BoardPrompt } from './board_prompt'
 import { ConfirmDelete } from './confirm_delete'
 import { Fold, open_into_view } from './motion'
@@ -173,6 +174,7 @@ type MenuProps = {
 function ActionMenu(props: MenuProps) {
   const { session, extra, menu, trigger, onOutside, onDismiss, onPick, onExtra } = props
   use_menu_outside(menu, trigger, onOutside)
+  const flags = use_features()
 
   return (
     <div
@@ -188,9 +190,11 @@ function ActionMenu(props: MenuProps) {
       <button role="menuitem" tabIndex={-1} onClick={() => onPick('prompt')}>
         {icon_prompt} Prompt
       </button>
-      <button role="menuitem" tabIndex={-1} onClick={() => onPick('packs')}>
-        {icon_packs} Packs
-      </button>
+      {flags?.packs === true && (
+        <button role="menuitem" tabIndex={-1} onClick={() => onPick('packs')}>
+          {icon_packs} Packs
+        </button>
+      )}
       {extra.map((item) => (
         <button
           key={item.label}

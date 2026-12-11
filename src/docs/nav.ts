@@ -24,6 +24,7 @@ export const cli_groups: Record<string, Command[]> = {
     'project-move',
   ],
   'Packs': ['pack-list', 'pack-get', 'pack-remove', 'pack-give', 'pack-take'],
+  'Features': ['feature-list', 'feature-on', 'feature-off'],
   'Take requests': [
     'whiteboard-directives',
     'whiteboard-join',

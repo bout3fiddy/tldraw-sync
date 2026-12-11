@@ -16,6 +16,8 @@ import { boards_within, project_of } from '../shared/board_project'
 import type { Role } from '../shared/constants'
 import { use_sessions, type SessionsState } from './board_sessions'
 import { DrawPage } from './draw_page'
+import { feature_of_place } from '../shared/features'
+import { use_features } from './features_data'
 import { HomePage } from './home_page'
 import { place_named, place_path, place_project, type Place, type Screen } from './home_place'
 import { Notice } from './notice'
@@ -27,7 +29,7 @@ import { SettingsPage } from './settings_page'
 import { StagePage } from './stage_page'
 
 export function App({ role, initial }: { role: Role; initial: string | null }) {
-  const { board, board_set, place, choose, go } = use_address(role, initial)
+  const { board, board_set, place, choose, go, open } = use_address(role, initial)
   const sessions = use_sessions()
   const { standing, stand_set, active } = use_place(role, board, sessions)
 
@@ -91,10 +93,22 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
         />
       )}
       {screen === 'settings' && <SettingsPage onHome={() => go('home')} />}
-      {screen === 'packs' && <PacksPage onHome={() => go('home')} />}
+      {screen === 'packs' && open && <PacksPage onHome={() => go('home')} />}
       <LineNotice />
     </SessionShell>
   )
+}
+
+// Whether the place may be shown. A place of a feature this computer has switched off is not
+// there, and its address becomes Home's; until the computer has said, the place waits, empty.
+function use_place_open(place: Place, leave: () => void): boolean {
+  const flags = use_features()
+  const flagged = feature_of_place(place)
+  const closed = flagged !== null && flags?.[flagged] === false
+  useEffect(() => {
+    if (closed) leave()
+  }, [closed, leave])
+  return flagged === null || flags?.[flagged] === true
 }
 
 // Where the page is: on a board, or on none, at Home, in Settings or on a project's page. The
@@ -134,7 +148,14 @@ function use_address(role: Role, initial: string | null) {
     place_set(to)
   }, [])
 
-  return { board, board_set, place, choose, go }
+  // Home, in place of an address that names nowhere: back does not return to it.
+  const leave = useCallback(() => {
+    window.history.replaceState(null, '', place_path('home', window.location.search))
+    place_set('home')
+  }, [])
+
+  const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
+  return { board, board_set, place, choose, go, open }
 }
 
 // Where the list stands, and the board on screen. Where the list stood as the page opened picks

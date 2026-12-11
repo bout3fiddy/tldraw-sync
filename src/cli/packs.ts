@@ -32,6 +32,7 @@ import {
   type PackShown,
 } from '../shared/pack'
 import { text_write } from './board_context'
+import { feature_is_on } from './features_kept'
 
 export const packs_list_repo = 'https://github.com/bout3fiddy/tldraw-sync-packs'
 const git_timeout_ms = 45_000
@@ -364,8 +365,12 @@ export function board_pack_set(folder: string, name: string, on: boolean): strin
   return names
 }
 
-// The packs a board's agents are told: those it is given that are on the shelf.
+// The packs a board's agents are told: those it is given that are on the shelf, and none while
+// this computer has packs switched off (shared/features.ts). An agent running then is told so
+// as it is of any pack switched off.
 export function packs_on(home: string, folder: string): PackKept[] {
+  if (!feature_is_on('packs', home)) return []
+
   const given = new Set(board_packs(folder))
   return packs_kept(home).filter((pack) => given.has(pack.name))
 }

@@ -18,6 +18,7 @@ import { whiteboard } from './whiteboard_commands'
 import { uuid_v7 } from '../runtime/runtime'
 import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
+import { command_refusal, feature_list, feature_switched } from './feature_commands'
 import { pack_fetch, pack_given, pack_list, pack_removed } from './pack_commands'
 import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
@@ -149,6 +150,9 @@ const options_by_command = {
   'pack-remove': { ...options_common, name: { type: 'string' } },
   'pack-give': { ...options_common, ...option_session, name: { type: 'string' } },
   'pack-take': { ...options_common, ...option_session, name: { type: 'string' } },
+  'feature-list': options_common,
+  'feature-on': { ...options_common, name: { type: 'string' } },
+  'feature-off': { ...options_common, name: { type: 'string' } },
   'session-rename': { ...options_common, ...option_session, name: { type: 'string' } },
 } as const
 
@@ -308,8 +312,19 @@ function paths_resolve(values: Record<string, string | boolean | undefined>): vo
   }
 }
 
-function command_run(command: Command, options: Options): Promise<Outcome> {
+// A feature switched off has no commands: asked here once, for every flagged command there is.
+async function command_run(command: Command, options: Options): Promise<Outcome> {
+  return command_refusal(command) ?? command_open(command, options)
+}
+
+async function command_open(command: Command, options: Options): Promise<Outcome> {
   if (command.startsWith('whiteboard-')) return whiteboard(command, options)
+
+  if (command === 'feature-list') return feature_list()
+
+  if (command === 'feature-on') return feature_switched(options, true)
+
+  if (command === 'feature-off') return feature_switched(options, false)
 
   if (command === 'start') return start(options)
 
