@@ -25,6 +25,6 @@ Run it in a terminal, then scan the code it prints with your tablet or phone.
 - [The whole page in Markdown](https://tldraw-sync.com/index.md): what it is, how it works, what agents draw back, and what the film shows
 - [Docs](https://tldraw-sync.com/docs/): install, the command line, how it works
 - [Code](https://github.com/bout3fiddy/tldraw-sync)
-- [Film, 52 seconds](https://tldraw-sync.com/media/film/promo.mp4)
+- [Film, 77 seconds](https://tldraw-sync.com/media/film/promo.mp4)
 - [tldraw SDK](https://tldraw.dev)
 - [Say hi on X](https://x.com/fiddyresearch): @fiddyresearch

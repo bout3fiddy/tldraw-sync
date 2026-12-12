@@ -15,15 +15,15 @@
 <p align="center">
   <a href="https://tldraw-sync.com"><strong>Website</strong></a> ·
   <a href="https://tldraw-sync.com/docs/"><strong>Docs</strong></a> ·
-  <a href="https://tldraw-sync.com/media/film/promo.mp4"><strong>Watch the 52s film</strong></a>
+  <a href="https://tldraw-sync.com/media/film/promo.mp4"><strong>Watch the 77s film</strong></a>
 </p>
 
 <p align="center">
   <a href="https://tldraw-sync.com/media/film/promo.mp4">
-    <img src="site/media/film/loop.webp" width="760" alt="Watch the 52-second tldraw-sync film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
+    <img src="site/media/film/loop.webp" width="760" alt="Watch the 77-second tldraw-sync film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
   </a>
   <br />
-  <sub><a href="https://tldraw-sync.com/media/film/promo.mp4">▶ Watch the 52-second film (with sound)</a></sub>
+  <sub><a href="https://tldraw-sync.com/media/film/promo.mp4">▶ Watch the 77-second film (with sound)</a></sub>
 </p>
 
 ```sh
