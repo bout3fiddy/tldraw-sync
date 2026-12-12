@@ -1,13 +1,20 @@
-// yink.app: the landing page and its files, laid out by `bun run build:site` in dist-site
-// and served by Cloudflare as files (wrangler.jsonc). This Worker runs only for the page itself,
-// "/", to give an agent that asks for Markdown the page in Markdown (markdown.ts). A Worker's entry
-// may export only its handlers. Deploy: a push to main (Workers Builds).
-
-import { site_fetch } from './markdown'
-import type { Assets } from './markdown'
+// The public site and the licensed canvas share a build. Keep the demo, its assets and
+// existing update scripts working on their original host until the new key covers Yink.
+import { site_fetch, type Assets } from './markdown'
 
 export default {
   fetch(request: Request, env: { readonly ASSETS: Assets }): Promise<Response> {
-    return site_fetch(request, env.ASSETS)
+    const url = new URL(request.url)
+    const path = url.pathname
+    const demo = ['/demo', '/demo/', '/demo.html'].includes(path)
+    const page = ['/', '/index.html', '/index.md', '/llms.txt', '/docs'].includes(path)
+    if (url.hostname === 'yink.app' && demo) {
+      url.hostname = 'tldraw-sync.com'
+    } else if (url.hostname === 'tldraw-sync.com' && (page || path.startsWith('/docs/'))) {
+      url.hostname = 'yink.app'
+    } else {
+      return site_fetch(request, env.ASSETS)
+    }
+    return Promise.resolve(Response.redirect(url.href, 307))
   },
 }

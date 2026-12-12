@@ -118,7 +118,7 @@ async function release(tree: string, asked: string, flags: Flags): Promise<numbe
 async function main(): Promise<void> {
   const asked = process.argv[2]
   if (asked === undefined) stop('Say which: bun run release patch|minor|major|<number>')
-  const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'tldraw-sync-release-'))
+  const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-release-'))
   // Its own checkout goes however this ends, a refusal included.
   process.once('exit', () => {
     command('git', ['worktree', 'remove', '--force', path.join(tree, 'main')])

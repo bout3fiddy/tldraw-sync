@@ -3,10 +3,11 @@
 // read as the board reads them (static_files_load), so the id is the one a Mac running them names.
 //
 // A computer that builds the app itself, as the one this is made on does, runs a build no release
-// has. With the handshake server's own Cloudflare credentials (TLDRAW_SYNC_WORKERS_TOKEN and
-// TLDRAW_SYNC_ACCOUNT_ID) it may put its build in the handshake server's store directly:
+// has. With the handshake server's own Cloudflare credentials (YINK_WORKERS_TOKEN and
+// YINK_ACCOUNT_ID) it may put its build in the handshake server's store directly:
 // bun src/relay/app_publish.ts <dist> --store
 
+import '../runtime/yink_env'
 import fs from 'node:fs'
 import path from 'node:path'
 import { static_files_load } from '../server/http'
@@ -36,7 +37,7 @@ async function main(argv: string[]): Promise<number> {
   const account = process.env.TLDRAW_SYNC_ACCOUNT_ID
   if (!token || !account) {
     console.error(
-      "The handshake server's store needs TLDRAW_SYNC_WORKERS_TOKEN and TLDRAW_SYNC_ACCOUNT_ID.",
+      "The handshake server's store needs YINK_WORKERS_TOKEN and YINK_ACCOUNT_ID.",
     )
     return 2
   }
