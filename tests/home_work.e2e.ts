@@ -310,7 +310,7 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     const chat_read = '**/api/whiteboard/chat?**'
     await ipad.route(chat_read, async (route) => {
       await new Promise((done) => setTimeout(done, 1000))
-      await route.continue()
+      await route.continue().catch(() => {})
     })
     await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
     await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
