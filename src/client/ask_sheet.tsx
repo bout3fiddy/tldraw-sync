@@ -9,12 +9,13 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { ChatItem } from '../shared/board_chat'
+import { chat_of } from '../shared/board_news'
 import type { BoardSession } from '../shared/board_session'
 import { BottomSheet } from './bottom_sheet'
 import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
-import { chat_lane_keep, use_board_chat } from './chat_state'
+import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
 import { use_features } from './features_data'
 import { use_linked } from './use_linked'
@@ -137,11 +138,30 @@ function follow_open(event: MouseEvent<HTMLDivElement>) {
   if (row) open_into_view(row)
 }
 
+// The answer may arrive in the sheet before Home knows it ended. Take its place and chat
+// from the same response as the words. Reading leaves the person's Checked action separate.
+type SheetItem = { board: string; item: ChatItem; chat: string | null }
+
+function use_answer_seen(shown: SheetItem | null) {
+  useEffect(() => {
+    if (!shown?.item.reply || shown.item.answer_seq === null) return
+
+    const { board, chat } = shown
+    const seq = shown.item.answer_seq
+    const seen = () => answer_seen(board, seq, chat)
+
+    if (!document.hidden) return seen()
+
+    document.addEventListener('visibilitychange', seen, { once: true })
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [shown])
+}
+
 // The request as its board's chat has it, once read; null until then, or when the board has no
 // agent to chat with now. Until it is answered the board is asked to hold each question until
 // the chat changes, so its steps arrive as the chat's do.
 function use_item(ask: Ask | null): ChatItem | null {
-  const [item, item_set] = useState<ChatItem | null>(null)
+  const [loaded, item_set] = useState<SheetItem | null>(null)
   const board = ask?.board ?? null
   const id = ask?.id ?? null
   const state = ask?.state ?? null
@@ -171,7 +191,8 @@ function use_item(ask: Ask | null): ChatItem | null {
 
         if (found === undefined) continue
 
-        item_set(found)
+        const chat_id = found && chat_of(chat.members ?? [], found.claim, found.text)
+        item_set(found && { board, item: found, chat: chat_id })
 
         if (found === null || found.reply !== null) return
 
@@ -184,7 +205,9 @@ function use_item(ask: Ask | null): ChatItem | null {
       item_set(null)
     }
   }, [board, id, state])
-  return item
+  const shown = loaded?.board === board && loaded.item.id === id ? loaded : null
+  use_answer_seen(shown)
+  return shown?.item ?? null
 }
 
 // A held question ends when the chat changes or its time runs out; this many are asked at most

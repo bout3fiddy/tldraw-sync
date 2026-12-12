@@ -12,9 +12,13 @@ import { once } from 'node:events'
 import {
   board_linked,
   chat_send,
+  field,
+  field_holds,
   ipad_landscape,
   ipad_portrait,
   navigation_ms,
+  send_button,
+  sketch_open,
 } from './whiteboard_board'
 import { layout_faults } from './layout_faults'
 
@@ -177,6 +181,51 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(now).toBeVisible()
     await shot(ipad, '7-phone')
     await leave()
+  })
+})
+
+// Reading on Home clears the board's mark even when the person replies instead of ticking.
+test('reading and replying on Home keeps the board list and chat in sync', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage, bound, origin }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await chat_send(ipad, '@Agent Draw the tide table.')
+    const [event] = bound('poll').events
+    const told = (...args: string[]) => bound('ack', '--event', event.id, ...args).status
+    expect(told('--state', 'received')).toBe('success')
+    await sketch_open(ipad)
+    await ipad.goto(`${origin}/draw`)
+    const now = ipad.getByRole('region', { name: 'Now' })
+    await expect(now).toBeVisible()
+    expect(told('--state', 'updated', '--message', 'Title: Tides\n\nHere are the tides.')).toBe(
+      'success',
+    )
+    const rail = ipad.getByTestId('rail-unread')
+    const chat = stage.getByTestId('chat-unread')
+    await expect(rail).toHaveText('1')
+    await expect(chat).toHaveText('1')
+    await now.getByRole('button', { name: /^Tides/ }).click()
+    const sheet = ipad.getByRole('group', { name: 'Tides' })
+    await expect(sheet).toContainText('Here are the tides.')
+    await expect(rail).toHaveCount(0)
+    await expect(chat).toHaveCount(0)
+    await expect(sheet.getByRole('button', { name: 'Checked' })).toBeVisible()
+
+    await shot(ipad, 'answer-read')
+    await field(ipad).fill('Add tomorrow.')
+    await send_button(ipad).click()
+    await field_holds(field(ipad), '')
+    const [next] = bound('poll').events
+    expect(bound('ack', '--event', next.id, '--state', 'received').status).toBe('success')
+    await expect(now.getByText('Nothing to check')).toBeVisible()
+    await ipad.reload()
+    await expect(now.getByText('Nothing to check')).toBeVisible()
+    await expect(rail).toHaveCount(0)
+
+    // The next answer still waits, on both screens.
+    expect(bound('ack', '--event', next.id, '--state', 'updated', '--message', 'Added.').status)
+      .toBe('success')
+    await expect(rail).toHaveText('1')
+    await expect(chat).toHaveText('1')
   })
 })
 
