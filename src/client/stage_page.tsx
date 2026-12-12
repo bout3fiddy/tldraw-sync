@@ -31,7 +31,7 @@ import { Button } from './button'
 import { follow_page_turned, use_follow_page } from './follow_bindings'
 
 type Pairing = { url: string; modules: string[] }
-const offline_notice = 'The board has stopped. Start it again with “tldraw-sync start”.'
+const offline_notice = 'The board has stopped. Start it again with “yink start”.'
 
 // The sketch canvas stays mounted while the chat is open: it renders the image agents fetch.
 // The stage reads and sends chat as the iPad does, by the board's link alone.

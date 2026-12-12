@@ -165,7 +165,7 @@ export function envelope_decode(bytes: Uint8Array, kind: EnvelopeKind): Decoded 
     string,
   ]
 
-  if (magic_found !== magic) return { ok: false, reason: 'not a tldraw-sync file' }
+  if (magic_found !== magic) return { ok: false, reason: 'not a Yink file' }
 
   if (version_found !== String(version)) return { ok: false, reason: 'unknown file version' }
 

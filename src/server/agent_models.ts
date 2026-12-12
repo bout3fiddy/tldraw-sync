@@ -168,7 +168,7 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
 
   if (agent_speaks(agent) === 'agy') return agy_models(agent)
 
-  const client = { name: 'tldraw-sync', title: 'tldraw-sync', version: '1' }
+  const client = { name: 'yink', title: 'Yink', version: '1' }
   const calls = [
     { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
     { method: 'initialized' },

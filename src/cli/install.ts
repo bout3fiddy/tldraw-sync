@@ -1,4 +1,4 @@
-// `tldraw-sync install`: what this person wants of agents started from a board, written once
+// `yink install`: what this person wants of agents started from a board, written once
 // to their own config. An existing file is kept as it is: it is theirs to edit. Then this Mac
 // gets a name of its own for https (install_https.ts), and the iPad is paired, at that name.
 
@@ -72,7 +72,7 @@ export async function install_main(args: string[]): Promise<number> {
   if (voice_given === 'refused') {
     process.stderr.write(
       'usage_error: --voice is here, openai or groq, a service with its key in ' +
-        'TLDRAW_SYNC_VOICE_KEY\n',
+        'YINK_VOICE_KEY\n',
     )
     return 2
   }
@@ -224,13 +224,13 @@ function transcriber(): string | null {
   return fs.existsSync(program) ? program : null
 }
 
-// `tldraw-sync unpair`: every paired device forgotten, on every network at once. The handshake
+// `yink unpair`: every paired device forgotten, on every network at once. The handshake
 // server is told by the running board (relay_client.ts), with nothing for this command to do.
 export async function unpair_main(): Promise<number> {
   const found = await board_find(data_directory())
 
   if (found.kind !== 'running') {
-    process.stderr.write('not_running: start the board first: tldraw-sync start\n')
+    process.stderr.write('not_running: start the board first: yink start\n')
     return 1
   }
 
@@ -243,17 +243,17 @@ export async function unpair_main(): Promise<number> {
   }
 
   assert(answer.body.code === 'forgotten', 'the board says it forgot them')
-  say('Every device is forgotten. Pair each of yours again: tldraw-sync pair')
+  say('Every device is forgotten. Pair each of yours again: yink pair')
   return 0
 }
 
-// `tldraw-sync pair`: a one-time code for one of the person's devices, as an address to open
+// `yink pair`: a one-time code for one of the person's devices, as an address to open
 // there. Opened within ten minutes, it lets that device start, end and allow agents.
 export async function pair_main(): Promise<number> {
   const found = await board_find(data_directory())
 
   if (found.kind !== 'running') {
-    process.stderr.write('not_running: start the board first: tldraw-sync start\n')
+    process.stderr.write('not_running: start the board first: yink start\n')
     return 1
   }
 

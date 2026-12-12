@@ -63,7 +63,13 @@ afterEach(async () => {
 test('help describes native operations; retired commands and unsupported flags fail', async () => {
   const dir = directory_create()
   const top = (await cli(dir, '--help')).stdout
-  expect(top).toContain('tldraw-sync fetch --json')
+  expect(top).toContain('Usage: yink <command>')
+  expect(top).toContain('yink fetch --json')
+  const install = (await cli(dir, 'install', '--help')).stdout
+  expect(install).toContain('YINK_VOICE_KEY')
+  expect(install).toContain('~/.config/tldraw-sync/agents.toml')
+  expect(install).toContain('under tldraw-sync.com')
+  expect((await cli(dir, 'update', '--help')).stdout).toContain('https://yink.app/install')
   expect(top).toContain('next_action')
   expect((await cli(dir, 'help', 'start')).stdout).toContain('--port <n>')
   expect((await cli(dir, 'whiteboard-edit', '--help')).stdout).toContain('base_hash')

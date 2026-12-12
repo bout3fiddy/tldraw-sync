@@ -45,7 +45,7 @@ test('the same requests, timed', async ({ browser }) => {
 
   // The agents run this checkout's CLI, not the one installed on the Mac.
   const cli = `#!/bin/sh\nexec ${process.env.BUN ?? 'bun'} ${path.resolve('src/cli/main.ts')} "$@"\n`
-  fs.writeFileSync(path.join(root, 'tldraw-sync'), cli, { mode: 0o755 })
+  fs.writeFileSync(path.join(root, 'yink'), cli, { mode: 0o755 })
   const agents = [
     '[Claude]',
     'start = "claude"',

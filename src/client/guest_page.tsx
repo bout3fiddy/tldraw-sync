@@ -171,7 +171,7 @@ function Door({ title, lead, owner, children }: DoorProps) {
     <main className="mp-door">
       <p className="mp-door__brand">
         <BrandMark />
-        tldraw-sync
+        Yink
       </p>
       <div className="mp-door__middle">
         <div className="mp-door__perch">

@@ -160,7 +160,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(line).toContainText('Tide table')
     await expect(line.getByRole('img', { name: '1 ask in two weeks, 1 today' })).toBeVisible()
     await expect(line).toContainText('1 done this week')
-    await expect(ipad).toHaveTitle('Coast · Board')
+    await expect(ipad).toHaveTitle('Coast · Yink')
     await shot(ipad, '6-project')
     await page.getByRole('button', { name: 'Home' }).click()
     await expect(home).toBeVisible()

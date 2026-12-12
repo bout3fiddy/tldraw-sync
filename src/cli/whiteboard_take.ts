@@ -18,7 +18,7 @@ export async function download_take(binding: Binding, options: Options) {
   const refuse = (message: string) =>
     failure('take_unavailable', message, {
       action: 'fix_usage',
-      command: 'tldraw-sync whiteboard-take --help',
+      command: 'yink whiteboard-take --help',
     })
 
   if (!id || !take_id_pattern.test(id) || !options.out) {

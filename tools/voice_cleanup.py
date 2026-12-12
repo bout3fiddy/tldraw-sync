@@ -311,6 +311,7 @@ CLI_LOWER_COMMANDS = frozenset(
         "systemctl",
         "tldraw-sync",
         "uv",
+        "yink",
     }
 )
 
@@ -969,13 +970,18 @@ def render_clean(
     return " ".join("".join(out).split())
 
 
+def yink_env(name: str) -> str | None:
+    """Older installs and standalone ears can still pass the original names."""
+    return os.environ.get(f"YINK_{name}", os.environ.get(f"TLDRAW_SYNC_{name}"))
+
+
 def model_ready(folder: Path) -> bool:
     return all((folder / name).is_file() for name in MODEL_FILES)
 
 
 def ensure_cleanup_model(cache_home: str | Path, quiet: bool = False) -> Path | None:
     """Returns the verified cleanup-v3 model directory, downloading it if needed."""
-    override = os.environ.get("TLDRAW_SYNC_CLEANUP_DIR")
+    override = yink_env("CLEANUP_DIR")
     if override:
         path = Path(override)
         return path if model_ready(path) else None
@@ -996,7 +1002,7 @@ def ensure_cleanup_model(cache_home: str | Path, quiet: bool = False) -> Path | 
         try:
             if not quiet:
                 print("ear: fetching cleanup tagger (27 MB)", file=sys.stderr, flush=True)
-            req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "tldraw-sync-ear"})
+            req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "yink-ear"})
             hasher = hashlib.sha256()
             with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(
                 archive, "wb"
@@ -1283,7 +1289,7 @@ def build_vocabulary(
         if for_prompt:
             prompt_ordered.append(cleaned)
 
-    add("tldraw-sync", for_prompt=False)
+    add("Yink", for_prompt=False)
     for term in user_terms:
         if isinstance(term, str):
             add(term, for_prompt=True)
@@ -1304,7 +1310,7 @@ def build_vocabulary(
 
     root = Path(
         boards_dir
-        or os.environ.get("TLDRAW_SYNC_BOARDS_DIR")
+        or yink_env("BOARDS_DIR")
         or os.path.expanduser("~/tldraw-sync/boards")
     )
     if root.is_dir():

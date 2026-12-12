@@ -123,12 +123,12 @@ test('the desk system prompt tells it how to fetch pictures and videos into its 
     '/tmp/board/desk/Alder.record.md',
   )
   const crop_cmd =
-    'tldraw-sync whiteboard-crop --binding /tmp/binding.json ' +
+    'yink whiteboard-crop --binding /tmp/binding.json ' +
     '--event <event-id> --picture <picture-number> --out <new-png>'
   expect(prompt).toContain(crop_cmd)
   expect(prompt).not.toContain(`${crop_cmd} --json`)
   expect(prompt).toContain(
-    'tldraw-sync whiteboard-video --binding /tmp/binding.json --event <event-id> --out <new-file>',
+    'yink whiteboard-video --binding /tmp/binding.json --event <event-id> --out <new-file>',
   )
   expect(prompt).toContain('/tmp/board/desk')
 })

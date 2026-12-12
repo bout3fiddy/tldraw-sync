@@ -231,7 +231,7 @@ test('row actions preserve native links, confirm the exact target and isolate ot
   const second = await create('Review sketch')
   const peer = await context.newPage()
   await peer.goto(`${origin}/s/${second}`)
-  await expect(peer).toHaveTitle('Review sketch · Board')
+  await expect(peer).toHaveTitle('Review sketch · Yink')
   await page.goto(`${origin}/s/${first}/draw`)
   await rail_open(page)
   const list = rail(page)
@@ -304,7 +304,7 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
 
   // A board made under the heading is filed there, and its title says so.
   await tempo.getByRole('button', { name: 'New board in Tempo' }).click()
-  await expect(page).toHaveTitle('Untitled board · Tempo · Board')
+  await expect(page).toHaveTitle('Untitled board · Tempo · Yink')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Tempo')
   const inside = board_id_of(page)
   await rail_open(page)
@@ -434,7 +434,7 @@ async function rename_inactive(page: Page, peer: Page) {
   await field.fill('Revised sketch')
   await field.press('Enter')
   await peer.bringToFront()
-  await expect(peer).toHaveTitle('Revised sketch · Board')
+  await expect(peer).toHaveTitle('Revised sketch · Yink')
   await page.bringToFront()
 }
 
@@ -492,7 +492,7 @@ test('both role homes follow deletion through an empty list and a new first boar
   const origin = `http://127.0.0.1:${port}`
   const stage = await context.newPage()
   await stage.goto(origin)
-  await expect(stage).toHaveTitle('Untitled board · Board')
+  await expect(stage).toHaveTitle('Untitled board · Yink')
   await ipad.setViewportSize({ width: 1024, height: 768 })
   await ipad.goto(`${origin}/s/default/draw`)
   const creation = await ipad.request.post(`${origin}/api/sessions`, {
@@ -510,16 +510,16 @@ test('both role homes follow deletion through an empty list and a new first boar
   await rail(ipad).getByRole('link', { name: 'Second' }).click()
   await expect(ipad).toHaveURL(`${origin}/s/${second}/draw`)
   await ipad.goBack()
-  await expect(ipad).toHaveTitle('Untitled board · Board')
+  await expect(ipad).toHaveTitle('Untitled board · Yink')
   await rail_open(ipad)
   await remove('Untitled board')
 
   // The pen's home is Home, with the list beside it; the stage's is the first board left.
   await expect(ipad).toHaveURL(`${origin}/draw`)
-  await expect(ipad).toHaveTitle('Home · Board')
+  await expect(ipad).toHaveTitle('Home · Yink')
   await expect(ipad.getByRole('main', { name: 'Home' })).toBeVisible()
   await stage.bringToFront()
-  await expect(stage).toHaveTitle('Second · Board')
+  await expect(stage).toHaveTitle('Second · Yink')
   await ipad.bringToFront()
   await remove('Second')
   const new_board = (page: Page) => rail(page).getByRole('button', { name: 'New board' })
@@ -540,10 +540,10 @@ test('both role homes follow deletion through an empty list and a new first boar
   expect(first).not.toBe(second)
   await ipad.goBack()
   await expect(ipad).toHaveURL(`${origin}/draw`)
-  await expect(ipad).toHaveTitle('Home · Board')
+  await expect(ipad).toHaveTitle('Home · Yink')
   await expect(rail(ipad).getByRole('link', { name: 'Untitled board' })).toBeVisible()
   await stage.bringToFront()
-  await expect(stage).toHaveTitle('Untitled board · Board')
+  await expect(stage).toHaveTitle('Untitled board · Yink')
   expect(await status(first)).toMatchObject({ shapes_count: 0, session: first })
   await ipad.goto(`${origin}/s/default/draw`)
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()

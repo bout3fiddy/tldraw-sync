@@ -1,7 +1,7 @@
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { success } from './output'
 
-const argv = (command: string, ...args: string[]) => ['tldraw-sync', command, ...args]
+const argv = (command: string, ...args: string[]) => ['yink', command, ...args]
 const selection = ['--target', '<board-id>', '--owner', '<incoming-owner>']
 
 // How an agent works on a board, whoever runs it. An agent a host runs reads these in its

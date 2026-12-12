@@ -40,7 +40,7 @@ export type Bridged = {
 type Message = Record<string, unknown>
 type Call = 'initialize' | 'thread' | 'interrupt' | { uuid: string }
 
-const client = { name: 'tldraw-sync', title: 'tldraw-sync', version: '1' }
+const client = { name: 'yink', title: 'Yink', version: '1' }
 const unanswerable = { code: -32601, message: 'The board cannot answer this.' }
 
 export class CodexBridge {

@@ -1,6 +1,6 @@
 // The person's own devices: the only ones that may open a board from anywhere but this Mac
 // itself (http_gate.ts), and so read it, draw, talk to its agents, and start, end and allow
-// them. A device is paired once. The Mac mints a code (its stage's QR, or `tldraw-sync pair`),
+// them. A device is paired once. The Mac mints a code (its stage's QR, or `yink pair`),
 // good for a few minutes; the device trades it for a token it keeps, in a cookie and in its own
 // storage. Only a digest of each token is kept here. An icon saved to the home
 // screen keeps its own storage, apart from the browser it was saved from, so a code pairs a few

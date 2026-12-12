@@ -1,6 +1,6 @@
 // The whole life of an agent started from the iPad: a board with no agent offers to start the
 // one set up on the Mac; an iPad not yet paired is told to pair, and pairs from the address
-// `tldraw-sync pair` prints; the agent joins under the name it chose; a message is worked in
+// `yink pair` prints; the agent joins under the name it chose; a message is worked in
 // steps and answered; a long step is stopped from its line; a command is allowed from the
 // question it asks first, its parts coloured; the agent is ended by holding its name, after
 // asking, and its chat stays; an agent added to that chat reads it first and carries it on.

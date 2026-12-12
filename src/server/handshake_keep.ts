@@ -2,7 +2,7 @@
 // (src/relay/worker.ts): the handshake server is asked of the phone book once and kept beside the
 // name; a listener on loopback takes what comes through it, treating every request as from
 // elsewhere (http.ts, relay_origin); and one connection to the handshake server, kept open, carries
-// visitors to that listener (relay_client.ts). Without a name from `tldraw-sync install` nothing is
+// visitors to that listener (relay_client.ts). Without a name from `yink install` nothing is
 // asked.
 
 import path from 'node:path'

@@ -107,7 +107,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
 
   if (system.includes('You are the drawer,')) {
-    tool('Bash', { command: 'tldraw-sync whiteboard-edit', description: 'Apply one edit' })
+    tool('Bash', { command: 'yink whiteboard-edit', description: 'Apply one edit' })
     await Bun.sleep(words.includes('long:') ? 4000 : 300)
     result(words.includes('handup:') ? 'HANDUP: it needs thought.' : `Drew: ${words}`)
     continue

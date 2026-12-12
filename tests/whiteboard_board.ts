@@ -91,7 +91,7 @@ export async function read_event(root: string, binding: string) {
   const workflow = command(root, 'whiteboard-directives', '--binding', binding)
   expect(workflow.version).toBe(2)
   const [executable, ...args] = workflow.argv.stream
-  expect(executable).toBe('tldraw-sync')
+  expect(executable).toBe('yink')
   const child = spawn(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args], {
     env: { ...process.env, BOARD_DATA_DIR: root },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -132,7 +132,7 @@ export function command_at(cwd: string, root: string, ...args: string[]) {
   // Named by its subcommand only: arguments and output may hold an address or a binding.
   if (typeof result.stdout !== 'string' || result.stdout.trim() === '') {
     const how = result.error ? 'did not finish' : `exited ${result.status}`
-    throw Error(`tldraw-sync ${args[0]} ${how} and printed nothing.`)
+    throw Error(`yink ${args[0]} ${how} and printed nothing.`)
   }
 
   return JSON.parse(result.stdout)
