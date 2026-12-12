@@ -175,7 +175,6 @@ code .flag, pre .flag { font-size: inherit }
   background: color-mix(in srgb, var(--moss) 70%, transparent); color: var(--body); font-size: 16px;
   line-height: 26px }
 .note p:last-child { margin: 0 }
-.next { display: flex; flex-wrap: wrap; gap: 8px 32px; padding-top: 8px; font-weight: 600 }
 
 /* films and pictures: each plays on its own while it is on screen */
 .shot { margin: 28px 0 32px }
