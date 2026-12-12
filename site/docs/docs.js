@@ -1,7 +1,11 @@
 // The documentation's few moving parts: the drawer of pages on a narrow screen, copying code,
-// and a search over an index built with the pages. Every page reads without this file.
+// films that play while they are on screen, drawings drawn as they come into view, and a search
+// over an index built with the pages, read once and kept by the browser. Every page reads
+// without this file.
 const results_max = 12
+const still = matchMedia('(prefers-reduced-motion: reduce)')
 
+const side = document.querySelector('.side')
 const drawer = (open) => {
   document.body.classList.toggle('drawn', open)
   document.querySelector('.menu').setAttribute('aria-expanded', String(open))
@@ -11,30 +15,33 @@ document.querySelector('.menu').addEventListener('click', () => {
   drawer(!document.body.classList.contains('drawn'))
 })
 document.querySelector('.scrim').addEventListener('click', () => drawer(false))
-document.querySelector('.side').addEventListener('click', (event) => {
+side.addEventListener('click', (event) => {
   if (event.target.closest('a')) drawer(false)
 })
 matchMedia('(min-width: 1000px)').addEventListener('change', () => drawer(false))
+document.querySelector('.tabs a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 
-// The current page is brought into view in its list, without moving the page itself.
-const here = document.querySelector('.side a[aria-current]')
-if (here) {
-  const side = document.querySelector('.side')
-  side.scrollTop = Math.max(0, here.offsetTop - side.clientHeight / 2)
-}
-document.querySelector('.tabs a[aria-current]')?.scrollIntoView({ block: 'nearest' })
+// The list keeps its place from page to page of a section, as one list would (frame.ts reads it).
+addEventListener('pagehide', () => {
+  sessionStorage.setItem('docs-side', JSON.stringify({ tab: side.dataset.tab, top: side.scrollTop }))
+})
 
 async function copy(button) {
-  const text = button.closest('.code').querySelector('pre').innerText.trimEnd()
+  const pre = button.closest('.code__well').querySelector('pre')
   try {
-    await navigator.clipboard.writeText(text)
-    button.textContent = 'Copied'
+    await navigator.clipboard.writeText(pre.innerText.trimEnd())
   } catch {
     // Without https there is no clipboard to write: the words are selected to be copied.
-    getSelection().selectAllChildren(button.closest('.code').querySelector('pre'))
-    button.textContent = 'Selected'
+    getSelection().selectAllChildren(pre)
+    return
   }
-  setTimeout(() => (button.textContent = 'Copy'), 1600)
+  button.dataset.copied = ''
+  button.setAttribute('aria-label', 'Copied')
+  clearTimeout(button.timer)
+  button.timer = setTimeout(() => {
+    delete button.dataset.copied
+    button.setAttribute('aria-label', 'Copy')
+  }, 1600)
 }
 
 document.addEventListener('click', (event) => {
@@ -42,40 +49,102 @@ document.addEventListener('click', (event) => {
   if (button) void copy(button)
 })
 
+// Films play muted while half of one is on screen, and stop when it goes. Where the reader asks
+// for stillness they wait for a press, and a press plays or stops any of them.
+const films = [...document.querySelectorAll('.shot video')]
+const playing = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    const film = entry.target
+    if (!entry.isIntersecting) film.pause()
+    else if (!still.matches && !film.dataset.stopped) void film.play().catch(() => {})
+  }
+}, { threshold: 0.5 })
+for (const film of films) {
+  playing.observe(film)
+  film.addEventListener('click', () => {
+    if (film.paused) {
+      delete film.dataset.stopped
+      void film.play().catch(() => {})
+    } else {
+      film.dataset.stopped = ''
+      film.pause()
+    }
+  })
+}
+
+// A drawing is drawn, line by line, and a diagram settles in part by part, the first time each
+// comes into view.
+const seen = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue
+    entry.target.classList.add('in')
+    seen.unobserve(entry.target)
+  }
+}, { threshold: 0.3 })
+document.querySelectorAll('.sketch, .diagram').forEach((drawing) => {
+  drawing.querySelectorAll('.d-slot').forEach((slot, at) => slot.style.setProperty('--i', at))
+  seen.observe(drawing)
+})
+
 const search = document.querySelector('.search')
 const input = search.querySelector('input')
 const list = search.querySelector('ul')
 const none = search.querySelector('p')
 let index = null
+let reading = null
 
-async function index_read() {
-  if (index) return index
-  const answer = await fetch('search.json')
-  index = answer.ok ? await answer.json() : []
-  return index
+// The index is read once, when the page is idle or the search is reached for, whichever is
+// first; the browser keeps it for the next page.
+function index_read() {
+  reading ??= fetch('search.json')
+    .then((answer) => (answer.ok ? answer.json() : []))
+    .catch(() => [])
+    .then((entries) => {
+      index = entries.map((entry) => ({
+        ...entry,
+        low_title: entry.title.toLowerCase(),
+        low_page: (entry.page ?? '').toLowerCase(),
+        low_text: entry.text.toLowerCase(),
+      }))
+      return index
+    })
+  return reading
 }
+;(window.requestIdleCallback ?? ((then) => setTimeout(then, 1200)))(() => void index_read())
+document.querySelector('.find').addEventListener('pointerenter', () => void index_read())
 
-// A hit holds every word asked for; one in the title counts most.
+// A hit holds every word asked for. A title that is the words counts most, then one that has
+// them as whole words, then one with a word that begins with them; a page comes before its own
+// sections, and a section whose page is about the words a little after.
+const word_start = (title, word) => title.startsWith(word) || title.includes(` ${word}`)
+const whole_word = (title, word) => new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(title)
+
 function hits(words) {
   const scored = []
+  const asked = words.join(' ')
   for (const entry of index ?? []) {
-    const title = entry.title.toLowerCase()
-    const all = `${title} ${entry.text}`.toLowerCase()
+    const all = `${entry.low_title} ${entry.low_page} ${entry.low_text}`
     if (!words.every((word) => all.includes(word))) continue
-    const score = words.filter((word) => title.includes(word)).length
+    let score = entry.page ? 0 : 1
+    if (entry.low_title === asked) score += 8
+    for (const word of words) {
+      if (whole_word(entry.low_title, word)) score += 4
+      else if (word_start(entry.low_title, word)) score += 3
+      else if (entry.low_title.includes(word)) score += 1
+      if (entry.low_page.includes(word)) score += 0.5
+    }
     scored.push({ entry, score })
   }
   return scored.sort((a, b) => b.score - a.score).slice(0, results_max)
 }
 
-// A short run of the page's own words around the first word asked for that is not in the title,
-// with the words asked for marked. The page's words are lower case, as the index keeps them.
+// A short run of the words around the first word asked for that is not in the title, with the
+// words asked for marked.
 const snippet_chars = 110
 
 function snippet(entry, words) {
-  const title = entry.title.toLowerCase()
-  const word = words.find((each) => !title.includes(each)) ?? words[0]
-  const at = entry.text.toLowerCase().indexOf(word)
+  const word = words.find((each) => !entry.low_title.includes(each)) ?? words[0]
+  const at = entry.low_text.indexOf(word)
   if (at < 0) return null
   // Whole words at both ends: the cut moves to the next space inside the run.
   let start = Math.max(0, at - snippet_chars / 3)
@@ -106,47 +175,63 @@ function show() {
     ...found.map(({ entry }, place) => {
       const item = document.createElement('li')
       const link = document.createElement('a')
+      const title = document.createElement('b')
       const where = document.createElement('small')
       link.href = entry.href
-      link.textContent = entry.title
       link.setAttribute('aria-selected', String(place === 0))
-      where.textContent = entry.where
-      link.append(where)
-      const found = snippet(entry, words)
-      if (found) link.append(found)
+      title.textContent = entry.title
+      where.textContent = entry.page ?? entry.where
+      link.append(title, where)
+      const words_around = snippet(entry, words)
+      if (words_around) link.append(words_around)
       item.append(link)
       return item
     }),
   )
-  none.hidden = !words.length || found.length > 0
+  none.hidden = !words.length || found.length > 0 || index === null
 }
 
 function open_search() {
   drawer(false)
   search.showModal()
   input.select()
-  void index_read().then(show)
+  if (index) show()
+  else void index_read().then(show)
 }
 
 document.querySelector('.find').addEventListener('click', open_search)
-input.addEventListener('input', show)
+input.addEventListener('input', () => {
+  if (index) show()
+  else void index_read().then(show)
+})
 search.addEventListener('click', (event) => {
   if (event.target === search || event.target.closest('a')) search.close()
 })
 input.addEventListener('keydown', (event) => {
+  // A search field would only clear its words on the first Escape: the search closes at once.
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    search.close()
+    return
+  }
   const links = [...list.querySelectorAll('a')]
   const at = links.findIndex((link) => link.getAttribute('aria-selected') === 'true')
-  if (event.key === 'Enter' && links[at]) links[at].click()
+  if (event.key === 'Enter' && links[at]) {
+    event.preventDefault()
+    links[at].click()
+  }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
   event.preventDefault()
+  if (!links.length) return
   const next = (at + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length
   links.forEach((link, place) => link.setAttribute('aria-selected', String(place === next)))
-  links[next]?.scrollIntoView({ block: 'nearest' })
+  links[next].scrollIntoView({ block: 'nearest' })
 })
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') drawer(false)
   const command = event.key === 'k' && (event.metaKey || event.ctrlKey)
-  if ((event.key === '/' || command) && !search.open) {
+  const typing = event.target.closest?.('input, textarea, [contenteditable]')
+  if ((command || (event.key === '/' && !typing)) && !search.open) {
     event.preventDefault()
     open_search()
   }

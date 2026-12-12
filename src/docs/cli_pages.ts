@@ -6,6 +6,21 @@ import { cli_groups, cli_slug } from './nav'
 export const html_escape = (words: string) =>
   words.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
+const copy_icon = `<svg class="code__glyph" viewBox="0 0 24 24" aria-hidden="true">
+<rect x="8" y="8" width="12" height="12" rx="3"/>
+<path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+<svg class="code__done" viewBox="0 0 24 24" aria-hidden="true">
+<path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`
+
+// Code as the chat shows it: a bone well with its copy on a small white stone at the first line,
+// and what the code is for named above it. `pre` is already escaped and marked.
+export function code_panel(title: string, pre: string, wrap = false): string {
+  return `<figure class="code${wrap ? ' wrap' : ''}"><figcaption>${title}</figcaption>` +
+    `<div class="code__well"><pre>${pre}</pre>` +
+    `<button class="code__copy" type="button" aria-label="Copy">${copy_icon}</button>` +
+    `</div></figure>`
+}
+
 // A --flag in escaped words, set apart so a reader finds it. A flag has letters and hyphens only,
 // and never follows a letter, so "a--b" and a URL's "--" are left alone.
 const flag_pattern = /(?<![\w-])--[a-z][a-z-]*/g
@@ -80,11 +95,9 @@ function help_block(block: { set_in: boolean; lines: string[] }): string {
   return `<p>${flags_marked(words.replaceAll('\n', ' '))}</p>`
 }
 
-// The usage is a panel with a Copy button, as the code on the other pages is.
+// The usage is a panel with a copy button, as the code on the other pages is.
 function usage_panel(usage: string): string {
-  return `<figure class="code wrap"><figcaption class="code__head">Usage` +
-    `<button class="code__copy" type="button">Copy</button></figcaption>` +
-    `<pre>${flags_marked(html_escape(usage))}</pre></figure>`
+  return code_panel('Usage', flags_marked(html_escape(usage)), true)
 }
 
 function guide_line(command: Command): string {

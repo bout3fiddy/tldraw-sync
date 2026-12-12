@@ -7,12 +7,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { docs_build } from '../src/docs/build'
 
 const site = fileURLToPath(new URL('../site/', import.meta.url))
 
-async function serve(): Promise<{ origin: string; close: () => Promise<void> }> {
+async function serve(root = site): Promise<{ origin: string; close: () => Promise<void> }> {
   const types: Record<string, string> = {
     '.html': 'text/html',
     '.json': 'application/json',
@@ -26,9 +28,9 @@ async function serve(): Promise<{ origin: string; close: () => Promise<void> }> 
   }
   const server = http.createServer((request, response) => {
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://host').pathname)
-    const file = path.join(site, path.normalize(pathname === '/' ? '/index.html' : pathname))
+    const file = path.join(root, path.normalize(pathname === '/' ? '/index.html' : pathname))
 
-    if (!file.startsWith(site) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       response.writeHead(404).end()
       return
     }
@@ -301,5 +303,81 @@ test.describe('on the iPad, the cast', () => {
     } finally {
       await server.close()
     }
+  })
+})
+
+// The docs, built from src/docs into a copy of site/ as `bun run build:site` lays them out. A
+// search finds a page by its words, a section by its heading, and goes there; Escape closes it at
+// once, where a search field would only clear its words. On a phone the pages are a drawer the
+// height of the screen: it once stopped where its list did, the page showing under it.
+test.describe('the docs', () => {
+  const built = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-site-'))
+  fs.cpSync(site, built, { recursive: true })
+  docs_build(built)
+  test.afterAll(() => fs.rmSync(built, { recursive: true, force: true }))
+
+  async function open(page: Page, slug: string, errors: string[]) {
+    const server = await serve(built)
+    page.on('pageerror', (error) => errors.push(String(error)))
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort())
+    await page.goto(`${server.origin}/docs/${slug}.html`)
+    return server
+  }
+
+  test.describe('on a computer', () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+
+    test('a search finds a page by its words and goes to it', async ({ page }) => {
+      const errors: string[] = []
+      const server = await open(page, 'installation', errors)
+
+      try {
+        await page.keyboard.press('/')
+        const search = page.getByRole('dialog', { name: 'Search the documentation' })
+        await expect(search).toBeVisible()
+        await page.keyboard.type('pair')
+        const found = search.locator('a b')
+        await expect(found.first()).toHaveText('pair')
+        await expect(found.nth(1)).toHaveText('Pair a device')
+
+        await page.keyboard.press('Escape')
+        await expect(search).toBeHidden()
+
+        await page.keyboard.press('/')
+        await page.keyboard.type('environment variables')
+        await expect(found.first()).toHaveText('Environment variables')
+        await page.keyboard.press('Enter')
+        await expect(page).toHaveURL(/installation\.html#variables$/)
+        expect(errors).toEqual([])
+      } finally {
+        await server.close()
+      }
+    })
+  })
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+    test('the pages are a drawer the height of the screen, and a page closes it', async ({ page }) => {
+      const errors: string[] = []
+      const server = await open(page, 'installation', errors)
+
+      try {
+        await page.getByRole('button', { name: 'Pages' }).tap()
+        const pages = page.getByRole('navigation', { name: 'Pages' })
+        await expect(pages).toBeInViewport()
+        await page.waitForFunction(() => {
+          const side = document.querySelector('.side')!.getBoundingClientRect()
+          return side.left === 0 && side.bottom === innerHeight
+        })
+        await pages.getByRole('link', { name: 'Pair a device' }).tap()
+        await expect(page).toHaveURL(/pairing\.html$/)
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pair a device')
+        await expect(pages).not.toBeInViewport()
+        expect(errors).toEqual([])
+      } finally {
+        await server.close()
+      }
+    })
   })
 })

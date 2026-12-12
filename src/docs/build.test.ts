@@ -43,3 +43,25 @@ test('no link, picture or anchor leads nowhere', () => {
 
   expect(broken).toEqual([])
 })
+
+// The search leads to a page, or to a section of one by its heading's id.
+test('every place the search leads to is there', () => {
+  const entries = JSON.parse(fs.readFileSync(path.join(site, 'docs', 'search.json'), 'utf8')) as {
+    href: string
+    title: string
+  }[]
+  const missing: string[] = []
+
+  for (const { href } of entries) {
+    const [file, anchor] = href.split('#') as [string, string?]
+    const found = path.join(site, 'docs', file)
+    const there = fs.existsSync(found)
+    if (!there || (anchor && !fs.readFileSync(found, 'utf8').includes(`id="${anchor}"`))) {
+      missing.push(href)
+    }
+  }
+
+  expect(entries.length).toBeGreaterThan(count)
+  expect(entries.filter((entry) => entry.title === '')).toEqual([])
+  expect(missing).toEqual([])
+})

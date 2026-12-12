@@ -1,10 +1,11 @@
-/* System diagrams (src/docs/diagram.ts). Sizes are in units of a 960-wide canvas. */
-.diagram { container-type: inline-size; margin: 0 0 32px; max-width: 1100px;
-  --mono: "Source Code Pro", ui-monospace, monospace }
-.diagram figcaption { margin-bottom: 14px }
-.diagram figcaption strong { display: block; font: 400 clamp(18px, 2.6cqw, 28px)/1.35 var(--mono) }
-.diagram figcaption span { display: block; color: var(--green);
-  font: 400 clamp(13px, 1.5cqw, 16px)/1.5 var(--mono) }
+/* System diagrams (src/docs/diagram.ts), in the board's paper and ink. Sizes are in units of a
+   960-wide canvas. */
+.diagram { container-type: inline-size; margin: 8px 0 40px; max-width: 1100px }
+.diagram figcaption { margin-bottom: 18px }
+.diagram figcaption strong { display: block; font: 600 clamp(19px, 2.4cqw, 24px)/1.3 var(--sans);
+  letter-spacing: -.01em }
+.diagram figcaption span { display: block; margin-top: 2px; color: var(--lead);
+  font: 400 clamp(14px, 1.6cqw, 16px)/1.5 var(--sans) }
 .d-canvas { --u: calc(100cqw / 960); position: relative; width: 100% }
 
 .role-device { --role: #5B5346 }
@@ -13,16 +14,15 @@
 .role-agent { --role: #A2492F }
 .role-cloud { --role: #3F5F80 }
 
-.d-zone { position: absolute; border: 1.5px dotted var(--leaf);
-  border-radius: calc(6 * var(--u)) }
+.d-zone { position: absolute; border: 1.5px dashed color-mix(in srgb, var(--leaf) 70%, transparent);
+  border-radius: calc(14 * var(--u)) }
 .d-zone--bare { border-color: transparent }
 .d-zone > b { position: absolute; left: calc(12 * var(--u)); top: calc(8 * var(--u));
-  color: var(--green); font: 600 calc(12 * var(--u))/1.4 var(--mono); letter-spacing: .04em;
-  text-transform: uppercase; white-space: nowrap }
+  color: var(--green); font: 600 calc(13 * var(--u))/1.4 var(--sans); white-space: nowrap }
 .d-slot { position: absolute }
 .d-card { height: 100%; overflow: hidden; padding: calc(10 * var(--u)) calc(12 * var(--u));
-  border: calc(1.5 * var(--u)) solid var(--role); border-radius: calc(5 * var(--u));
-  background: var(--card) }
+  border: calc(1.5 * var(--u)) solid var(--role); border-radius: calc(10 * var(--u));
+  background: var(--sheet) }
 .d-card strong { display: block; color: var(--role); font-weight: 600;
   font-size: calc(15.5 * var(--u)); line-height: calc(20 * var(--u));
   margin-bottom: calc(4 * var(--u)) }
@@ -36,8 +36,15 @@
 .d-says { position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
   padding: 0 calc(5 * var(--u)); background: var(--paper); color: var(--role);
   font-size: calc(12 * var(--u)); line-height: 1.35 }
-.d-foot { margin: 14px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--tint);
-  color: var(--body); font: 400 clamp(12px, 1.35cqw, 13.5px)/1.6 var(--mono) }
+.d-foot { margin: 16px 0 0; padding: 12px 16px; border-radius: 12px; background: var(--blotter);
+  color: var(--body); font: 400 clamp(13px, 1.45cqw, 15px)/1.6 var(--sans) }
+
+/* a diagram settles in as it comes into view, its parts a moment after one another */
+.js .diagram .d-slot, .js .diagram .d-lines, .js .diagram .d-says { transition: opacity 500ms var(--ease),
+  translate 600ms var(--ease); transition-delay: calc(var(--i, 0) * 50ms + 100ms) }
+.js .diagram:not(.in) .d-slot { opacity: 0; translate: 0 10px }
+.js .diagram:not(.in) .d-lines, .js .diagram:not(.in) .d-says { opacity: 0 }
+.js .diagram .d-lines, .js .diagram .d-says { transition-delay: 450ms }
 
 /* too narrow to read as a drawing: the same parts in a column */
 @container (max-width: 699px) {
@@ -45,10 +52,10 @@
   .d-zone { position: static; display: flex; flex-direction: column; gap: 10px; padding: 10px;
     border-radius: 10px }
   .d-zone--bare { padding: 0 }
-  .d-zone > b { position: static; font-size: 11.5px; white-space: normal }
+  .d-zone > b { position: static; font-size: 13px; white-space: normal }
   .d-slot { position: static }
   .d-zone, .d-slot { width: auto !important; height: auto !important }
-  .d-card { height: auto; padding: 12px 14px; border-width: 1.5px; border-radius: 8px }
+  .d-card { height: auto; padding: 12px 14px; border-width: 1.5px; border-radius: 12px }
   .d-card strong { font-size: 15px; line-height: 21px }
   .d-card span { font-size: 13.5px; line-height: 20px }
   .d-leads { display: block; list-style: none; margin: 6px 0 0; padding: 0 0 0 14px }

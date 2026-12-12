@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import { cli_overview, cli_page, html_escape } from './cli_pages'
+import { cli_overview, cli_page, code_panel, html_escape } from './cli_pages'
 import { diagram_html } from './diagram'
 import { diagrams } from './diagrams'
 import { frame_html } from './frame'
@@ -12,25 +12,25 @@ import { cli_commands_listed, cli_slug, pages_all } from './nav'
 
 const pages_dir = path.join(import.meta.dirname, 'pages')
 
-// `<code-block title="…">` is a dark panel with a Copy button. A line that begins with # is a
+// `<code-block title="…">` is a code panel with a copy button. A line that begins with # is a
 // comment. `<clip name="boards/code" size="1416x984">words</clip>` is a silent looping video with
-// its still shown first. `<diagram name="…">` is one of diagrams.ts.
+// its still shown first, which plays while it is on screen. `<diagram name="…">` is one of
+// diagrams.ts.
 export function page_expand(words: string): string {
   const blocks = words.replace(
     /<code-block title="([^"]*)">\n?([\s\S]*?)<\/code-block>/g,
     (_, title: string, code: string) => {
       const lines = code.trimEnd().replace(/^(\s*)(#.*)$/gm, '$1<i>$2</i>')
-      return `<figure class="code"><figcaption class="code__head">${title}` +
-        `<button class="code__copy" type="button">Copy</button></figcaption>` +
-        `<pre>${lines}</pre></figure>`
+      return code_panel(title, lines)
     },
   )
   const clips = blocks.replace(
     /<clip name="([a-z/-]+)" size="(\d+)x(\d+)"( tall)?>([^<]*)<\/clip>/g,
     (_, name: string, w: string, h: string, tall: string | undefined, said: string) =>
-      `<figure class="shot${tall ? ' tall' : ''}"><video src="../media/${name}.mp4" ` +
-      `poster="../media/${name}.webp" width="${w}" height="${h}" muted loop playsinline controls ` +
-      `preload="none" aria-label="${said}"></video><figcaption>${said}</figcaption></figure>`,
+      `<figure class="shot${tall ? ' tall' : ''}"><div class="shot__frame">` +
+      `<video src="../media/${name}.mp4" poster="../media/${name}.webp" width="${w}" ` +
+      `height="${h}" muted loop playsinline preload="none" aria-label="${said}"></video></div>` +
+      `<figcaption>${said}</figcaption></figure>`,
   )
   return clips.replace(/<diagram name="([a-z-]+)"><\/diagram>/g, (_, name: string) => {
     const diagram = diagrams[name]
@@ -58,22 +58,42 @@ const plain = (html: string) =>
     .replace(/\s+/g, ' ')
     .trim()
 
+type Entry = { href: string; title: string; page?: string; where: string; text: string }
+
+// A page is found by its title and each of its sections by its heading, so a search leads to the
+// place on the page where the words are.
+function entries(slug: string, title: string, where: string, words: string): Entry[] {
+  return words.split(/(?=<h2 id=")/).map((part, at) => {
+    const head = /^<h2 id="([^"]+)">([\s\S]*?)<\/h2>/.exec(part)
+
+    if (at === 0 || head === null) return { href: `${slug}.html`, title, where, text: plain(part) }
+
+    return {
+      href: `${slug}.html#${head[1]}`,
+      title: plain(head[2]!),
+      page: title,
+      where,
+      text: plain(part.slice(head[0].length)),
+    }
+  })
+}
+
 export function docs_build(site: string): number {
   assert(path.isAbsolute(site), 'the site is an absolute folder')
   const out = path.join(site, 'docs')
   fs.mkdirSync(out, { recursive: true })
-  const index: { href: string; title: string; where: string; text: string }[] = []
+  const index: Entry[] = []
 
   for (const page of pages_all) {
     const words = page_words(page.slug)
     const html = frame_html(page.slug, words)
     fs.writeFileSync(path.join(out, `${page.slug}.html`), html.page)
     const title = html_escape(page.title) === page.title ? page.title : page.slug
-    index.push({ href: `${page.slug}.html`, title, where: html.where, text: plain(words) })
+    index.push(...entries(page.slug, title, html.where, words))
   }
 
   fs.writeFileSync(path.join(out, 'search.json'), JSON.stringify(index))
-  return index.length
+  return pages_all.length
 }
 
 if (import.meta.main) {

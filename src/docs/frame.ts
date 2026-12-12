@@ -25,10 +25,16 @@ stroke-linecap="round"/>
 </g>
 </svg>`
 
-const glass = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+const glass = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
 stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
 <circle cx="11" cy="11" r="7"/><path d="M20 20 16.5 16.5"/></svg>`
 
+const arrow = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12h14M13 6l6 6-6 6"/></svg>`
+
+// One row on a wide screen: the name, the sections, the search and the way out. On a narrower one
+// the sections take a row of their own under it, and the pages are behind the menu.
 function header(tab: Tab): string {
   const links = tabs.map((name) => {
     const first = groups.find((group) => group.tab === name)!.pages[0]!
@@ -37,15 +43,13 @@ function header(tab: Tab): string {
     return `<a href="${first.slug}.html"${current}>${label}</a>`
   })
   return `<header class="top">
-<div class="top__row">
 <button class="icon menu" type="button" aria-label="Pages" aria-expanded="false">
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-<a class="brand" href="index.html">${logo}tldraw-sync <span>Docs</span></a>
-<button class="find" type="button" aria-label="Search">${glass}<span>Search</span>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+<a class="brand" href="index.html">${logo}<b>tldraw-sync</b><span>Docs</span></a>
+<nav class="tabs" aria-label="Sections">${links.join('')}</nav>
+<button class="find" type="button" aria-label="Search">${glass}<span>Search the docs</span>
 <kbd>/</kbd></button>
 <nav class="top__links"><a href="${repository}">GitHub</a><a href="../">tldraw-sync.com</a></nav>
-</div>
-<nav class="tabs" aria-label="Sections">${links.join('')}</nav>
 </header>`
 }
 
@@ -60,8 +64,25 @@ function sidebar(tab: Tab, slug: string): string {
       })
       return `<h2>${group.name}</h2>${links.join('')}`
     })
-  return `<nav class="side" aria-label="Pages">${parts.join('\n')}</nav>`
+  return `<nav class="side" aria-label="Pages" data-tab="${tab}">${parts.join('\n')}</nav>
+<script>${side_kept}</script>`
 }
+
+// Before the list is first drawn it takes the place it had on the page before, when that was a
+// page of the same section, so it stays still while the page turns (docs.js keeps the place). The
+// page shown is brought into view only when it is out of it.
+const side_kept = `(() => {
+const side = document.currentScript.previousElementSibling
+const here = side.querySelector('[aria-current]')
+try {
+  const kept = JSON.parse(sessionStorage.getItem('docs-side') ?? 'null')
+  if (kept && kept.tab === side.dataset.tab) side.scrollTop = kept.top
+} catch {}
+if (here && (here.offsetTop < side.scrollTop ||
+  here.offsetTop + here.offsetHeight > side.scrollTop + side.clientHeight)) {
+  side.scrollTop = here.offsetTop - side.clientHeight / 2
+}
+})()`
 
 // Previous and next page within a tab's own reading order. The CLI reference has none: it is
 // looked things up in, not read through.
@@ -74,7 +95,7 @@ function pager(tab: Tab, slug: string): string {
   const after = list[at + 1]
   const link = (page: Page | undefined, way: 'prev' | 'next', word: string) =>
     page ? `<a class="p-${way}" href="${page.slug}.html" rel="${way}"><small>${word}</small>` +
-      `${page.title}</a>` : '<span></span>'
+      `<span>${page.title}${way === 'next' ? arrow : ''}</span></a>` : '<span></span>'
   return `<nav class="pager" aria-label="Reading order">${link(before, 'prev', 'Previous')}` +
     `${link(after, 'next', 'Next')}</nav>`
 }
@@ -93,15 +114,16 @@ export function frame_html(slug: string, words: string): { page: string; where: 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F2F1E9">
-<title>${title} · tldraw-sync docs</title>
+<meta name="theme-color" content="#FBFAF6">
+<title>${title}, tldraw-sync docs</title>
 <link rel="icon" href="../media/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700\
-&family=Source+Code+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap"
+rel="stylesheet">
 <link rel="stylesheet" href="docs.css">
 <link rel="stylesheet" href="diagram.css">
+<script>document.documentElement.classList.add('js')</script>
 <script src="docs.js" defer></script>
 </head>
 <body>
@@ -116,13 +138,14 @@ ${pager(group.tab, slug)}
 </div>
 <div class="scrim"></div>
 <dialog class="search" aria-label="Search the documentation">
-<input type="search" placeholder="Search the documentation" aria-label="Search" autocomplete="off">
+<label class="search__field">${glass}<input type="search" placeholder="Search the docs"
+aria-label="Search" autocomplete="off" spellcheck="false"><kbd>esc</kbd></label>
 <ul></ul>
 <p hidden>Nothing found.</p>
 </dialog>
 </body>
 </html>
 `
-  const where = group.tab === group.name ? group.tab : `${group.tab} · ${group.name}`
+  const where = group.tab === group.name ? group.tab : `${group.tab}, ${group.name}`
   return { page, where }
 }
