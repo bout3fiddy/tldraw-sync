@@ -5,9 +5,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { canvas_editor } from './canvas_editor'
+import { camera_rested, canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
-import { board_linked, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
+import { board_linked, chat_open, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
@@ -324,5 +324,52 @@ test('the Mac turns its own page, and following again goes back to the page draw
     await stage.getByRole('button', { name: 'Recenter board', exact: true }).click()
     await expect(await pill(stage)).toHaveAccessibleName('Pages, page 2 of 2')
     expect(await shapes()).toBe(2)
+  })
+})
+
+// A revision in chat can be on a page the person never opened, even one the agent made.
+test('Show on canvas turns to the page the answer drew on', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage, root, bound, cli }) => {
+    expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
+    for (const screen of [ipad, stage]) {
+      await screen.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    }
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    await chat_send(ipad, 'Put the plan on a new page.')
+    const { id } = bound('poll').events.at(-1)
+    expect(bound('ack', '--event', id, '--state', 'received').status).toBe('success')
+    const file = path.join(root, 'plan.json')
+    fs.writeFileSync(file, JSON.stringify({
+      base_sequence: 1,
+      adds: [
+        { id: 'page:new-plan', name: 'Plan' },
+        { id: 'shape:new-note', type: 'text', parentId: 'page:new-plan',
+          x: 9000, y: 7000, props: { text: 'Start here' } },
+      ],
+    }))
+    expect(bound('edit', '--file', file).code).toBe('edit_written')
+    expect(bound('ack', '--event', id, '--state', 'updated', '--message', 'Ready.').status)
+      .toBe('success')
+
+    await expect(await pill(stage)).toHaveAccessibleName('Pages, page 2 of 2, Plan')
+    await (await pill(stage)).click()
+    await stage.getByRole('button', { name: /^Page 1, Today/ }).click()
+    for (const [name, screen] of [['ipad', ipad], ['mac', stage], ['phone', ipad]] as const) {
+      if (name === 'phone') {
+        await screen.setViewportSize({ width: 390, height: 844 })
+        await (await pill(screen)).click()
+        await screen.getByRole('button', { name: /^Page 1, Today/ }).click()
+      }
+      expect(await page_in_front(screen)).toBe('page:page')
+      await chat_open(screen)
+      await screen.getByRole('button', { name: 'Show on canvas', exact: true }).click()
+      await expect(screen.locator('.board')).toHaveAttribute('data-chat', 'false')
+      await expect(await pill(screen)).toHaveAccessibleName('Pages, page 2 of 2, Plan')
+      await camera_rested(screen)
+      await shot_checked(screen, `canvas-${name}.png`)
+      await expect(screen.locator('.tl-shape').getByText('Start here', { exact: true }).first())
+        .toBeInViewport()
+    }
   })
 })

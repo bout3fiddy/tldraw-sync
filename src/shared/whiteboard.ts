@@ -92,6 +92,9 @@ export type BoardEvent = {
   shapes_count?: number
   revision_sent?: number
   revision_answered?: number
+
+  // The page the agent drew on, kept after the revision leaves the undo journal.
+  canvas_page?: string
   prior_answers?: number
   answer_seq?: number
   answered_at_ms?: number

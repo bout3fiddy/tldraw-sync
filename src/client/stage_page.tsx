@@ -7,6 +7,7 @@ import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
+import { use_canvas_open } from './canvas_open'
 import { PlaceGo, PlaceWash, use_place_go } from './place_go'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { atom, useValue, type Atom, type Editor } from 'tldraw'
@@ -72,6 +73,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],
   )
+  const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set, following)
   const go = use_stage_go(editor, following, chat_open, chat_open_set)
 
   if (board.status === 'loading') return <StageOpening url={preview} failed={failed} />
@@ -108,7 +110,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
               linked={linked}
               online={online}
               {...talk}
-              onOpenCanvas={() => chat_open_set(false)}
+              onOpenCanvas={open_canvas}
             />
           </PlaceGo.Provider>
         </ChatDrawer>

@@ -79,7 +79,7 @@ export type ChatProps = {
   lane_set: (name: string) => void
   composer: Composer
   composer_props: Parameters<typeof composer_ready>[1]
-  onOpenCanvas: () => void
+  onOpenCanvas: (page?: string) => void
 
   // Stops a request not yet answered.
   stop: (id: string) => void
@@ -648,7 +648,7 @@ const no_steps: readonly never[] = []
 type AnswerProps = {
   answer: Answer
   agents: readonly string[]
-  onOpenCanvas: () => void
+  onOpenCanvas: (page?: string) => void
   stop: (id: string) => void
   actions?: AgentActions
 }
@@ -696,7 +696,12 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
       {answer.canvas_revision !== null && (
         <div className="chat__canvas">
           <span className="chat__canvas-text">Revision {answer.canvas_revision}</span>
-          <Button kind="action" className="chat__open" onClick={onOpenCanvas} onKeyDown={open_key}>
+          <Button
+            kind="action"
+            className="chat__open"
+            onClick={() => onOpenCanvas(answer.canvas_page)}
+            onKeyDown={open_key}
+          >
             Show on canvas
           </Button>
         </div>

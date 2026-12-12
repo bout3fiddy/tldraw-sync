@@ -8,6 +8,7 @@ import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
+import { use_canvas_open } from './canvas_open'
 import { PlaceGo, PlaceWash, use_place_go } from './place_go'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
@@ -35,7 +36,7 @@ import { view_render_expect, view_render_install } from './view_render_batches'
 import { view_keep_install } from './view_keep'
 import { canvas_middle_install } from './canvas_middle'
 import { after_paint } from './after_paint'
-import { drawing_fit, pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
+import { pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
@@ -66,7 +67,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
   const talk_board = use_talk_board(session, editor, take, chat_open)
-  const fit_pending_set = use_fit_pending(chat_open, editor)
+  const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
@@ -76,10 +77,6 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   view_render_expect(board.store, views)
 
   const turn_page = editor === null ? undefined : () => follow_page_turned(session, editor)
-  const close_canvas = () => {
-    chat_open_set(false)
-    fit_pending_set(true)
-  }
   const paste = async () => {
     if (editor) await picture_paste(editor, session, notice_show)
   }
@@ -110,7 +107,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           setOpen={chat_open_set}
           extra={mp.chat_extra}
           people={mp.people}
-          onOpenCanvas={close_canvas}
+          onOpenCanvas={open_canvas}
         />
         {mp.overlay}
         {!linked && !online && !blocked && <Notice floating icon={icon_offline} text={lost_text} />}
@@ -166,19 +163,6 @@ function use_draw_stores(session: string) {
 function use_talk_board(...board: [string, Editor | null, TalkTake, boolean]): TalkBoardValue {
   const [session, editor, take, chat_open] = board
   return useMemo(() => ({ session, editor, take, chat_open }), board)
-}
-
-// The drawing is fitted once the chat has closed over it, not while it still covers the page.
-function use_fit_pending(chat_open: boolean, editor: Editor | null) {
-  const [fit_pending, fit_pending_set] = useState(false)
-  useLayoutEffect(() => {
-    if (!fit_pending || chat_open) return
-
-    fit_pending_set(false)
-
-    if (editor) drawing_fit(editor)
-  }, [fit_pending, chat_open, editor])
-  return fit_pending_set
 }
 
 // This page's talk while sketching: one take at a time, ended when the page lets go of the
@@ -267,7 +251,7 @@ function DrawChat({
   setOpen: (open: boolean) => void
   extra?: (agents: readonly string[]) => import('react').ReactNode
   people?: PeopleRoom
-  onOpenCanvas: () => void
+  onOpenCanvas: (page?: string) => void
 }) {
   const talk = use_board_chat(chat)
   use_comment_port(comments, talk)

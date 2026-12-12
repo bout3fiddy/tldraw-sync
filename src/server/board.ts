@@ -37,7 +37,9 @@ import {
 } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import type { Time, TimerHandle } from '../shared/time'
-import { text_code_points_max, type EventRequest, type EventState } from '../shared/whiteboard'
+import {
+  text_code_points_max, type BoardEvent, type EventRequest, type EventState,
+} from '../shared/whiteboard'
 import { takes_named } from '../shared/take'
 import {
   picture_asset,
@@ -790,7 +792,12 @@ export class Board {
     said?: string,
   ) {
     assert(!this.closed, 'board is open')
-    const answered = { revision: this.native.revision, now_ms: this.environment.time.now_ms() }
+    const revision = this.native.revision
+    const answered = {
+      revision,
+      now_ms: this.environment.time.now_ms(),
+      page: (event: BoardEvent) => this.native.answer_page(event, revision),
+    }
     const result = this.events.ack(id, state, message, answered, member, draft, heard, said)
     assert(typeof result === 'string' || result.id === id, 'an acknowledgement names its event')
     return result

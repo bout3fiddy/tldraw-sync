@@ -15,6 +15,7 @@
 
 import type { TLSocketRoom } from '@tldraw/sync-core'
 import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
+import { request_page_valid, type BoardEvent } from '../shared/whiteboard'
 import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -173,6 +174,55 @@ export class NativeScene {
     const sequence = this.journal.sequence_next - 1
     assert(Number.isSafeInteger(sequence) && sequence >= 0, 'revision is an exact edit count')
     return sequence
+  }
+
+  // An answer may be on a page the agent made, far from the page the person asked from.
+  // Look back only through this agent's edits while the request was open.
+  answer_page(event: BoardEvent, end = event.revision_answered): string | undefined {
+    const start = event.revision_sent
+
+    if (start === undefined || end === undefined || start >= end) return undefined
+
+    if (event.canvas_page !== undefined) return event.canvas_page
+
+    const entries = this.journal.entries
+    assert(entries.length <= revisions_retained_max, 'the search is bounded')
+
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i]!
+
+      if (entry.sequence <= start) break
+      if (entry.sequence > end || entry.reverts !== null) continue
+      if ((entry.author?.id ?? 'initial') !== (event.claim?.id ?? 'initial')) continue
+
+      const page = this.edit_page(entry)
+
+      if (page !== undefined) return page
+    }
+
+    return event.page
+  }
+
+  private edit_page(entry: RevisionEntry): string | undefined {
+    const created = entry.changes.find((c) => !c.before && c.after?.typeName === 'page')
+
+    if (created && request_page_valid(created.id)) return created.id
+
+    // A changed shape may sit inside a group or a frame. Stop at a missing or cyclic parent.
+    const seen = new Set<string>()
+    for (const { after } of entry.changes) {
+      if (after?.typeName !== 'shape') continue
+
+      let parent = after.parentId
+      while (typeof parent === 'string' && !seen.has(parent)) {
+        if (request_page_valid(parent)) return parent
+
+        seen.add(parent)
+        const record = this.room.getRecord(parent)
+        parent = record?.typeName === 'shape' ? record.parentId : undefined
+      }
+    }
+    return undefined
   }
 
   scene_read(): NativeSceneRead {

@@ -1150,3 +1150,39 @@ test('an edit that would put more than forty pages on a board is refused', async
     status: 200, result: 'written',
   })
 })
+
+test('a chat link keeps its page past undo expiry and restart', async () => {
+  const native = await native_linked()
+  const board = board_of(native)
+  const second = PageRecordType.create({ name: 'Two', index: 'a2' as never })
+  human(board)(second as unknown as SceneRecord)
+  const sent = board.queue_event(null, {
+    request_id: '00000000-0000-7000-8000-000000000001',
+    include_sketch: false,
+    text: 'Draw on Two.',
+    page: page_id,
+  })
+  if (typeof sent === 'string') throw Error(sent)
+
+  const id = board.events.poll()[0]!.id
+  expect(board.event_ack(id, 'received')).toMatchObject({ state: 'received' })
+  const run = edit_run(native)
+  const draw = (base_sequence: number, parentId: string) => run({
+    request_id: `draw-page-${base_sequence}`, base_sequence, updates: [], deletes: [],
+    adds: [{ id: 'shape:new-box', type: 'geo', parentId }],
+  })
+  expect(await draw(1, second.id)).toMatchObject({ result: 'written' })
+  const answer = board.event_ack(id, 'updated', 'Done.')
+  expect(answer).toMatchObject({ page: page_id, canvas_page: second.id, revision_answered: 1 })
+
+  // An older answer lacking the new field uses the edit while retained, then its request page.
+  const older = { ...board.events.latest()!, canvas_page: undefined }
+  expect(board.native.answer_page(older)).toBe(second.id)
+  for (let i = 0; i < revisions_retained_max; i++) {
+    expect(await draw(i + 2, page_id)).toMatchObject({ result: 'written' })
+  }
+  restart(native, true)
+  expect(board_of(native).native.answer_page(older)).toBe(page_id)
+  const chat = await native.run(request(`chat?session=${native.session}`, ''))
+  expect((await chat.json()).items[0]).toMatchObject({ canvas_revision: 1, canvas_page: second.id })
+})
