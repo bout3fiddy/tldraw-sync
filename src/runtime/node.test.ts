@@ -23,16 +23,17 @@ const running: ChildProcess[] = []
 beforeAll(async () => {
   if (node_major < 22) return
 
-  const built = await Bun.build({
-    entrypoints: [path.join(repo_root, 'src', 'cli', 'release.ts')],
-    target: 'node',
-    format: 'esm',
-    outdir: path.join(work, 'lib'),
-    naming: 'tldraw-sync.mjs',
-  })
-  expect(built.success).toBe(true)
+  // Build the exact release command in isolation. Old hosts respawn the old entry point
+  // when handing their board to a newer version.
+  fs.copyFileSync(path.join(repo_root, 'package.json'), path.join(work, 'package.json'))
+  fs.symlinkSync(path.join(repo_root, 'src'), path.join(work, 'src'), 'dir')
+  const built = Bun.spawnSync([process.execPath, 'run', 'build:cli'], { cwd: work })
+  expect(built.exitCode, built.stderr.toString()).toBe(0)
+  expect(fs.realpathSync(path.join(work, 'lib', 'tldraw-sync.mjs'))).toBe(
+    fs.realpathSync(path.join(work, 'lib', 'yink.mjs')),
+  )
   // Marked as Bun's own, the file is read by Bun as Latin-1: its ✓ came out as â.
-  const head = fs.readFileSync(path.join(work, 'lib', 'tldraw-sync.mjs'), 'utf8').slice(0, 200)
+  const head = fs.readFileSync(path.join(work, 'lib', 'yink.mjs'), 'utf8').slice(0, 200)
   expect(head).not.toContain('@bun')
   fs.mkdirSync(path.join(work, 'dist'))
   const page = '<!doctype html><html><title>Board</title></html>'
@@ -48,7 +49,7 @@ const on_node_22 = test.skipIf(node_major < 22)
 
 on_node_22('Node serves the board live, and Bun opens what it saved', async () => {
   const port = await port_any()
-  const built = path.join(work, 'lib', 'tldraw-sync.mjs')
+  const built = path.join(work, 'lib', 'yink.mjs')
   const on_node = await within('Node starting', board_start([node!, built], port), 30_000)
 
   // Deflate is agreed, as Bun agrees it: a large opening goes compressed.
@@ -69,7 +70,8 @@ on_node_22('Node serves the board live, and Bun opens what it saved', async () =
   stage.close()
   await within('Node stopping', board_stop(on_node))
 
-  const bun_started = board_start([process.execPath, built], port)
+  const alias = path.join(work, 'lib', 'tldraw-sync.mjs')
+  const bun_started = board_start([process.execPath, alias], port)
   const on_bun = await within('Bun starting', bun_started, 30_000)
   const again = await within('a stage on Bun', client_connect(port, 'stage', 'default'))
   expect(again.store.has('shape:onnode' as never)).toBe(true)
