@@ -36,9 +36,10 @@ from voice_cleanup import (
     is_prompt_echo,
     model_ready,
     session_from_path,
+    yink_env,
 )
 
-HOME = os.environ.get("TLDRAW_SYNC_EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
+HOME = yink_env("EAR_HOME") or os.path.expanduser("~/.cache/tldraw-sync")
 SOCKET = os.path.join(HOME, "ear.sock")
 IDLE_S = 30 * 60
 CACHE_BYTES = 1 << 30  # what MLX may keep of the GPU buffers it frees
@@ -61,7 +62,7 @@ SERVICES = {  # where each service hears, and with which model
 # Also reads optional vocabulary hints, sounds-like replacements, and cleanup switch.
 def chosen():
     base = {"hear": "here", "cleanup": True, "vocab": [], "sounds_like": {}}
-    if os.environ.get("TLDRAW_SYNC_VOICE_CLEANUP") == "0":
+    if yink_env("VOICE_CLEANUP") == "0":
         base["cleanup"] = False
     try:
         with open(CONFIG, "rb") as file:
@@ -71,7 +72,7 @@ def chosen():
     except (OSError, tomllib.TOMLDecodeError) as error:
         print(f"voice.toml: {error}; hearing here", file=sys.stderr, flush=True)
         return base
-    if isinstance(told.get("cleanup"), bool) and os.environ.get("TLDRAW_SYNC_VOICE_CLEANUP") != "0":
+    if isinstance(told.get("cleanup"), bool) and yink_env("VOICE_CLEANUP") != "0":
         base["cleanup"] = told["cleanup"]
     if isinstance(told.get("vocab"), list):
         base["vocab"] = [term for term in told["vocab"] if isinstance(term, str)]
@@ -332,7 +333,7 @@ def ear():
             print(f"ear: cleanup tagger disabled: {error}", file=sys.stderr, flush=True)
 
     if settings["cleanup"]:
-        cached = Path(os.environ.get("TLDRAW_SYNC_CLEANUP_DIR") or Path(HOME) / "cleanup-v3")
+        cached = Path(yink_env("CLEANUP_DIR") or Path(HOME) / "cleanup-v3")
         if model_ready(cached):
             load_cleanup()
         else:

@@ -1,4 +1,4 @@
-// Part of `tldraw-sync install`: how much agents started from a board may do without asking, asked
+// Part of `yink install`: how much agents started from a board may do without asking, asked
 // of the person once, when their agents are first written. An agent that asks before every
 // command stops a person who looked away; one that never asks can do anything. Auto, between
 // them, is suggested: Claude's auto mode and Codex's own reviewer let the safe steps through and

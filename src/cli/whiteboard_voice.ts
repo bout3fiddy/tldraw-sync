@@ -17,7 +17,7 @@ export async function download_voice(binding: Binding, options: Options) {
   const refuse = (message: string) =>
     failure('voice_unavailable', message, {
       action: 'fix_usage',
-      command: 'tldraw-sync whiteboard-voice --help',
+      command: 'yink whiteboard-voice --help',
     })
 
   if (!id || !/^[a-f0-9-]{36}$/.test(id) || !options.out) {

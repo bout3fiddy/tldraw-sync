@@ -80,7 +80,7 @@ export async function session_rename(options: Options): Promise<Outcome> {
   if (options.session === null || options.name === null) {
     return failure('usage_error', 'Name the board with --session <id> and its name with --name.', {
       action: 'fix_usage',
-      command: 'tldraw-sync session-rename --help',
+      command: 'yink session-rename --help',
     })
   }
 
@@ -144,7 +144,7 @@ function answer_failure(answer: Extract<ApiAnswer, { kind: 'answer' }>): Outcome
   if (code === 'invalid_name') {
     return failure(code, message, {
       action: 'fix_usage',
-      command: 'tldraw-sync session-create --help',
+      command: 'yink session-create --help',
     })
   }
 

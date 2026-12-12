@@ -74,7 +74,7 @@ test('refuses /api/todos with 404 when the todos flag is off', async () => {
 
 async function setup_agent_board() {
   const { origin, env } = await setup(true)
-  const project = registry!.project_create('tldraw-sync')
+  const project = registry!.project_create('yink')
   expect(project.kind).toBe('project')
   const project_id = project.kind === 'project' ? project.project.id : ''
   const created = registry!.create('Mechanics', undefined, project_id)

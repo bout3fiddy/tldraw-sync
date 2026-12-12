@@ -1,4 +1,4 @@
-// Part of `tldraw-sync install`: where recordings become words, written once to voice.toml for
+// Part of `yink install`: where recordings become words, written once to voice.toml for
 // the ear (tools/hear.py) every agent on this computer shares. On Apple silicon or an NVIDIA GPU
 // hearing here is quick, and nobody is asked. On a CPU alone it is a few seconds slower, so the
 // person may choose a service instead, with their own key, which is checked before it is kept.
@@ -59,7 +59,7 @@ export function voice_text(voice: Voice): string {
   const lines = [
     '# How recordings become words, for every agent on this computer: "here", free, the sound',
     '# never leaving it; or "openai" or "groq", quicker, with your key. Read when the next',
-    '# recording comes. See `tldraw-sync install --help`.',
+    '# recording comes. See `yink install --help`.',
     `hear = "${voice.hear}"`,
   ]
 

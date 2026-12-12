@@ -35,7 +35,7 @@ import { failure, success, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
 
-const show_help = 'tldraw-sync whiteboard-show --help'
+const show_help = 'yink whiteboard-show --help'
 
 // The whole file is read to count its lines, so the file itself is bounded too.
 export const show_file_bytes_max = 4 * 1024 * 1024

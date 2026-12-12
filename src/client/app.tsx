@@ -115,10 +115,10 @@ function use_app_title(
 ): void {
   const project = filed?.name ?? null
   const within = project === null ? '' : `${project} · `
-  const named = session === null ? 'Board' : `${board_label(session)} · ${within}Board`
+  const named = session === null ? 'Yink' : `${board_label(session)} · ${within}Yink`
   const project_title = opened?.name ?? 'Project'
   const titles = { home: 'Home', settings: 'Settings', packs: 'Packs', project: project_title }
-  const title = screen === 'board' ? named : `${titles[screen]} · Board`
+  const title = screen === 'board' ? named : `${titles[screen]} · Yink`
   useEffect(() => {
     window.document.title = title
   }, [title])

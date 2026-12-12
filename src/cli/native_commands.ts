@@ -31,9 +31,9 @@ import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stream_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
 
-const scene_help = 'tldraw-sync whiteboard-scene --help'
-const edit_help = 'tldraw-sync whiteboard-edit --help'
-const picture_help = 'tldraw-sync whiteboard-picture --help'
+const scene_help = 'yink whiteboard-scene --help'
+const edit_help = 'yink whiteboard-edit --help'
+const picture_help = 'yink whiteboard-picture --help'
 
 export type SceneRead = {
   session: string
@@ -474,7 +474,7 @@ export function refusal(answer: ApiAnswer, help: string): Outcome {
     return failure(known, `${sentence}${detail}`, next, exit_code, found)
   }
 
-  const scene = 'tldraw-sync whiteboard-scene --binding <file> --json'
+  const scene = 'yink whiteboard-scene --binding <file> --json'
   const next = { action: 'run', command: scene } as const
   return failure(known, `${sentence}${detail}`, next, exit_codes.conflict, found)
 }

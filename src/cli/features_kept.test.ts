@@ -52,7 +52,7 @@ test('every command of a feature switched off is refused, and none of any other'
       feature_switch(home, name, false)
       const refused = command_refusal(command, home)
       expect(refused).toMatchObject({ kind: 'failure', code: 'feature_off' })
-      expect(JSON.stringify(refused)).toContain(`tldraw-sync feature-on --name ${name}`)
+      expect(JSON.stringify(refused)).toContain(`yink feature-on --name ${name}`)
     }
   }
 

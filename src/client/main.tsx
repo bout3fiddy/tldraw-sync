@@ -46,7 +46,7 @@ if (native) {
   window.addEventListener('hashchange', device_paired)
 }
 
-// An address from the stage's QR or `tldraw-sync pair` carries a code: it paired this device
+// An address from the stage's QR or `yink pair` carries a code: it paired this device
 // with the Mac as the page opened (http_gate.ts). The code stays in the address while this page
 // is open: an icon saved to the home screen from here keeps its own storage and cookies, apart
 // from the browser's, and pairs itself with the same code when it first opens. It is kept in the
@@ -117,7 +117,7 @@ createRoot(root).render(
     {native ? (
       <App role={page.role} initial={page.id} />
     ) : (
-      <Notice text="Unsupported board. Open a board on a tldraw-sync computer." />
+      <Notice text="Unsupported board. Open a board on a computer running Yink." />
     )}
   </StrictMode>,
 )

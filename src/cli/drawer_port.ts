@@ -151,7 +151,7 @@ export function drawer_system(
   assert(agent !== '' && binding_file !== '', 'the drawer is of an agent with a binding')
   const role = [
     entity_said(agent),
-    'You are the drawer, on a tldraw-sync whiteboard: you only draw, and',
+    'You are the drawer, on a Yink whiteboard: you only draw, and',
     `you draw fast. What you draw is ${agent}'s, under its name. Each message is one drawing to`,
     `do: a message of the person's on the board, sent to you because it asks only for a simple`,
     `drawing, or what ${agent} hands you to draw while it thinks. Your last words of each`,
@@ -166,8 +166,8 @@ export function drawer_system(
     "person's you are told the page's shapes, each with its place, size, look, words and hash,",
     'and the styles: do not read the scene, style.md or any help first. Draw in one command, the',
     'edit written on its input and applied at once, then rendered where you drew:',
-    `  tldraw-sync whiteboard-edit --binding ${binding_file} --file - --json <<'EDIT' &&`,
-    `tldraw-sync whiteboard-render --binding ${binding_file} --area=<x,y,w,h> --page <page:id>`,
+    `  yink whiteboard-edit --binding ${binding_file} --file - --json <<'EDIT' &&`,
+    `yink whiteboard-render --binding ${binding_file} --area=<x,y,w,h> --page <page:id>`,
     '--json',
     '  {"base_sequence":<as told>,"adds":[…],"updates":[{"record":{…},"base_hash":"<hash>"}]}',
     '  EDIT',

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -134,6 +135,13 @@ class RenderTest(unittest.TestCase):
 
 
 class VocabularyTest(unittest.TestCase):
+    def test_voice_environment_prefers_yink_and_keeps_old_installs(self) -> None:
+        with patch.dict(os.environ, {"TLDRAW_SYNC_VOICE_CLEANUP": "1"}, clear=True):
+            self.assertEqual(vc.yink_env("VOICE_CLEANUP"), "1")
+            os.environ["YINK_VOICE_CLEANUP"] = "0"
+            self.assertEqual(vc.yink_env("VOICE_CLEANUP"), "0")
+            self.assertIsNone(vc.yink_env("CLEANUP_DIR"))
+
     def test_board_brief_priority_and_sounds_like(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             boards = Path(tmp)
@@ -155,7 +163,7 @@ class VocabularyTest(unittest.TestCase):
                 boards_dir=boards,
                 session_id="acc4ecca1f00000c",
             )
-            self.assertEqual(vocab.terms[:5], ("tldraw-sync", "Hex", "backend", "Haiku", "Mechanics"))
+            self.assertEqual(vocab.terms[:5], ("Yink", "Hex", "backend", "Haiku", "Mechanics"))
             self.assertIn("Heron", vocab.terms)
             self.assertIn("Flint", vocab.terms)
             self.assertIn("Sage", vocab.terms)
@@ -171,9 +179,9 @@ class VocabularyTest(unittest.TestCase):
             self.assertEqual(vocab.apply_sounds_like("check this"), "check this")
 
     def test_prompt_echo_and_session_from_path(self) -> None:
-        prompt = "tldraw-sync, Mechanics, Heron, Flint."
-        self.assertTrue(vc.is_prompt_echo("tldraw-sync, Mechanics, Heron, Flint.", prompt))
-        self.assertTrue(vc.is_prompt_echo("tldraw-sync, Mechanics, Heron", prompt))
+        prompt = "Yink, Mechanics, Heron, Flint."
+        self.assertTrue(vc.is_prompt_echo("Yink, Mechanics, Heron, Flint.", prompt))
+        self.assertTrue(vc.is_prompt_echo("Yink, Mechanics, Heron", prompt))
         self.assertFalse(vc.is_prompt_echo("Can Heron check the build?", prompt))
         self.assertEqual(
             vc.session_from_path("/tmp/board-ear-acc4ecca1f00000c-abc/voice-1.webm"),
@@ -183,13 +191,14 @@ class VocabularyTest(unittest.TestCase):
 
 
 class LiveModelTest(unittest.TestCase):
+    folder = vc.yink_env("CLEANUP_DIR")
+
     @unittest.skipUnless(
-        os.environ.get("TLDRAW_SYNC_CLEANUP_DIR")
-        and vc.model_ready(Path(os.environ["TLDRAW_SYNC_CLEANUP_DIR"])),
+        folder and vc.model_ready(Path(folder)),
         "live cleanup-v3 model directory not provided",
     )
     def test_live_tagger_cleans_fillers_and_corrections(self) -> None:
-        tagger = vc.CleanupTagger(Path(os.environ["TLDRAW_SYNC_CLEANUP_DIR"]))
+        tagger = vc.CleanupTagger(Path(self.folder))
         self.assertEqual(tagger.clean("We can, uh, ship today."), "We can ship today.")
         self.assertEqual(
             tagger.clean("Send the report on Tuesday, no wait, Wednesday."),

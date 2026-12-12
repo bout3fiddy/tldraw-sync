@@ -21,7 +21,7 @@ const invalid = () => failure('invalid_response', 'Unexpected assignment respons
 const usage = (action: string) =>
   failure('usage_error', 'Check the selection and confirmations.', {
     action: 'fix_usage',
-    command: `tldraw-sync whiteboard-${action} --help`,
+    command: `yink whiteboard-${action} --help`,
   })
 
 // Only extract an address. Never resolve, fetch, normalize or forward a supplied URL.

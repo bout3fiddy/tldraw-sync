@@ -116,7 +116,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
 
   // A new board and a new project are made where the list stands.
   await rail_new(list, 'New board')
-  await expect(page).toHaveTitle('Untitled board · Rowing club · Board')
+  await expect(page).toHaveTitle('Untitled board · Rowing club · Yink')
   const fresh = /\/s\/([0-9a-f]{16})/.exec(page.url())![1]!
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -132,11 +132,11 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   // The device remembers where its list stood: the pen's own address is Home, with the list
   // beside it standing there still, and a board opens from it.
   await page.goto(`http://127.0.0.1:${port}/draw`)
-  await expect(page).toHaveTitle('Home · Board')
+  await expect(page).toHaveTitle('Home · Yink')
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(heading(page)).toHaveText('Rowing club')
   await list.getByRole('link', { name: 'Untitled board' }).click()
-  await expect(page).toHaveTitle('Untitled board · Rowing club · Board')
+  await expect(page).toHaveTitle('Untitled board · Rowing club · Yink')
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await list.getByRole('button', { name: 'Up to all boards' }).click()
@@ -149,7 +149,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   const elsewhere = await browser.newContext({ viewport: ipad })
   const linked = await elsewhere.newPage()
   await linked.goto(`http://127.0.0.1:${port}/draw?in=${crew}`)
-  await expect(linked).toHaveTitle('Home · Board')
+  await expect(linked).toHaveTitle('Home · Yink')
   await expect(heading(linked)).toHaveText('Crew lineups')
   await expect(rail(linked).getByRole('link', { name: 'Senior four' })).toBeVisible()
   await rail(linked).getByRole('button', { name: 'Up to Rowing club' }).click()
@@ -157,7 +157,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
 
   // The stage shows a board always: at its own address, the first where its list stands.
   await linked.goto(`http://127.0.0.1:${port}/?in=${crew}`)
-  await expect(linked).toHaveTitle('Senior four · Crew lineups · Board')
+  await expect(linked).toHaveTitle('Senior four · Crew lineups · Yink')
   await elsewhere.close()
   expect(four).toMatch(/^[0-9a-f]{16}$/)
 

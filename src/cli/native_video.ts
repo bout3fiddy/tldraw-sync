@@ -22,7 +22,7 @@ import type { Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_headers } from './whiteboard_scope'
 
-const picture_help = 'tldraw-sync whiteboard-picture --help'
+const picture_help = 'yink whiteboard-picture --help'
 
 // A video goes to the canvas as a picture does, and plays there when touched.
 export async function native_picture_or_video(port: number, binding: Binding, options: Options) {

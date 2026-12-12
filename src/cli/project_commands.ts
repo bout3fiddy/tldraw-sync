@@ -25,7 +25,7 @@ import { data_directory } from './board_process'
 import { not_running, session_unknown, type Options } from './commands'
 import { failure, success, type Outcome } from './output'
 
-const command_list = 'tldraw-sync project-list --json'
+const command_list = 'yink project-list --json'
 
 type Listed = {
   sessions: BoardSession[]
@@ -193,7 +193,7 @@ async function list_read(): Promise<Listed | Outcome> {
 function usage(message: string, command: string): Outcome {
   return failure('usage_error', message, {
     action: 'fix_usage',
-    command: `tldraw-sync ${command} --help`,
+    command: `yink ${command} --help`,
   })
 }
 

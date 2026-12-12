@@ -5,12 +5,12 @@
 //   [Claude]
 //   start = "claude"
 //   permissions = "never-ask"   # or "ask", or "auto"
-//   folder = "~/Projects/git/tldraw-sync"
+//   folder = "~/Projects/git/yink"
 //
 //   [ChatGPT]
 //   start = "codex"
 //   permissions = "never-ask"
-//   folder = "~/Projects/git/tldraw-sync"
+//   folder = "~/Projects/git/yink"
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -404,7 +404,7 @@ export function agents_default(
   const chatgpt = ['', '[ChatGPT]', 'start = "codex"', ...shared]
   const antigravity = ['', '[Antigravity]', 'start = "agy"', ...shared]
   const text = [
-    '# The agents you can start from a board. See `tldraw-sync install --help`.',
+    '# The agents you can start from a board. See `yink install --help`.',
     '',
     '[Claude]',
     'start = "claude"',

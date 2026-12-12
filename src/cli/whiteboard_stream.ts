@@ -66,7 +66,7 @@ export async function answer_stream(
   if (message === '' || !reply_text_valid(message)) {
     return failure('usage_error', 'The answer piped in is 1 to 4000 characters.', {
       action: 'fix_usage',
-      command: 'tldraw-sync whiteboard-ack --help',
+      command: 'yink whiteboard-ack --help',
     })
   }
 

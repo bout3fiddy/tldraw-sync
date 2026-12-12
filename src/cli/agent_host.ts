@@ -1,4 +1,4 @@
-// `tldraw-sync agent-host`: runs one agent for one board, from joining to leaving. It starts
+// `yink agent-host`: runs one agent for one board, from joining to leaving. It starts
 // Claude Code, or Codex for ChatGPT, as the person set it up (agents.toml), lets it choose its
 // name, joins the board under that name, and from then on passes the person's requests in and
 // its work and answers out, through the same join, listen and ack as any agent that joins from a
@@ -167,7 +167,7 @@ export const host_system = (
   [
     [
       entity_said(null),
-      'You are the thinker, on a tldraw-sync whiteboard, run by its host. People talk to you from',
+      'You are the thinker, on a Yink whiteboard, run by its host. People talk to you from',
       'the board, mostly from an iPad, by typing, speaking or drawing; each of their messages',
       'reaches you as a user message that names its request id.',
       'The host shows the board what you are doing from your tool calls, and posts your final',
@@ -213,7 +213,7 @@ function drawer_said(binding_file: string): string {
     'on alone: do not wait for it, look at its drawing or check it. Go on with your own work,',
     'and say in your answer that the drawing is on its way. The drawer says on the board, in',
     'your name, what it drew when it is done, and you are told if it gives the job back:',
-    `  tldraw-sync whiteboard-draw --binding ${binding_file} --message-file <what-to-draw>`,
+    `  yink whiteboard-draw --binding ${binding_file} --message-file <what-to-draw>`,
     '--json',
   ].join(' ')
 }
@@ -252,9 +252,9 @@ export function desk_system(
   record: string,
 ): string {
   const run = (command: string, rest: string) =>
-    `tldraw-sync ${command} --binding ${binding_file} ${rest} --json`
+    `yink ${command} --binding ${binding_file} ${rest} --json`
   const plain = (command: string, rest: string) =>
-    `tldraw-sync ${command} --binding ${binding_file} ${rest}`
+    `yink ${command} --binding ${binding_file} ${rest}`
   const area = '--area=<x,y,w,h> --page <page:id>'
   const ask = '--to <agent> --message <question> --idempotency-key <key> --wait 60'
   const crop = '--event <event-id> --picture <picture-number> --out <new-png>'
@@ -629,7 +629,7 @@ class AgentHost {
       cwd: this.folder,
       log: (line) => this.log(line),
       log_fd: this.log_fd,
-      env: { ...process.env, TLDRAW_SYNC_BOARD: session },
+      env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read: (message) => this.claude_read(message),
     })
     this.claude = claude
@@ -773,7 +773,7 @@ class AgentHost {
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),
       log_fd: this.log_fd,
-      env: { ...process.env, TLDRAW_SYNC_BOARD: this.place.session },
+      env: { ...process.env, YINK_BOARD: this.place.session, TLDRAW_SYNC_BOARD: this.place.session },
       read: (message) => this.desk_act(core.result(message, this.core.busy())),
     })
     this.desk = { engine: desk, core }
@@ -905,7 +905,7 @@ class AgentHost {
       cwd,
       log: (line) => this.log(`${said}: ${line}`),
       log_fd: this.log_fd,
-      env: { ...process.env, TLDRAW_SYNC_BOARD: session },
+      env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read: (message) => {
         const failed = step_failed(message)
 

@@ -15,12 +15,12 @@ import { failure, success, type Outcome } from './output'
 import { list_check, pack_get, pack_remove, packs_kept, packs_shown, type Refused } from './packs'
 import { machine_headers } from './whiteboard_scope'
 
-const command_list = 'tldraw-sync pack-list --json'
+const command_list = 'yink pack-list --json'
 
 const home = () => context_home(data_directory(), path.join(repo_root, 'data'))
 
 const usage = (message: string, command: string): Outcome =>
-  failure('usage_error', message, { action: 'fix_usage', command: `tldraw-sync ${command} --help` })
+  failure('usage_error', message, { action: 'fix_usage', command: `yink ${command} --help` })
 
 const unreached = (answer: Refused): Outcome =>
   failure('pack_unreached', answer.refused, { action: 'retry', command: command_list })

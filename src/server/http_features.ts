@@ -40,6 +40,6 @@ export async function feature_refusal(request: Request, pathname: string): Promi
   assert(feature !== null, 'only a flagged route is refused for its feature')
   assert(pathname.startsWith('/api/'), "a flagged route is the api's")
   await body_discard(request)
-  const command = `tldraw-sync feature-on --name ${feature}`
+  const command = `yink feature-on --name ${feature}`
   return json_error(404, 'feature_off', `This computer has ${feature} switched off: ${command}.`)
 }

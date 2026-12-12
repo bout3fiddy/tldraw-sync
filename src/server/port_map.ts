@@ -550,7 +550,7 @@ export class PortMap {
       NewInternalPort: internal,
       NewInternalClient: via.route.local,
       NewEnabled: 1,
-      NewPortMappingDescription: 'tldraw-sync',
+      NewPortMappingDescription: 'Yink',
       NewLeaseDuration: life_s,
     })
     if (made === null) return null

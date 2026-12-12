@@ -110,7 +110,7 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await expect(card).toContainText('1 page')
       await expect(card.locator('.home__card-about')).not.toBeEmpty()
       await expect(carry.locator('img')).toHaveCount(0)
-      await expect(ipad).toHaveTitle('Home · Board')
+      await expect(ipad).toHaveTitle('Home · Yink')
       await shot(ipad, '1-home')
 
       // The board touched last comes first, and opens; Back is Home again.
