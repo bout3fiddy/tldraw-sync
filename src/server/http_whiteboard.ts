@@ -808,6 +808,34 @@ async function choose_route(
 // One enlarged body at a time across every visiting board. Legacy sends keep their 16 KiB cap.
 let crop_uploading = false
 
+const carried_strings = ['kind', 'request_id', 'text', 'page']
+
+function crop_fields_valid(
+  fields: Record<string, unknown>,
+  selection: unknown,
+  spoken: boolean,
+  crops: unknown,
+  video: unknown,
+): boolean {
+  assert(typeof spoken === 'boolean', 'voice flag is a boolean')
+  assert(fields !== null && typeof fields === 'object', 'carried fields are an object')
+
+  if (fields.include_sketch !== false) return false
+
+  if (selection !== undefined && (spoken || crops !== undefined || video !== undefined)) {
+    return false
+  }
+
+  const bad = Object.entries(fields).some(
+    ([k, v]) => k !== 'include_sketch' && (!carried_strings.includes(k) || typeof v !== 'string'),
+  )
+
+  if (bad) return false
+
+  const meta = selection === undefined ? fields : { ...fields, selection }
+  return Buffer.byteLength(JSON.stringify(meta)) <= request_size_bytes_max
+}
+
 async function crop_submit_route(
   request: Request,
   registry: BoardRegistry,
@@ -834,18 +862,13 @@ async function crop_submit_route(
 
     if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) return invalid()
 
-    const { crop, crops, voice, video, ...fields } = body.value as Record<string, unknown>
+    const { crop, crops, voice, video, selection, ...fields } = body.value as Record<
+      string,
+      unknown
+    >
     const spoken = action === 'event/voice'
-    const strings = ['kind', 'request_id', 'text', 'page']
 
-    if (
-      fields.include_sketch !== false ||
-      Object.entries(fields).some(
-        ([k, v]) => k !== 'include_sketch' && (!strings.includes(k) || typeof v !== 'string'),
-      ) ||
-      Buffer.byteLength(JSON.stringify(fields)) > request_size_bytes_max
-    )
-      return invalid()
+    if (!crop_fields_valid(fields, selection, spoken, crops, video)) return invalid()
 
     if (!spoken && voice !== undefined) return invalid()
 
@@ -863,16 +886,17 @@ async function crop_submit_route(
     const decoded = heard
       ? { ...shown, voice: heard.ref, png: heard.png, ref: shown?.ref, picture: shown?.png }
       : shown!
-
     const lookup = registry.board(session)
 
     if (lookup.kind !== 'board') return lookup_error(lookup)
 
-    // Sent, a voice message is heard whole; the sound that came before it is let go.
     if (heard?.ref.early) lookup.board.early.forget(heard.ref.early)
 
-    // A video was sent ahead: the message names it, as words alone would.
-    const named = video === undefined ? fields : { ...fields, video }
+    const named = {
+      ...fields,
+      ...(video !== undefined && { video }),
+      ...(selection !== undefined && { selection }),
+    }
     return event_submit(named, lookup.board, registry, decoded)
   } finally {
     crop_uploading = false

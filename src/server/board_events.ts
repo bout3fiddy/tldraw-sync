@@ -1452,8 +1452,7 @@ function event_valid(value: unknown): value is BoardEvent {
     event_request_complete(e) &&
     (!e.crop ||
       (e.kind === 'sketch_notify' &&
-        (e.voice !== undefined ||
-          e.video !== undefined ||
+        (e.voice !== undefined || e.video !== undefined || e.selection !== undefined ||
           e.sketch_hash === e.crop.sha256.slice(0, 16)))) &&
     (!e.voice || (e.kind === 'sketch_notify' && e.sketch_hash === e.voice.sha256.slice(0, 16))) &&
     (!e.video ||

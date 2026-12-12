@@ -56,6 +56,7 @@ import {
 } from './voice_record'
 
 export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
+export type TalkMode = 'sketch' | 'annotate'
 
 // What was drawn for a phrase, as it is sent: its shapes in order, and when each was drawn.
 type Drawn = { readonly ids: readonly string[]; readonly drawn_ms: readonly DrawnMs[] }
@@ -67,6 +68,8 @@ export type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
 // board's take (`talk_watch.tsx`), which cannot aim it.
 export type TakeShown = {
   readonly phase: Signal<TalkPhase>
+  readonly mode?: Signal<TalkMode>
+  readonly hidden_phrases?: Signal<ReadonlySet<number>>
   readonly said: Signal<readonly Said[]>
   readonly pending: Signal<readonly string[]>
   readonly clock: Signal<{ readonly seconds: number; readonly level: number }>
@@ -116,6 +119,7 @@ type Segment = {
 
 type Run = {
   readonly id: string
+  readonly mode: TalkMode
   readonly page: string
   readonly stream: MediaStream
   readonly format: string
@@ -168,6 +172,8 @@ const stroke_open = (record: TLRecord) =>
 export class TalkTake implements TakeShown {
   readonly ability = voice_ability()
   readonly phase = atom<TalkPhase>('talk phase', 'idle')
+  readonly mode = atom<TalkMode>('talk mode', 'sketch')
+  readonly hidden_phrases = atom<ReadonlySet<number>>('talk hidden phrases', new Set())
   readonly clock = atom('talk clock', { seconds: 0, level: 0 })
 
   // The take being recorded: its phrases so far and the shapes of the one being said.
@@ -186,6 +192,7 @@ export class TalkTake implements TakeShown {
   private run: Run | null = null
   private opening: Gather | null = null
   private readonly watching = new Set<string>()
+  private readonly settling = new Set<string>()
   private timer = 0
 
   constructor(readonly session: string) {}
@@ -196,8 +203,11 @@ export class TalkTake implements TakeShown {
   }
 
   // Whether a press would start a take: none is running, and there is room to hold another.
-  startable(): boolean {
-    return this.phase.get() === 'idle' && this.held.get().length < takes_held_max
+  startable(mode: TalkMode = 'sketch'): boolean {
+    return (
+      this.phase.get() === 'idle' &&
+      (mode === 'annotate' || this.held.get().length < takes_held_max)
+    )
   }
 
   // The press is coming down on a control that starts a take: the microphone is asked for
@@ -212,10 +222,10 @@ export class TalkTake implements TakeShown {
 
   // Begins a take with the press: it is starting at once, and running when the microphone
   // has opened. Takes already waiting in the chat stay there.
-  start(editor: Editor): void {
+  start(editor: Editor, mode: TalkMode = 'sketch'): void {
     if (this.phase.get() !== 'idle') return
 
-    if (!this.startable()) {
+    if (!this.startable(mode)) {
       this.trouble.set(`${takes_held_max} takes are waiting in the chat. Send them first.`)
       return
     }
@@ -231,8 +241,10 @@ export class TalkTake implements TakeShown {
 
     const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
     assert(format !== undefined, 'a page that can record has a format')
-    const gather = this.gather(editor)
+    const gather = this.gather(editor, mode)
     this.opening = gather
+    this.mode.set(mode)
+    this.hidden_phrases.set(new Set())
     this.said.set([])
     this.pending.set([])
     this.aimed.set([])
@@ -250,7 +262,7 @@ export class TalkTake implements TakeShown {
         }
 
         this.opening = null
-        this.begin(editor, gather, held.stream, format, held.session_back)
+        this.begin(editor, gather, held.stream, format, held.session_back, mode)
       },
       (error: unknown) => {
         if (!(error instanceof VoiceError)) throw error
@@ -269,15 +281,21 @@ export class TalkTake implements TakeShown {
     assert(gather !== null && this.run === null, 'only a take still starting is folded back')
     this.opening = null
     gather.unlisten()
+    this.mode.set('sketch')
+    this.hidden_phrases.set(new Set())
     this.pending.set([])
+    this.aimed.set([])
     this.phase.set('idle')
   }
 
   // Notes the shapes made or changed on the page from the press on, while the take is
-  // starting or running: paused, what is drawn is tied to nothing.
-  private gather(editor: Editor): Gather {
+  // starting or running: paused, what is drawn is tied to nothing. Annotate takes gather
+  // shapes only from ephemeral strokes (`aim`), never from permanent document ink.
+  private gather(editor: Editor, mode: TalkMode): Gather {
     const page = editor.getCurrentPageId()
     const shapes = new Map<string, DrawnMs>()
+
+    if (mode === 'annotate') return { page, shapes, unlisten: () => {}, drew_ms: 0 }
     const on_page = (record: TLRecord) =>
       record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
     const gone = (id: string) => editor.store.get(id as TLShape['id']) === undefined
@@ -330,6 +348,7 @@ export class TalkTake implements TakeShown {
     stream: MediaStream,
     format: string,
     session_back: () => void,
+    mode: TalkMode,
   ): void {
     const live = () => this.phase.get() === 'running'
     const heard = meter(stream, live)
@@ -342,6 +361,7 @@ export class TalkTake implements TakeShown {
     }
     const run: Run = {
       id: crypto.randomUUID(),
+      mode,
       page: gather.page,
       stream,
       format,
@@ -424,16 +444,27 @@ export class TalkTake implements TakeShown {
   }
 
   // A drawing tapped while the take runs: what is said from now on is its, and the phrase being
-  // said lets go of the one tapped before. None lets go.
+  // said lets go of the one tapped before. None lets go. Also records an aim made while the
+  // microphone is still opening, so the first phrase starts with it.
   aim = (ids: readonly string[]): void => {
+    const capped = ids.slice(0, phrase_ids_max)
     const run = this.run
 
-    if (run === null) return
+    if (run === null) {
+      if (this.opening !== null) {
+        this.aimed.set(capped)
+        this.pending.set(capped)
+      }
+
+      return
+    }
 
     for (const id of run.carried) run.shapes.delete(id)
 
     run.carried.clear()
-    this.aimed.set(ids.slice(0, phrase_ids_max))
+    this.aimed.set(capped)
+
+    if (run.mode === 'annotate' && capped.length > 0) run.gather.drew_ms = performance.now()
 
     if (this.phase.get() === 'running') return this.carry(run)
 
@@ -478,7 +509,9 @@ export class TalkTake implements TakeShown {
       return this.segment_start(run)
     }
 
-    const cut = phrase_cut(levels, levels_per_second, editor.isIn('draw.drawing') ? 0 : drawn)
+    const active_stroke = editor.isIn('draw.drawing') || editor.isIn('comment_lasso.stroking')
+    const hand_rest = run.mode === 'annotate' && run.shapes.size > 0 ? rested : drawn
+    const cut = phrase_cut(levels, levels_per_second, active_stroke ? 0 : hand_rest)
 
     if (cut === 'go') {
       // The first word sends what the recorder holds, without waiting for its next second.
@@ -512,6 +545,9 @@ export class TalkTake implements TakeShown {
       for (const [id] of kept) run.shapes.delete(id)
 
       run.carried.clear()
+
+      if (run.mode === 'annotate') this.aimed.set([])
+
       this.pending.set(drawn_of(run.shapes).ids)
       run.window_start_ms = end_ms
       run.n += 1
@@ -595,7 +631,10 @@ export class TalkTake implements TakeShown {
       run.queued -= 1
 
       // The board has the take from its first piece: its words are read from then on.
-      const shown = this.run === run || this.held.get().some((held) => held.id === run.id)
+      const shown =
+        this.run === run ||
+        this.settling.has(run.id) ||
+        this.held.get().some((held) => held.id === run.id)
 
       if (refusal === null && shown && !this.watching.has(run.id)) void this.watch(run.id)
 
@@ -667,12 +706,14 @@ export class TalkTake implements TakeShown {
     run.live_since_ms = null
     const start_ms = run.window_start_ms
     const drawn = { n: run.n, start_ms, end_ms: length_ms, ...drawn_of(run.shapes) }
-    const tail = drawn.ids.length > 0 ? drawn : null
+    const tail = run.mode === 'sketch' && drawn.ids.length > 0 ? drawn : null
     assert(length_ms >= start_ms, 'a take is as long as its phrases')
 
     const said = tail === null ? this.said.get() : [...this.said.get(), tail]
     run.release()
     this.phase.set('idle')
+    this.mode.set('sketch')
+    this.hidden_phrases.set(new Set())
     this.now.set(null)
     this.said.set([])
     this.pending.set([])
@@ -681,10 +722,34 @@ export class TalkTake implements TakeShown {
 
     if (said.length === 0) return this.forget([run.id])
 
+    if (run.mode === 'annotate') {
+      this.settling.add(run.id)
+      run.ending = { length_ms, tail: null }
+      return this.finish(run)
+    }
+
     assert(this.held.get().length < takes_held_max, 'a take starts only with room to hold it')
     run.ending = { length_ms, tail }
     this.finish(run)
     this.held.set([...this.held.get(), { id: run.id, length_ms, said }])
+  }
+
+  // Hides a committed annotate phrase from live threads as its comment marker appears.
+  annotate_hide(n: number): void {
+    const prev = this.hidden_phrases.get()
+
+    if (prev.has(n)) return
+
+    const next = new Set(prev)
+    next.add(n)
+    this.hidden_phrases.set(next)
+  }
+
+  // Discards a finished temporary annotate take once all its phrases have settled into comments.
+  annotate_done(id: string): void {
+    this.settling.delete(id)
+    this.forget([id])
+    void take_post(this.session, { take: id, discard: true })
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final
@@ -736,6 +801,7 @@ export class TalkTake implements TakeShown {
     this.stop()
     microphone_unprime()
     this.watching.clear()
+    this.settling.clear()
   }
 
   // Reads a take from the board as its words come, for as long as this page shows it and

@@ -4,10 +4,12 @@
 
 import { atom, type Editor, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
+import type { CropDraft } from '../shared/chat_crop'
 import type { Selection } from '../shared/chat_selection'
 import { comments_ids, comments_text, type ShapeComment } from '../shared/shape_comments'
 import { selection_of, SendError } from './chat_delivery'
 import type { AsideOutcome } from './chat_state'
+import { comment_ghost_crop } from './comment_crop'
 import {
   comment_index,
   comment_write,
@@ -23,6 +25,7 @@ import {
   type Pinned,
 } from './comment_drafts'
 import { page_generation } from './page_generation'
+import { stroke_keep_max, type EphemeralStroke } from './stroke_pick'
 
 // How the chat sends for the canvas, and why it cannot just now.
 export type CommentPort = {
@@ -31,6 +34,7 @@ export type CommentPort = {
     text: string,
     selection: Selection,
     begun: (request_id: string) => void,
+    crop?: CropDraft,
   ) => Promise<AsideOutcome>
 }
 
@@ -40,7 +44,12 @@ const flash_ms = 1600
 const waiting_ms = 6000
 
 // The comment whose box is open: one already made, or a new one on these shapes.
-export type Open = { readonly key: string; readonly ids: readonly string[] }
+export type Open = {
+  readonly key: string
+  readonly ids: readonly string[]
+  readonly ordered?: boolean
+  readonly strokes?: readonly EphemeralStroke[]
+}
 
 export class CommentStore {
   readonly drafts = atom<Drafts>('comment drafts', drafts_empty)
@@ -52,6 +61,9 @@ export class CommentStore {
 
   // What is in the open box, as typed, so nothing typed is lost when the box has to close.
   typing = ''
+  // Raw ephemeral strokes kept in memory per comment key until Send (never saved to storage).
+  private readonly strokes_map = new Map<string, EphemeralStroke[]>()
+  private preparing = false
   private readonly key: string
   private timer = 0
   private serial = 0
@@ -123,13 +135,46 @@ export class CommentStore {
     return `${Date.now().toString(36)}-${this.serial}-${Math.floor(Math.random() * 1e9)}`
   }
 
+  private strokes_prune(drafts: Drafts): void {
+    const live_keys = new Set(drafts.comments.map((comment) => comment.key))
+
+    for (const key of this.strokes_map.keys()) {
+      if (!live_keys.has(key)) this.strokes_map.delete(key)
+    }
+  }
+
+  strokes_add(key: string, strokes: readonly EphemeralStroke[]): void {
+    const non_empty = strokes.filter((stroke) => stroke.points.length > 0)
+
+    if (non_empty.length === 0) return
+
+    const kept = [...(this.strokes_map.get(key) ?? []), ...non_empty].slice(-stroke_keep_max)
+    this.strokes_map.set(key, kept)
+    this.strokes_prune(this.drafts.get())
+  }
+
+  strokes_for(key: string): readonly EphemeralStroke[] {
+    return this.strokes_map.get(key) ?? []
+  }
+
   // Writes the comment in `open`; with no words, removes it. Returns why not, if not.
-  write(editor: Editor, open: Open, text: string): string | null {
+  write(
+    editor: Editor,
+    open: Open,
+    text: string,
+    strokes: readonly EphemeralStroke[] | undefined = open.strokes,
+  ): string | null {
     this.read()
 
     if (this.sending) return 'These comments are being sent.'
 
-    const result = comment_write(this.drafts.get(), open.key, open.ids, text)
+    const result = comment_write(
+      this.drafts.get(),
+      open.key,
+      open.ids,
+      text,
+      open.ordered === true,
+    )
 
     if (!result.ok) return result.message
 
@@ -152,6 +197,10 @@ export class CommentStore {
     }
 
     this.keep(result.drafts)
+
+    if (written === undefined) this.strokes_map.delete(open.key)
+    else if (strokes !== undefined && strokes.length > 0) this.strokes_add(open.key, strokes)
+
     this.said.set(null)
     return null
   }
@@ -160,7 +209,10 @@ export class CommentStore {
   reconcile(pending: string | null, held: readonly string[] | null): void {
     const next = drafts_reconciled(this.drafts.get(), pending, held)
 
-    if (next !== this.drafts.get()) this.keep(next)
+    if (next !== this.drafts.get()) {
+      this.keep(next)
+      this.strokes_prune(next)
+    }
   }
 
   // Comments the board refused when they were sent again from the chat come back as they were.
@@ -179,7 +231,15 @@ export class CommentStore {
     const port = this.port.get()
 
     // An open box holds words that could not be kept: they are not dropped by a Send.
-    if (port === null || port.reason !== null || this.sending || this.open.get() !== null) return
+    if (
+      port === null ||
+      port.reason !== null ||
+      this.sending ||
+      this.preparing ||
+      this.open.get() !== null
+    ) {
+      return
+    }
 
     const comments = this.live(editor)
 
@@ -195,11 +255,27 @@ export class CommentStore {
       throw error
     }
 
+    this.preparing = true
+    let crop: CropDraft | undefined
+
+    try {
+      const items = comments.map((comment, index) => ({
+        index,
+        comment,
+        strokes: this.strokes_for(comment.key),
+      }))
+      crop = await comment_ghost_crop(editor, this.session, items)
+    } finally {
+      this.preparing = false
+    }
+
+    if (this.sending || this.open.get() !== null) return
+
     this.said.set(null)
     const keys = comments.map((comment) => comment.key)
     const begun = (request: string) =>
       this.keep({ comments: this.drafts.get().comments, sending: { request, keys } })
-    const outcome = await port.send(comments_text(comments), selection, begun)
+    const outcome = await port.send(comments_text(comments), selection, begun, crop)
 
     if (outcome.kind === 'refused') {
       this.keep({ comments: this.drafts.get().comments, sending: null })
@@ -207,7 +283,9 @@ export class CommentStore {
     }
 
     assert(this.drafts.get().sending !== null, 'a request that flew was begun')
-    this.keep(drafts_sent(this.drafts.get()))
+    const after = drafts_sent(this.drafts.get())
+    this.keep(after)
+    this.strokes_prune(after)
 
     if (outcome.kind === 'sent') this.say('Sent', false, flash_ms)
     else this.say('Not confirmed. Open the chat to send again.', true, waiting_ms)
@@ -215,6 +293,7 @@ export class CommentStore {
 
   dispose(): void {
     window.clearTimeout(this.timer)
+    this.strokes_map.clear()
     this.stop()
   }
 }

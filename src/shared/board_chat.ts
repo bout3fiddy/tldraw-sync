@@ -337,10 +337,10 @@ export function chat_item_valid(value: unknown): value is ChatItem {
       (item.filmed === true && !item.include_sketch && item.selected_count === undefined)) &&
     (item.filmed_seconds === undefined ||
       (item.filmed === true && video_seconds_valid(item.filmed_seconds))) &&
-    (item.cropped === undefined ||
-      (item.cropped === true && !item.include_sketch && item.selected_count === undefined)) &&
+    (item.cropped === undefined || (item.cropped === true && !item.include_sketch)) &&
     (item.pictures_count === undefined ||
       (item.cropped === true &&
+        item.selected_count === undefined &&
         count_valid(2)(item.pictures_count) &&
         item.pictures_count <= pictures_count_max)) &&
     (item.selected_count === undefined ||

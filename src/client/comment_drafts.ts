@@ -43,8 +43,8 @@ const same_shapes = (a: readonly string[], b: readonly string[]) =>
 
 // The first comment on exactly these shapes, if there is one.
 export function comment_index(comments: readonly ShapeComment[], ids: readonly string[]): number {
-  const sorted = [...ids].sort()
-  return comments.findIndex((comment) => same_shapes(comment.ids, sorted))
+  const sorted = [...new Set(ids)].sort()
+  return comments.findIndex((comment) => same_shapes([...comment.ids].sort(), sorted))
 }
 
 // Writes the comment named `key`: a new one on `ids`, a changed one, or with no words left,
@@ -54,6 +54,7 @@ export function comment_write(
   key: string,
   ids: readonly string[],
   raw: string,
+  ordered = false,
 ): Written {
   assert(drafts.sending === null, 'comments being sent are not changed')
   assert(key_pattern.test(key), 'a comment has a plain key')
@@ -66,18 +67,23 @@ export function comment_write(
   }
 
   const old = drafts.comments[index]
-  const sorted = old === undefined ? [...new Set(ids)].sort() : old.ids
+  const keep_order = old === undefined ? ordered : old.ordered === true
+  const unique = old === undefined ? [...new Set(ids)] : old.ids
+  const kept = keep_order && unique.length >= 2 ? unique : [...unique].sort()
 
-  if (sorted.length === 0 || sorted.length > selection_count_max) {
+  if (kept.length === 0 || kept.length > selection_count_max) {
     return { ok: false, message: refusal_shapes }
   }
 
-  const comment = { key, ids: sorted, text }
+  const comment: Pinned =
+    keep_order && kept.length >= 2
+      ? { key, ids: kept, text, ordered: true }
+      : { key, ids: kept, text }
   assert(comment_valid(comment), 'a written comment is valid')
   const comments =
     old === undefined
       ? [...drafts.comments, comment]
-      : drafts.comments.map((kept, at) => (at === index ? comment : kept))
+      : drafts.comments.map((item, at) => (at === index ? comment : item))
 
   if (comments.length > pinned_max) return { ok: false, message: refusal_full }
 
@@ -103,7 +109,15 @@ export function comments_live(drafts: Drafts, present: (id: string) => boolean):
   for (const comment of drafts.comments) {
     const ids = comment.ids.filter(present)
 
-    if (ids.length > 0) live.push(ids.length === comment.ids.length ? comment : { ...comment, ids })
+    if (ids.length === 0) continue
+
+    if (ids.length === comment.ids.length) {
+      live.push(comment)
+      continue
+    }
+
+    const base = { key: comment.key, ids, text: comment.text }
+    live.push(comment.ordered === true && ids.length >= 2 ? { ...base, ordered: true } : base)
   }
 
   assert(live.length <= drafts.comments.length, 'no comment appears from nothing')

@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
+import { createTLSchema } from '@tldraw/tlschema'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
 import { crop_bytes_max, pictures_base64_max } from '../shared/chat_crop'
+import { document_hash } from '../shared/document_hash'
 import { png_pixels_only } from '../shared/png'
 import { request_frame, request_line } from '../shared/request_stream'
 import { BoardRegistry } from './board_registry'
@@ -610,5 +612,76 @@ test('a handoff lets go of every picture of the request it interrupts', async ()
   const kept = Buffer.from(disk.read('events.state')!)
   expect(pngs.some((png) => kept.includes(png))).toBe(false)
   expect(() => BoardEvents.read(disk)).not.toThrow()
+  registry.close()
+})
+
+test('event/crop accepts a selection alongside one ghost-ink crop and rejects extras', async () => {
+  const { body, visit, disk, session, registry } = setup()
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') throw Error('No test room')
+
+  const socket = { readyState: 1, send: () => {}, close: () => {} }
+  const send = (message: object) =>
+    lookup.board.session_message('ipad-test', socket as never, JSON.stringify(message))
+  lookup.board.session_open('ipad-test', 'draw', socket as never)
+  send({
+    type: 'connect',
+    connectRequestId: 'connect',
+    lastServerClock: 0,
+    protocolVersion: 8,
+    schema: createTLSchema().serialize(),
+  })
+  const shape = {
+    id: 'shape:card',
+    typeName: 'shape',
+    type: 'draw',
+    x: 10,
+    y: 20,
+    rotation: 0,
+    index: 'a1',
+    parentId: 'page:page',
+    isLocked: false,
+    opacity: 1,
+    props: {
+      color: 'black',
+      fill: 'none',
+      dash: 'draw',
+      size: 'm',
+      segments: [{ type: 'straight', path: 'AAAAAAAAAAA=' }],
+      isComplete: true,
+      isClosed: false,
+      isPen: true,
+      scale: 1,
+      scaleX: 1,
+      scaleY: 1,
+    },
+    meta: {},
+  }
+  send({ type: 'push', clientClock: 1, diff: { [shape.id]: ['put', shape] } })
+  const selection = { session, ids: [shape.id], hash: document_hash([shape]) }
+  const both = {
+    ...body,
+    text: 'Comments on shapes:\n1. [shape:card] Make this greener',
+    selection,
+  }
+  const extra = { ...both, crops: [{ session, width: 2, height: 2, png: body.crop.png }] }
+  expect((await visit('event/crop', extra)).status).toBe(400)
+
+  const sent = await (await visit('event/crop', both)).json()
+  expect(sent.selection).toEqual(selection)
+  expect(sent.crop).toMatchObject({ session, width: 2, height: 2 })
+  expect(sent.sketch_hash).toBe(selection.hash)
+  expect(await (await visit('event/crop', both)).json()).toEqual(sent)
+
+  const polled = await (await visit('poll?protocol=4')).json()
+  expect(polled.events).toHaveLength(1)
+  expect(polled.events[0].selected_shapes).toEqual([shape])
+  expect(polled.events[0].crop).toMatchObject({ session, width: 2, height: 2 })
+  const fetched = await visit(`crop?event=${sent.id}`)
+  expect(Buffer.from(await fetched.arrayBuffer()).toString('base64')).toBe(body.crop.png)
+  expect(BoardEvents.open(disk).crop_image(sent.id, 'initial', 1)?.bytes.toString('base64')).toBe(
+    body.crop.png,
+  )
   registry.close()
 })

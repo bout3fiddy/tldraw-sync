@@ -50,6 +50,44 @@ test('a comment is written, changed by its key, and removed when emptied', () =>
   expect(written(drafts, ['shape:z'], '', 'never')).toEqual(drafts)
 })
 
+test('ordered comments keep touch order across edits, persistence, and shrinking shapes', () => {
+  const made = comment_write(
+    drafts_empty,
+    'ord',
+    ['shape:c', 'shape:a', 'shape:b', 'shape:a'],
+    'Move in order',
+    true,
+  )
+  expect(made.ok).toBe(true)
+
+  if (!made.ok) return
+
+  expect(made.drafts.comments).toEqual([
+    { key: 'ord', ids: ['shape:c', 'shape:a', 'shape:b'], text: 'Move in order', ordered: true },
+  ])
+  expect(comment_index(made.drafts.comments, ['shape:a', 'shape:b', 'shape:c'])).toBe(0)
+  expect(drafts_parse(JSON.stringify(made.drafts))).toEqual(made.drafts)
+
+  // Editing text keeps order; shrinking to one shape drops ordered so the comment stays valid.
+  const edited = comment_write(made.drafts, 'ord', ['shape:z'], 'Still ordered')
+  expect(edited.ok).toBe(true)
+
+  if (!edited.ok) return
+
+  expect(edited.drafts.comments[0]).toEqual({
+    key: 'ord',
+    ids: ['shape:c', 'shape:a', 'shape:b'],
+    text: 'Still ordered',
+    ordered: true,
+  })
+  expect(comments_live(edited.drafts, (id) => id !== 'shape:a')).toEqual([
+    { key: 'ord', ids: ['shape:c', 'shape:b'], text: 'Still ordered', ordered: true },
+  ])
+  expect(comments_live(edited.drafts, (id) => id === 'shape:c')).toEqual([
+    { key: 'ord', ids: ['shape:c'], text: 'Still ordered' },
+  ])
+})
+
 test('more shapes than a message selects are refused, and nothing is changed', () => {
   const many = Array.from({ length: selection_count_max + 1 }, (_, i) => `shape:s${i}`)
   expect(comment_write(drafts_empty, 'k', many, 'All')).toEqual({

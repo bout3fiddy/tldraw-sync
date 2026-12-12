@@ -76,6 +76,22 @@ export const icon_eraser = drawn([
   'M14 4.5l5.5 5.5-8.5 8.5H6.5L4.5 16.5z',
   'M9 9.5l5.5 5.5M11 18.5h8.5',
 ])
+// Ephemeral comment lasso: an evenly dashed ring, no dot.
+export const icon_lasso = (
+  <svg
+    width={icon_size_px}
+    height={icon_size_px}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.75}
+    strokeLinecap="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="12" cy="12" r="7.25" strokeDasharray="2.6 3.91" />
+  </svg>
+)
 export const icon_undo = drawn(['M9 6L4.5 10.5 9 15', 'M5 10.5h9a5 5 0 010 10h-3'])
 export const icon_redo = drawn(['M15 6l4.5 4.5L15 15', 'M19 10.5h-9a5 5 0 000 10h3'])
 

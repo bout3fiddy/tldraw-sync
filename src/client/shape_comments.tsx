@@ -8,6 +8,7 @@
 import './shape_comments.css'
 import { ChatCenteredText } from '@phosphor-icons/react/dist/csr/ChatCenteredText'
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -19,9 +20,11 @@ import { flushSync } from 'react-dom'
 import { Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
 import { comment_length_max } from '../shared/shape_comments'
 import { comment_index, markers_place, type Pinned, type Point } from './comment_drafts'
+import { comment_lasso_tool, type CommentLasso } from './comment_lasso'
 import type { CommentStore, Open } from './comment_store'
 import { icon_check_small, icon_delete, icon_send } from './icons'
 import { in_front } from './page_in_front'
+import { TalkBoard } from './talk_board'
 import { Button } from './button'
 
 const marker_px = 36
@@ -66,7 +69,7 @@ function corner_of(editor: Editor, ids: readonly string[]): Point | null {
   return { x: corner.x + corner_gap_px, y: corner.y }
 }
 
-function layer_read(editor: Editor, store: CommentStore): Layer {
+function layer_read(editor: Editor, store: CommentStore, voice_annotate: boolean): Layer {
   const comments = store.live(editor)
   const selected = [...editor.getSelectedShapeIds()].sort()
   const open = store.open.get()
@@ -76,10 +79,14 @@ function layer_read(editor: Editor, store: CommentStore): Layer {
   const chosen = comment_index(comments, selected)
   const opened = open === null ? -1 : comments.findIndex((comment) => comment.key === open.key)
 
-  // Offered only where the selection is in sight: with the pointer held, and at rest. The
-  // tool's state is read last, and only then, so a pen going down never redraws this layer.
+  // Offered only where the selection is in sight: with the pointer held at rest, or after a
+  // lasso pick without voice listening. Read last so a pen going down never redraws this layer.
   const free = selected.length > 0 && chosen < 0 && open === null && !store.sending
-  const adding = free && editor.getCurrentToolId() === 'select' && editor.isIn('select.idle')
+  const tool = free ? editor.getCurrentToolId() : ''
+  const adding =
+    free &&
+    ((tool === 'select' && editor.isIn('select.idle')) ||
+      (tool === comment_lasso_tool && !voice_annotate && editor.isIn('comment_lasso.idle')))
   const pane = { w: editor.getViewportScreenBounds().w, h: editor.getViewportScreenBounds().h }
   const fresh = open !== null && opened < 0 ? open.ids.filter(store.present(editor)) : null
   const last = fresh ?? (adding ? selected : null)
@@ -111,13 +118,30 @@ const own_presses = {
   onTouchStartCapture: (event: { stopPropagation: () => void }) => event.stopPropagation(),
 }
 
-export function ShapeComments({ store }: { store: CommentStore }) {
+function open_for_selection(editor: Editor, store: CommentStore, lasso?: CommentLasso): Open {
+  const selected = editor.getSelectedShapeIds()
+  const pick = lasso?.pending_for(selected) ?? null
+
+  if (pick === null) return { key: store.key_new(), ids: selected }
+
+  return { key: store.key_new(), ids: pick.ids, ordered: pick.ordered, strokes: pick.strokes }
+}
+
+function use_comment_layer(editor: Editor, store: CommentStore): Layer {
+  const take = useContext(TalkBoard)?.take ?? null
+  const voice = useValue(
+    'voice annotate',
+    () => take !== null && take.mode.get() === 'annotate' && take.phase.get() !== 'idle',
+    [take],
+  )
+  return useValue('comment layer', () => layer_read(editor, store, voice), [editor, store, voice])
+}
+
+export function ShapeComments({ store, lasso }: { store: CommentStore; lasso?: CommentLasso }) {
   const editor = useEditor()
-  const layer = useValue('comment layer', () => layer_read(editor, store), [editor, store])
+  const layer = use_comment_layer(editor, store)
   const root = useRef<HTMLDivElement>(null)
 
-  // Shapes taken away while their comment is being written take the box with them. What was
-  // typed in a comment already made is kept with it, for when they return.
   useEffect(() => {
     const open = store.open.get()
 
@@ -127,7 +151,6 @@ export function ShapeComments({ store }: { store: CommentStore }) {
     store.open.set(null)
   }, [layer.box, store, editor])
 
-  // The box is opened inside the press that asks for it, so an iPad raises its keyboard.
   const open = (opened: Open, text: string) => {
     store.typing = text
     flushSync(() => store.open.set(opened))
@@ -160,7 +183,7 @@ export function ShapeComments({ store }: { store: CommentStore }) {
           className="comments__add"
           aria-label="Comment on the selection"
           style={{ transform: `translate(${layer.add.x}px, ${layer.add.y}px)` }}
-          onClick={() => open({ key: store.key_new(), ids: editor.getSelectedShapeIds() }, '')}
+          onClick={() => open(open_for_selection(editor, store, lasso), '')}
           {...own_presses}
         >
           <ChatCenteredText size={20} weight="regular" aria-hidden="true" />

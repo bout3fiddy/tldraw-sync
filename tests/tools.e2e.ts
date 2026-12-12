@@ -85,7 +85,15 @@ async function strip_only(mac: Page) {
   const labels = await strip(mac)
     .getByRole('button')
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
-  expect(labels).toEqual(['Pen', 'Eraser', 'Undo', 'Redo', 'Fit drawing', 'Paste picture'])
+  expect(labels).toEqual([
+    'Pen',
+    'Eraser',
+    'Comment',
+    'Undo',
+    'Redo',
+    'Fit drawing',
+    'Paste picture',
+  ])
   await expect(tool(mac, 'Fit drawing')).toBeDisabled()
   await expect(tool(mac, 'Paste picture')).toBeEnabled()
   await expect(mac.getByRole('group', { name: 'Inks' })).toHaveCount(0)

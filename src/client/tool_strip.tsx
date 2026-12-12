@@ -11,7 +11,16 @@
 import { useContext, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import { icon_eraser, icon_fit, icon_paste, icon_pen, icon_redo, icon_undo } from './icons'
+import {
+  icon_eraser,
+  icon_fit,
+  icon_lasso,
+  icon_paste,
+  icon_pen,
+  icon_redo,
+  icon_undo,
+} from './icons'
+import { comment_lasso_tool } from './comment_lasso'
 import { camera_fit } from './surface_fit'
 import { use_press_hold } from './press_hold'
 import { TalkBoard, TalkRunning } from './talk_board'
@@ -23,12 +32,15 @@ export const pen_ink = 'black'
 // The tool held when neither the pen nor the eraser is: tldraw's pointer.
 export const pointer_tool = 'select'
 
-type HeldTool = 'draw' | 'eraser'
+type HeldTool = 'draw' | 'eraser' | typeof comment_lasso_tool
 
 // What pressing a tool does: take it up, or put it down if it is already held. Pure, so the
 // strip's whole rule can be checked without a canvas.
 export function tool_after_press(current: string, pressed: HeldTool): string {
-  assert(pressed === 'draw' || pressed === 'eraser', 'only the pen and eraser are held')
+  assert(
+    pressed === 'draw' || pressed === 'eraser' || pressed === comment_lasso_tool,
+    'only the pen, eraser, and comment lasso are held',
+  )
   const next = current === pressed ? pointer_tool : pressed
   assert(next !== current || current === pointer_tool, 'a press always changes the tool')
   return next
@@ -53,15 +65,32 @@ export function pen_ink_set(editor: Editor): void {
   assert(editor.getStyleForNextShape(DefaultColorStyle) === pen_ink, 'the pen writes in black')
 }
 
-// `paste` puts the clipboard's picture on the canvas; without it, as for a guest, who brings no
-// pictures to the owner's computer, there is no Paste.
-export function ToolStrip({ paste }: { paste?: () => Promise<void> }) {
-  const editor = useEditor()
+function use_strip_state(editor: Editor, take: TalkTake | null) {
   const tool = useValue('tool', () => editor.getCurrentToolId(), [editor])
-  const undo_possible = useValue('undo', () => editor.getCanUndo(), [editor])
-  const redo_possible = useValue('redo', () => editor.getCanRedo(), [editor])
+  const undo = useValue('undo', () => editor.getCanUndo(), [editor])
+  const redo = useValue('redo', () => editor.getCanRedo(), [editor])
   const empty = useValue('empty', () => editor.getCurrentPageShapeIds().size === 0, [editor])
+  const listening = useValue(
+    'annotate listening',
+    () => take !== null && take.mode.get() === 'annotate' && take.phase.get() !== 'idle',
+    [take],
+  )
+  return { tool, undo, redo, empty, listening }
+}
+
+// `paste` puts the clipboard's picture on the canvas; without it, as for a guest, who brings no
+// pictures to the owner's computer, there is no Paste. `annotate` toggles the ephemeral comment
+// lasso (only on the owner's drawing board, placed under Eraser and above Undo).
+export function ToolStrip({
+  paste,
+  annotate,
+}: {
+  paste?: () => Promise<void>
+  annotate?: () => void
+}) {
+  const editor = useEditor()
   const take = useContext(TalkBoard)?.take ?? null
+  const { tool, undo, redo, empty, listening } = use_strip_state(editor, take)
   return (
     <div className="toolside">
       <nav
@@ -69,9 +98,6 @@ export function ToolStrip({ paste }: { paste?: () => Promise<void> }) {
         aria-label="Drawing tools"
         data-tool={tool}
         onPointerDown={(event) => event.stopPropagation()}
-
-        // The editor cancels edge touches (including taps on SVG children of buttons).
-        // Leave strip touches to the browser: one click on release, never one on pen-up too.
         onTouchStartCapture={(event) => event.stopPropagation()}
       >
         {take === null || take.ability === 'none' ? (
@@ -92,11 +118,21 @@ export function ToolStrip({ paste }: { paste?: () => Promise<void> }) {
         >
           {icon_eraser}
         </StripButton>
+        {annotate && (
+          <StripButton
+            label="Comment"
+            active={tool === comment_lasso_tool}
+            listening={tool === comment_lasso_tool && listening}
+            onPress={annotate}
+          >
+            {icon_lasso}
+          </StripButton>
+        )}
         <div className="strip__space" />
-        <StripButton label="Undo" disabled={!undo_possible} onPress={() => editor.undo()}>
+        <StripButton label="Undo" disabled={!undo} onPress={() => editor.undo()}>
           {icon_undo}
         </StripButton>
-        <StripButton label="Redo" disabled={!redo_possible} onPress={() => editor.redo()}>
+        <StripButton label="Redo" disabled={!redo} onPress={() => editor.redo()}>
           {icon_redo}
         </StripButton>
         <div className="strip__space" />
@@ -133,7 +169,9 @@ export function talk_start(editor: Editor, take: TalkTake): void {
 // while the take runs.
 function PenCell({ take, active }: { take: TalkTake; active: boolean }) {
   const editor = useEditor()
-  const phase = useValue('talk phase', () => take.phase.get(), [take])
+  const raw_phase = useValue('talk phase', () => take.phase.get(), [take])
+  const mode = useValue('talk mode', () => take.mode.get(), [take])
+  const phase = mode === 'sketch' ? raw_phase : 'idle'
   const [swelling, swelling_set] = useState(false)
   const hold = use_press_hold({
     able: () => take.phase.get() === 'idle',
@@ -175,13 +213,14 @@ function PenCell({ take, active }: { take: TalkTake; active: boolean }) {
 type StripButtonProps = {
   label: string
   active?: boolean
+  listening?: boolean
   disabled?: boolean
   onPress: () => void
   children: ReactNode
 }
 
 function StripButton(props: StripButtonProps) {
-  const { label, active, disabled = false, onPress, children } = props
+  const { label, active, listening = false, disabled = false, onPress, children } = props
   return (
     <button
       type="button"
@@ -189,6 +228,7 @@ function StripButton(props: StripButtonProps) {
       aria-label={label}
       title={label}
       aria-pressed={active}
+      data-listening={listening || undefined}
       disabled={disabled}
       onClick={onPress}
     >

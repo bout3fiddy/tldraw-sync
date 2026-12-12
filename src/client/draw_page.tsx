@@ -14,6 +14,8 @@ import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
+import { CommentLasso, CommentLassoTool } from './comment_lasso'
+import { CommentLassoLayer } from './comment_lasso_layer'
 import { CommentStore } from './comment_store'
 import { comments_parse } from '../shared/shape_comments'
 import { ShapeComments } from './shape_comments'
@@ -62,7 +64,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   use_follow_page(session, editor)
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  const { views, log, comments, marks, scripts } = use_draw_stores(session)
+  const { views, log, comments, lasso, marks, scripts } = use_draw_stores(session)
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
@@ -80,6 +82,9 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const paste = async () => {
     if (editor) await picture_paste(editor, session, notice_show)
   }
+  const annotate = () => {
+    if (editor) lasso.toggle(editor)
+  }
   return (
     <TalkBoard.Provider value={talk_board}>
       <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
@@ -88,11 +93,14 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           editor={editor}
           mount={mount}
           paste={paste}
+          annotate={annotate}
           comments={comments}
+          lasso={lasso}
           take={take}
           marks={marks}
           scripts={scripts}
           views={views}
+          notice_show={notice_show}
         />
         {editor && (
           <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
@@ -116,28 +124,54 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   )
 }
 
+const draw_tools = [...pencil_tools, CommentLassoTool]
+
 function DrawSurface(props: {
   store: Parameters<typeof Surface>[0]['store']
   editor: Editor | null
   mount: Parameters<typeof Surface>[0]['onMount']
   paste: () => Promise<void>
+  annotate: () => void
   comments: CommentStore
+  lasso: CommentLasso
   take: TalkTake
   marks: AgentMarks
   scripts: BoardScripts
   views: NativeViewChoice
+  notice_show: (text: string) => void
 }) {
-  const { store, editor, mount, paste, comments, take, marks, scripts, views } = props
+  const {
+    store,
+    editor,
+    mount,
+    paste,
+    annotate,
+    comments,
+    lasso,
+    take,
+    marks,
+    scripts,
+    views,
+    notice_show,
+  } = props
   return (
     <Surface
       store={store}
       initial_tool="draw"
       onMount={mount}
       visibility={scripts.visibility}
-      tools={pencil_tools}
+      tools={draw_tools}
     >
-      {editor && <ToolStrip paste={paste} />}
-      {editor && <ShapeComments store={comments} />}
+      {editor && <ToolStrip paste={paste} annotate={annotate} />}
+      {editor && <ShapeComments store={comments} lasso={lasso} />}
+      {editor && (
+        <CommentLassoLayer
+          lasso={lasso}
+          comments={comments}
+          take={take}
+          notice_show={notice_show}
+        />
+      )}
       {editor && <TalkMarks take={take} />}
       {editor && <TalkThreads take={take} />}
       <TalkStrip take={take} />
@@ -154,9 +188,11 @@ function use_draw_stores(session: string) {
   const log = useMemo(() => new UndoLog(), [session])
   const comments = useMemo(() => new CommentStore(session), [session])
   useEffect(() => () => comments.dispose(), [comments])
+  const lasso = useMemo(() => new CommentLasso(), [session])
+  useEffect(() => () => lasso.dispose(), [lasso])
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
-  return { views, log, comments, marks, scripts }
+  return { views, log, comments, lasso, marks, scripts }
 }
 
 // What the chat and the canvas are told of this board, the same until one of these changes.

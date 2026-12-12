@@ -113,8 +113,8 @@ function canvas_problems(seen: CanvasSeen): string[] {
     if (boards.left > 24 || boards.top > 24) problems.push('Boards is not top left')
   }
 
-  // Pen, Eraser, Undo, Redo, and Fit and Paste, which the person asked for on the canvas itself.
-  if (seen.tools.length !== 6) problems.push(`${seen.tools.length} tools, not 6`)
+  // Pen, Eraser, Comment, Undo, Redo, and Fit and Paste, which the person asked for on the canvas.
+  if (seen.tools.length !== 7) problems.push(`${seen.tools.length} tools, not 7`)
 
   if (seen.key !== null) problems.push('the canvas legend is back')
 

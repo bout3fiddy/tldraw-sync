@@ -42,10 +42,10 @@ export const finger_is_pen = (editor: Editor) =>
 export const finger_uses_board = (editor: Editor) =>
   finger_is_pen(editor) && editor.getCurrentToolId() === 'select'
 
-// A finger holding the pen or the eraser, where it is the pen: it draws or erases, and nothing
-// else on the board takes it.
+// A finger holding the pen, eraser, or comment lasso, where it is the pen: it draws, erases,
+// or gestures, and nothing else on the board takes it.
 export const finger_holds_tool = (editor: Editor) =>
-  finger_is_pen(editor) && ['draw', 'eraser'].includes(editor.getCurrentToolId())
+  finger_is_pen(editor) && ['draw', 'eraser', 'comment_lasso'].includes(editor.getCurrentToolId())
 
 // Whether a contact is free for the drawing's own controls, as a tap or a drag on them: the
 // Mac's hand, a finger while the Pencil holds the tools, or a finger holding nothing where it is

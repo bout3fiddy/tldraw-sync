@@ -23,6 +23,8 @@ export type ShapeComment = {
   readonly text: string
   // The line of its file, counted as the block's label counts, that the comment is about.
   readonly line?: number
+  // True when ids keep the order a stroke touched them, written [shape:a -> shape:b].
+  readonly ordered?: true
 }
 
 // One message selects at most sixteen shapes, so it holds at most as many comments.
@@ -33,6 +35,7 @@ export const comments_header = 'Comments on shapes:'
 const id_pattern = /^shape:[\w.-]{1,128}$/
 const line_pattern = /^(\d{1,2})\. \[([^\]]+)\] (.+)$/u
 const at_line_pattern = /^@([1-9]\d{0,6})$/
+const ordered_sep = ' -> '
 export const comment_line_max = 9_999_999
 
 // A comment is one line: whatever was typed or pasted, with its breaks and runs of space made
@@ -45,10 +48,19 @@ export function comment_text_clean(raw: string): string {
   return cut
 }
 
-function ids_valid(ids: readonly string[]): boolean {
+function ids_valid(ids: readonly string[], ordered: boolean): boolean {
   assert(Array.isArray(ids), 'a comment names its shapes in a list')
+  assert(typeof ordered === 'boolean', 'order flag is a boolean')
 
   if (ids.length === 0 || ids.length > selection_count_max) return false
+
+  if (ordered) {
+    return (
+      ids.length >= 2 &&
+      ids.every((id) => id_pattern.test(id)) &&
+      new Set(ids).size === ids.length
+    )
+  }
 
   return ids.every((id, index) => id_pattern.test(id) && (index === 0 || ids[index - 1]! < id))
 }
@@ -61,16 +73,22 @@ function line_valid(line: unknown, ids: readonly string[]): boolean {
   return whole && ids.length === 1
 }
 
-// Its shapes are named once each, in order, and its words are already clean.
+// Its shapes are named once each, sorted unless ordered, and its words are already clean.
 export function comment_valid(value: unknown): value is ShapeComment {
   const comment = value as Partial<ShapeComment> | null
   assert(value !== undefined, 'a comment to check is given')
 
   if (comment === null || typeof comment !== 'object') return false
 
+  if (comment.ordered !== undefined && comment.ordered !== true) return false
+
   if (!Array.isArray(comment.ids) || typeof comment.text !== 'string') return false
 
-  if (!comment.ids.every((id) => typeof id === 'string') || !ids_valid(comment.ids)) return false
+  const ordered = comment.ordered === true
+
+  if (!comment.ids.every((id) => typeof id === 'string') || !ids_valid(comment.ids, ordered)) {
+    return false
+  }
 
   if (comment.line !== undefined && !line_valid(comment.line, comment.ids)) return false
 
@@ -89,10 +107,29 @@ export function comments_text(comments: readonly ShapeComment[]): string {
   assert(comments.length > 0 && comments.length <= comments_max, 'one to sixteen comments')
   assert(comments.every(comment_valid), 'only valid comments are written')
   const lines = comments.map((comment, index) => {
+    if (comment.ordered === true) {
+      return `${index + 1}. [${comment.ids.join(ordered_sep)}] ${comment.text}`
+    }
+
     const at = comment.line === undefined ? '' : ` @${comment.line}`
     return `${index + 1}. [${comment.ids.join(' ')}${at}] ${comment.text}`
   })
   return [comments_header, ...lines].join('\n')
+}
+
+function comment_from_line(named_raw: string, text: string): ShapeComment {
+  assert(named_raw.length > 0, 'brackets hold named shapes')
+  assert(text.length > 0, 'a comment line has words')
+
+  if (named_raw.includes(ordered_sep)) {
+    return { ids: named_raw.split(ordered_sep), text, ordered: true }
+  }
+
+  const named = named_raw.split(' ')
+  const at = named.length > 1 ? at_line_pattern.exec(named[named.length - 1]!) : null
+  const ids = at === null ? named : named.slice(0, -1)
+  assert(ids.length >= 1 && ids.length <= named.length, 'a comment names what it is about')
+  return at === null ? { ids, text } : { ids, text, line: Number(at[1]) }
 }
 
 // The comments a message holds, or null for any other words. Exact: what is read back is
@@ -110,12 +147,7 @@ export function comments_parse(text: string): ShapeComment[] | null {
 
     if (match === null || match[1] !== String(index + 1)) return null
 
-    const named = match[2]!.split(' ')
-    const at = named.length > 1 ? at_line_pattern.exec(named[named.length - 1]!) : null
-    const ids = at === null ? named : named.slice(0, -1)
-    assert(ids.length >= 1 && ids.length <= named.length, 'a comment names what it is about')
-    const words = { ids, text: match[3]! }
-    const comment = at === null ? words : { ...words, line: Number(at[1]) }
+    const comment = comment_from_line(match[2]!, match[3]!)
 
     if (!comment_valid(comment)) return null
 

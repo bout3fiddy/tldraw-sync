@@ -3,7 +3,12 @@
 // one message whose selection is the commented shapes.
 
 import { expect, test, type Page } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import fs from 'node:fs'
+import path from 'node:path'
 import { comments_parse } from '../src/shared/shape_comments'
+import { microphone_fake, microphone_wake, say } from './microphone_fake'
 import { screen_quarters } from './picture_file'
 import {
   board_linked,
@@ -321,5 +326,194 @@ test('comments keep apart on shared shapes, across two pages, and while the canv
     await expect(tray(other)).toHaveCount(0)
     expect(bound('poll').events).toHaveLength(1)
     await other.close()
+  })
+})
+
+async function pen_path(ipad: Page, points: readonly { x: number; y: number }[]) {
+  const cdp = await ipad.context().newCDPSession(ipad)
+
+  try {
+    for (const [index, pt] of points.entries()) {
+      const last = index === points.length - 1
+      const type = index === 0 ? 'mousePressed' : last ? 'mouseReleased' : 'mouseMoved'
+      await cdp.send('Input.dispatchMouseEvent', {
+        type,
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        buttons: last ? 0 : 1,
+        pointerType: 'pen',
+        force: 0.5,
+        clickCount: 1,
+      })
+    }
+  } finally {
+    await cdp.detach()
+  }
+}
+
+const stand_in_transcriber = `#!/bin/sh
+name=$(basename "$1")
+n=\${name#phrase-}
+n=\${n%%.*}
+case "$n" in
+  *-so-far) n="\${n%-so-far} so far" ;;
+esac
+echo "phrase $n heard"
+`
+
+function start_listener(root: string, file: string) {
+  const program = path.join(root, 'stand-in-transcriber')
+  fs.writeFileSync(program, stand_in_transcriber, { mode: 0o755 })
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl']
+  const child = spawn(process.env.BUN ?? 'bun', [...args, '--transcriber', program], {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  return async () => {
+    child.kill('SIGTERM')
+    await once(child, 'close')
+  }
+}
+
+test('lasso sits under Eraser above Undo, keeps shapes frozen, keeps order and ghost crop', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    // Deny microphone to verify the graceful typed-lasso fallback path.
+    await ipad.evaluate(() => {
+      const fail = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: fail },
+      })
+    })
+    await two_strokes(ipad)
+
+    const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+    const eraser = rail.getByRole('button', { name: 'Eraser', exact: true })
+    const lasso = rail.getByRole('button', { name: 'Comment', exact: true })
+    const undo = rail.getByRole('button', { name: 'Undo', exact: true })
+    const [eb, lb, ub] = [
+      (await eraser.boundingBox())!,
+      (await lasso.boundingBox())!,
+      (await undo.boundingBox())!,
+    ]
+    expect(eb.y).toBeLessThan(lb.y)
+    expect(lb.y).toBeLessThan(ub.y)
+
+    const before = await shape_boxes(ipad)
+    await lasso.click()
+    await expect(lasso).toHaveAttribute('aria-pressed', 'true')
+    await expect(rail.locator('.strip__talk')).toHaveCount(0)
+
+    // Ephemeral directional stroke from the lower shape up to the upper shape.
+    await pen_path(ipad, [
+      { x: second.x + 45, y: second.y - 18 },
+      { x: 430, y: 410 },
+      { x: first.x + 45, y: first.y + 18 },
+    ])
+    await expect(ipad.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(2)
+    expect(await shape_boxes(ipad)).toEqual(before)
+    await expect(add(ipad)).toBeVisible()
+    await add(ipad).tap()
+    await box_field(ipad).fill('Move this up here')
+    await box_field(ipad).press('Enter')
+    await expect(marker(ipad, 1)).toHaveAccessibleName('Comment 1: Move this up here')
+    await shot_checked(ipad, 'lasso.png')
+
+    await send(ipad).tap()
+    await expect(tray(ipad)).toHaveText('Sent')
+    const [event] = bound('poll').events
+    const parsed = comments_parse(event.text)!
+    expect(parsed).toEqual([
+      { ids: [before[1]!.id, before[0]!.id], ordered: true, text: 'Move this up here' },
+    ])
+    expect(event.selection.ids).toEqual(before.map((s) => s.id).sort())
+    expect(event.crop).toBeDefined()
+    expect(event.crop.width).toBeGreaterThan(0)
+    expect(event.crop.height).toBeGreaterThan(0)
+    expect(event.crop.bytes).toBeGreaterThan(0)
+
+    // Chat reads the combined selection + ghost-ink crop cleanly without rejecting the item.
+    await chat_open(ipad)
+    const slip = mine(ipad, 'Move this up here')
+    await expect(slip.getByRole('listitem')).toContainText(['1Move this up here'])
+    await sketch_open(ipad)
+
+    // One tap turns Lasso cleanly off.
+    await lasso.click()
+    await expect(lasso).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+test.describe('lasso voice annotate', () => {
+  test.use({ permissions: ['microphone'] })
+
+  test('circles and arrows attach spoken comments without opening chat and send ghost crop', async ({
+    browser,
+  }) => {
+    await board_linked(browser, async ({ root, file, ipad, bound }) => {
+      const stop_listener = start_listener(root, file)
+
+      try {
+        await microphone_fake(ipad)
+        await two_strokes(ipad)
+        const before = await shape_boxes(ipad)
+        await ipad.waitForTimeout(2000)
+
+        const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+        const lasso = rail.getByRole('button', { name: 'Comment', exact: true })
+        await lasso.click()
+        await microphone_wake(ipad)
+        await expect(lasso).toHaveAttribute('aria-pressed', 'true')
+        await expect(lasso).toHaveAttribute('data-listening', 'true')
+        await expect(rail.locator('.strip__talk')).toHaveCount(0)
+
+        // Circle the upper shape without touching it (pure winding wrap), then speak.
+        const cx = first.x + 45
+        const cy = first.y + 18
+        const ring = Array.from({ length: 28 }, (_, i) => {
+          const a = (i / 27) * Math.PI * 2
+          return { x: cx + Math.cos(a) * 85, y: cy + Math.sin(a) * 75 }
+        })
+        await pen_path(ipad, ring)
+        await say(ipad, 1800)
+        await expect(marker(ipad, 1)).toBeVisible({ timeout: 20_000 })
+        await expect(marker(ipad, 1)).toHaveAccessibleName(/^Comment 1: phrase 1 heard/)
+        await expect(ipad.locator('.board')).toHaveAttribute('data-chat', 'false')
+
+        // Brush from lower shape to upper shape, then speak phrase 2.
+        await pen_path(ipad, [
+          { x: second.x + 45, y: second.y - 18 },
+          { x: 430, y: 410 },
+          { x: first.x + 45, y: first.y + 18 },
+        ])
+        await say(ipad, 1800)
+        await expect(marker(ipad, 2)).toBeVisible({ timeout: 20_000 })
+        await expect(marker(ipad, 2)).toHaveAccessibleName(/^Comment 2: phrase 2 heard/)
+
+        // Turning Lasso off never pushes a take into chat or pops the chat drawer open.
+        await lasso.click()
+        await expect(lasso).toHaveAttribute('aria-pressed', 'false')
+        await expect(ipad.locator('.board')).toHaveAttribute('data-chat', 'false')
+        await expect(ipad.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(2)
+        expect(await shape_boxes(ipad)).toEqual(before)
+
+        await send(ipad).tap()
+        await expect(tray(ipad)).toHaveText('Sent')
+        const [event] = bound('poll').events
+        const parsed = comments_parse(event.text)!
+        expect(parsed).toHaveLength(2)
+        expect(parsed[0]!.ids).toEqual([before[0]!.id])
+        expect(parsed[0]!.ordered).toBeUndefined()
+        expect(parsed[1]!.ids).toEqual([before[1]!.id, before[0]!.id])
+        expect(parsed[1]!.ordered).toBe(true)
+        expect(event.crop).toBeDefined()
+        expect(event.crop.bytes).toBeGreaterThan(0)
+      } finally {
+        await stop_listener()
+      }
+    })
   })
 })

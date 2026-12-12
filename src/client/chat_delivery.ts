@@ -409,9 +409,12 @@ function send_valid(value: Partial<Send>): value is Send {
     (value.page === undefined || request_page_valid(value.page)) &&
     (value.selection === undefined || (!sketch && selection_valid(value.selection))) &&
     (value.crop === undefined ||
-      (!sketch && !value.selection && crop_draft_valid(value.crop, value.crop?.session))) &&
+      (!sketch && crop_draft_valid(value.crop, value.crop?.session))) &&
     (value.crops === undefined ||
-      (value.crop !== undefined && Array.isArray(value.crops) && value.crops.length > 0)) &&
+      (!value.selection &&
+        value.crop !== undefined &&
+        Array.isArray(value.crops) &&
+        value.crops.length > 0)) &&
     pictures_valid(pictures_of(value), value.crop?.session) &&
     (value.voice === undefined ||
       (!sketch && !value.selection && voice_draft_valid(value.voice, value.voice?.session))) &&

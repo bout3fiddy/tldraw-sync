@@ -73,7 +73,9 @@ test('words that only resemble comments stay words', () => {
 test('seeded: comments round-trip, and text is parsed only if written back the same', () => {
   const seeds_count = Number(process.env.SEEDS ?? 300)
   const seed_first = Number(process.env.SEED ?? 1)
-  const alphabet = ['a', 'Z', '9', ' ', '  ', '\n', '[', ']', '.', '1. ', 'shape:', 'é', '😀', '\t']
+  const alphabet = [
+    'a', 'Z', '9', ' ', '  ', '\n', '[', ']', '.', '1. ', ' -> ', 'shape:', 'é', '😀', '\t',
+  ]
 
   for (let seed = seed_first; seed < seed_first + seeds_count; seed++) {
     const prng = new Prng(seed)
@@ -88,7 +90,13 @@ test('seeded: comments round-trip, and text is parsed only if written back the s
 
       for (let i = prng.below(40); i > 0; i--) raw += alphabet[prng.below(alphabet.length)]
 
-      comments.push({ ids: [...ids].sort(), text: comment_text_clean(raw) })
+      const list = [...ids]
+      const ordered = list.length >= 2 && prng.chance(0.4)
+      comments.push(
+        ordered
+          ? { ids: list, text: comment_text_clean(raw), ordered: true }
+          : { ids: list.sort(), text: comment_text_clean(raw) },
+      )
     }
 
     const text = comments_text(comments)
@@ -142,4 +150,42 @@ test('a line is whole, in bounds, written one way, and of one shape alone', () =
   expect(comment_valid({ ids: ['shape:a'], text: 'x', line: 0 })).toBe(false)
   expect(comment_valid({ ids: ['shape:a', 'shape:b'], text: 'x', line: 2 })).toBe(false)
   expect(comment_valid({ ids: ['shape:a'], text: 'x', line: 2 })).toBe(true)
+})
+
+test('ordered comments keep touch order and round-trip with arrows', () => {
+  const comments: ShapeComment[] = [
+    { ids: ['shape:b', 'shape:a'], text: 'Move this over here', ordered: true },
+    { ids: ['shape:c', 'shape:a', 'shape:b'], text: 'Flow through these', ordered: true },
+    { ids: ['shape:a', 'shape:b'], text: 'Unordered pair' },
+  ]
+  const text = comments_text(comments)
+  expect(text).toBe(
+    'Comments on shapes:\n' +
+      '1. [shape:b -> shape:a] Move this over here\n' +
+      '2. [shape:c -> shape:a -> shape:b] Flow through these\n' +
+      '3. [shape:a shape:b] Unordered pair',
+  )
+  expect(comments_parse(text)).toEqual(comments)
+  expect(comments_ids(comments)).toEqual(['shape:a', 'shape:b', 'shape:c'])
+})
+
+test('invalid ordered comments are rejected', () => {
+  const read = (named: string) => comments_parse(`${comments_header}\n1. [${named}] Here`)
+
+  for (const named of [
+    'shape:a -> shape:a',
+    'shape:a -> ',
+    ' -> shape:a',
+    'shape:a -> shape:b @3',
+    'shape:a ->  shape:b',
+    'shape:a shape:b -> shape:c',
+    'shape:a -> shape:b shape:c',
+  ]) {
+    expect(read(named)).toBeNull()
+  }
+
+  expect(comment_valid({ ids: ['shape:a'], text: 'x', ordered: true })).toBe(false)
+  expect(comment_valid({ ids: ['shape:a', 'shape:a'], text: 'x', ordered: true })).toBe(false)
+  expect(comment_valid({ ids: ['shape:b', 'shape:a'], text: 'x', ordered: false })).toBe(false)
+  expect(comment_valid({ ids: ['shape:b', 'shape:a'], text: 'x', ordered: true })).toBe(true)
 })

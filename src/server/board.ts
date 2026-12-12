@@ -639,11 +639,11 @@ export class Board {
     assert(sketch === (hash !== null), 'a sketch is named exactly when it goes')
     const selection = request.selection
     assert(!selection || !sketch, 'a scoped attachment never authorizes a whole sketch')
-    // A recording names its request, with or without a picture or a video beside it, and a
-    // video names one it goes with pictures in.
-    const carried = request.voice ?? request.video ?? request.crop
-    const named = carried?.sha256.slice(0, 16) ?? selection?.hash ??
-      hash ?? this.document_state().hash
+    // A recording names its request, with or without a picture or a video beside it, a video names
+    // one it goes with pictures in, and a selection names one that carries a ghost-ink crop.
+    const carried = request.voice ?? request.video ?? (selection ? undefined : request.crop)
+    const named =
+      carried?.sha256.slice(0, 16) ?? selection?.hash ?? hash ?? this.document_state().hash
     const replay = this.events.replay('sketch_notify', named, request)
 
     if (replay !== null) return replay

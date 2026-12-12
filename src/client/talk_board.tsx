@@ -201,7 +201,11 @@ function use_room_kept(n: number) {
 export function TalkStrip({ take }: { take: TakeShown }) {
   const board = useContext(TalkBoard)
   const editor = board?.editor ?? null
-  const open = useValue('talk open', () => take.phase.get() !== 'idle', [take])
+  const open = useValue(
+    'talk open',
+    () => take.phase.get() !== 'idle' && take.mode?.get() !== 'annotate',
+    [take],
+  )
   const rows = useValue('talk rows', () => strip_rows(take, editor), [take, editor])
   const card = use_room_kept(rows.at(-1)?.n ?? 0)
 

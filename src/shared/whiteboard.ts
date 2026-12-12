@@ -370,7 +370,18 @@ export function event_request_complete(request: EventRequest): boolean {
     return voice_ref_valid(request.voice) && pictured && filmed && alone
   }
 
-  if (crop !== undefined || crops !== undefined) return pictured && filmed && alone
+  if (crop !== undefined || crops !== undefined) {
+    if (request.selection !== undefined) {
+      return (
+        request.include_sketch === false &&
+        crops === undefined &&
+        video === undefined &&
+        pictured
+      )
+    }
+
+    return pictured && filmed && alone
+  }
 
   if (video !== undefined) return filmed && alone
 

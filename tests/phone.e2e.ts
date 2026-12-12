@@ -44,7 +44,7 @@ test.use({ trace: 'off' })
 const upright = { width: 393, height: 659 }
 const sideways = { width: 734, height: 343 }
 
-const tools = ['Pen', 'Eraser', 'Undo', 'Redo', 'Fit drawing', 'Paste picture']
+const tools = ['Pen', 'Eraser', 'Comment', 'Undo', 'Redo', 'Fit drawing', 'Paste picture']
 const strip = (page: Page) => page.getByRole('navigation', { name: 'Drawing tools' })
 const grip = (page: Page) => page.getByRole('separator', { name: 'Chat height' })
 const drawer = (page: Page) => page.getByRole('complementary', { name: 'Chat' })

@@ -774,9 +774,9 @@ function use_composer(props: ComposerProps) {
   }
   const turning = { props, draft, keep, change, film, locked, busy, stored_set, refusal_set }
   const carry = use_chat_turns({ ...turning, readable: initial.readable })
-  type Begun = (request_id: string) => void
-  const aside = (text: string, selection: Selection | undefined, begun: Begun) =>
-    initial.readable ? composer_aside(flight, text, selection, begun) : aside_unreadable
+  const aside = (
+    ...args: [string, Selection | undefined, (request_id: string) => void, CropDraft?]
+  ) => (initial.readable ? composer_aside(flight, ...args) : aside_unreadable)
   const locals = composer_locals(sent, shown.pending, busy, doubt)
   const readable = initial.readable
   const acts = { send, send_led, retry, change, carry, aside, returned_set, thumbs, ...carried }
@@ -1171,6 +1171,7 @@ async function composer_aside(
   text: string,
   selection: Selection | undefined,
   begun: (request_id: string) => void,
+  crop?: CropDraft,
 ): Promise<AsideOutcome> {
   const { props, draft, locked } = flight
   const current = draft.current
@@ -1185,7 +1186,7 @@ async function composer_aside(
 
   try {
     const page = request_page(props.editor)
-    request = send_prepare(text, selection, undefined, undefined, undefined, undefined, page)
+    request = send_prepare(text, selection, crop, undefined, undefined, undefined, page)
   } catch (error) {
     if (error instanceof SendError) return { kind: 'refused', message: error.message }
 
