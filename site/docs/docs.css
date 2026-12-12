@@ -324,24 +324,49 @@ code .flag, pre .flag { font-size: inherit }
   .search { margin-top: 10px; max-height: calc(100dvh - 20px) }
 }
 
-/* a page turns: the header and the list stay where they are, the moss glides from the page left
-   to the page come to, and the words go up and come in */
+/* a page turns: the header stays where it is, the moss glides from the page left to the page come
+   to, and the words go up and come in. Each tab's list has a name of its own: within a tab the
+   list stays still, and from one tab to another the old list leaves before the new one comes, so
+   two lists are never read over each other. A group's own motion is stopped by its animation-name
+   alone: `animation: none` also took the fill its images inherit, and an old list came back at
+   full strength once its fade was done (seen on the iPad, 2026-12-12). */
 @view-transition { navigation: auto }
 .top { view-transition-name: top }
-.frame > .side { view-transition-name: side }
+.frame > .side[data-tab="Get started"] { view-transition-name: side-start }
+.frame > .side[data-tab="Guides"] { view-transition-name: side-guides }
+.frame > .side[data-tab="CLI reference"] { view-transition-name: side-cli }
+.frame > .side[data-tab="Architecture"] { view-transition-name: side-architecture }
+.frame > .side[data-tab="Security"] { view-transition-name: side-security }
 .side a[aria-current] { view-transition-name: here }
 main { view-transition-name: words }
-::view-transition-group(top), ::view-transition-group(side), ::view-transition-group(words) {
-  animation: none }
-::view-transition-old(top), ::view-transition-new(top), ::view-transition-old(side),
-::view-transition-new(side) { animation-duration: var(--quick) }
+::view-transition-group(top), ::view-transition-group(words),
+::view-transition-group(side-start),
+::view-transition-group(side-guides),
+::view-transition-group(side-cli),
+::view-transition-group(side-architecture),
+::view-transition-group(side-security) {
+  animation-name: none }
+::view-transition-old(top), ::view-transition-new(top) { animation-duration: var(--quick) }
+::view-transition-old(side-start):only-child,
+::view-transition-old(side-guides):only-child,
+::view-transition-old(side-cli):only-child,
+::view-transition-old(side-architecture):only-child,
+::view-transition-old(side-security):only-child {
+  animation: fade-out 100ms var(--ease-away) both }
+::view-transition-new(side-start):only-child,
+::view-transition-new(side-guides):only-child,
+::view-transition-new(side-cli):only-child,
+::view-transition-new(side-architecture):only-child,
+::view-transition-new(side-security):only-child {
+  animation: fade-in 220ms var(--ease) 90ms both }
 ::view-transition-group(here) { animation-duration: 360ms; animation-timing-function: var(--ease) }
 ::view-transition-old(here) { animation: fade-out 120ms var(--ease-away) both }
 ::view-transition-new(here) { animation: fade-in 220ms var(--ease) both }
 /* the words leave before the new ones come, so the two are never read over each other */
 ::view-transition-old(words) { animation: words-out 120ms var(--ease-away) both }
 ::view-transition-new(words) { animation: words-in 340ms var(--ease) 110ms both }
-@media (max-width: 999px) { .frame > .side, .side a[aria-current] { view-transition-name: none } }
+@media (max-width: 999px) {
+  .frame > .side[data-tab], .side a[aria-current] { view-transition-name: none } }
 
 @keyframes fade-out { to { opacity: 0 } }
 @keyframes fade-in { from { opacity: 0 } }
