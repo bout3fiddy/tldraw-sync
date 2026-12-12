@@ -9,8 +9,8 @@
 # skipped: each publishes only its own pack.
 #
 # A numbered release is made by a tag of its version, v<package.json version>, on a commit of main:
-# it holds tldraw-sync.tar.gz and its app's pack, and is the latest, which
-# https://tldraw-sync.com/install downloads. To release: bump "version" in package.json on main,
+# it holds yink.tar.gz and its app's pack, and is the latest, which
+# https://yink.app/install downloads. To release: bump "version" in package.json on main,
 # then `git tag v<version> && git push origin v<version>`.
 #
 # The token that writes releases reaches only the steps that publish: the build, its packages and
@@ -85,11 +85,13 @@ jobs:
           # keeps a tag's commit and not its words, so the tag is asked for again.
           git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag --list --format='%(contents)' "$GITHUB_REF_NAME" >out/notes.md
-          [ -s out/notes.md ] || echo 'What https://tldraw-sync.com/install installs.' >out/notes.md
-          mkdir -p out/tldraw-sync
-          cp -R lib dist tools package.json Dockerfile .dockerignore README.md out/tldraw-sync/
-          printf '%s\n' "$GITHUB_SHA" >out/tldraw-sync/BUILD
-          tar -czf tldraw-sync.tar.gz -C out tldraw-sync
-          gh release create "$GITHUB_REF_NAME" tldraw-sync.tar.gz \
-            "out/app-${{ steps.app.outputs.id }}.pack" --title "tldraw-sync $version" --latest \
+          [ -s out/notes.md ] || echo 'What https://yink.app/install installs.' >out/notes.md
+          mkdir -p out/yink
+          cp -R lib dist tools package.json Dockerfile .dockerignore README.md out/yink/
+          printf '%s\n' "$GITHUB_SHA" >out/yink/BUILD
+          tar -czf yink.tar.gz -C out yink
+          # The installer shipped before the rename still asks for the old archive name.
+          cp yink.tar.gz tldraw-sync.tar.gz
+          gh release create "$GITHUB_REF_NAME" yink.tar.gz tldraw-sync.tar.gz \
+            "out/app-${{ steps.app.outputs.id }}.pack" --title "Yink $version" --latest \
             --notes-file out/notes.md
