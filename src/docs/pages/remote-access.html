@@ -6,7 +6,7 @@ paste. There are no certificates per computer to issue or renew.</p>
 <dl class="rows">
 <div><dt>At home and away</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker covered by Cloudflare’s wildcard HTTPS certificate), which brokers a direct DTLS-encrypted WebRTC connection straight to your computer: over local Wi-Fi when at home, and across the internet when away. No port forwarding is required.</dd></div>
 <div><dt>Plain HTTP on LAN</dt><dd>Plain HTTP also remains available on your local network as a local fallback (and on <code>localhost</code> on the computer itself).</dd></div>
-<div><dt>Tailscale</dt><dd>On macOS, <code>tldraw-sync status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key.</dd></div>
+<div><dt>Tailscale</dt><dd>On macOS, <code>yink status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key.</dd></div>
 </dl>
 <div class="note"><p><strong>What the handshake server sees.</strong> It serves the app’s static
 files and handles pairing and WebRTC signaling (including the DTLS certificate fingerprints used by
@@ -17,7 +17,7 @@ Home Screen icon works both at home and away.</p>
 <p><strong>Your router may open a port.</strong> If your home router supports PCP, NAT-PMP, or
 UPnP and has a public address, your computer asks it to forward one UDP port while a paired device
 is connected from away, and removes it when the device disconnects. This lets devices on stricter
-networks connect. It needs no setup; set <code>TLDRAW_SYNC_WAY_IN=0</code> to turn it off.</p>
+networks connect. It needs no setup; set <code>YINK_WAY_IN=0</code> to turn it off.</p>
 <p><strong>When a direct connection fails.</strong> Some restrictive networks block peer-to-peer
 WebRTC. In that case, the board displays <em>Your computer cannot be reached from this network.</em>
 along with the reason. Traffic never falls back to proxying through Cloudflare. The page retries

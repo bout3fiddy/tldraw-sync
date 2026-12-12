@@ -4,7 +4,7 @@ import { assert } from '../shared/assert'
 import { groups, type Group, type Page, type Tab } from './nav'
 
 const tabs: Tab[] = ['Get started', 'Guides', 'CLI reference', 'Architecture', 'Security']
-const repository = 'https://github.com/bout3fiddy/tldraw-sync'
+const repository = 'https://github.com/bout3fiddy/yink'
 
 const logo = `<svg width="22" height="22" viewBox="0 0 220 220" aria-hidden="true">
 <rect width="220" height="220" rx="50" fill="#2F5D46"/>
@@ -45,11 +45,11 @@ function header(tab: Tab): string {
   return `<header class="top">
 <button class="icon menu" type="button" aria-label="Pages" aria-expanded="false">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
-<a class="brand" href="index.html">${logo}<b>tldraw-sync</b><span>Docs</span></a>
+<a class="brand" href="index.html">${logo}<b>Yink</b><span>Docs</span></a>
 <nav class="tabs" aria-label="Sections">${links.join('')}</nav>
 <button class="find" type="button" aria-label="Search">${glass}<span>Search the docs</span>
 <kbd>/</kbd></button>
-<nav class="top__links"><a href="${repository}">GitHub</a><a href="../">tldraw-sync.com</a></nav>
+<nav class="top__links"><a href="${repository}">GitHub</a><a href="../">yink.app</a></nav>
 </header>`
 }
 
@@ -115,7 +115,7 @@ export function frame_html(slug: string, words: string): { page: string; where: 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FBFAF6">
-<title>${title}, tldraw-sync docs</title>
+<title>${title}, Yink docs</title>
 <link rel="icon" href="../media/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

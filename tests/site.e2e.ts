@@ -1,4 +1,4 @@
-// The landing page at tldraw-sync.com, served from site/ as `bun run build:site` lays it out, on a
+// The landing page at yink.app, served from site/ as `bun run build:site` lays it out, on a
 // phone and on the iPad. It goes from the opening and its film straight to the way to get it, a
 // hello on X, and the footer. Its closing title once ran wider than a phone and widened the whole
 // page; it now breaks after its hyphen. The opening's board plays a short loop of the film,
@@ -79,6 +79,14 @@ for (const [name, width, height] of [
 
       try {
         await visit(page, server.origin, errors)
+        await expect(page).toHaveTitle('Yink')
+        await expect(page.locator('.brand')).toHaveText('Yink')
+        await expect(page.locator('.command')).toHaveAttribute(
+          'data-copy', 'curl -fsSL https://yink.app/install | sh',
+        )
+        await expect(page.getByRole('link', { name: 'Get it on GitHub' })).toHaveAttribute(
+          'href', 'https://github.com/bout3fiddy/yink',
+        )
         const clear = await page.evaluate(() => {
           const cast = document.querySelector('#cast')!.getBoundingClientRect()
           return ['.hello__title', '.ring', '.hello__lede'].filter((selector) => {

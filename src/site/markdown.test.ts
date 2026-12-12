@@ -7,8 +7,8 @@ import { page_markdown, wants_markdown } from './markdown'
 import worker from './worker'
 
 const files: Record<string, { body: string; type: string }> = {
-  '/': { body: '<!DOCTYPE html><title>tldraw-sync</title>', type: 'text/html; charset=utf-8' },
-  '/index.md': { body: '# tldraw-sync', type: 'text/markdown; charset=utf-8' },
+  '/': { body: '<!DOCTYPE html><title>Yink</title>', type: 'text/html; charset=utf-8' },
+  '/index.md': { body: '# Yink', type: 'text/markdown; charset=utf-8' },
   '/site.css': { body: 'body {}', type: 'text/css' },
 }
 const asked: string[] = []
@@ -27,7 +27,7 @@ const env = {
 
 function get(path: string, accept: string | null, method = 'GET'): Promise<Response> {
   const headers = accept === null ? undefined : { Accept: accept }
-  return worker.fetch(new Request(`https://tldraw-sync.com${path}`, { method, headers }), env)
+  return worker.fetch(new Request(`https://yink.app${path}`, { method, headers }), env)
 }
 
 test('an agent asking for Markdown is given the page in Markdown', async () => {
@@ -41,7 +41,7 @@ test('an agent asking for Markdown is given the page in Markdown', async () => {
     const answer = await get('/', accept)
     expect(answer.status).toBe(200)
     expect(answer.headers.get('Content-Type')).toBe('text/markdown; charset=utf-8')
-    expect(await answer.text()).toBe('# tldraw-sync')
+    expect(await answer.text()).toBe('# Yink')
     expect(answer.headers.get('Vary')).toContain('Accept')
   }
   const head = await get('/', 'text/markdown', 'HEAD')
@@ -95,6 +95,14 @@ test('the Markdown holds every line the page keeps for agents', () => {
   const flat = markdown.replace(/[`*]/g, '').replace(/\s+/g, ' ')
   const missing = lines.filter((line) => !line.startsWith('Install:') && !flat.includes(line))
   expect(missing).toEqual([])
-  expect(markdown).toContain('curl -fsSL https://tldraw-sync.com/install | sh')
   expect(markdown).toContain('https://x.com/fiddyresearch')
+})
+
+test('all three versions of the landing page point to the Yink installer and repository', () => {
+  for (const file of ['index.html', 'index.md', 'llms.txt']) {
+    const text = fs.readFileSync(new URL(`../../site/${file}`, import.meta.url), 'utf8')
+    expect(text).toContain('curl -fsSL https://yink.app/install | sh')
+    expect(text).toContain('https://github.com/bout3fiddy/yink')
+    expect(text).not.toContain('tldraw-sync')
+  }
 })

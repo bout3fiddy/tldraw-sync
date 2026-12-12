@@ -1,8 +1,8 @@
 <section class="part"><div>
 <h1>Security</h1>
 <p class="lede">How your boards are protected, where the security boundaries are, and what to know
-before relying on tldraw-sync.</p>
-<p>tldraw-sync runs locally on your computer. Each remote device must be paired, each agent receives
+before relying on Yink.</p>
+<p>Yink runs locally on your computer. Each remote device must be paired, each agent receives
 a key scoped to a single board, and all external network traffic is documented in
 <a href="security-data.html">Your data</a>.</p>
 </div></section>
@@ -19,7 +19,7 @@ a key scoped to a single board, and all external network traffic is documented i
 <ul>
 <li><strong>Paired devices have full access.</strong> Any paired device can view and edit boards,
 start or stop agents, and approve agent actions. Revoke individual devices in Settings, or revoke
-all devices with <code>tldraw-sync unpair</code>.</li>
+all devices with <code>yink unpair</code>.</li>
 <li><strong>Remaining trust in the handshake server.</strong> Away from home, board data travels
 directly between your browser and your computer over encrypted WebRTC, bypassing Cloudflare.
 However, the handshake server still serves the frontend code and relays WebRTC signaling (including
@@ -37,7 +37,7 @@ environment variables.</li>
 executes a local file directly on your computer without browser sandboxing.</li>
 </ul>
 <h2 id="not">Scope</h2>
-<p>tldraw-sync is designed for a single user’s own devices and agents. It does not provide
+<p>Yink is designed for a single user’s own devices and agents. It does not provide
 multi-tenant isolation between untrusted users, nor does it defend against a compromised host
 machine.</p>
 </div></section>

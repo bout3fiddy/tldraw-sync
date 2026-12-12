@@ -5,17 +5,18 @@ crashes.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="updating">Updating</h2>
-<p>Re-run the install script (or run <code>tldraw-sync update</code>). Existing boards and settings
+<p>Re-run the install script (or run <code>yink update</code>). Existing boards and settings
 are preserved.</p>
 </div><div class="beside">
 <code-block title="Update">
-curl -fsSL https://tldraw-sync.com/install | sh
+curl -fsSL https://yink.app/install | sh
 </code-block>
 </div></section>
 <section class="part"><div>
 <h2 id="logs">Logs and data</h2>
-<p>All board state lives in the data directory: drawings, chat history, media, paired devices, and
-handshake identity credentials. Stop the server before backing up this directory.</p>
+<p>The data directory holds drawings, chat history, paired devices, and handshake credentials.
+Stop the server before backing up this directory. Keep your browser data too. The sending device’s
+browser can hold the only remaining copy of a picture or video attached to a message.</p>
 </div><div class="beside">
 <code-block title="Log">
 tail -f ~/.tldraw-sync/data/server.log
@@ -25,7 +26,7 @@ tail -f ~/.tldraw-sync/data/server.log
 <h2 id="troubleshooting">Troubleshooting</h2>
 <h3>“Pair this device first”</h3>
 <p>The pairing code expired or already reached its three-device limit. Run
-<code>tldraw-sync pair</code> to generate a new one.</p>
+<code>yink pair</code> to generate a new one.</p>
 <h3>An agent does not start</h3>
 <p>Verify that Claude Code, Codex, or Antigravity is signed in on your computer and that its
 <code>folder</code> path in <code>agents.toml</code> exists. Agent host logs are written under
@@ -44,22 +45,22 @@ tabs; the server works around this and automatically closes tabs opened by agent
 finishes. If <code>whiteboard-render</code> still times out, bring the stage tab to the foreground and
 retry.</p>
 <h3>Every device asks to pair again</h3>
-<p><code>tldraw-sync unpair</code> revokes all paired devices at once, including Home Screen
-shortcuts. Run <code>tldraw-sync pair</code> and re-pair the devices you still use. To revoke a
+<p><code>yink unpair</code> revokes all paired devices at once, including Home Screen
+shortcuts. Run <code>yink pair</code> and re-pair the devices you still use. To revoke a
 single device instead, remove it in <a href="home-settings.html">Settings</a>.</p>
 <h3>Docker or native on Linux</h3>
 <p>On Linux, the installer runs the server, agents, and speech transcription inside Docker if your
 user has Docker access, mounting your home directory at the same path so sign-ins and project paths
 work identically. Otherwise it installs a systemd service. Override this with
-<code>TLDRAW_SYNC_DOCKER=0</code> or <code>1</code> at install time; your boards in
+<code>YINK_DOCKER=0</code> or <code>1</code> at install time; your boards in
 <code>~/.tldraw-sync/data</code> are preserved either way.</p>
 <h3>The port is in use</h3>
-<p>Re-run the installer with a different <code>TLDRAW_SYNC_PORT</code>.</p>
+<p>Re-run the installer with a different <code>YINK_PORT</code>.</p>
 </div><div class="beside">
 <code-block title="Check status">
-tldraw-sync status
+yink status
 </code-block>
 <code-block title="Stop until next login">
-tldraw-sync stop
+yink stop
 </code-block>
 </div></section>

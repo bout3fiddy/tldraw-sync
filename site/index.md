@@ -1,18 +1,18 @@
 ---
-title: tldraw-sync
+title: Yink
 description: A shared whiteboard where you and your AI think together. Sketch, circle and talk out loud on a tablet or phone; your agent answers right on the board.
-image: https://tldraw-sync.com/media/link-preview.png
+image: https://yink.app/media/link-preview.png
 ---
 
-# tldraw-sync
+# Yink
 
-> Some ideas don't fit in a text box. tldraw-sync is a shared whiteboard where you and your AI think together: sketch, circle and talk out loud on a tablet or phone, and your agent answers right on the board.
+> Some ideas don't fit in a text box. Yink is a shared whiteboard where you and your AI think together: sketch, circle and talk out loud on a tablet or phone, and your agent answers right on the board.
 
-This is all of https://tldraw-sync.com in Markdown, for agents and for anyone reading without a browser. The page itself is short: a 77 second film, the install line and a hello. What the film shows is written out here.
+This is all of https://yink.app in Markdown, for agents and for anyone reading without a browser. The page itself is short: a 77 second film, the install line and a hello. What the film shows is written out here.
 
 ## What it is
 
-tldraw-sync is a shared whiteboard, built on the tldraw SDK, between you on a tablet or phone and the AI agents on your own computer.
+Yink is a shared whiteboard, built on the tldraw SDK, between you on a tablet or phone and the AI agents on your own computer.
 
 - You sketch with a finger or a pencil and talk while you draw. What you say is written down on your computer and tied to the shapes you drew while saying it.
 - Your agent reads the shapes themselves, not a screenshot, and answers on the same board: it marks what you circled and draws back diagrams, flows, interactive models, clickable prototypes and notes that open a line of your code.
@@ -56,7 +56,7 @@ Draw with a finger on a phone. The chat rises halfway from below, with the drawi
 ## Install
 
 ```sh
-curl -fsSL https://tldraw-sync.com/install | sh
+curl -fsSL https://yink.app/install | sh
 ```
 
 Paste it into a terminal on your Mac or Linux computer, then scan the code it prints with your tablet or phone.
@@ -67,7 +67,7 @@ Questions, bugs, a board you drew? On X: [@fiddyresearch](https://x.com/fiddyres
 
 ## Links
 
-- [Docs](https://tldraw-sync.com/docs/): install, the command line, how it works
-- [Code on GitHub](https://github.com/bout3fiddy/tldraw-sync)
-- [The film, 77 seconds](https://tldraw-sync.com/media/film/promo.mp4)
+- [Docs](https://yink.app/docs/): install, the command line, how it works
+- [Code on GitHub](https://github.com/bout3fiddy/yink)
+- [The film, 77 seconds](https://yink.app/media/film/promo.mp4)
 - [tldraw SDK](https://tldraw.dev)

@@ -1,6 +1,6 @@
 <section class="part"><div>
 <h1>Your data</h1>
-<p class="lede">What tldraw-sync stores locally, how files are protected on disk, and what traffic
+<p class="lede">What Yink stores locally, how files are protected on disk, and what traffic
 leaves your computer.</p>
 </div></section>
 <section class="part"><div>
@@ -9,15 +9,15 @@ leaves your computer.</p>
 <div><dt>Agent model providers</dt><dd>Whatever board content or local files an agent reads is sent to Anthropic, OpenAI, or Google by the agent CLI you configured.</dd></div>
 <div><dt>Voice API</dt><dd>Audio recordings are sent to OpenAI or Groq only if you opt into a hosted transcriber. By default, transcription runs locally.</dd></div>
 <div><dt>Cloudflare</dt><dd>The handshake server handles static app files, pairing, and WebRTC signaling; the names Worker stores your computer’s identity, hashed secret, and handshake address. No board data passes through Cloudflare.</dd></div>
-<div><dt>GitHub</dt><dd>The handshake server fetches published frontend builds from GitHub releases. Your computer sends nothing to GitHub.</dd></div>
+<div><dt>GitHub</dt><dd>The handshake server fetches published app builds from GitHub releases. Your computer also contacts GitHub to check for and download releases.</dd></div>
 <div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s license verification sends the page origin with query strings and fragments stripped so pairing codes are never leaked.</dd></div>
 </dl>
-<p>tldraw-sync collects no telemetry.</p>
+<p>Yink collects no telemetry.</p>
 <h2 id="disk">On disk</h2>
 <dl class="rows">
 <div><dt>Secrets</dt><dd>The machine key, agent binding files, device registry, handshake identity credentials, and <code>voice.toml</code> are created with user-only permissions. Private files are refused if they are not owned by your user, have multiple hard links, or are symlinks.</dd></div>
 <div><dt>Boards</dt><dd>Snapshots, edit journals, and chat logs are written to a temporary file, fsynced, and atomically renamed into place, with checksums verified on every read.</dd></div>
-<div><dt>Media</dt><dd>Pictures and videos are content-addressed by SHA-256 inside user-only directories.</dd></div>
+<div><dt>Media</dt><dd>The server stores pictures and videos by SHA-256 in user-only directories. After a request ends, the device that sent it may hold the only copy in its browser.</dd></div>
 </dl>
 <h2 id="integrity">Integrity</h2>
 <p>A corrupted snapshot, journal, or device registry halts server startup so the board never silently
