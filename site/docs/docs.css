@@ -1,8 +1,8 @@
 /* The documentation, in the board's own paper, ink and evergreen (src/client/styles.css): the
    page list is the board list, code sits in the chat's bone well with its copy on a white stone,
    and file names are the chat's brick. Three columns on a wide screen; the code goes under its
-   words on an iPad; on a phone the list of pages is a drawer. Drawn in Paper, "tldraw-sync —
-   Documentation", page "Herbarium docs". */
+   words on an iPad; on a phone the list of pages is a drawer. Drawn in Paper on the
+   "Herbarium docs" page. */
 :root {
   --paper: #FBFAF6;
   --sheet: #FFFEFB;

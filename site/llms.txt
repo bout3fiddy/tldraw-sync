@@ -1,8 +1,8 @@
-# tldraw-sync
+# Yink
 
 > A shared whiteboard where you and your AI think together. Sketch, circle and talk out loud on a tablet or phone; your agent answers right on the board.
 
-tldraw-sync is a shared whiteboard, built on the tldraw SDK, between you on a tablet or phone and the AI agents on your own computer.
+Yink is a shared whiteboard, built on the tldraw SDK, between you on a tablet or phone and the AI agents on your own computer.
 
 - You sketch with a finger or a pencil and talk while you draw. What you say is written down on your computer and tied to the shapes you drew while saying it.
 - Your agent reads the shapes themselves, not a screenshot, and answers on the same board: it marks what you circled and draws back diagrams, flows, interactive models, clickable prototypes and notes that open a line of your code.
@@ -15,16 +15,16 @@ tldraw-sync is a shared whiteboard, built on the tldraw SDK, between you on a ta
 ## Install
 
 ```sh
-curl -fsSL https://tldraw-sync.com/install | sh
+curl -fsSL https://yink.app/install | sh
 ```
 
 Run it in a terminal, then scan the code it prints with your tablet or phone.
 
 ## Links
 
-- [The whole page in Markdown](https://tldraw-sync.com/index.md): what it is, how it works, what agents draw back, and what the film shows
-- [Docs](https://tldraw-sync.com/docs/): install, the command line, how it works
-- [Code](https://github.com/bout3fiddy/tldraw-sync)
-- [Film, 77 seconds](https://tldraw-sync.com/media/film/promo.mp4)
+- [The whole page in Markdown](https://yink.app/index.md): what it is, how it works, what agents draw back, and what the film shows
+- [Docs](https://yink.app/docs/): install, the command line, how it works
+- [Code](https://github.com/bout3fiddy/yink)
+- [Film, 77 seconds](https://yink.app/media/film/promo.mp4)
 - [tldraw SDK](https://tldraw.dev)
 - [Say hi on X](https://x.com/fiddyresearch): @fiddyresearch

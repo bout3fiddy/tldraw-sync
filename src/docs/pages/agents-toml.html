@@ -1,7 +1,7 @@
 <section class="part"><div>
 <h1>agents.toml</h1>
 <p class="lede">Configures the agents available on your boards (one TOML table per agent, up to
-eight total) in <code>~/.config/tldraw-sync/agents.toml</code>. <code>tldraw-sync install</code>
+eight total) in <code>~/.config/tldraw-sync/agents.toml</code>. <code>yink install</code>
 creates this file on first install and leaves it untouched on updates.</p>
 <dl class="rows">
 <div><dt><code>start</code></dt><dd>Executable to launch. <code>codex</code> runs via <code>codex app-server</code>; <code>agy</code> runs as Antigravity (without a desk); any other command is launched as Claude Code.</dd></div>
@@ -9,7 +9,7 @@ creates this file on first install and leaves it untouched on updates.</p>
 <div><dt><code>folder</code></dt><dd>Working directory for the agent.</dd></div>
 <div><dt><code>model</code></dt><dd>Model used by the agent. Switching models in the board UI updates this field.</dd></div>
 <div><dt><code>desk</code></dt><dd>Lightweight model that answers quick questions while the main agent is busy. Omit to disable.</dd></div>
-<div><dt><code>drawer</code></dt><dd>Dedicated model for drawing tasks. When set, the desk routes each message appropriately (see <a href="architecture-agents.html#drawer">The drawer</a>). <code>tldraw-sync install</code> sets this to <code>"sonnet"</code>. Supported for Claude Code agents only; ChatGPT and Antigravity do not have a drawer yet.</dd></div>
+<div><dt><code>drawer</code></dt><dd>Dedicated model for drawing tasks. When set, the desk routes each message appropriately (see <a href="architecture-agents.html#drawer">The drawer</a>). <code>yink install</code> sets this to <code>"sonnet"</code>. Supported for Claude Code agents only; ChatGPT and Antigravity do not have a drawer yet.</dd></div>
 <div><dt><code>transcriber</code></dt><dd>Speech-to-text program for voice recordings. See <a href="voice.html">Voice</a>.</dd></div>
 </dl>
 </div><div class="beside">
