@@ -19,6 +19,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Door"] }],
   "vars": {
     "ZONE_NAME": "tldraw-sync.com",
-    "APP_RELEASES": "https://github.com/bout3fiddy/tldraw-sync/releases/download/app/",
+    "APP_RELEASES": "https://github.com/bout3fiddy/yink/releases/download/app/",
   },
 }

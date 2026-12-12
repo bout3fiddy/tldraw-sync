@@ -584,7 +584,7 @@ test.skipIf(!run)('a build never published, or none named, is shown no page', as
   const older = await mac_theirs(null)
   const old = await visit_theirs('/')
   expect(old.status).toBe(503)
-  expect(await old.text()).toContain('Update tldraw-sync')
+  expect(await old.text()).toContain('Update Yink')
   expect(older.asked).toEqual([])
   older.close()
 })

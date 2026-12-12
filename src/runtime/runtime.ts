@@ -1,4 +1,4 @@
-// What differs between Bun and Node, in one place. tldraw-sync runs on either: Node where the
+// What differs between Bun and Node, in one place. Yink runs on either: Node where the
 // person has it, else Bun. Only this folder asks which; everywhere else uses what both run,
 // mostly Node's own modules, which Bun implements too.
 

@@ -107,7 +107,7 @@ const not_allowed: Refusal = { status: 405, words: 'Not allowed.' }
 export const mac_outdated: Refusal = {
   status: 503,
   words:
-    'Update tldraw-sync on your computer: its handshake server now serves the app itself, ' +
+    'Update Yink on your computer: its handshake server now serves the app itself, ' +
     'and this computer runs a version from before.',
 }
 const code_life_ms_max = 11 * 60_000
