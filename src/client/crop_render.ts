@@ -4,7 +4,13 @@ import { dot_gap_px, grid_tile } from './dot_grid'
 // Draw the same page-anchored squared paper as Surface, without sampling its DOM or any board
 // chrome. Only trusted numeric geometry enters the SVG. The native exporter supplies the shape
 // layers.
-export async function region_png(editor: Editor, ids: TLShapeId[], bounds: Box, scale: number) {
+export async function region_png(
+  editor: Editor,
+  ids: TLShapeId[],
+  bounds: Box,
+  scale: number,
+  overlay = '',
+) {
   const width = Math.round(bounds.w * scale)
   const height = Math.round(bounds.h * scale)
   const result = await editor.getSvgElement(ids, { bounds, scale, padding: 0, background: false })
@@ -23,6 +29,9 @@ export async function region_png(editor: Editor, ids: TLShapeId[], bounds: Box, 
       `fill="url(#crop-grid)" opacity="${faded}"/>`
     : ''
   svg.insertAdjacentHTML('afterbegin', `<rect ${attrs} fill="#fff"/>${grid}`)
+
+  if (overlay !== '') svg.insertAdjacentHTML('beforeend', overlay)
+
   svg.setAttribute('width', String(width))
   svg.setAttribute('height', String(height))
   const source = new XMLSerializer().serializeToString(svg)

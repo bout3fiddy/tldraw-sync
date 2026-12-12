@@ -2,7 +2,7 @@
 // drawn over the strokes of the phrase being said, and for the small picture of a phrase's
 // strokes beside its words. Nothing is written to a shape: these are drawn over or beside it.
 
-import { Box, Mat, type Editor, type TLShape, type TLShapeId, type Vec } from 'tldraw'
+import { Box, Mat, type Editor, type TLShape, type TLShapeId, type Vec, type VecLike } from 'tldraw'
 import { assert } from '../shared/assert'
 
 export type Outline = {
@@ -54,9 +54,12 @@ export function outlines_box(outlines: readonly Outline[]): Box | null {
   return outlines.length === 0 ? null : Box.Common(outlines.map((outline) => outline.box))
 }
 
-// An outline as an SVG path through its points, each placed by `place`.
-export function outline_path(outline: Outline, place: (point: Vec) => { x: number; y: number }) {
-  const steps = outline.points.map((point, index) => {
+// A polyline as an SVG path through its points, each placed by `place`.
+export function polyline_path(
+  points: readonly VecLike[],
+  place: (point: VecLike) => { x: number; y: number } = (point) => point,
+): string {
+  const steps = points.map((point, index) => {
     const { x, y } = place(point)
     return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
   })
@@ -64,5 +67,10 @@ export function outline_path(outline: Outline, place: (point: Vec) => { x: numbe
   // One point is a dot: a stroke of no length, shown by its round ends.
   if (steps.length === 1) steps.push(steps[0]!.replace('M', 'L'))
 
-  return steps.join('') + (outline.closed ? 'Z' : '')
+  return steps.join('')
+}
+
+// An outline as an SVG path through its points, each placed by `place`.
+export function outline_path(outline: Outline, place: (point: Vec) => { x: number; y: number }) {
+  return polyline_path(outline.points, (point) => place(point as Vec)) + (outline.closed ? 'Z' : '')
 }

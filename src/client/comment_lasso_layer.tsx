@@ -7,20 +7,8 @@ import { useEffect } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
 import { comment_lasso_attach, type CommentLasso } from './comment_lasso'
 import type { CommentStore } from './comment_store'
-import type { StrokePoint } from './stroke_pick'
-import { outline_path, outlines_of } from './talk_shapes'
+import { outline_path, outlines_of, polyline_path } from './talk_shapes'
 import type { TalkTake } from './talk_take'
-
-function points_path(editor: Editor, points: readonly StrokePoint[]): string {
-  const steps = points.map((point, index) => {
-    const screen = editor.pageToViewport(point)
-    return `${index === 0 ? 'M' : 'L'}${screen.x.toFixed(1)} ${screen.y.toFixed(1)}`
-  })
-
-  if (steps.length === 1) steps.push(steps[0]!.replace('M', 'L'))
-
-  return steps.join('')
-}
 
 function layer_read(editor: Editor, lasso: CommentLasso) {
   const active = lasso.active.get()
@@ -29,12 +17,13 @@ function layer_read(editor: Editor, lasso: CommentLasso) {
 
   if (active.length === 0 && trails.length === 0 && preview.length === 0) return null
 
+  const place = (point: { x: number; y: number }) => editor.pageToViewport(point)
   const zoom = editor.getZoomLevel()
   return {
-    active_d: active.length > 0 ? points_path(editor, active) : '',
-    trails: trails.map((trail) => ({ id: trail.id, d: points_path(editor, trail.points) })),
+    active_d: active.length > 0 ? polyline_path(active, place) : '',
+    trails: trails.map((trail) => ({ id: trail.id, d: polyline_path(trail.points, place) })),
     outlines: outlines_of(editor, preview).map((outline) => ({
-      d: outline_path(outline, (point) => editor.pageToViewport(point)),
+      d: outline_path(outline, place),
       width: outline.width * zoom + 1.5,
     })),
   }

@@ -2,7 +2,7 @@
 // ephemeral strokes and numbered markers overlaid, attached once on Send so the agent sees
 // arrows, circles, and locations inside flat images without leaving permanent ink on the board.
 
-import { Box, getSvgAsImage, type Editor, type TLShapeId } from 'tldraw'
+import { Box, type Editor, type TLShapeId } from 'tldraw'
 import {
   crop_bytes_max,
   crop_dimensions_valid,
@@ -15,9 +15,10 @@ import {
 import { picture_shrink } from '../shared/picture_fit'
 import { png_pixels_only } from '../shared/png'
 import type { ShapeComment } from '../shared/shape_comments'
-import { dot_gap_px, grid_tile } from './dot_grid'
+import { region_png } from './crop_render'
 import { bytes_base64 } from './picture_attach'
 import { stroke_bounds, type EphemeralStroke, type Rect } from './stroke_pick'
+import { polyline_path } from './talk_shapes'
 
 export type CommentStrokes = {
   readonly index: number
@@ -89,16 +90,6 @@ export function comment_crop_bounds(
   return new Box(Math.floor(cx - w / 2), Math.floor(cy - h / 2), Math.ceil(w), Math.ceil(h))
 }
 
-function stroke_svg_path(stroke: EphemeralStroke): string {
-  const steps = stroke.points.map(
-    (point, i) => `${i === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`,
-  )
-
-  if (steps.length === 1) steps.push(steps[0]!.replace('M', 'L'))
-
-  return steps.join('')
-}
-
 // Pure SVG fragment for ephemeral green strokes and small numbered badges matching `Comments on
 // shapes:` indices. Only trusted numeric coordinates enter the markup.
 export function ghost_ink_svg(items: readonly CommentStrokes[], scale: number): string {
@@ -115,7 +106,7 @@ export function ghost_ink_svg(items: readonly CommentStrokes[], scale: number): 
     for (const stroke of item.strokes) {
       if (stroke.points.length === 0) continue
 
-      const d = stroke_svg_path(stroke)
+      const d = polyline_path(stroke.points)
       parts.push(
         `<path d="${d}" fill="none" stroke="#ffffff" stroke-width="${halo_w}" ` +
           `stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>`,
@@ -170,8 +161,8 @@ function visible_export_ids(editor: Editor, bounds: Box): TLShapeId[] {
 }
 
 function initial_scale(bounds: Box): number {
-  const by_edge = Math.min(crop_edge_max / bounds.w, crop_edge_max / bounds.h)
-  const by_pixels = Math.sqrt(crop_pixels_max / (bounds.w * bounds.h))
+  const by_edge = Math.min((crop_edge_max - 1) / bounds.w, (crop_edge_max - 1) / bounds.h)
+  const by_pixels = Math.sqrt((crop_pixels_max - 4096) / (bounds.w * bounds.h))
   return Math.min(1.5, by_edge, by_pixels)
 }
 
@@ -182,35 +173,12 @@ async function render_at_scale(
   items: readonly CommentStrokes[],
   scale: number,
 ): Promise<{ pixels: Uint8Array; width: number; height: number } | null> {
-  const width = Math.max(1, Math.min(crop_edge_max, Math.floor(bounds.w * scale)))
-  const height = Math.max(1, Math.min(crop_edge_max, Math.floor(bounds.h * scale)))
+  const width = Math.round(bounds.w * scale)
+  const height = Math.round(bounds.h * scale)
 
   if (!crop_dimensions_valid(width, height)) return null
 
-  const result = await editor.getSvgElement(ids, { bounds, scale, padding: 0, background: false })
-
-  if (result === undefined) return null
-
-  const { svg } = result
-  const { size, minor, major } = grid_tile(dot_gap_px(scale) / scale)
-  const line = `fill="none" stroke="#26231e" stroke-width="${1 / scale}"`
-  const faded = Math.min(1, scale)
-  const attrs = `x="${bounds.x}" y="${bounds.y}" width="${bounds.w}" height="${bounds.h}"`
-  const grid = editor.getInstanceState().isGridMode
-    ? `<defs><pattern id="crop-grid" width="${size}" height="${size}" ` +
-      `patternUnits="userSpaceOnUse"><path d="${minor}" ${line} opacity="0.1"/>` +
-      `<path d="${major}" ${line} opacity="0.17"/></pattern></defs><rect ${attrs} ` +
-      `fill="url(#crop-grid)" opacity="${faded}"/>`
-    : ''
-  svg.insertAdjacentHTML('afterbegin', `<rect ${attrs} fill="#fff"/>${grid}`)
-  svg.insertAdjacentHTML('beforeend', ghost_ink_svg(items, scale))
-  svg.setAttribute('width', String(width))
-  svg.setAttribute('height', String(height))
-  const source = new XMLSerializer().serializeToString(svg)
-  const blob = await getSvgAsImage(source, { type: 'png', width, height, pixelRatio: 1 })
-
-  if (blob === null) return null
-
+  const blob = await region_png(editor, ids, bounds, scale, ghost_ink_svg(items, scale))
   const pixels = png_pixels_only(new Uint8Array(await blob.arrayBuffer()))
   return pixels === null ? null : { pixels, width, height }
 }
