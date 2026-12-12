@@ -263,7 +263,7 @@ test('the one canvas check passes the design and names each old fault', () => {
     top,
     bottom: top + height,
   })
-  const tools = [527, 575, 633, 681, 739, 787].map((top) => target(20, top, 44, 44))
+  const tools = [479, 527, 575, 633, 681, 739, 787].map((top) => target(20, top, 44, 44))
   const sound: CanvasSeen = {
     screen,
     footers_count: 0,
@@ -290,9 +290,9 @@ test('the one canvas check passes the design and names each old fault', () => {
 
   // Clear back on the strip; the tools short of the pen.
   expect(canvas_problems({ ...sound, tools: [...tools, target(20, 845, 44, 44)] })).toEqual([
-    '7 tools, not 6',
+    '8 tools, not 7',
   ])
-  expect(canvas_problems({ ...sound, tools: tools.slice(1) })).toEqual(['5 tools, not 6'])
+  expect(canvas_problems({ ...sound, tools: tools.slice(1) })).toEqual(['6 tools, not 7'])
   expect(canvas_problems({ ...sound, chat: [target(80, 20, 112, 44)] })).toEqual([
     'Chat is not top right',
   ])
