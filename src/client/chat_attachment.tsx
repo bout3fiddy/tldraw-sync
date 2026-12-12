@@ -6,7 +6,7 @@ import { Paperclip } from '@phosphor-icons/react/dist/csr/Paperclip'
 import { Crop } from '@phosphor-icons/react/dist/csr/Crop'
 import { Selection } from '@phosphor-icons/react/dist/csr/Selection'
 import { Image } from '@phosphor-icons/react/dist/csr/Image'
-import { picture_among, picture_draft, PictureError } from './picture_attach'
+import { picture_draft, pictures_among, PictureError } from './picture_attach'
 import { video_among } from './chat_film'
 import { CropDialog } from './crop_dialog'
 import { selection_preview } from './crop_capture'
@@ -75,8 +75,8 @@ export function use_attachment(props: ChatProps) {
     fail(message)
     show(attached ? 'inspect' : 'menu')
   }
-  const full = pictures_count >= pictures_count_max
-  const picking = use_picture(props, ticket, { fail, finish, refuse, full })
+  const room = pictures_count_max - pictures_count
+  const picking = use_picture(props, ticket, { fail, finish, refuse, room })
   const toggle = () => {
     if (panel) return finish()
 
@@ -88,7 +88,7 @@ export function use_attachment(props: ChatProps) {
     show(attached ? 'inspect' : 'menu')
   }
   const state = { panel, root, show, finish, attached, label, toggle, picture, count }
-  return { ...state, select, error, full, pictures_count, ...picking }
+  return { ...state, select, error, full: room <= 0, pictures_count, ...picking }
 }
 
 // What is attached, as the button shows and names it.
@@ -117,7 +117,7 @@ function use_picture(
     fail: (text: string) => void
     finish: () => void
     refuse: (text: string) => void
-    full: boolean
+    room: number
   },
 ) {
   const file = useRef<HTMLInputElement>(null)
@@ -137,23 +137,31 @@ function use_picture(
       panel.refuse(e.message)
     }
   }
-  const chosen = async (picked: File | null) => {
-    if (picked === null || blocked || preparing) return
+  // Several may be chosen at once: as many as the message has room for are attached, in the
+  // order chosen, and the menu says why the rest were not.
+  const chosen = async (picked: readonly File[]) => {
+    if (picked.length === 0 || blocked || preparing) return
 
-    if (panel.full) return panel.refuse(pictures_full)
+    if (panel.room <= 0) return panel.refuse(pictures_full)
 
     const current = ++ticket.current
     prepare(true)
     panel.fail('')
 
     try {
-      const draft = await picture_draft(picked, composer_props.session)
+      for (const one of picked.slice(0, panel.room)) {
+        const draft = await picture_draft(one, composer_props.session)
 
-      if (ticket.current !== current) return
+        if (ticket.current !== current) return
 
-      add(draft)
+        composer.picture_add(draft)
+      }
+
+      if (picked.length > panel.room) return panel.refuse(pictures_full)
+
+      panel.finish()
     } catch (e) {
-      if (!(e instanceof PictureError)) throw e
+      if (!(e instanceof PictureError) && !(e instanceof SendError)) throw e
 
       if (ticket.current === current) panel.refuse(e.message)
     } finally {
@@ -246,28 +254,30 @@ export function ChatAttachment(props: ChatProps & { attachment: Attachment }) {
 
 type PictureInputProps = {
   file: React.RefObject<HTMLInputElement>
-  chosen: (picked: File | null) => Promise<void>
+  chosen: (picked: readonly File[]) => Promise<void>
   filmed: (picked: File) => void
 }
 
-// The device's own library offers its pictures and its videos side by side.
+// The device's own library offers its pictures and its videos side by side, several at once:
+// the pictures go with one video, as a message carries them.
 function PictureInput({ file, chosen, filmed }: PictureInputProps) {
   return (
     <input
       ref={file}
       type="file"
       accept="image/*,video/*"
+      multiple
       className="attachment__file"
       tabIndex={-1}
       aria-label="Picture or video to attach"
       onChange={(e) => {
-        const picked = picture_among(e.target.files)
-        const video = picked === null ? video_among(e.target.files) : null
+        const pictures = pictures_among(e.target.files)
+        const video = video_among(e.target.files)
         e.target.value = ''
 
-        if (video !== null) return filmed(video)
+        if (video !== null) filmed(video)
 
-        void chosen(picked)
+        void chosen(pictures)
       }}
     />
   )

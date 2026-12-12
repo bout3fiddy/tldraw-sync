@@ -27,6 +27,11 @@ export function picture_among(files: FileList | null | undefined): File | null {
   return null
 }
 
+// Every image among what was chosen, pasted or dropped, in the order given.
+export function pictures_among(files: FileList | null | undefined): File[] {
+  return Array.from(files ?? []).filter((file) => file.type.startsWith('image/'))
+}
+
 export function bytes_base64(bytes: Uint8Array): string {
   let binary = ''
 

@@ -108,9 +108,9 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     const whole = viewer.locator('img')
     await expect(whole).toBeVisible()
     await expect(whole).toHaveAttribute('src', /^blob:/)
-    await expect.poll(() => whole.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(
-      fitted.width,
-    )
+    await expect
+      .poll(() => whole.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBe(fitted.width)
     await ipad.screenshot({ path: test.info().outputPath('opened.png') })
     await ipad.keyboard.press('Escape')
     await expect(viewer).toHaveCount(0)
@@ -220,6 +220,50 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
   })
 })
 
+// The library's picker takes several at once: they come in the order chosen, as many as the
+// message has room for, and it says why the rest did not.
+test('several pictures chosen at once are attached together', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await chat_open(ipad)
+    const rows = ipad.locator('.chat__take--picture')
+    const row = (name: string) => ipad.getByRole('group', { name, exact: true })
+    const files = (sizes: readonly (readonly [number, number])[]) =>
+      sizes.map(([width, height], index) => ({
+        name: `${index}.png`,
+        mimeType: 'image/png',
+        buffer: screen_quarters(width, height),
+      }))
+    const first = ipad.waitForEvent('filechooser')
+    await selection_button(ipad).click()
+    await ipad.getByRole('menuitem', { name: /Add a picture/ }).click()
+    const chooser = await first
+    expect(chooser.isMultiple()).toBe(true)
+    await chooser.setFiles(
+      files([
+        [400, 300],
+        [320, 240],
+        [200, 100],
+      ]),
+    )
+    await expect(rows).toHaveCount(3)
+    await expect(row('Picture 1 of 3 · 400 × 300')).toBeVisible()
+    await expect(row('Picture 3 of 3 · 200 × 100')).toBeVisible()
+    await expect(ipad.getByRole('menu', { name: 'Attach' })).toHaveCount(0)
+
+    // Eight more than the seven places left: seven go, and the menu says why one did not.
+    const second = ipad.waitForEvent('filechooser')
+    await selection_button(ipad).click()
+    await ipad.getByRole('button', { name: 'Add another picture' }).click()
+    const sizes = [120, 140, 160, 180, 200, 220, 240, 260].map((w) => [w, 90] as const)
+    await (await second).setFiles(files(sizes))
+    await expect(rows).toHaveCount(10)
+    await expect(row('Picture 10 of 10 · 240 × 90')).toBeVisible()
+    await expect(ipad.getByRole('alert')).toHaveText(
+      'A message carries up to 10 pictures. Remove one.',
+    )
+  })
+})
+
 async function paste(page: Page, bytes: Buffer) {
   await field(page).evaluate((element, base64) => {
     const data = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
@@ -231,9 +275,7 @@ async function paste(page: Page, bytes: Buffer) {
 
 // Several pictures on one message: each attach adds a row, a row lets only itself go, the
 // eleventh is refused with the reason, and the agent saves every one that was sent, exactly.
-test('ten pictures go with one message and the agent saves each of them', async ({
-  browser,
-}) => {
+test('ten pictures go with one message and the agent saves each of them', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, bound, root }) => {
     await chat_open(ipad)
     const words = 'Compare these ten.'

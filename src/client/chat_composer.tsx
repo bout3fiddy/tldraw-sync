@@ -21,7 +21,7 @@ import { AgentDisc } from './agent_disc'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
-import { picture_among } from './picture_attach'
+import { picture_among, pictures_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
@@ -469,12 +469,11 @@ function use_picture_drop(attachment: Attachment, film: (video: File) => void) {
   const [over, over_set] = useState(false)
   const carries_file = (event: DragEvent) => event.dataTransfer.types.includes('Files')
   const taken = (files: FileList) => {
-    const picked = picture_among(files)
-    const video = picked === null ? video_among(files) : null
+    const video = video_among(files)
 
-    if (video !== null && !attachment.blocked) return film(video)
+    if (video !== null && !attachment.blocked) film(video)
 
-    void attachment.chosen(picked)
+    void attachment.chosen(pictures_among(files))
   }
   const paste = (event: ClipboardEvent<HTMLDivElement>) => {
     const files = event.clipboardData.files
