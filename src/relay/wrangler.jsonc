@@ -3,7 +3,7 @@
 // wildcard DNS record, *.tldraw-sync.com, sends those names here; a name with a record of its
 // own (names., an older Mac's) is not touched. The app it serves is a build of ours, fetched
 // from the releases by id and kept in APPS (handshake_app.ts).
-// Deploy: wrangler deploy -c src/relay/wrangler.jsonc
+// Deploy with a Wrangler that supports exports: npx wrangler@4.173.1 deploy -c src/relay/wrangler.jsonc
 // The names below stay as they are: the deployed Worker and its stored objects are known by them.
 {
   "name": "tldraw-sync-door",
@@ -16,7 +16,7 @@
     { "binding": "APPS", "id": "d369b22c9dbd46009ef9e40917a3eb6c" },
   ],
   "durable_objects": { "bindings": [{ "name": "DOORS", "class_name": "Door" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Door"] }],
+  "exports": { "Door": { "type": "durable-object", "storage": "sqlite" } },
   "vars": {
     "ZONE_NAME": "tldraw-sync.com",
     "APP_RELEASES": "https://github.com/bout3fiddy/yink/releases/download/app/",
