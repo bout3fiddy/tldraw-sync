@@ -124,8 +124,10 @@ export function use_follow_sync(
     })
     const stop_place = follow_hub.on_place((place, initial) => {
       // On initial load, only a bare stage root (`/`) picks up the last board; explicit URLs
-      // (`/draw`, `/draw?at=settings`, `/s/<id>`, `/s/<id>/draw`) stay where the person navigated.
-      if (initial && !(role === 'stage' && initial_board === null)) return
+      // (`/draw`, `/draw?at=settings`, `/?in=<project>`, `/s/<id>`, `/s/<id>/draw`) stay put.
+      const bare_stage =
+        role === 'stage' && initial_board === null && window.location.search === ''
+      if (initial && !bare_stage) return
       prehydrate_place(role, place)
       if (place.board !== null) {
         on_board(place.board)

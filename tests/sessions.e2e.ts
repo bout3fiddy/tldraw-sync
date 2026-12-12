@@ -669,7 +669,7 @@ async function restart_and_default(
   const [first, second] = hosts
   await server_restart()
   await ipad.reload()
-  await stages[0].reload()
+  await stages[0].goto(`http://127.0.0.1:${port}/s/${first.session}`)
   await expect(ipad).toHaveURL(new RegExp(`/s/${second.session}/draw$`))
   await expect(ipad.getByRole('region', { name: 'Canvas' })).toBeVisible()
   expect(await status(one)).toMatchObject({ shapes_count: 1, agent_revision: 0 })

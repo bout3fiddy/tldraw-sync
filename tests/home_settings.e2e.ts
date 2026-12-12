@@ -214,7 +214,7 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await expect(phone_home).toBeVisible()
 
       // The iPad sees the phone, and forgets it: the phone is let in no more.
-      await pair.getByRole('button', { name: 'Settings' }).click()
+      await rail.getByRole('link', { name: /^Settings/ }).click()
       await expect(devices.getByRole('listitem')).toHaveCount(2)
       await devices.getByRole('button', { name: 'Forget iPhone' }).click()
       await ipad.getByRole('button', { name: 'Forget', exact: true }).click()
