@@ -28,8 +28,9 @@ function network_origin(scanned: URL): string {
 }
 
 async function check_shot(page: Page, name: string) {
+  // A motion cancelled while it is awaited (a node re-rendered away) has stopped all the same.
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((moving) => moving.finished)),
+    Promise.allSettled(document.getAnimations().map((moving) => moving.finished)),
   )
   const faults = await layout_faults(page)
   expect(faults, name).toEqual([])
