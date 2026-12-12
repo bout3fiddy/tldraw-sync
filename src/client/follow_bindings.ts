@@ -82,6 +82,14 @@ function seed_ahead_reads(
 
 // Single client-side gate for the `follow` feature flag: enables the hub, merges synced read marks
 // and unsent drafts into local storage, and follows remote board/screen navigation live.
+// Whether the page was opened from the Home Screen icon, which opens the page it was saved from
+// (index.html), not one the person chose now: on 2026-12-12 an icon saved on one board opened
+// there every time, and follow never took the person on to where they had left off.
+function home_screen_opened(): boolean {
+  const ios = (navigator as Navigator & { standalone?: boolean }).standalone === true
+  return ios || window.matchMedia('(display-mode: standalone)').matches
+}
+
 export function use_follow_sync(
   role: Role,
   initial_board: string | null,
@@ -123,11 +131,12 @@ export function use_follow_sync(
       draft_remote_apply(board, chat, text, initial)
     })
     const stop_place = follow_hub.on_place((place, initial) => {
-      // On initial load, only a bare stage root (`/`) picks up the last board; explicit URLs
-      // (`/draw`, `/draw?at=settings`, `/?in=<project>`, `/s/<id>`, `/s/<id>/draw`) stay put.
+      // On initial load, a bare stage root (`/`) picks up the last board, and so does a page
+      // opened from the Home Screen icon; other explicit URLs (`/draw`, `/draw?at=settings`,
+      // `/?in=<project>`, `/s/<id>`, `/s/<id>/draw`) stay put.
       const bare_stage =
         role === 'stage' && initial_board === null && window.location.search === ''
-      if (initial && !bare_stage) return
+      if (initial && !bare_stage && !home_screen_opened()) return
       prehydrate_place(role, place)
       if (place.board !== null) {
         on_board(place.board)

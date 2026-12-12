@@ -1,6 +1,7 @@
 // Live follow across paired devices behind the `follow` flag: off by default (nothing leaks and
 // devices stay independent); switched on, board, page, chat open/close, read receipts and unsent
-// drafts stay synced live across iPad and desktop stage, and a fresh tab picks up where you left.
+// drafts stay synced live across iPad and desktop stage, and a fresh tab or the Home Screen icon
+// picks up where you left.
 //
 // Run: bun run build && bunx playwright test tests/follow.e2e.ts
 
@@ -149,6 +150,23 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
       await field_holds(field(fresh), 'Fresh tab handoff')
     } finally {
       await fresh.close()
+    }
+
+    // A Home Screen icon opens the page it was saved from. One saved on the first board picks
+    // up where the person left off, on Second; the same address in a browser tab stays put.
+    const tab = await browser.newPage({ viewport: ipad_landscape })
+    const icon = await browser.newPage({ viewport: ipad_landscape })
+    try {
+      await tab.goto(`${origin}/s/${session}/draw`)
+      await icon.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })
+      })
+      await icon.goto(`${origin}/s/${session}/draw`)
+      await expect(icon).toHaveURL(new RegExp(`/s/${second_id}/draw$`))
+      await expect(tab).toHaveURL(new RegExp(`/s/${session}/draw$`))
+    } finally {
+      await tab.close()
+      await icon.close()
     }
 
     // Switch back to the original board, then switch follow off and confirm /api/follow is gone.
