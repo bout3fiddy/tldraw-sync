@@ -1,10 +1,15 @@
-// tldraw-sync.com: the landing page in site/, with the page that opens its boards (demo.html and
-// its assets, from the app's build) beside it, served by Cloudflare as files. The Worker runs first
-// only for the page itself, "/", to give an agent that asks for Markdown the page in Markdown
-// (src/site/worker.ts). `bun run build:site` makes the folder; `bunx wrangler dev` serves it here.
+// Keep the deployed Worker identity and GitHub build link. Both custom domains serve this
+// build. The Worker negotiates Markdown and routes only public pages and licensed demos.
 {
   "name": "tldraw-sync",
   "main": "src/site/worker.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist-site", "binding": "ASSETS", "run_worker_first": ["/"] },
+  "assets": {
+    "directory": "./dist-site",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/", "/index.html", "/index.md", "/llms.txt", "/docs", "/docs/*",
+      "/demo", "/demo/", "/demo.html"
+    ]
+  }
 }

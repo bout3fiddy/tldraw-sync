@@ -11,8 +11,8 @@ import package_json from '../../package.json'
 import { assert } from '../shared/assert'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
-const releases_latest = 'https://github.com/bout3fiddy/tldraw-sync/releases/latest'
-const install_line = 'https://tldraw-sync.com/install'
+const releases_latest = 'https://github.com/bout3fiddy/yink/releases/latest'
+const install_line = 'https://yink.app/install'
 const latest_timeout_ms = 15_000
 const version_pattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const record_file = 'update.json'
@@ -48,9 +48,20 @@ export async function version_latest(url = releases_url()): Promise<string | nul
     }
 
     const signal = AbortSignal.timeout(latest_timeout_ms)
-    const answer = await fetch(url, { method: 'HEAD', redirect: 'manual', signal })
-    const sent = answer.headers.get('location')
-    return sent === null ? null : version_of_address(sent)
+    // A GitHub rename can insert a redirect to the new repository before the tag.
+    let at = new URL(url)
+    for (let hop = 0; hop < 4; hop++) {
+      const answer = await fetch(at, { method: 'HEAD', redirect: 'manual', signal })
+      const sent = answer.headers.get('location')
+      if (sent === null || ![301, 302, 303, 307, 308].includes(answer.status)) return null
+      const next = new URL(sent, at)
+      if (next.origin !== at.origin || next.username || next.password) return null
+      const version = version_of_address(next.href)
+      if (version !== null) return version
+      if (!next.pathname.endsWith('/releases/latest')) return null
+      at = next
+    }
+    return null
   } catch {
     return null
   }
@@ -111,7 +122,7 @@ export function update_record_write(record: UpdateRecord, directory = data_direc
   fs.renameSync(`${file}.partial`, file)
 }
 
-// `tldraw-sync update`: the install line again, its rows on this terminal, when a newer release
+// `yink update`: the install line again, its rows on this terminal, when a newer release
 // is out. With --from-board it was started by the board's Settings: it says nothing and keeps
 // what became of it for the board that starts after.
 export async function update_main(rest: readonly string[]): Promise<number> {
@@ -159,8 +170,10 @@ export async function update_main(rest: readonly string[]): Promise<number> {
 // The install line, fetched and given to sh, for this copy's folder. Its own questions are
 // skipped where an answer is kept, as they always are on an update.
 async function install_run(quiet: boolean): Promise<{ code: number; tail: string }> {
-  const line = `curl -fsSL ${shell_word(install_url())} | sh`
-  const env = { ...process.env, TLDRAW_SYNC_HOME: repo_root }
+  // A failed curl piped into an empty sh reports success. Run only a complete download.
+  const fetch_script = `script=$(curl -fsSL ${shell_word(install_url())})`
+  const line = `${fetch_script} && [ -n "$script" ] && printf '%s\\n' "$script" | sh`
+  const env = { ...process.env, YINK_HOME: repo_root, TLDRAW_SYNC_HOME: repo_root }
   const child = spawn('/bin/sh', ['-c', line], {
     env,
     stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
@@ -191,7 +204,8 @@ function shell_word(word: string): string {
 // Starts the update from the board, apart from it, so the board stopping under it does not stop
 // it: on Linux in a systemd scope of its own, as the board's service would take any child with
 // it; on a Mac in a session of its own, which launchd leaves when it stops the board.
-const carried_pattern = /^(PATH|HOME|BOARD_DATA_DIR|TLDRAW_SYNC_[A-Z_]+|TLDRAW_LICENSE[A-Z_]*)$/
+const carried_pattern =
+  /^(PATH|HOME|BOARD_DATA_DIR|YINK_[A-Z_]+|TLDRAW_SYNC_[A-Z_]+|TLDRAW_LICENSE[A-Z_]*)$/
 
 export function update_launch(): void {
   const argv = [process.execPath, cli_entry, 'update', '--from-board']

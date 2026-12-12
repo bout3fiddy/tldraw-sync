@@ -154,7 +154,7 @@ async function body_bounded(answer: Response, max: number): Promise<Uint8Array |
 // The board's page from the build: marked as the Mac marks it, with our key on it.
 export function app_page(pack: Pack, app: App, cookie: string | null, head: boolean): Response {
   const index = pack.get('/index.html')
-  if (index === undefined) return handshake_text(503, 'This build of tldraw-sync has no page.')
+  if (index === undefined) return handshake_text(503, 'This build of Yink has no page.')
   const html = page_native(new TextDecoder().decode(index), app.generation)
   const page = license_bind(html, license_ours)
   const headers = new Headers({
@@ -201,7 +201,7 @@ export function pair_first(): Response {
 }
 
 export const build_unknown =
-  'This computer runs a build of tldraw-sync that was never published, so its handshake ' +
+  'This computer runs a build of Yink that was never published, so its handshake ' +
   'server cannot show it. Install a release on it, or publish the build first.'
 
 export function handshake_text(status: number, words: string): Response {

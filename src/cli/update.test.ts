@@ -92,3 +92,41 @@ test('a copy of the repository is updated with git, not by the install line', ()
   expect(ran.exitCode).toBe(1)
   expect(ran.stdout.toString()).toContain('git pull')
 })
+
+test('latest follows a renamed repository to the tag, without leaving the host', async () => {
+  const calls: string[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      const path = new URL(request.url).pathname
+      calls.push(path)
+      const location =
+        path === '/old/releases/latest' ? '/yink/releases/latest' :
+        path === '/yink/releases/latest' ? '/yink/releases/tag/v1.0.1' :
+        path === '/loop/releases/latest' ? path :
+        path === '/bad/releases/latest' ? 'https://other.invalid/releases/tag/v9.9.9' :
+        '/no-tag'
+      return new Response(null, { status: 301, headers: { location } })
+    },
+  })
+  try {
+    const latest = (name: string) => version_latest(`${server.url}${name}/releases/latest`)
+    expect(await latest('old')).toBe('1.0.1')
+    expect(calls).toEqual(['/old/releases/latest', '/yink/releases/latest'])
+    expect(await latest('yink')).toBe('1.0.1')
+    expect(await latest('bad')).toBeNull()
+    expect(await latest('unknown')).toBeNull()
+    expect(await latest('loop')).toBeNull()
+    expect(calls.filter((path) => path.startsWith('/loop'))).toHaveLength(4)
+  } finally {
+    server.stop(true)
+  }
+})
+
+test('an empty installer cannot report a successful upgrade', () =>
+  with_root((root) => {
+    const ran = run(root, 'v9.9.9', '')
+    expect(ran.code).toBe(1)
+    expect(update_record_read(path.join(root, 'data'))?.state).toBe('failed')
+  }))
