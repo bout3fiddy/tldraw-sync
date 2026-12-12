@@ -29,7 +29,7 @@ let registry: BoardRegistry | null = null
 async function setup(enabled: boolean) {
   const home = path.join(fs.mkdtempSync(path.join(root, 'run-')), 'home')
   settings_serve(home)
-  if (enabled) feature_switch(home, 'follow', true)
+  feature_switch(home, 'follow', enabled)
   const env = registry_environment_simulated(time_real)
   registry = BoardRegistry.open(env)
   server = await server_start({

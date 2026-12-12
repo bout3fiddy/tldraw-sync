@@ -39,7 +39,7 @@ export const features = {
     places: ['packs'],
   },
   follow: {
-    on: false,
+    on: true,
     asked: '2026-12-11',
     decide_by: '2027-01-11',
     needs: null,
@@ -48,7 +48,7 @@ export const features = {
     places: [],
   },
   todos: {
-    on: false,
+    on: true,
     asked: '2026-12-11',
     decide_by: '2027-01-11',
     needs: null,
@@ -68,7 +68,7 @@ export const features = {
   },
   // Board-scoped guest multiplayer: 1-time QR, Knock-to-Admit, guest gate, and Draft & Approve.
   multiplayer: {
-    on: false,
+    on: true,
     asked: '2026-12-11',
     decide_by: '2027-01-11',
     needs: null,

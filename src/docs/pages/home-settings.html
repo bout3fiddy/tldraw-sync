@@ -6,7 +6,8 @@ and paired devices behave. Both are accessible from the board list.</p>
 <section class="part"><div>
 <h2 id="home">Home</h2>
 <p>Open Home from the board list (shown beside the board list on a tablet or computer, and inside it
-on a phone). It tracks activity across all your boards in three sections, top to bottom:</p>
+on a phone). It has two tabs — <strong>Work</strong> and <strong>To do</strong> — and tracks
+activity across all your boards:</p>
 <dl class="rows">
 <div><dt>Now</dt><dd>Two columns: <b>Working</b> lists active agents with their current task and board; opening one shows the live activity tray (current step, expandable step count, and <b>Stop</b>). <b>To check</b> lists completed replies waiting for your review, each with a checkbox. Checking one marks it done and marks the reply read in chat across every device. Tapping any task opens its sheet with the board chat’s composer at the foot, so you can reply or steer a working agent directly from Home without opening the board first, alongside <b>Open in chat</b> and <b>Checked</b>. Drafts are shared with the board’s chat composer. Extra items collapse under a summary count.</dd></div>
 <div><dt>Carry on</dt><dd>Your most recently used boards as text cards showing the board name, its one-line description, active agents or last-touched time, and page count (without loading canvas thumbnails).</dd></div>
@@ -17,6 +18,14 @@ talk-while-sketching takes use the transcribed speech.</p>
 <p>Each board’s one-line description comes from the <code>About:</code> line in its
 <code>AGENTS.md</code>. Agents keep this line up to date; until one is written, the card lists the
 board’s first pages.</p>
+<h2 id="todos">To do</h2>
+<p>The <strong>To do</strong> tab on Home aggregates human-only follow-ups across every project, and
+each project page has its own scoped <strong>To do</strong> tab. Items come from agents in two
+ways:</p>
+<dl class="rows">
+<div><dt>Suggested</dt><dd>Unasked follow-ups an agent suggests with <a href="cli-todo-suggest.html"><code>todo-suggest</code></a> land in a quiet <b>Suggested</b> tray where you can <b>Keep</b> or <b>Skip</b> them. Anti-flood caps limit suggestions to 1 per turn, 2 per board, and 6 across Home; skipped topics cool off for 30 days, unhandled suggestions clear after 7 days, and skipping 3 in a row offers to quiet that board.</dd></div>
+<div><dt>Open</dt><dd>Items you keep from Suggested — or explicitly ask an agent to add with <a href="cli-todo-add.html"><code>todo-add</code></a> (up to 2 per turn) — appear in your open list and count on the tab.</dd></div>
+</dl>
 <h2 id="project">Project page</h2>
 <p>Open a project page from <strong>Projects</strong> on Home or by tapping a project name in the
 board list. It mirrors Home’s layout: pending reviews with checkboxes alongside active agents (both
@@ -27,6 +36,7 @@ vertically and the latest request text is hidden.</p>
 directly instead of dropping you into whichever board happens to be first.</p>
 <h2 id="settings">Settings</h2>
 <dl class="rows">
+<div><dt>Your name</dt><dd>Your display name shown to guests during <a href="multiplayer.html">guest multiplayer</a> sessions.</dd></div>
 <div><dt>Your words to agents</dt><dd>Global instructions passed to every agent on startup (Claude, ChatGPT, and Antigravity), stored in <code>prompt.md</code>.</dd></div>
 <div><dt>How agents ask</dt><dd>Per-agent approval mode (<code>ask</code>, <code>auto</code>, or <code>never-ask</code>), matching <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
 <div><dt>This computer</dt><dd>Shows the running server version. When an update is available, an <b>Update to</b> button appears here alongside a dot on Settings in the board list. See <a href="installation.html#update">Update</a>.</dd></div>

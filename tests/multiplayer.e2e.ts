@@ -50,12 +50,13 @@ async function open_boards_drawer(page: Page) {
 
 test('multiplayer switched off leaves nothing of it on iPad or phone', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, cli, session }) => {
+    expect(cli('feature-off', '--name', 'multiplayer')).toMatchObject({ code: 'feature_off' })
     const scanned = await scan(stage)
     const origin = network_origin(scanned)
     await ipad.setViewportSize(ipad_landscape)
     await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
 
-    // Feature is off by default in feature-list and returns 404 on multiplayer routes.
+    // Feature is switched off in feature-list and returns 404 on multiplayer routes.
     expect(cli('feature-list').features).toContainEqual(
       expect.objectContaining({ name: 'multiplayer', on: false }),
     )

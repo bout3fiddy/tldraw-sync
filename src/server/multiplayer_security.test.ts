@@ -174,7 +174,8 @@ async function wait_for(check: () => boolean, limit = 150) {
   throw new Error('condition timed out')
 }
 
-test('multiplayer is off by default and returns 404 feature_off on all routes', async () => {
+test('multiplayer returns 404 feature_off on all routes when switched off', async () => {
+  feature_switch(home, 'multiplayer', false)
   const res = await fetch(`${origin}/api/multiplayer/name`, { headers: mac })
   expect(res.status).toBe(404)
   expect(await json_of(res)).toMatchObject({ code: 'feature_off' })

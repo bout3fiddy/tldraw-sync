@@ -45,7 +45,10 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
     const second_id = String(second.session)
     expect(cli('session-rename', '--session', second_id, '--name', 'Second').status).toBe('success')
 
-    // Off by default: /api/follow is refused and opening chat on iPad leaves stage closed.
+    // Switched off: /api/follow is refused and opening chat on iPad leaves stage closed.
+    expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
+    await wake(ipad)
+    await wake(stage)
     const status_off = await ipad.evaluate(async () => (await fetch('/api/follow')).status)
     expect(status_off).toBe(404)
     expect(cli('feature-list').features).toContainEqual(

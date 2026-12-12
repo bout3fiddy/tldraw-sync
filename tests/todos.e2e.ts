@@ -59,11 +59,12 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       cli('whiteboard-join', '--session', session, '--label', 'Flint', '--out', binding).code,
     ).toBe('joined')
 
+    // 1. Switched off: zero tabs, 404 route, refused CLI commands.
+    expect(cli('feature-off', '--name', 'todos')).toMatchObject({ code: 'feature_off' })
     await ipad.setViewportSize(ipad_landscape)
       await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
       await ipad.goto(`${origin}/draw`)
 
-      // 1. Flag OFF (default): zero tabs, 404 route, refused CLI commands.
       await expect(ipad.getByRole('tablist')).toHaveCount(0)
       const status_off = await ipad.evaluate(async () => (await fetch('/api/todos')).status)
       expect(status_off).toBe(404)

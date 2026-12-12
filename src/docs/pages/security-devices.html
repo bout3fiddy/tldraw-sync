@@ -42,6 +42,16 @@ device also invalidates all active pairing codes so a code created by that devic
 re-pair it. Voice API keys are accepted only over HTTPS or from localhost, never over plain HTTP on
 a LAN. Because global prompts are passed to agent CLIs on the command line (visible to other local
 processes), keep secrets out of them.</p>
+<h2 id="guests">Multiplayer guests</h2>
+<p>Guests invited to a board via <a href="multiplayer.html">guest multiplayer</a> authenticate with a
+separate guest cookie (<code>__Host-tldraw-sync-guest</code> over HTTPS) that is never mixed with
+owner device cookies. Invite links are one-time and expire after 10 minutes; admitted sessions expire
+after 4 hours.</p>
+<p>A deny-by-default guest gate restricts guests to the single board they were admitted to: owner
+routes, settings, board lists, other boards, and agent endpoints are all blocked. Guests cannot send
+messages to agents directly — they submit frozen drafts that only reach an agent when you tap
+<strong>Accept</strong>. <strong>Kick</strong> or <strong>End room</strong> revokes the guest token
+and closes its WebSocket connections immediately.</p>
 <h2 id="unpair">Losing a device</h2>
 <p>Revoke an individual device in <a href="home-settings.html">Settings</a>.</p>
 <p>Running <code>tldraw-sync unpair</code> wipes all stored token digests and active pairing codes,

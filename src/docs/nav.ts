@@ -96,6 +96,7 @@ export const groups: Group[] = [
       page('several-agents', 'Several agents'),
       page('home-settings', 'Home and Settings'),
       page('boards', 'Boards, projects and pages'),
+      page('multiplayer', 'Guest multiplayer'),
       page('packs', 'Packs'),
     ],
   },

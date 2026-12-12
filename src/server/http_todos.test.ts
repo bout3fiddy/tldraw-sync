@@ -27,7 +27,7 @@ const machine_key = 'a'.repeat(64)
 async function setup(enabled: boolean) {
   const home = path.join(fs.mkdtempSync(path.join(root, 'run-')), 'home')
   settings_serve(home)
-  if (enabled) feature_switch(home, 'todos', true)
+  feature_switch(home, 'todos', enabled)
   const env = registry_environment_simulated(time_real)
   registry = BoardRegistry.open(env)
   env.disk.write_atomic('whiteboard.key', new TextEncoder().encode(machine_key))
