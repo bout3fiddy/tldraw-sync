@@ -32,7 +32,7 @@ const arrow = (
 ): Arrow => ({ from, to, says, role, path, at, both })
 
 const overview: Diagram = {
-  title: 'System / one computer runs the board',
+  title: 'One computer runs the board',
   sub: 'screens and agents are both its clients',
   height: 480,
   zones: [
@@ -71,7 +71,7 @@ const overview: Diagram = {
       [[540, 270], [440, 270], [440, 180]], [490, 257]),
     arrow('server', 'data', 'save', 'store', [[340, 180], [340, 355]], [340, 268]),
     arrow('host', 'ear', 'transcribe', 'agent',
-      [[720, 155], [735, 155], [735, 410], [720, 410]], [737, 370]),
+      [[720, 155], [735, 155], [735, 410], [720, 410]], [737, 197]),
     arrow('agent', 'provider', 'API', 'agent', [[720, 270], [772, 270]], [750, 257], true),
     arrow('server', 'handshake', 'handshake', 'cloud',
       [[372, 70], [372, 42], [860, 42], [860, 70]], [620, 42]),
@@ -81,7 +81,7 @@ const overview: Diagram = {
 }
 
 const requests: Diagram = {
-  title: 'Request / from a sketch to an answer',
+  title: 'From a sketch to an answer',
   sub: 'saved before it is acknowledged, claimed by one agent',
   height: 390,
   zones: [
@@ -120,7 +120,7 @@ const requests: Diagram = {
 }
 
 const edits: Diagram = {
-  title: 'Edit / an agent changes the drawing',
+  title: 'An agent changes the drawing',
   sub: 'checked against what it read, journaled, undoable in one step',
   height: 420,
   zones: [
@@ -146,11 +146,11 @@ const edits: Diagram = {
   arrows: [
     arrow('scene', 'edit', 'hashes', 'agent', [[116, 150], [116, 215]], [146, 182]),
     arrow('edit', 'check', 'JSON', 'agent', [[220, 270], [280, 270]], [247, 257]),
-    arrow('check', 'journal', '1 · record', 'store',
+    arrow('check', 'journal', '1. record', 'store',
       [[373, 215], [373, 95], [510, 95]], [420, 95]),
-    arrow('journal', 'room', '2 · apply', 'board', [[599, 150], [599, 215]], [635, 182]),
-    arrow('room', 'screens', '3 · push', 'board', [[688, 270], [744, 270]], [717, 257]),
-    arrow('screens', 'check', 'undo · redo', 'device',
+    arrow('journal', 'room', '2. apply', 'board', [[599, 150], [599, 215]], [635, 182]),
+    arrow('room', 'screens', '3. push', 'board', [[688, 270], [744, 270]], [717, 257]),
+    arrow('screens', 'check', 'undo, redo', 'device',
       [[846, 325], [846, 375], [373, 375], [373, 325]], [610, 375]),
   ],
   foot: 'Stale hash → exit 5, nothing written. Crash mid-edit → on the next start the pending ' +
@@ -158,7 +158,7 @@ const edits: Diagram = {
 }
 
 const storage: Diagram = {
-  title: 'Storage / a save that survives a crash',
+  title: 'A save that survives a crash',
   sub: 'write aside, flush, rename, and verify on every read',
   height: 420,
   zones: [
@@ -169,9 +169,9 @@ const storage: Diagram = {
         'Written before a receipt is returned.'),
     ]),
     zone('Atomic write', [262, 0, 420, 420], [
-      card('temp', 'store', [276, 40, 176, 100], '1 · New file',
+      card('temp', 'store', [276, 40, 176, 100], '1. New file',
         'Write a .tmp beside the old one and fsync it.'),
-      card('rename', 'store', [492, 40, 176, 100], '2 · Rename',
+      card('rename', 'store', [492, 40, 176, 100], '2. Rename',
         'Rename it over the old file and fsync the folder.'),
       card('envelope', 'store', [276, 175, 392, 100], 'Envelope',
         'One header line with the kind, size and checksum, then the payload. Checked on every ' +
@@ -197,7 +197,7 @@ const storage: Diagram = {
 }
 
 const access: Diagram = {
-  title: 'Access / how a device reaches your computer',
+  title: 'How a device reaches your computer',
   sub: 'one HTTPS address everywhere, then a direct peer-to-peer connection',
   height: 440,
   zones: [
@@ -234,7 +234,7 @@ const access: Diagram = {
 }
 
 const scripts: Diagram = {
-  title: 'Script / a drawing that answers back',
+  title: 'A drawing that answers back',
   sub: 'started by a touch, run with no network and no page',
   height: 380,
   zones: [
@@ -265,7 +265,7 @@ const scripts: Diagram = {
 }
 
 const trust: Diagram = {
-  title: 'Trust / who may reach what',
+  title: 'Who may reach what',
   sub: 'each layer checks again',
   height: 430,
   zones: [
@@ -303,7 +303,7 @@ const trust: Diagram = {
 }
 
 const pairing: Diagram = {
-  title: 'Pairing / one code, one token per device',
+  title: 'One code, one token per device',
   sub: 'the computer keeps only a digest of what it hands out',
   height: 380,
   zones: [
@@ -336,7 +336,7 @@ const pairing: Diagram = {
 }
 
 const handshake: Diagram = {
-  title: 'Handshake server / what it admits, serves and carries',
+  title: 'What it admits, serves and carries',
   sub: 'it carries no board data, and the visitor never receives a page the computer served',
   height: 430,
   zones: [
@@ -379,7 +379,7 @@ const handshake: Diagram = {
 }
 
 const agents: Diagram = {
-  title: 'Agents / a binding, a listener and a program',
+  title: 'A binding, a listener and a program',
   sub: 'each agent holds a key for one board and nothing else',
   height: 430,
   zones: [

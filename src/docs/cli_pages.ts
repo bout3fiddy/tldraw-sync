@@ -87,9 +87,65 @@ function help_blocks(lines: string[]): string {
   return blocks.map(help_block).join('\n')
 }
 
+// A table the help sets in, a name and what it means in two columns as a terminal shows them, is
+// rows here, so a narrow screen shows the meanings under their names. The meanings start at one
+// column, where most lines' second column starts. A line set in to it goes on the meaning above;
+// one set in less begins a row, set further in when it is, or goes on a name that has no meaning
+// yet. A name that runs past the column ends at its last gap of two spaces. A block that is not
+// that shape, or a row left without a meaning, is code.
+type Row = { name: string; meaning: string; under: boolean }
+
+function help_rows(lines: string[]): Row[] | null {
+  const starts = new Map<number, number>()
+  for (const line of lines) {
+    const set_in = line.length - line.trimStart().length
+    for (const gap of line.slice(set_in).matchAll(/ {2,}(?=\S)/g)) {
+      const at = set_in + gap.index + gap[0].length
+      starts.set(at, (starts.get(at) ?? 0) + 1)
+    }
+  }
+  const [column, count] = [...starts].reduce((a, b) => (b[1] > a[1] ? b : a), [0, 0])
+  if (count < 2) return null
+
+  const base = Math.min(...lines.map((line) => line.length - line.trimStart().length))
+  const rows: Row[] = []
+  for (const line of lines) {
+    const set_in = line.length - line.trimStart().length
+    const last = rows.at(-1)
+    if (set_in >= column) {
+      if (!last) return null
+      last.meaning = `${last.meaning} ${line.trim()}`.trim()
+      continue
+    }
+    const at_column = line.slice(0, column).endsWith('  ') && /\S/.test(line[column] ?? '')
+    const split = at_column ? column : -1
+    const gap = split > 0 ? null : /^(.*\S) {2,}(\S.*)$/.exec(line.slice(set_in))
+    const name = split > 0 ? line.slice(set_in, split).trim() : (gap?.[1] ?? line.trim())
+    const meaning = split > 0 ? line.slice(split).trim() : (gap?.[2] ?? '')
+    if (set_in > base && last && last.meaning === '') {
+      last.name += ` ${name}`
+      last.meaning = meaning
+    } else if (set_in === base || meaning !== '') {
+      rows.push({ name, meaning, under: set_in >= base + 2 })
+    } else return null
+  }
+  return rows.every((row) => row.meaning !== '') ? rows : null
+}
+
+// A name in words is set as words; one with any sign of code is code.
+function help_row(row: Row): string {
+  const name = html_escape(row.name)
+  const words = /^[A-Za-z][a-z ,']*$/.test(row.name) && row.name.includes(' ')
+  const term = words ? name : `<code>${flags_marked(name)}</code>`
+  const meaning = flags_marked(html_escape(row.meaning))
+  return `<div${row.under ? ' class="under"' : ''}><dt>${term}</dt><dd>${meaning}</dd></div>`
+}
+
 function help_block(block: { set_in: boolean; lines: string[] }): string {
   const words = html_escape(block.lines.join('\n'))
+  const rows = block.set_in ? help_rows(block.lines) : null
 
+  if (rows) return `<dl class="rows help-rows">\n${rows.map(help_row).join('\n')}\n</dl>`
   if (block.set_in) return `<pre class="help-code">${flags_marked(words)}</pre>`
 
   return `<p>${flags_marked(words.replaceAll('\n', ' '))}</p>`

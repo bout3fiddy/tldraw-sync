@@ -2,9 +2,9 @@
 <h1>HTTPS and remote access</h1>
 <p class="lede">The installer assigns your computer a private handshake address under
 <code>tldraw-sync.com</code> over HTTPS, which browsers require for microphone access and clipboard
-paste—with no per-computer certificates to issue or renew.</p>
+paste. There are no certificates per computer to issue or renew.</p>
 <dl class="rows">
-<div><dt>At home and away</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker covered by Cloudflare’s wildcard HTTPS certificate), which brokers a direct DTLS-encrypted WebRTC connection straight to your computer—over local Wi-Fi when at home, and across the internet when away. No port forwarding is required.</dd></div>
+<div><dt>At home and away</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker covered by Cloudflare’s wildcard HTTPS certificate), which brokers a direct DTLS-encrypted WebRTC connection straight to your computer: over local Wi-Fi when at home, and across the internet when away. No port forwarding is required.</dd></div>
 <div><dt>Plain HTTP on LAN</dt><dd>Plain HTTP also remains available on your local network as a local fallback (and on <code>localhost</code> on the computer itself).</dd></div>
 <div><dt>Tailscale</dt><dd>On macOS, <code>tldraw-sync status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key.</dd></div>
 </dl>
@@ -23,6 +23,6 @@ WebRTC. In that case, the board displays <em>Your computer cannot be reached fro
 along with the reason. Traffic never falls back to proxying through Cloudflare. The page retries
 automatically and whenever you return to the tab or reconnect to a network. Older servers that have
 not been updated yet continue to be proxied until upgraded.</p></div>
-<p><a href="architecture-access.html">Diagram of the connection path</a> ·
-<a href="architecture-handshake.html">The handshake server</a></p>
+<p>Read next: <a href="architecture-access.html">the connection path</a> and
+<a href="architecture-handshake.html">the handshake server</a>.</p>
 </div></section>

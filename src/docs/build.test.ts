@@ -65,3 +65,16 @@ test('every place the search leads to is there', () => {
   expect(entries.filter((entry) => entry.title === '')).toEqual([])
   expect(missing).toEqual([])
 })
+
+// A help table set as preformatted text hid its meanings past a phone's edge (2026-12-12).
+test('a help table is rows, so a phone shows each meaning under its name; code stays code', () => {
+  const page = read(cli_slug('whiteboard-edit'))
+  const rows = page.match(/<dl class="rows help-rows">[\s\S]*?<\/dl>/g) ?? []
+
+  expect(rows.length).toBe(3)
+  expect(rows.join('')).toContain(
+    "<dt><code>board.hush()</code></dt><dd>silence this script's tones</dd>",
+  )
+  expect(rows.join('')).toContain('<div class="under"><dt>seen on that screen, gone when it stops')
+  expect(page).toContain('<pre class="help-code">  let n = 0, shapes = []')
+})
