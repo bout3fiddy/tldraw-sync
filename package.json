@@ -1,15 +1,16 @@
 {
-  "name": "tldraw-sync",
+  "name": "yink",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "bin": {
+    "yink": "./src/cli/main.ts",
     "tldraw-sync": "./src/cli/main.ts"
   },
   "scripts": {
     "start": "bun src/cli/main.ts serve",
     "build": "vite build",
-    "build:cli": "bun build src/cli/release.ts --target=node --format=esm --minify-syntax --minify-whitespace --outfile lib/tldraw-sync.mjs",
+    "build:cli": "bun build src/cli/release.ts --target=node --format=esm --minify-syntax --minify-whitespace --outfile lib/yink.mjs && ln -sf yink.mjs lib/tldraw-sync.mjs",
     "build:site": "vite build && rm -rf dist-site && cp -R site dist-site && cp -R dist/demo.html dist/assets dist-site/ && find dist-site/assets -name '*.br' -delete -o -name '*.gz' -delete && bun src/server/site_license.ts dist-site && bun src/docs/build.ts dist-site",
     "test": "bun test",
     "test:browser": "bun run build && playwright test",
