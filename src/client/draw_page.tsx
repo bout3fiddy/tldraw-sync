@@ -45,8 +45,8 @@ import { follow_page_turned, use_follow_page } from './follow_bindings'
 import { use_features } from './features_data'
 import { use_board_menu } from './board_menu'
 import { use_board_multiplayer } from './multiplayer_data'
-import { InviteSheet, OwnerMultiplayerStrip } from './multiplayer_owner'
-import { Button } from './button'
+import { GuestAsks, GuestsStone, InviteSheet, people_room } from './multiplayer_owner'
+import type { PeopleRoom } from './chat_rooms'
 
 type DrawProps = { session: string; title: string; started_ms: number | null }
 
@@ -109,6 +109,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           title={title}
           setOpen={chat_open_set}
           extra={mp.chat_extra}
+          people={mp.people}
           onOpenCanvas={close_canvas}
         />
         {mp.overlay}
@@ -256,6 +257,7 @@ function DrawChat({
   title,
   setOpen,
   extra,
+  people,
   onOpenCanvas,
 }: {
   chat: Parameters<typeof use_board_chat>[0]
@@ -263,7 +265,8 @@ function DrawChat({
   marks: AgentMarks
   title: string
   setOpen: (open: boolean) => void
-  extra?: import('react').ReactNode
+  extra?: (agents: readonly string[]) => import('react').ReactNode
+  people?: PeopleRoom
   onOpenCanvas: () => void
 }) {
   const talk = use_board_chat(chat)
@@ -295,7 +298,8 @@ function DrawChat({
           linked={chat.linked}
           online={chat.online}
           {...talk}
-          extra={extra}
+          extra={extra?.(talk.chat.crew)}
+          people={people}
           onOpenCanvas={onOpenCanvas}
         />
       </ChatDrawer>
@@ -305,58 +309,58 @@ function DrawChat({
 
 const lost_text = 'Lost the computer. Keep drawing: strokes sync when it is back.'
 
+// Guests, on a board whose multiplayer is on: the menu's Invite guest, the invite, a guest's
+// words for an agent in the agent's chat, the people's chat in the list of chats, and, while the
+// chat is put away, who is at the door or here, at the top of the board.
 function use_draw_multiplayer(session: string, title: string) {
   const flags = use_features()
   const mp_on = flags?.multiplayer === true
   const mp = use_board_multiplayer(session, mp_on)
   const [invite_open, invite_open_set] = useState(false)
+  const [people_open, people_open_set] = useState(false)
+  const [seen, seen_set] = useState(0)
+  const heard = mp.state.messages.filter((message) => message.author_kind === 'guest').length
+  useEffect(() => {
+    if (people_open) seen_set(heard)
+  }, [people_open, heard])
   const menu = useMemo(
     () =>
       mp_on ? [{ label: 'Invite guest', run: () => invite_open_set(true), disabled: false }] : [],
     [mp_on],
   )
   use_board_menu(menu)
-  if (!mp_on) return { chat_extra: null, overlay: null }
+  if (!mp_on) return { chat_extra: undefined, people: undefined, overlay: null }
 
-  const chat_extra = (
-    <OwnerMultiplayerStrip
-      drafts={mp.state.drafts}
-      messages={mp.state.messages}
-      guests={mp.state.guests}
-      knocks={mp.state.knocks}
-      onOpenInvite={() => invite_open_set(true)}
-      onDecide={mp.decide_draft}
-      onPostPeople={mp.post_people}
-    />
-  )
-  const active = mp.state.guests.length > 0 || mp.state.knocks.length > 0
-  const label =
-    mp.state.knocks.length > 0
-      ? `${mp.state.knocks[0]!.name} knocking`
-      : `${mp.state.guests[0]?.name ?? 'Guest'} · in room`
-  const initial = (mp.state.knocks[0]?.name ?? mp.state.guests[0]?.name ?? 'G').slice(0, 1)
+  const { guests, knocks } = mp.state
+  const admit = (id: string) => void mp.admit(id)
+  const asking = mp.state.drafts.some((draft) => draft.state === 'pending')
+  const chat_extra = (agents: readonly string[]) =>
+    asking ? (
+      <GuestAsks drafts={mp.state.drafts} agents={agents} onDecide={mp.decide_draft} />
+    ) : null
+  const people = people_room({
+    messages: mp.state.messages,
+    guests,
+    knocks,
+    open: people_open,
+    choose: people_open_set,
+    seen,
+    onManage: () => invite_open_set(true),
+    onAdmit: admit,
+    onPost: mp.post_people,
+  })
   const overlay = (
     <>
-      {active && (
-        <div className="mp-pill">
-          <span className="mp-disc" aria-hidden="true">
-            {initial}
-          </span>
-          <Button kind="action" onClick={() => invite_open_set(true)}>
-            {label}
-          </Button>
-        </div>
-      )}
+      <GuestsStone guests={guests} knocks={knocks} onOpen={() => invite_open_set(true)} />
       {invite_open && (
         <InviteSheet
           board_title={title}
           invite={mp.invite}
-          knocks={mp.state.knocks}
-          guests={mp.state.guests}
-          guest_shapes_count={mp.state.guest_shapes_count}
+          knocks={knocks}
+          guests={guests}
           error={mp.error}
           onCreate={() => void mp.invite_create()}
-          onAdmit={(id) => void mp.admit(id)}
+          onAdmit={admit}
           onDeny={(id) => void mp.deny(id)}
           onKick={(id) => void mp.kick(id)}
           onEndRoom={() => void mp.end_room()}
@@ -365,7 +369,7 @@ function use_draw_multiplayer(session: string, title: string) {
       )}
     </>
   )
-  return { chat_extra, overlay }
+  return { chat_extra, people, overlay }
 }
 
 function use_draw_mount(

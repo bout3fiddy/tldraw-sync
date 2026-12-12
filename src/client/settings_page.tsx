@@ -32,6 +32,7 @@ import './settings_page.css'
 import { Button } from './button'
 import { use_features } from './features_data'
 import { use_profile_name } from './multiplayer_data'
+import { PersonDisc } from './multiplayer_owner'
 import { person_name_length_max } from '../shared/multiplayer'
 
 type View = { at: 'top' } | { at: 'agent'; name: string } | { at: 'voice' } | { at: 'pair' }
@@ -61,17 +62,7 @@ export function SettingsPage({ onHome }: { onHome: () => void }) {
     <SettingsFrame title="Settings" back="Home" onBack={onHome}>
       <div className="settings__columns">
         <div className="settings__column">
-          {mp_on && profile.loaded && (
-            <Section name="Your name">
-              <KeptField
-                label="Your name"
-                placeholder="How guests see you"
-                length_max={person_name_length_max}
-                kept={profile.name}
-                save={profile.save}
-              />
-            </Section>
-          )}
+          {mp_on && profile.loaded && <NameSection profile={profile} />}
           <Section name="System prompt">
             <KeptField
               label="System prompt"
@@ -100,6 +91,31 @@ export function SettingsPage({ onHome }: { onHome: () => void }) {
         </div>
       </div>
     </SettingsFrame>
+  )
+}
+
+// Your name, one line, and how a guest sees it beside the disc they meet you by.
+function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name> }) {
+  return (
+    <Section name="Your name">
+      <KeptField
+        label="Your name"
+        placeholder="How guests see you"
+        length_max={person_name_length_max}
+        kept={profile.name}
+        save={profile.save}
+        one_line
+        shown={(name) =>
+          name.trim() !== '' && (
+            <p className="settings__seen">
+              Guests see you as
+              <PersonDisc name={name.trim()} owner />
+              <strong>{name.trim()}</strong>
+            </p>
+          )
+        }
+      />
+    </Section>
   )
 }
 

@@ -117,11 +117,16 @@ type FieldProps = {
 
   // Keeps the words, given those they replace: null once kept, or why they were not.
   save: (text: string, base: string) => Promise<string | null>
+
+  // A name is one line, and shows under it as others will see it.
+  one_line?: boolean
+  shown?: (text: string) => ReactNode
 }
 
 // Words the person writes for agents. They are kept a moment after the typing stops, and when
 // the field is left; a tick says they are kept, and a refusal says why not.
-export function KeptField({ label, placeholder, length_max, kept, save: keep }: FieldProps) {
+export function KeptField(props: FieldProps) {
+  const { label, placeholder, length_max, kept, save: keep } = props
   const [text, text_set] = useState(kept)
   const [state, state_set] = useState<'kept' | 'typed' | string>('kept')
   const saved = useRef(kept)
@@ -145,19 +150,37 @@ export function KeptField({ label, placeholder, length_max, kept, save: keep }: 
   }, [text, state, save])
   return (
     <div className="settings__prompt">
-      <textarea
-        className="settings__field"
-        aria-label={label}
-        placeholder={placeholder}
-        maxLength={length_max}
-        value={text}
-        onChange={(event) => {
-          latest.current = event.target.value
-          text_set(event.target.value)
-          state_set('typed')
-        }}
-        onBlur={() => void save()}
-      />
+      {props.one_line ? (
+        <input
+          className="settings__field"
+          aria-label={label}
+          placeholder={placeholder}
+          maxLength={length_max}
+          value={text}
+          onChange={(event) => {
+            latest.current = event.target.value
+            text_set(event.target.value)
+            state_set('typed')
+          }}
+          onKeyDown={(event) => event.key === 'Enter' && void save()}
+          onBlur={() => void save()}
+        />
+      ) : (
+        <textarea
+          className="settings__field"
+          aria-label={label}
+          placeholder={placeholder}
+          maxLength={length_max}
+          value={text}
+          onChange={(event) => {
+            latest.current = event.target.value
+            text_set(event.target.value)
+            state_set('typed')
+          }}
+          onBlur={() => void save()}
+        />
+      )}
+      {props.shown?.(text)}
       <p className="settings__kept" role="status" data-state={state === 'kept' ? 'kept' : 'not'}>
         {state === 'kept' && saved.current !== kept && <>{icon_check_small} Saved</>}
         {state !== 'kept' && state !== 'typed' && state}

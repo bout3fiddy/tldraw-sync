@@ -30,6 +30,9 @@ import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
 import { Stop } from '@phosphor-icons/react/dist/csr/Stop'
 import { PushPin } from '@phosphor-icons/react/dist/csr/PushPin'
 import { QrCode } from '@phosphor-icons/react/dist/csr/QrCode'
+import { LockSimple } from '@phosphor-icons/react/dist/csr/LockSimple'
+import { Users } from '@phosphor-icons/react/dist/csr/Users'
+import { EyeSlash } from '@phosphor-icons/react/dist/csr/EyeSlash'
 import { SlidersHorizontal } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
 import { X } from '@phosphor-icons/react/dist/csr/X'
@@ -145,6 +148,9 @@ export const icon_delete = glyph(Trash, 20)
 export const icon_rename = glyph(PencilSimpleLine, 20)
 export const icon_rename_small = glyph(PencilSimpleLine, 16)
 export const icon_pair = glyph(QrCode)
+export const icon_lock = glyph(LockSimple, 14)
+export const icon_people = glyph(Users, 16)
+export const icon_unseen = glyph(EyeSlash, 14)
 export const icon_offline = glyph(WifiSlash, 20)
 export const icon_recenter = glyph(FrameCorners)
 export const icon_project_new = glyph(FolderPlus)

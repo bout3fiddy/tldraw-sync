@@ -5,13 +5,13 @@
 // one line, so the conversation keeps its room. The parts of the Paper design "Chats, new or
 // joined", round 2.
 
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import { use_end_hold } from './chat_agents'
 import type { Room } from './chat_lanes'
-import { icon_fold } from './icons'
+import { icon_fold, icon_people } from './icons'
 import './chat_rooms.css'
 import { Button } from './button'
 
@@ -28,6 +28,70 @@ export function room_names(room: Room): string {
   const names = room.here === null ? room.names : [room.here]
   const all = names.length === 0 ? [room.lane] : names
   return all.length === 1 ? all[0]! : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`
+}
+
+// The people's chat, on a board that has had guests: a chat of the list like any other, which
+// no agent hears. Its line, who is here, stands under the head in every chat.
+export type PeopleRoom = {
+  open: boolean
+  choose: (open: boolean) => void
+  names: string
+  last: string | null
+  at_ms: number | null
+  unread: number
+  line: ReactNode
+  thread: ReactNode
+  foot: ReactNode
+}
+
+// The people's chat has a disc of its own, in the guests' slate: no agent's creature is in it.
+export function PeopleDisc() {
+  return (
+    <span className="chat__disc mp-people-disc" aria-hidden="true">
+      {icon_people}
+    </span>
+  )
+}
+
+// The head's pill while the people's chat is open: it opens the list of chats, as the agents'
+// pill does.
+export function PeopleSwitch({
+  news,
+  open,
+  toggle,
+}: {
+  news: number
+  open: boolean
+  toggle: () => void
+}) {
+  const told = news > 0 ? `, ${news} new in other chats` : ''
+  return (
+    <button
+      type="button"
+      className="chat__agent chat__switch mp-people-switch"
+      aria-label={`People${told}. Chats`}
+      aria-expanded={open}
+      aria-controls={rooms_sheet_id}
+      onClick={toggle}
+    >
+      {open ? (
+        <span className="chat__switch-title">Chats</span>
+      ) : (
+        <>
+          <PeopleDisc />
+          <span className="chat__switch-name">People</span>
+          {news > 0 && (
+            <span className="chat__agent-unread" aria-hidden="true">
+              {news > 9 ? '9+' : news}
+            </span>
+          )}
+        </>
+      )}
+      <span className="chat__switch-caret" aria-hidden="true">
+        {icon_fold}
+      </span>
+    </button>
+  )
 }
 
 type SwitchProps = {
@@ -116,7 +180,9 @@ function SwitchWho({ name, others, news, named, working }: WhoProps) {
 
 type SheetProps = {
   rooms: readonly Room[]
-  open: Room
+  open: Room | null
+  people?: PeopleRoom
+  choose_people?: () => void
   named: readonly string[]
   connected: (room: Room) => boolean | null
   working: (room: Room) => boolean
@@ -129,7 +195,7 @@ type SheetProps = {
 // list is the chat's whole body: the conversation, its field and what stands over them wait
 // unseen below until it is put away, so nothing lies across it.
 export function ChatsSheet(props: SheetProps) {
-  const { rooms, open, named, connected, working, choose, close, when } = props
+  const { rooms, open, named, connected, working, choose, close, when, people } = props
   const here = rooms.filter((room) => room.here !== null)
   const earlier = rooms.filter((room) => room.here === null)
   const key_down = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -144,7 +210,7 @@ export function ChatsSheet(props: SheetProps) {
       <RoomRow
         room={room}
         named={named}
-        open={room.lane === open.lane}
+        open={people?.open !== true && room.lane === open?.lane}
         connected={connected(room)}
         working={working(room)}
         when={when}
@@ -160,6 +226,16 @@ export function ChatsSheet(props: SheetProps) {
       aria-label="Chats"
       onKeyDown={key_down}
     >
+      {people && props.choose_people && (
+        <section className="chat__rooms-part" aria-label="People">
+          <p className="chat__rooms-heading">People</p>
+          <ul className="chat__rooms-list">
+            <li>
+              <PeopleRow people={people} when={when} choose={props.choose_people} />
+            </li>
+          </ul>
+        </section>
+      )}
       {here.length > 0 && (
         <section className="chat__rooms-part" aria-label="Here now">
           <p className="chat__rooms-heading">Here now</p>
@@ -216,6 +292,42 @@ function RoomRow({ room, named, open, connected, working, when, choose }: RowPro
           {news !== null && (
             <span className="chat__room-news">
               {room.unread > 9 ? '9+' : room.unread}
+              <span className="visually-hidden"> new</span>
+            </span>
+          )}
+        </span>
+      )}
+    </Button>
+  )
+}
+
+// The people's chat in the list: who is in it, its latest words, and its news.
+function PeopleRow(props: {
+  people: PeopleRoom
+  when: (ms: number) => string
+  choose: () => void
+}) {
+  const { people, when, choose } = props
+  const at = people.at_ms === null ? null : when(people.at_ms)
+  const news = people.unread > 0
+  return (
+    <Button
+      kind="row"
+      className="chat__room"
+      aria-current={people.open || undefined}
+      onClick={choose}
+    >
+      <PeopleDisc />
+      <span className="chat__room-what">
+        <span className="chat__room-name">{people.names}</span>
+        <span className="chat__room-line">{people.last ?? 'No agent hears this chat'}</span>
+      </span>
+      {(news || at !== null) && (
+        <span className="chat__room-when" data-news={news}>
+          {at}
+          {news && (
+            <span className="chat__room-news">
+              {people.unread > 9 ? '9+' : people.unread}
               <span className="visually-hidden"> new</span>
             </span>
           )}

@@ -53,8 +53,9 @@ export function pen_ink_set(editor: Editor): void {
   assert(editor.getStyleForNextShape(DefaultColorStyle) === pen_ink, 'the pen writes in black')
 }
 
-// `paste` puts the clipboard's picture on the canvas.
-export function ToolStrip({ paste }: { paste: () => Promise<void> }) {
+// `paste` puts the clipboard's picture on the canvas; without it, as for a guest, who brings no
+// pictures to the owner's computer, there is no Paste.
+export function ToolStrip({ paste }: { paste?: () => Promise<void> }) {
   const editor = useEditor()
   const tool = useValue('tool', () => editor.getCurrentToolId(), [editor])
   const undo_possible = useValue('undo', () => editor.getCanUndo(), [editor])
@@ -102,9 +103,11 @@ export function ToolStrip({ paste }: { paste: () => Promise<void> }) {
         <StripButton label="Fit drawing" disabled={empty} onPress={() => drawing_fit(editor)}>
           {icon_fit}
         </StripButton>
-        <StripButton label="Paste picture" onPress={() => void paste()}>
-          {icon_paste}
-        </StripButton>
+        {paste && (
+          <StripButton label="Paste picture" onPress={() => void paste()}>
+            {icon_paste}
+          </StripButton>
+        )}
       </nav>
     </div>
   )

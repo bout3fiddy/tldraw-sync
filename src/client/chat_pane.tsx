@@ -45,7 +45,14 @@ import { AnswerTrack } from './chat_track'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
 import { Grow, rise_in } from './motion'
 import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
-import { ChatSwitch, ChatsSheet, room_name, room_when } from './chat_rooms'
+import {
+  ChatSwitch,
+  ChatsSheet,
+  PeopleSwitch,
+  room_name,
+  room_when,
+  type PeopleRoom,
+} from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
 import { icon_boards, icon_newest, icon_retry } from './icons'
@@ -79,8 +86,11 @@ export type ChatProps = {
 
   // Starts, ends and answers the board's agents. Without it the chat offers none of that.
   actions?: AgentActions
-  // Optional inline panel rendered above the composer (e.g. multiplayer drafts when flagged on).
+  // What stands after the messages in an agent's chat: a guest's words waiting to be sent on.
   extra?: import('react').ReactNode
+
+  // The people's chat, on a board with guests: a chat of the list, which no agent hears.
+  people?: PeopleRoom
 }
 
 const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -114,43 +124,62 @@ export function ChatPane(props: ChatProps) {
   const view = { ...props, rooms, room, named }
   const carry = carry_here(props, room)
 
+  const people = props.people
+  const in_people = people?.open === true
+
   return (
     <div className="chat" ref={root}>
       <ChatHead {...view} />
+      {people?.line}
       <div className="chat__scroll" ref={follow.scroller}>
-        {startable_here(props) && entries.length === 0 && (
-          <AgentsStart
-            startable={chat.startable}
-            starting={chat.starting}
-            actions={props.actions!}
-          />
+        {in_people ? (
+          people.thread
+        ) : (
+          <>
+            {startable_here(props) && entries.length === 0 && (
+              <AgentsStart
+                startable={chat.startable}
+                starting={chat.starting}
+                actions={props.actions!}
+              />
+            )}
+            {chat.items !== null &&
+              entries.length === 0 &&
+              !startable_here(props) &&
+              !props.extra && <ChatEmpty role={props.role} />}
+            <div className="chat__lane" ref={turned}>
+              <ol className="chat__log" role="log" aria-label="Messages">
+                {entries.map((entry, index) => (
+                  <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...view} />
+                ))}
+              </ol>
+            </div>
+            {props.extra}
+          </>
         )}
-        {chat.items !== null && entries.length === 0 && !startable_here(props) && (
-          <ChatEmpty role={props.role} />
-        )}
-        <div className="chat__lane" ref={turned}>
-          <ol className="chat__log" role="log" aria-label="Messages">
-            {entries.map((entry, index) => (
-              <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...view} />
-            ))}
-          </ol>
-        </div>
       </div>
-      {follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
-      {props.extra}
-      <Grow stands>{tray}</Grow>
-      {carry !== null ? (
-        <AgentsStart
-          key={carry.chat}
-          startable={chat.startable}
-          starting={chat.starting}
-          actions={props.actions!}
-          carry={carry}
-        />
-      ) : (
-        <ChatComposer {...props} />
-      )}
+      {!in_people && follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
+      {!in_people && <Grow stands>{tray}</Grow>}
+      <ChatFoot props={props} carry={carry} />
     </div>
+  )
+}
+
+// What stands under a chat: the people's well, an agent to start that carries the chat on, or
+// the composer.
+function ChatFoot({ props, carry }: { props: ChatProps; carry: ReturnType<typeof carry_here> }) {
+  if (props.people?.open) return <>{props.people.foot}</>
+
+  if (carry === null) return <ChatComposer {...props} />
+
+  return (
+    <AgentsStart
+      key={carry.chat}
+      startable={props.chat.startable}
+      starting={props.chat.starting}
+      actions={props.actions!}
+      carry={carry}
+    />
   )
 }
 
@@ -183,12 +212,9 @@ function carry_here(props: ChatProps, room: Room | null): { chat: string; left: 
   return { chat: room.lane, left: room_name(room) }
 }
 
-// Who is here, and the say over them, in one line: the open chat in a pill that opens the list
-// of chats, and the plus that starts an agent in a new one. What stands in the way of chatting
-// is said there instead.
-function ChatHead(props: ViewProps) {
-  const { chat, rooms, room, named, present } = props
-  const standing = standing_text(props)
+// How a chat shows in the head and the list: whether its agent is connected, and at work.
+function room_looks(props: ViewProps) {
+  const { chat, present } = props
   const at_work = new Set(
     (chat.items ?? []).filter((item) => item.state === 'working').map((item) => item.claim?.label),
   )
@@ -199,15 +225,54 @@ function ChatHead(props: ViewProps) {
         ? null
         : present && chat.listening.includes(one.here)
   const working = (one: Room) => one.here !== null && at_work.has(one.here)
-  const choose = (one: Room, close: () => void) => {
-    props.lane_set(one.lane)
-    close()
-  }
+  return { connected, working }
+}
+
+// The list of chats the head's pill opens, the people's chat first when there is one.
+function HeadSheet(props: ViewProps & { close: () => void }) {
+  const { rooms, room, named, people, close } = props
+  const { connected, working } = room_looks(props)
   const now_ms = Date.now()
+  return (
+    <ChatsSheet
+      rooms={rooms}
+      open={room}
+      people={people}
+      choose_people={
+        people &&
+        (() => {
+          people.choose(true)
+          close()
+        })
+      }
+      named={named}
+      connected={connected}
+      working={working}
+      choose={(one) => {
+        people?.choose(false)
+        props.lane_set(one.lane)
+        close()
+      }}
+      close={close}
+      when={(ms) => room_when(ms, now_ms)}
+    />
+  )
+}
+
+// Who is here, and the say over them, in one line: the open chat in a pill that opens the list
+// of chats, and the plus that starts an agent in a new one. What stands in the way of chatting
+// is said there instead.
+function ChatHead(props: ViewProps) {
+  const { chat, rooms, room, named, people } = props
+  const standing = standing_text(props)
+  const { connected, working } = room_looks(props)
+  const news = rooms.reduce((count, one) => count + one.unread, 0)
   const who = (end: ((name: string) => void) | undefined, chats: ChatsToggle) =>
-    standing !== null || room === null ? (
-      standing && <StandingLine standing={standing} />
-    ) : (
+    standing !== null ? (
+      <StandingLine standing={standing} />
+    ) : people && (people.open || room === null) ? (
+      <PeopleSwitch news={news} open={chats.open} toggle={chats.toggle} />
+    ) : room === null ? null : (
       <ChatSwitch
         room={room}
         rooms={rooms}
@@ -220,19 +285,9 @@ function ChatHead(props: ViewProps) {
       />
     )
   const sheet = (close: () => void) =>
-    room !== null && (
-      <ChatsSheet
-        rooms={rooms}
-        open={room}
-        named={named}
-        connected={connected}
-        working={working}
-        choose={(one) => choose(one, close)}
-        close={close}
-        when={(ms) => room_when(ms, now_ms)}
-      />
-    )
-  const headed = chat.crew.length > 0 || rooms.length > 0 || chat.starting !== null
+    (room !== null || people) && <HeadSheet {...props} close={close} />
+  const headed =
+    chat.crew.length > 0 || rooms.length > 0 || chat.starting !== null || people !== undefined
 
   return (
     <header className="chat__head">

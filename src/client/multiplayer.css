@@ -1,12 +1,50 @@
-/* Multiplayer surfaces in the Herbarium register: quiet slate-blue guest badge, hairline-divided
-   Draft & Approve prompts with zero boxy fills, and word-only actions. Every type size comes
-   from type.css and every button from buttons.css. */
+/* Guests, in the board's own look: a guest is slate where an agent is amber, and the owner's
+   words stay green. Corners turn a little, never round, but for discs (2026-12-12). Every type
+   size comes from type.css and every button from buttons.css. The approved Paper design
+   "Redesign, gently rounded (12 Dec)". */
 
 :root {
   --guest: #386485;
-  --guest-wash: #edf3f7;
 }
 
+/* A guest's initial in a slate disc. */
+.mp-disc {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--guest);
+  color: var(--sheet);
+  font: var(--text-count);
+}
+
+.mp-disc[data-owner='true'] {
+  background: var(--moss);
+  color: var(--green);
+}
+
+.mp-label {
+  margin: 0;
+  color: var(--guest);
+  font: var(--text-label);
+}
+
+.mp-quiet {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-error {
+  margin: 0;
+  color: var(--rose);
+  font: var(--text-small);
+}
+
+/* Who is knocking or here, at the top of the board while the chat is put away. */
+/* It is a stone of the board's top row, the height and shape of Chat beside it. */
 .mp-pill {
   position: fixed;
   top: var(--edge);
@@ -14,8 +52,10 @@
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 12px 2px 4px;
+  gap: 4px;
+  box-sizing: border-box;
+  height: var(--module);
+  padding: 0 14px 0 calc((var(--module) - 28px) / 2);
   border-radius: var(--round);
   background: var(--sheet);
   box-shadow: var(--lift-near);
@@ -25,370 +65,675 @@
   display: none;
 }
 
-.mp-disc {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--round);
-  background: var(--guest);
-  color: var(--sheet);
-  font: var(--text-count);
+/* On a phone the top row is full: the stone stands under Chat, its disc alone, the words said
+   to a reader. */
+@media (max-width: 720px) {
+  .mp-pill {
+    top: calc(env(safe-area-inset-top) + var(--edge) + var(--module) + 8px);
+    right: calc(env(safe-area-inset-right) + var(--edge));
+    width: var(--module);
+    overflow: hidden;
+  }
+
+  .mp-pill__words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
-.mp-pill__name {
-  color: var(--guest);
-  font: var(--text-label);
+/* The invite: the code on vellum at one side, the people at the other. */
+.rail__confirm.mp-invite {
+  width: min(46rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  border-radius: calc(10px * var(--turn));
 }
 
-.mp-sheet__head {
+.rail__confirm.mp-invite[open] {
+  display: grid;
+  grid-template-areas:
+    'code head'
+    'code people';
+  grid-template-rows: auto 1fr;
+  grid-template-columns: 17.5rem minmax(0, 1fr);
+}
+
+.mp-invite__head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  min-width: 0;
+  padding: 24px 24px 0;
+  grid-area: head;
 }
 
-.mp-sheet__title {
+.mp-invite__code {
+  grid-area: code;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 24px 20px;
+  border-right: 1px solid var(--rule);
+  background: var(--vellum);
+}
+
+.mp-invite__people {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 24px 12px;
+  grid-area: people;
+}
+
+.mp-invite__title {
   margin: 0;
   color: var(--ink);
   font: var(--text-heading);
 }
 
-.mp-sheet__sub {
+.mp-invite__sub {
   margin: 0;
   color: var(--lead);
   font: var(--text-small);
 }
 
-.mp-qr-row {
+.mp-code {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 12px 0;
+  gap: 6px;
+  width: 100%;
 }
 
-.mp-qr-box {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 144px;
-  height: 144px;
+/* The code stands square in white, inside four green crop marks. */
+.mp-code__frame {
+  position: relative;
+  box-sizing: border-box;
+  width: 13.5rem;
+  margin-bottom: 8px;
   padding: 10px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--vellum);
 }
 
-.mp-qr-meta {
+.mp-code__frame svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mp-code__crop {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 0 solid var(--green);
+}
+
+.mp-code__crop[data-at='top-left'] {
+  top: 0;
+  left: 0;
+  border-width: 2px 0 0 2px;
+}
+
+.mp-code__crop[data-at='top-right'] {
+  top: 0;
+  right: 0;
+  border-width: 2px 2px 0 0;
+}
+
+.mp-code__crop[data-at='bottom-left'] {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 2px 2px;
+}
+
+.mp-code__crop[data-at='bottom-right'] {
+  right: 0;
+  bottom: 0;
+  border-width: 0 2px 2px 0;
+}
+
+.mp-code__or {
+  margin: 0;
+  text-align: center;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-time {
   display: flex;
-  flex: 1 1 160px;
   flex-direction: column;
   gap: 4px;
-  min-width: 0;
+  width: 13.5rem;
+  margin-top: 8px;
 }
 
-.mp-qr-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-
-.mp-rule {
-  width: 100%;
-  height: 1px;
-  margin: 10px 0;
-  border: 0;
+.mp-time__bar {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
   background: var(--rule);
 }
 
-.mp-section-label {
-  margin: 0 0 8px;
-  color: var(--guest);
-  font: var(--text-label);
+.mp-time__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  transition: width 1s linear;
 }
 
-.mp-knock-row {
+.mp-time__words {
+  display: flex;
+  justify-content: space-between;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-code__do {
+  display: flex;
+  gap: 20px;
+}
+
+.mp-part {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 0;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
 }
 
-.mp-knock-who {
+.mp-person {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: var(--row);
 }
 
-.mp-knock-copy {
+.mp-person__what {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
 
-.mp-knock-name {
+.mp-person__name {
+  overflow: hidden;
   color: var(--ink);
-  font: var(--text-body);
-  font-weight: 600;
+  font: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mp-knock-hint {
+.mp-person__line {
   color: var(--lead);
   font: var(--text-small);
 }
 
-.mp-actions {
+@media (max-width: 720px) and (min-height: 481px) {
+  .rail__confirm.mp-invite {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: calc(10px * var(--turn)) calc(10px * var(--turn)) 0 0;
+  }
+
+  .rail__confirm.mp-invite[open] {
+    grid-template-areas:
+      'head'
+      'code'
+      'people';
+    grid-template-rows: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mp-invite__head {
+    padding-bottom: 16px;
+  }
+
+  .mp-invite__code {
+    padding: 16px 24px 12px;
+    border-top: 1px solid var(--rule);
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .mp-code__frame,
+  .mp-time {
+    width: 11.5rem;
+  }
+}
+
+/* Who is here, under the chat's head in every chat. */
+.mp-line {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.mp-actions__left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-/* Pending guest drafts inline in owner chat: hairlines and a quiet slate-blue bar, never a box. */
-.mp-drafts {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
-  background: var(--sheet);
-}
-
-.mp-draft {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
-  padding-left: 12px;
-  border-left: 2px solid var(--guest);
+  margin: 0 calc(env(safe-area-inset-right) + 24px) 4px 24px;
+  padding: 0 0 0 2px;
 }
 
-.mp-draft__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.mp-line__discs {
+  display: inline-flex;
 }
 
-.mp-draft__who {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.mp-line__discs .mp-disc {
+  width: 24px;
+  height: 24px;
+  box-shadow: 0 0 0 2px var(--sheet);
+}
+
+.mp-line__discs .mp-disc + .mp-disc {
+  margin-left: -6px;
+}
+
+.mp-line__words {
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
   color: var(--guest);
   font: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mp-draft__hash {
-  color: var(--lead);
-  font: var(--text-code);
+/* The people's chat: the others' words on the blotter under their names. */
+.mp-people-disc {
+  background: var(--guest);
 }
 
-.mp-draft__text {
-  margin: 0;
-  color: var(--ink);
-  font: var(--text-body);
-  overflow-wrap: anywhere;
-}
-
-.mp-draft__edit {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 72px;
-  padding: 10px 12px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--vellum);
-  color: var(--ink);
-  font: var(--text-body);
-  resize: vertical;
-}
-
-.mp-draft__attach {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  background: var(--vellum);
-}
-
-.mp-draft__attach-head {
-  color: var(--ink);
-  font: var(--text-small);
-  font-weight: 600;
-}
-
-.mp-draft__attach-words {
-  color: var(--lead);
-  font: var(--text-small);
-  overflow-wrap: anywhere;
-}
-
-.mp-error {
-  margin: 4px 0 0;
-  color: var(--rose);
-  font: var(--text-small);
-}
-
-/* Guest Knock screen and stripped Guest Board layout. */
-.mp-knock-page {
+.mp-rules {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 100dvh;
-  padding: 24px;
-  background: var(--vellum);
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--lead);
+  font: var(--text-small);
+  text-align: center;
 }
 
-.mp-knock-panel {
+.mp-people .chat__log {
+  padding-bottom: 16px;
+}
+
+.mp-said {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  width: 100%;
-  max-width: 380px;
-  padding: 24px;
-  border-radius: var(--card);
-  background: var(--sheet);
-  box-shadow: var(--lift);
+  align-items: flex-start;
+  gap: 4px;
 }
 
-.mp-knock-panel__title {
-  margin: 0;
-  color: var(--ink);
-  font: var(--text-title);
+.mp-said__who {
+  padding: 0 4px;
+  color: var(--green);
+  font: var(--text-small);
+  font-weight: 600;
 }
 
-.mp-input {
+.mp-said[data-guest='true'] .mp-said__who {
+  color: var(--guest);
+}
+
+.mp-said__slip {
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
-  width: 100%;
+  max-width: min(420px, 88%);
+  overflow: hidden;
+  border-radius: calc(20px * var(--turn)) calc(20px * var(--turn)) calc(20px * var(--turn))
+    calc(6px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--blotter);
+  color: var(--ink);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.mp-slip-label {
+  padding: 10px 16px 0;
+  opacity: 0.8;
+}
+
+.mp-field-box :is(.chat__field, .chat__hint) {
+  padding-left: 14px;
+}
+
+.mp-under__said {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-under {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-height: var(--control);
-  padding: 8px 12px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  margin-top: -8px;
+  padding: 0 4px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+/* A guest's words for an agent, waiting in the agent's chat: the guest's own slate message,
+   frozen as sent, and what the owner can do with it. */
+.mp-asks {
+  gap: 16px;
+  margin: 16px auto 0;
+  padding: 0 0 16px;
+  list-style: none;
+}
+
+.mp-ask .mp-said__slip {
+  background: var(--guest);
+  color: #fffefb;
+}
+
+.mp-ask__shapes {
+  margin: 0;
+  padding: 0 16px 10px;
+  color: rgb(255 254 251 / 0.8);
+  font: var(--text-small);
+}
+
+.mp-ask__edit {
+  box-sizing: border-box;
+  width: min(380px, 100%);
+  min-height: 96px;
+  margin: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: calc(8px * var(--turn));
+  corner-shape: var(--corner);
+  background: rgb(255 254 251 / 0.14);
+  color: #fffefb;
+  font: var(--text-yours);
+  resize: vertical;
+}
+
+.mp-ask__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-ask__who .mp-disc {
+  width: 24px;
+  height: 24px;
+}
+
+.mp-ask__who strong {
+  color: var(--ink);
+  font: var(--text-label);
+}
+
+.mp-ask__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-ask__note svg {
+  flex: none;
+}
+
+.mp-ask__do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+/* The door: the brand, the board's name in the middle, and the cast about it. */
+.mp-door {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  overflow: hidden;
   background: var(--vellum);
+  color: var(--ink);
+  place-items: center;
+}
+
+.mp-door__brand {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  left: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: var(--text-label);
+}
+
+.mp-door__mark {
+  width: 28px;
+  height: 28px;
+}
+
+.mp-door__middle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(28rem, 100%);
+  padding: 96px 28px 200px;
+}
+
+.mp-door__perch {
+  position: relative;
+  width: 170px;
+  margin-bottom: 16px;
+}
+
+.mp-door__bird {
+  display: block;
+  width: 124px;
+  margin: 0 0 -8px 12px;
+}
+
+.mp-door__branch {
+  display: block;
+  width: 160px;
+}
+
+.mp-door__branch path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.mp-door__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-body);
+}
+
+.mp-door__lead .mp-disc {
+  width: 24px;
+  height: 24px;
+}
+
+.mp-door__title {
+  margin: 0 0 20px;
+  font: var(--text-title);
+  overflow-wrap: anywhere;
+}
+
+.mp-door__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.mp-door__label {
+  color: var(--lead);
+  font: var(--text-label);
+}
+
+/* One line to write on, the way in standing on it. */
+.mp-door__line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.mp-door__line:focus-within {
+  border-bottom-color: var(--green);
+}
+
+.mp-door__name {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: var(--text-yours);
+}
+
+.mp-door__name::placeholder {
+  color: var(--lead);
+}
+
+.mp-door__name:focus-visible {
+  outline: none;
+}
+
+.mp-door__note,
+.mp-door__wait {
+  margin: 8px 0 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.mp-door__wait {
   color: var(--ink);
   font: var(--text-body);
 }
 
-.mp-guest-shell {
-  display: flex;
-  width: 100vw;
-  height: 100dvh;
-  background: var(--vellum);
-  overflow: hidden;
+.mp-door__dots::after {
+  display: inline-block;
+  width: 1.2em;
+  content: '...';
+  text-align: left;
 }
 
-.mp-guest-canvas {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
+@media (prefers-reduced-motion: no-preference) {
+  .mp-door__dots::after {
+    animation: mp-door-breathes 1.4s ease-in-out infinite;
+  }
 }
 
+@keyframes mp-door-breathes {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.mp-door__plant,
+.mp-door__friends {
+  position: absolute;
+  bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+.mp-door__plant {
+  left: clamp(4px, 4vw, 64px);
+  width: clamp(110px, 17vw, 210px);
+}
+
+.mp-door__friends {
+  right: clamp(4px, 4vw, 64px);
+  width: clamp(120px, 20vw, 250px);
+}
+
+/* The guest's board: the app's own board, with a bar that says whose it is. */
 .mp-guest-bar {
   position: absolute;
-  top: var(--edge);
-  left: var(--edge);
-  z-index: 40;
+  top: calc(env(safe-area-inset-top) + var(--edge));
+  left: calc(env(safe-area-inset-left) + var(--edge));
+  z-index: 600;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 14px 6px 8px;
-  border-radius: var(--round);
+  gap: 10px;
+  max-width: calc(100% - 2 * var(--edge) - var(--module) - 8px);
+  box-sizing: border-box;
+  padding: 6px 10px 6px 6px;
+  border-radius: calc(10px * var(--turn));
+  corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
 }
 
 .mp-guest-bar__board {
+  overflow: hidden;
   color: var(--ink);
   font: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-guest-bar__badge {
-  padding: 2px 8px;
-  border-radius: var(--round);
-  background: var(--guest-wash);
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--guest);
+  border-radius: calc(6px * var(--turn));
+  corner-shape: var(--corner);
   color: var(--guest);
   font: var(--text-small);
   font-weight: 600;
 }
 
-.mp-guest-drawer {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: min(400px, 100vw);
-  height: 100%;
-  border-left: 1px solid var(--rule);
-  background: var(--sheet);
+.mp-people-chip {
+  padding: 0 14px;
+  background: var(--moss);
+  color: var(--green);
+  cursor: default;
 }
 
-.mp-guest-drawer__head {
+/* Settings: the owner's name as guests will see it. */
+.settings__seen {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.mp-guest-tabs {
-  display: flex;
-  gap: 16px;
-}
-
-.mp-guest-feed {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  overflow-y: auto;
-}
-
-.mp-people-msg {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mp-people-msg__who {
-  color: var(--guest);
-  font: var(--text-small);
-  font-weight: 600;
-}
-
-.mp-people-msg__who[data-kind='owner'] {
-  color: var(--green);
-}
-
-.mp-guest-foot {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--rule);
+  margin: 0;
+  padding: 0 4px;
+  color: var(--lead);
+  font: var(--text-small);
 }
 
-@media (max-width: 759px) {
-  .mp-guest-shell {
-    flex-direction: column;
-  }
+.settings__seen .mp-disc {
+  width: 24px;
+  height: 24px;
+}
 
-  .mp-guest-drawer {
-    width: 100%;
-    height: 48%;
-    border-top: 1px solid var(--rule);
-    border-left: 0;
-  }
+.settings__seen strong {
+  color: var(--ink);
+  font: var(--text-label);
 }

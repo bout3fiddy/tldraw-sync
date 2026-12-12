@@ -1,6 +1,8 @@
 // The one button. Its kind says what it is, and buttons.css alone says how each kind looks:
 //
 //   main      the one to take on a sheet: a green word, underlined
+//   firm      the one deed a screen waits on, such as letting a guest in: a word on green,
+//             its corners turned a little
 //   action    anything else to do: a green word
 //   quiet     leave, go elsewhere, fold: a grey word
 //   danger    what cannot be undone: a rose word
@@ -16,6 +18,7 @@ import { icon_close_small } from './icons'
 
 export type ButtonKind =
   | 'main'
+  | 'firm'
   | 'action'
   | 'quiet'
   | 'danger'

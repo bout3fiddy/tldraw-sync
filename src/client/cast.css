@@ -1,0 +1,188 @@
+/* The landing page's cast (site/site.css), as it plays in the app: the same loop and the same
+   hop when tapped. Only what is tapped takes a press; the rest lets the page through. */
+
+.cast {
+  --loop: 10s;
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cast .cast__who {
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.cast .cast__hit {
+  fill: transparent;
+}
+
+.cast .cast__who:focus {
+  outline: none;
+}
+
+.cast .cast__who:focus-visible .cast__hit {
+  stroke: var(--green);
+  stroke-width: 3;
+  stroke-dasharray: 8 7;
+}
+
+@media (hover: hover) {
+  .cast .cast__who:hover {
+    translate: 0 -4px;
+  }
+}
+
+.cast .cast__who.poke {
+  animation: cast-poke 560ms var(--spring);
+}
+
+.cast .cast__note {
+  font: var(--text-heading);
+  fill: var(--green);
+  transform-box: fill-box;
+}
+
+.cast .cast__heart {
+  fill: #e07a66;
+  translate: var(--x) var(--y);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.cast :is(.cast__happy, .cast__up, .cast__note, .cast__heart) {
+  opacity: 0;
+}
+
+.cast .cast__mouth {
+  transform-origin: 104px 353px;
+  transform: scaleY(0.4);
+}
+
+.cast .cast__arm {
+  transform-origin: 104px 282px;
+}
+
+.cast .cast__leaves {
+  transform-origin: 105px 238px;
+}
+
+.cast .cast__blink {
+  transform-origin: 104px 344px;
+}
+
+.cast .cast__tail {
+  transform-origin: 450px 378px;
+}
+
+.cast .cast__bird {
+  transform-origin: 318px 104px;
+}
+
+.cast :is(.cast__cat, .cast__person) {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cast .cast__mouth {
+    animation: cast-talk var(--loop) infinite;
+  }
+
+  .cast .cast__arm {
+    animation: cast-arm var(--loop) infinite;
+  }
+
+  .cast .cast__leaves {
+    animation: cast-sway 3.2s ease-in-out infinite;
+  }
+
+  .cast .cast__blink {
+    animation: cast-blink 4.6s infinite;
+  }
+
+  .cast .cast__tail {
+    animation: cast-sway 2.4s ease-in-out infinite;
+  }
+
+  .cast :is(.cast__eyes, .cast__down) {
+    animation: cast-calm var(--loop) infinite;
+  }
+
+  .cast :is(.cast__happy, .cast__up) {
+    animation: cast-glee var(--loop) infinite;
+  }
+
+  .cast .cast__cat {
+    animation: cast-hop var(--loop) infinite 80ms;
+  }
+
+  .cast .cast__person {
+    animation: cast-hop var(--loop) infinite;
+  }
+
+  .cast .cast__bird {
+    animation: cast-bird var(--loop) infinite;
+  }
+
+  .cast .cast__note {
+    animation: cast-note var(--loop) infinite;
+  }
+
+  .cast .cast__note--two {
+    animation-delay: 240ms;
+  }
+
+  .cast .cast__heart {
+    animation: cast-heart var(--loop) infinite var(--late, 0ms);
+  }
+}
+@keyframes cast-talk {
+  0%, 4%, 31%, 62%, 87%, 100% { transform: scaleY(.4) }
+  7%, 13%, 19%, 25% { transform: scaleY(1) }
+  10%, 16%, 22%, 28% { transform: scaleY(.45) }
+  65%, 84% { transform: scaleY(1.15) }
+}
+@keyframes cast-arm {
+  0%, 6%, 28% { transform: rotate(0) }
+  8%, 12%, 16%, 20%, 24% { transform: rotate(-3deg) }
+  10%, 14%, 18%, 22%, 26% { transform: rotate(2deg) }
+  33%, 62%, 82%, 88% { transform: rotate(-16deg) }
+  66%, 74% { transform: rotate(-26deg) }
+  70%, 78% { transform: rotate(-10deg) }
+  94%, 100% { transform: rotate(0) }
+}
+@keyframes cast-sway { 0%, 100% { transform: rotate(-4deg) } 50% { transform: rotate(4deg) } }
+@keyframes cast-blink { 0%, 46%, 50%, 100% { transform: scaleY(1) } 48% { transform: scaleY(.1) } }
+@keyframes cast-calm { 0%, 62% { opacity: 1 } 63%, 86% { opacity: 0 } 87%, 100% { opacity: 1 } }
+@keyframes cast-glee { 0%, 62% { opacity: 0 } 63%, 86% { opacity: 1 } 87%, 100% { opacity: 0 } }
+@keyframes cast-hop {
+  0%, 63%, 69%, 75%, 100% { transform: translateY(0) }
+  66% { transform: translateY(-11px) scale(.98, 1.03) }
+  72% { transform: translateY(-7px) }
+}
+@keyframes cast-bird {
+  0%, 38%, 62%, 69%, 75%, 100% { transform: none }
+  42%, 58% { transform: rotate(9deg) }
+  65% { transform: translateY(-15px) rotate(-8deg) }
+  72% { transform: translateY(-8px) rotate(-4deg) }
+}
+@keyframes cast-note {
+  0%, 64% { opacity: 0; transform: none }
+  68% { opacity: 1; transform: translate(2px, -4px) }
+  82%, 100% { opacity: 0; transform: translate(12px, -28px) rotate(12deg) }
+}
+@keyframes cast-heart {
+  0%, 63% { opacity: 0; transform: translateY(6px) scale(.3) }
+  67% { opacity: 1; transform: scale(1.2) }
+  70% { transform: scale(1) }
+  84% { opacity: 1; transform: translateY(-22px) }
+  90%, 100% { opacity: 0; transform: translateY(-30px) scale(.9) }
+}
+@keyframes cast-poke {
+  30% { transform: translateY(-14px) scale(1.04, .96) }
+  62% { transform: translateY(0) scale(.97, 1.04) }
+}

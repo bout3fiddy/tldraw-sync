@@ -116,6 +116,23 @@
   color: var(--lead);
 }
 
+/* Firm: the one deed a screen waits on, a word on green. Its corners turn a little, not round:
+   a pill would weigh on the screen (2026-12-12). */
+.button:where([data-kind='firm']) {
+  height: var(--control);
+  padding: 0 var(--pill-side);
+  border-radius: calc(8px * var(--turn));
+  corner-shape: var(--corner);
+  background: var(--green);
+  color: var(--sheet);
+  white-space: nowrap;
+}
+
+.button:where([data-kind='firm']):disabled {
+  background: var(--blotter);
+  color: var(--lead);
+}
+
 /* Icons: 44 round. A disc drawn in one is 40, the stone a header's controls rest on; send's
    is the one green disc. */
 .button:where(

@@ -1,32 +1,53 @@
 <section class="part"><div>
 <h1>Guest multiplayer</h1>
-<p class="lede">Invite someone to draw with you on a single board using a one-time link or QR code.
-Guests see only that board, talk in people-only chat, and can propose drafts for your agents that
-you approve before they run.</p>
-</div></section>
-<section class="part"><div>
+<p class="lede">Draw with someone who has no tldraw-sync. They scan a code, knock, and you let them
+in. They see one board and nothing else, and your agents only hear them when you say yes.</p>
+<p><code>tldraw-sync feature-off --name multiplayer</code> takes every part of it away on your
+computer; <code>feature-on</code> brings it back.</p>
+<h2 id="name">Your name</h2>
+<p>Guests see you by the name in <a href="home-settings.html#settings">Settings</a>, under
+<strong>Your name</strong>, with your initial in a disc beside it. Set it before your first
+invite.</p>
 <h2 id="invite">Invite a guest</h2>
-<ol>
-<li>Set <strong>Your name</strong> in <a href="home-settings.html#settings">Settings</a> so guests
-see who owns the board.</li>
-<li>Open the board menu and choose <strong>Invite guest</strong> to generate a one-time link and QR
-code (valid for 10 minutes).</li>
-<li>When the guest opens the link and enters their name, they knock to enter. Tap
-<strong>Admit</strong> on your device to let them onto the board.</li>
-</ol>
-<p>Guest sessions last up to 4 hours. You can remove a single guest with <strong>Kick</strong> or
-close the room with <strong>End room</strong>, which immediately disconnects every guest.</p>
+<figure class="shot"><img src="../media/guests/invite.webp" width="1400" height="973"
+alt="The invite: a QR code inside green crop marks, how long it works, and who is at the door." loading="lazy"></figure>
+<p>On a board, open the board's menu and choose <strong>Invite guest</strong>. The code works once,
+for ten minutes: a guest scans it with a phone's camera, or you send the link with
+<strong>Copy link</strong>. <strong>New code</strong> makes a fresh one and retires the old.</p>
+<h2 id="door">At the door</h2>
+<figure class="shot tall"><img src="../media/guests/door.webp" width="390" height="844"
+alt="The guest's door: who invites them, the board's name, a field for their name, and the fern, bird, cat and person from the landing page." loading="lazy"></figure>
+<p>The guest lands on a door with the board's name and who invites them. They type their name and
+tap <strong>Ask to join</strong>; the fern, the bird, the cat and the person each answer a tap in
+their own voice while they wait. On your board the guest appears under <strong>At the
+door</strong>: <strong>Let in</strong> or <strong>Deny</strong>. While the chat is put away, the
+top of the board says who is knocking.</p>
 <h2 id="boundary">What a guest sees</h2>
+<figure class="shot tall"><img src="../media/guests/guest.webp" width="390" height="844"
+alt="A guest's phone: the board with a Guest badge, and the people's chat under it." loading="lazy"></figure>
 <dl class="rows">
-<div><dt>One board only</dt><dd>Guests only have access to the board they were invited to. They cannot view your board list, projects, Home, Settings, or other boards.</dd></div>
-<div><dt>People-only chat</dt><dd>Guests can message you in a people-only chat on the board. They cannot read agent threads or send messages directly to your agents.</dd></div>
-<div><dt>Canvas provenance</dt><dd>Shapes drawn by a guest carry guest metadata so you can tell who drew what.</dd></div>
+<div><dt>One board only</dt><dd>Never your board list, projects, Home, Settings or other boards.</dd></div>
+<div><dt>Your shapes locked</dt><dd>A guest draws with the pen and eraser and sees every stroke live, but cannot change yours.</dd></div>
+<div><dt>Shapes carry names</dt><dd>Every shape a guest draws carries their name. No agent sees it unless you send it on.</dd></div>
+<div><dt>Earlier chat hidden</dt><dd>What was said before they came in stays hidden.</dd></div>
 </dl>
-<h2 id="drafts">Draft &amp; Approve</h2>
-<p>When a guest wants an agent on the board to act on something, they submit a frozen draft (text
-and optional selected shapes) for your review. You inspect the draft and tap <strong>Accept</strong>
-to forward it to the agent, or <strong>Decline</strong> to discard it. Guest input never reaches an
-agent without your explicit approval.</p>
+<h2 id="people">The people's chat</h2>
+<p>Once a guest has knocked, your list of chats has <strong>People</strong>: a chat for the people
+on the board, which no agent hears. The line under the chat's head says who is here, with
+<strong>Manage</strong> to open the invite again.</p>
+<h2 id="drafts">A guest asks an agent</h2>
+<figure class="shot"><img src="../media/guests/ask.webp" width="1400" height="973"
+alt="A guest's request waiting in the agent's chat, with Send to Agent, Edit and Dismiss." loading="lazy"></figure>
+<p>A guest taps <strong>Ask an agent</strong> under their chat and writes what they want. Their
+words and their latest scribbles are frozen under a SHA-256 hash and wait in your agent's chat as
+the guest's own message, with every word inside the scribbles shown. <strong>Send to</strong> the
+agent passes exactly what you saw; <strong>Edit</strong> changes the words first;
+<strong>Dismiss</strong> drops it. The guest sees what became of it. Guest words never reach an
+agent without you.</p>
+<h2 id="end">Ending</h2>
+<p>From <strong>Manage</strong>, <strong>Remove</strong> sends one guest away and
+<strong>End the room</strong> sends everyone. A guest's page closes at once, and their pass cannot
+be used again. A guest's visit lasts four hours at most.</p>
 <p class="next"><a href="security-devices.html#guests">Guest security boundary →</a>
 <a href="home-settings.html">Home and Settings →</a></p>
 </div></section>
