@@ -16,6 +16,8 @@ import {
   fresh_ms,
   models_ask,
   retry_ms,
+  settings_files,
+  settings_stamp,
   thinkers_offered,
   type Listed,
 } from './agent_models'
@@ -195,6 +197,7 @@ test('the book asks a program once, again an hour on, and sooner when it did not
       return answers.shift() ?? null
     },
     () => now_ms,
+    () => '',
   )
   const listed = claude_listed(claude_models, 'haiku')!
 
@@ -227,6 +230,53 @@ test('the book asks a program once, again an hour on, and sooner when it did not
   answers.push(listed)
   expect(await book.offered(other)).not.toBeNull()
   expect(asked).toBe(4)
+})
+
+test("the book asks at once when its program's settings change, as Codex's model did", async () => {
+  let stamp = '1'
+  let asked = 0
+  const listed = claude_listed(claude_models, 'haiku')!
+  const book = new ModelBook(
+    async () => {
+      asked += 1
+      return listed
+    },
+    () => 0,
+    () => stamp,
+  )
+
+  await book.offered(claude)
+  await book.offered(claude)
+  expect(asked).toBe(1)
+  stamp = '2'
+  expect(await book.offered(claude)).not.toBeNull()
+  expect(asked).toBe(2)
+})
+
+test("a program's settings are stamped with when each last changed", () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-home-')))
+  const was = process.env.CODEX_HOME
+  process.env.CODEX_HOME = home
+
+  try {
+    const codex: AgentConfig = { ...claude, name: 'ChatGPT', start: 'codex', folder: home }
+    expect(settings_files(codex)).toEqual([
+      path.join(home, 'config.toml'),
+      path.join(home, '.codex', 'config.toml'),
+    ])
+    expect(settings_stamp(codex)).toBe('0 0')
+    fs.writeFileSync(path.join(home, 'config.toml'), 'model = "gpt-6.2-astra"\n')
+    fs.utimesSync(path.join(home, 'config.toml'), 1000, 1000)
+    const before = settings_stamp(codex)
+    expect(before).toBe('1000000 0')
+    fs.utimesSync(path.join(home, 'config.toml'), 2000, 2000)
+    expect(settings_stamp(codex)).not.toBe(before)
+    expect(settings_files({ ...claude, start: 'agy' })).toEqual([])
+  } finally {
+    if (was === undefined) delete process.env.CODEX_HOME
+    else process.env.CODEX_HOME = was
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 // Stand-ins for both programs, in a folder of their own: Claude Code's, which this repository

@@ -3,9 +3,13 @@
 // answers its initialize with its models, Codex's app server answers model/list. A few are
 // offered, in the program's own order, leaving out its default alias, the older ones it keeps
 // apart and the desk's small model; the one chosen is the agent's own model, or the one its
-// program would use. Each program is asked again an hour on, and at once when its agent changes.
+// program would use. Each program is asked again an hour on, and at once when its agent or the
+// program's own settings change.
 
 import { execFile, spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { assert } from '../shared/assert'
 import {
@@ -247,7 +251,8 @@ type Kept = {
 }
 
 // The models each agent's program lists, kept: asked when first wanted, again an hour on, a
-// minute on when it did not say, and at once when the agent's command, folder or desk change.
+// minute on when it did not say, and at once when the agent's command, folder or desk change,
+// or the settings where its program keeps the model it uses (`settings_stamp`).
 // Asked by one question at a time for each agent.
 export class ModelBook {
   private readonly kept = new Map<string, Kept>()
@@ -255,6 +260,7 @@ export class ModelBook {
   constructor(
     private readonly ask: (agent: AgentConfig) => Promise<Listed | null>,
     private readonly now_ms: () => number,
+    private readonly settings: (agent: AgentConfig) => string,
   ) {}
 
   // What is offered for the agent now, asking its program first when nothing is known yet.
@@ -277,7 +283,7 @@ export class ModelBook {
 
   // The agent's entry, its program asked again when what is kept is out of date.
   asked(agent: AgentConfig): Kept {
-    const key = [agent.start, agent.folder, agent.desk ?? ''].join('\n')
+    const key = [agent.start, agent.folder, agent.desk ?? '', this.settings(agent)].join('\n')
     const was = this.kept.get(agent.name)
     const kept = was?.key === key ? was : { key, listed: null, at_ms: -Infinity, asking: null }
     this.kept.set(agent.name, kept)
@@ -311,4 +317,39 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
       resolve(error === null ? agy_listed(out) : null)
     })
   })
+}
+
+// The files where each program keeps the model it uses unless told otherwise. On 2026-12-12 the
+// person set Codex to a new model in its own config, and the board went on offering the old one
+// for up to an hour. Antigravity keeps none that it names.
+export function settings_files(agent: AgentConfig): string[] {
+  const folder = agent_folder(agent)
+  const speaks = agent_speaks(agent)
+
+  if (speaks === 'codex') {
+    const home = process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex')
+    return [path.join(home, 'config.toml'), path.join(folder, '.codex', 'config.toml')]
+  }
+
+  if (speaks === 'claude') {
+    const home = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude')
+    const local = path.join(folder, '.claude')
+    return [
+      path.join(home, 'settings.json'),
+      path.join(local, 'settings.json'),
+      path.join(local, 'settings.local.json'),
+    ]
+  }
+
+  return []
+}
+
+// When each of those files last changed, as one word; one that is not there counts as 0.
+export function settings_stamp(agent: AgentConfig): string {
+  const files = settings_files(agent)
+  assert(
+    files.every((file) => path.isAbsolute(file)),
+    'settings are found by whole paths',
+  )
+  return files.map((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0).join(' ')
 }

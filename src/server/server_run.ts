@@ -20,7 +20,7 @@ import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
 import { agents_serve } from './http_agents'
 import { settings_serve } from './http_settings'
-import { models_ask } from './agent_models'
+import { models_ask, settings_stamp } from './agent_models'
 import { agents_model_save } from './agents_config'
 import { server_state_claim, server_state_release, type ServerState } from './server_state'
 import { secure_discovery, tailnet_discovery } from './tailnet'
@@ -69,8 +69,7 @@ export async function server_run(options: ServerRunOptions): Promise<ServerRunRe
 
 // The boards, the machine's key and the paired devices, from the data directory; or why not.
 type Opened =
-  | { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake }
-  | { damaged: string }
+  { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake } | { damaged: string }
 
 function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => void): Opened {
   assert(path.isAbsolute(options.data_directory), 'storage is opened by its full path')
@@ -92,7 +91,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     const key = machine_key(disk)
     const devices = Devices.open(disk)
     // Each agent's program is asked which models it offers; the one chosen is kept in agents.toml.
-    const models = { ask: models_ask, save: agents_model_save }
+    const models = { ask: models_ask, save: agents_model_save, settings: settings_stamp }
     agents_serve(devices, undefined, undefined, undefined, models)
     settings_serve(home)
     assert(registry.generation === null || registry.generation.length > 0, 'a generation or none')

@@ -162,7 +162,7 @@ test('an agent started by the name of one that has left begins a chat of its own
 
 // Until 2026-12-09 an agent carried on a chat named by the name of the agent that began it. The
 // page is told that chat by the id of the agent of that name that joined last before it.
-test('a chat carried on by the name of its first agent is told by that agent\'s id', async () => {
+test("a chat carried on by the name of its first agent is told by that agent's id", async () => {
   const { registry, session, chat } = await board()
   const fern = member_joined(registry, session, 'Fern')
   const ash = member_joined(registry, session, 'Ash', 'Fern')
@@ -182,6 +182,7 @@ test("the page is offered each agent's models, and Start takes one and keeps it"
   const { registry, session, launched, route } = await board({
     ask: async () => claude_listed(models, undefined),
     save,
+    settings: () => '',
   })
   const get = (local: boolean) =>
     route(new Request(`http://mac.local/api/whiteboard/agent/models?session=${session}`), local)
@@ -492,7 +493,7 @@ test("a desk is the agent's own command on a small model, with all its agent has
   })
 })
 
-test('a drawer is the agent\'s command on a small model, with the tools drawing takes', () => {
+test("a drawer is the agent's command on a small model, with the tools drawing takes", () => {
   const agents = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"\ndrawer = "haiku"\n')
   expect(agents).toMatchObject([{ drawer: 'haiku', permissions: 'ask' }])
   const [agent] = agents as AgentConfig[]

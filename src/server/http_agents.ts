@@ -35,9 +35,10 @@ export type Launch = (
 export type Models = {
   ask: (agent: AgentConfig) => Promise<Listed | null>
   save: (agent: string, model: string) => boolean
+  settings: (agent: AgentConfig) => string
 }
 
-const models_none: Models = { ask: async () => null, save: () => false }
+const models_none: Models = { ask: async () => null, save: () => false, settings: () => '' }
 
 // How long the page waits for an agent's program to say what it offers, the first time.
 export const models_wait_ms = 8_000
@@ -64,7 +65,7 @@ export function agents_serve(
   models: Models = models_none,
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
-  const book = new ModelBook(models.ask, now_ms)
+  const book = new ModelBook(models.ask, now_ms, models.settings)
   state = { devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
