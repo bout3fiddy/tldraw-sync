@@ -773,7 +773,11 @@ class AgentHost {
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),
       log_fd: this.log_fd,
-      env: { ...process.env, YINK_BOARD: this.place.session, TLDRAW_SYNC_BOARD: this.place.session },
+      env: {
+        ...process.env,
+        YINK_BOARD: this.place.session,
+        TLDRAW_SYNC_BOARD: this.place.session,
+      },
       read: (message) => this.desk_act(core.result(message, this.core.busy())),
     })
     this.desk = { engine: desk, core }
