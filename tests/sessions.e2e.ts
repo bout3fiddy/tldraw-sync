@@ -689,7 +689,7 @@ async function restart_and_default(
 
   // The default board: its own ink and its old addresses. It was never linked, so it has no
   // Agent canvas to publish to, and nothing published elsewhere reached it.
-  await stages[1].goto(`http://127.0.0.1:${port}/`)
+  await stages[1].goto(`http://127.0.0.1:${port}/s/default`)
   await expect.poll(async () => (await status()).stage_connected).toBe(true)
   expect(await status()).toMatchObject({ shapes_count: 1, session: 'default', agent_revision: 0 })
   await rail_open(ipad)
