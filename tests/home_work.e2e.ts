@@ -83,7 +83,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await expect(card.locator('code')).toHaveText('bun tides.ts')
     await expect(now.getByText('Nothing to check')).toBeVisible()
     await expect(home.getByRole('region', { name: 'Latest' })).toHaveCount(0)
-    await expect(home.getByRole('tab')).toHaveCount(0)
+    await expect(home.getByRole('tab')).toHaveCount(2)
     const projects = home.getByRole('region', { name: 'Projects' })
     const row = projects.getByRole('link', { name: /Coast/ })
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Working')

@@ -130,7 +130,9 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       const prompt = settings.getByRole('textbox', { name: 'System prompt' })
       await prompt.fill('Answer in few words.')
       await prompt.blur()
-      await expect(settings.getByRole('status')).toHaveText('Saved')
+      await expect(
+        settings.getByRole('region', { name: 'Your words to agents' }).getByRole('status'),
+      ).toHaveText('Saved')
       const kept = path.join(config.home, 'tldraw-sync', 'prompt.md')
       expect(fs.readFileSync(kept, 'utf8').trim()).toBe('Answer in few words.')
 
