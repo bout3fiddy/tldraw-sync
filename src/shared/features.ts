@@ -39,7 +39,7 @@ export const features = {
     places: ['packs'],
   },
   follow: {
-    on: false,
+    on: true,
     asked: '2026-12-11',
     decide_by: '2027-01-11',
     needs: null,

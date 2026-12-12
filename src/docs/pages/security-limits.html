@@ -15,6 +15,7 @@ tested against adversarial inputs.</p>
 <div><dt>Sync</dt><dd>16 MiB max message, 256 KiB max record, 8,192 shapes per canvas.</dd></div>
 <div><dt>Handshake server</dt><dd>64 concurrent streams, 16 KiB header block, 64 headers, 16 MiB max message (same bounds apply on direct connections).</dd></div>
 <div><dt>Direct connections</dt><dd>Up to 64 concurrent direct connections across paired devices, 16 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, multicast, or unspecified addresses are rejected.</dd></div>
+<div><dt>Live follow</dt><dd>256 KiB max state, 32 KiB max update body, 8 synced drafts (24 KiB text each).</dd></div>
 <div><dt>To dos</dt><dd>512 items max, 512 KiB max state; agent suggestions capped at 1 per turn, 2 per board, and 6 across Home (7-day expiry, 30-day skip cool-off); agent adds capped at 2 per turn.</dd></div>
 <div><dt>Multiplayer guests</dt><dd>10-minute one-time invite TTL, 4-hour guest session TTL, 500 guest shapes, 200 people-chat messages (4,000 chars each), 24 drafts (64 shapes each).</dd></div>
 </dl>

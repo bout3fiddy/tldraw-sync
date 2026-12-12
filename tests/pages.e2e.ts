@@ -20,7 +20,9 @@ const page_in_front = async (page: Page) =>
   (await canvas_editor(page)).evaluate((editor) => editor.getCurrentPageId())
 
 test('a page turned on one device stays there, and a request names it', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, bound, origin, session }) => {
+  await board_linked(browser, async ({ ipad, cli, bound, origin, session }) => {
+    expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
+    await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     await expect(await pill(ipad)).toHaveAccessibleName('Pages')
@@ -286,7 +288,10 @@ test('an agent puts work on a named page of its own, and no screen turns', async
 // name: the person found no way to turn the page on the Mac at all. The Mac draws nothing, so it
 // makes and names no page; a page turned to there stays until the board is followed again.
 test('the Mac turns its own page, and following again goes back to the page drawn on', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, stage }) => {
+  await board_linked(browser, async ({ ipad, stage, cli }) => {
+    expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
+    await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await stage.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     await (await pill(ipad)).click()

@@ -474,13 +474,13 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   const fitted = await at_rest(stage, ink)
   await edge.press('End')
   await expect(edge).toHaveAttribute('aria-valuenow', '720')
+  expect(await at_rest(stage, ink)).toBe(fitted)
   const sent = (bound('poll').events as Json[]).at(-1)!
   expect(sent).toMatchObject({ include_sketch: false, text: 'From the Mac: and the retry?' })
   await chat_open(ipad)
   await expect(mine(ipad, 'From the Mac: and the retry?')).toBeVisible()
   await sketch_open(ipad)
-
-  expect(await at_rest(stage, ink)).toBe(fitted)
+  await chat_open(stage)
 
   // A new stroke on the iPad is rendered by the stage, though it shows the chat.
   await pen_take(ipad)

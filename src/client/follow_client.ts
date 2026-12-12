@@ -26,9 +26,9 @@ export type RemoteDraft = {
   readonly text: string
 }
 
-type PlaceListener = (place: FollowPlace) => void
+type PlaceListener = (place: FollowPlace, initial: boolean) => void
 type ReadsListener = (reads: Readonly<Record<string, FollowReads>>) => void
-type DraftListener = (draft: RemoteDraft) => void
+type DraftListener = (draft: RemoteDraft, initial: boolean) => void
 
 const request_timeout_ms = 5000
 const poll_timeout_ms = chat_wait_ms + request_timeout_ms
@@ -262,6 +262,7 @@ class FollowHub {
 
   private ingest(next: FollowState): void {
     if (this.since !== null && next.version < this.since) return
+    const initial = this.since === null
     this.since = next.version
     this.state = next
 
@@ -272,13 +273,15 @@ class FollowHub {
       this.applied_draft_seq.set(key, entry.seq)
       if (entry.writer === this.writer) continue
       const { board, chat } = draft_key_split(key)
-      for (const listener of this.draft_listeners) listener({ board, chat, text: entry.text })
+      for (const listener of this.draft_listeners) {
+        listener({ board, chat, text: entry.text }, initial)
+      }
     }
 
     if (next.place.seq > this.applied_place_seq) {
       this.applied_place_seq = next.place.seq
       if (next.place.writer !== this.writer) {
-        for (const listener of this.place_listeners) listener(next.place)
+        for (const listener of this.place_listeners) listener(next.place, initial)
       }
     }
   }

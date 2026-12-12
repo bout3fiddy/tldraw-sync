@@ -84,6 +84,7 @@ function seed_ahead_reads(
 // and unsent drafts into local storage, and follows remote board/screen navigation live.
 export function use_follow_sync(
   role: Role,
+  initial_board: string | null,
   enabled: boolean,
   boards: readonly string[],
   on_board: (id: string) => void,
@@ -118,10 +119,13 @@ export function use_follow_sync(
       if (changed) follow_reads_changed()
       if (boards_ref.current.length > 0) seed_ahead_reads(boards_ref.current, reads)
     })
-    const stop_drafts = follow_hub.on_draft(({ board, chat, text }) => {
-      draft_remote_apply(board, chat, text)
+    const stop_drafts = follow_hub.on_draft(({ board, chat, text }, initial) => {
+      draft_remote_apply(board, chat, text, initial)
     })
-    const stop_place = follow_hub.on_place((place) => {
+    const stop_place = follow_hub.on_place((place, initial) => {
+      // On initial load, only a bare stage root (`/`) picks up the last board; explicit URLs
+      // (`/draw`, `/draw?at=settings`, `/s/<id>`, `/s/<id>/draw`) stay where the person navigated.
+      if (initial && !(role === 'stage' && initial_board === null)) return
       prehydrate_place(role, place)
       if (place.board !== null) {
         on_board(place.board)
@@ -136,7 +140,7 @@ export function use_follow_sync(
       stop_drafts()
       stop_place()
     }
-  }, [enabled, role, on_board, on_place])
+  }, [enabled, role, initial_board, on_board, on_place])
 }
 
 // Keep a mounted board editor's active page aligned with remote page turns.

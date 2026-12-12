@@ -46,7 +46,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const flags = use_features()
   const sessions = use_sessions()
   const board_ids = sessions.list?.map((one) => one.id) ?? []
-  use_follow_sync(role, flags?.follow === true, board_ids, follow_board, follow_go)
+  use_follow_sync(role, initial, flags?.follow === true, board_ids, follow_board, follow_go)
   const { standing, stand_set, active } = use_place(role, board, sessions)
 
   // The pen on no board is at Home, in its Settings or on a project's page. The stage is the

@@ -391,7 +391,15 @@ export function reads_merge_remote(session: string, remote: FollowReads): boolea
 }
 
 // Apply an unsent draft text from another device to local storage for the board/chat slot.
-export function draft_remote_apply(session: string, chat: string | null, text: string): void {
+// On initial hydration, an empty remote draft never wipes a non-empty local draft (e.g. a reload
+// before the 200ms debounce finished pushing the local words).
+export function draft_remote_apply(
+  session: string,
+  chat: string | null,
+  text: string,
+  initial = false,
+): void {
+  if (initial && text === '') return
   try {
     const board = draft_load(session, stores)
     if (board.pending !== null) return
