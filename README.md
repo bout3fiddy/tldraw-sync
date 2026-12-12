@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="https://tldraw-sync.com">
-    <img src="site/media/logo.svg" width="64" height="64" alt="tldraw-sync logo" />
+  <a href="https://yink.app">
+    <img src="site/media/logo.svg" width="64" height="64" alt="Yink logo" />
   </a>
 </p>
 
-<h1 align="center">tldraw-sync</h1>
+<h1 align="center">Yink</h1>
 
 <p align="center">
   <strong>Some ideas don’t fit in a text box.</strong><br />
@@ -13,21 +13,21 @@
 </p>
 
 <p align="center">
-  <a href="https://tldraw-sync.com"><strong>Website</strong></a> ·
-  <a href="https://tldraw-sync.com/docs/"><strong>Docs</strong></a> ·
-  <a href="https://tldraw-sync.com/media/film/promo.mp4"><strong>Watch the 77s film</strong></a>
+  <a href="https://yink.app"><strong>Website</strong></a> ·
+  <a href="https://yink.app/docs/"><strong>Docs</strong></a> ·
+  <a href="https://yink.app/media/film/promo.mp4"><strong>Watch the 77s film</strong></a>
 </p>
 
 <p align="center">
-  <a href="https://tldraw-sync.com/media/film/promo.mp4">
-    <img src="site/media/film/loop.webp" width="760" alt="Watch the 77-second tldraw-sync film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
+  <a href="https://yink.app/media/film/promo.mp4">
+    <img src="site/media/film/loop.webp" width="760" alt="Watch the 77-second Yink film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
   </a>
   <br />
-  <sub><a href="https://tldraw-sync.com/media/film/promo.mp4">▶ Watch the 77-second film (with sound)</a></sub>
+  <sub><a href="https://yink.app/media/film/promo.mp4">▶ Watch the 77-second film (with sound)</a></sub>
 </p>
 
 ```sh
-curl -fsSL https://tldraw-sync.com/install | sh
+curl -fsSL https://yink.app/install | sh
 ```
 
 > **Free and local.** Runs on macOS or Linux. Works with **Claude Code**, **Codex (ChatGPT)**, and **Antigravity**. Open on any tablet or phone by scanning the QR code it prints.
@@ -64,19 +64,19 @@ Agents can attach sandboxed scripts to regular shapes to build live simulations,
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/docs/interactive">
+      <a href="https://yink.app/docs/interactive">
         <img src="site/media/boards/alerts.webp" alt="Interactive alert queue simulation with sliders" />
       </a><br />
       <sub>“what if we get twice the alerts?”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/docs/interactive">
+      <a href="https://yink.app/docs/interactive">
         <img src="site/media/boards/proto.webp" alt="Clickable room-booking UI prototype" />
       </a><br />
       <sub>“mock up room booking, so I can tap through it”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/docs/code-references">
+      <a href="https://yink.app/docs/code-references">
         <img src="site/media/boards/code.webp" alt="Source code placed on the canvas with pinned line comments" />
       </a><br />
       <sub>“where do we check if the link has expired?”</sub>
@@ -84,19 +84,19 @@ Agents can attach sandboxed scripts to regular shapes to build live simulations,
   </tr>
   <tr>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/docs/interactive">
+      <a href="https://yink.app/docs/interactive">
         <img src="site/media/boards/choose.webp" alt="Apartment ranker with weighted sliders" />
       </a><br />
       <sub>“help me choose a flat”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/docs/interactive">
+      <a href="https://yink.app/docs/interactive">
         <img src="site/media/boards/week.webp" alt="Draggable weekly schedule board" />
       </a><br />
       <sub>“Tuesday’s too full”</sub>
     </td>
     <td align="center" width="33%">
-      <a href="https://tldraw-sync.com/docs/interactive">
+      <a href="https://yink.app/docs/interactive">
         <img src="site/media/boards/slides.webp" alt="Slides laid out on the whiteboard" />
       </a><br />
       <sub>“turn this into a talk”</sub>
@@ -143,14 +143,14 @@ Run several agents on the same board—each with its own badge, thread, and pinn
 
 ## Documentation
 
-Full guides, architecture diagrams, security model, and CLI reference live at **[tldraw-sync.com/docs](https://tldraw-sync.com/docs/)**:
+Full guides, architecture diagrams, security model, and CLI reference live at **[yink.app/docs](https://yink.app/docs/)**:
 
 | Topic | Link |
 | --- | --- |
-| **Get started** | [Installation](https://tldraw-sync.com/docs/installation) · [Pair a device](https://tldraw-sync.com/docs/pairing) · [Start an agent](https://tldraw-sync.com/docs/agents) |
-| **Guides** | [Talk while you sketch](https://tldraw-sync.com/docs/sketch-and-talk) · [Interactive drawings](https://tldraw-sync.com/docs/interactive) · [Code references](https://tldraw-sync.com/docs/code-references) · [Several agents](https://tldraw-sync.com/docs/several-agents) |
-| **Reference** | [CLI reference](https://tldraw-sync.com/docs/cli) · [agents.toml](https://tldraw-sync.com/docs/agents-toml) · [Connect your own agent](https://tldraw-sync.com/docs/your-own-agent) |
-| **Internals** | [Architecture](https://tldraw-sync.com/docs/architecture) · [Security](https://tldraw-sync.com/docs/security) |
+| **Get started** | [Installation](https://yink.app/docs/installation) · [Pair a device](https://yink.app/docs/pairing) · [Start an agent](https://yink.app/docs/agents) |
+| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Interactive drawings](https://yink.app/docs/interactive) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) |
+| **Reference** | [CLI reference](https://yink.app/docs/cli) · [agents.toml](https://yink.app/docs/agents-toml) · [Connect your own agent](https://yink.app/docs/your-own-agent) |
+| **Internals** | [Architecture](https://yink.app/docs/architecture) · [Security](https://yink.app/docs/security) |
 
 ---
 

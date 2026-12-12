@@ -168,7 +168,7 @@ export function cli_page(command: Command): string {
 ${usage_panel(usage)}
 ${guide_line(command)}
 ${help_blocks(rest)}
-<p class="note">Generated from <code>tldraw-sync ${command} --help</code>.</p>
+<p class="note">Generated from <code>yink ${command} --help</code>.</p>
 </div></section>`
 }
 
@@ -193,9 +193,9 @@ export function cli_overview(): string {
   const conventions = help_top.slice(help_top.indexOf('Options: --json'))
   return `<section class="part"><div>
 <h1>CLI reference</h1>
-<p class="lede">The <code>tldraw-sync</code> CLI runs the server and lets agents read and edit
+<p class="lede">The <code>yink</code> CLI runs the server and lets agents read and edit
 boards. Every command explains itself with <code>--help</code>.</p>
-<pre class="usage">tldraw-sync &lt;command&gt; [options]</pre>
+<pre class="usage">yink &lt;command&gt; [options]</pre>
 <pre class="usage">${flags_marked(html_escape(conventions))}</pre>
 ${lists.join('\n')}
 </div></section>`

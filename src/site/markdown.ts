@@ -1,6 +1,6 @@
 // The landing page, or the page in Markdown for an agent that asks for it (Accept: text/markdown):
 // index.md, which also writes out what the page only shows in its film. The Worker in front of
-// tldraw-sync.com (worker.ts) runs this for the page itself, "/"; every other file is served by
+// yink.app (worker.ts) runs this for the page itself, "/"; every other file is served by
 // Cloudflare as it is. Cloudflare's own Markdown for Agents needs a paid plan, and would give
 // only what the page shows.
 

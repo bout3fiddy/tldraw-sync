@@ -1,4 +1,4 @@
-# Working on tldraw-sync
+# Working on Yink
 
 - [Tiger Style](TIGER_STYLE.md) is the house style. Use judgment; it is not a checklist.
 - When a bug escapes, add a regression test at the boundary that missed it. For visual bugs, look at
@@ -52,7 +52,7 @@ commands and places. It is closed at the four gates named there, never by a chec
   and say so in your answer. No flag for fixes, refactors or changes to what already exists.
 - Only the person's word switches a flag on for everyone, or ends it: kept (take the line away)
   or dropped (take the line, and the code the failing build then points to).
-- `tldraw-sync feature-list` says how each stands; tell the person of one past its day.
+- `yink feature-list` says how each stands; tell the person of one past its day.
   `feature-on` and `feature-off --name <feature>` switch this computer only.
 - Each flag has a journey that switches it off and finds nothing of it (tests/packs.e2e.ts).
 
@@ -60,7 +60,7 @@ commands and places. It is closed at the four gates named there, never by a chec
 
 `bun run release patch|minor|major` (`--dry-run` shows what it would be) puts the number on main,
 waits for the whole gate to pass on it, then pushes the tag `v<version>` with its notes, which
-GitHub builds and publishes as what https://tldraw-sync.com/install installs. A commit the gate
+GitHub builds and publishes as what https://yink.app/install installs. A commit the gate
 did not pass is never released.
 
 You decide whether to release, once your work is on main and `bun run gate main` passes:

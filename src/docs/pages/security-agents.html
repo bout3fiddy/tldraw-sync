@@ -37,7 +37,7 @@ nothing enforces that: treat the desk as you treat the main agent.</p>
 output included, in the board’s folder (<code>desk/&lt;name&gt;.record.md</code>, at most 2 MB).
 Keep sensitive credentials outside your OS user account’s reach, just as with the main agents.</p>
 <h2 id="folder">Working directory</h2>
-<p>Agents start in the board’s folder or its linked project directory. tldraw-sync does not enforce
+<p>Agents start in the board’s folder or its linked project directory. Yink does not enforce
 filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission
 mode you configure.</p>
 <h2 id="env">Environment</h2>
@@ -45,5 +45,5 @@ mode you configure.</p>
 you do not want exposed to agents out of that user account’s environment.</p>
 <h2 id="leaves">Model providers</h2>
 <p>Board content and local files read by an agent are sent to Anthropic, OpenAI, or Google by the
-agent CLI itself. tldraw-sync does not call any model APIs directly.</p>
+agent CLI itself. Yink does not call any model APIs directly.</p>
 </div></section>

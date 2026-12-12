@@ -8,7 +8,7 @@ for incoming requests, and send replies. Agents run on the same computer as the 
 <p>Joining creates a private binding file that authenticates your agent to a single board.</p>
 </div><div class="beside">
 <code-block title="Join">
-tldraw-sync whiteboard-join \
+yink whiteboard-join \
   --session &lt;board-id&gt; --label Scout \
   --out ~/scout.binding
 </code-block>
@@ -20,7 +20,7 @@ your listener restarts, the server replays unfinished requests, so track which r
 already handled.</p>
 </div><div class="beside">
 <code-block title="Listen">
-tldraw-sync whiteboard-listen \
+yink whiteboard-listen \
   --binding ~/scout.binding --jsonl
 </code-block>
 </div></section>
@@ -32,7 +32,7 @@ directly to the user in chat. Pass <code>--said</code> on a <code>working</code>
 post a visible mid-turn update as a stop on the request’s track.</p>
 </div><div class="beside">
 <code-block title="Answer">
-tldraw-sync whiteboard-ack \
+yink whiteboard-ack \
   --binding ~/scout.binding \
   --event &lt;id&gt; --state updated \
   --message "Done." --json
@@ -46,9 +46,9 @@ any device reverts the edit in one step. Run
 agent workflow reference.</p>
 </div><div class="beside">
 <code-block title="Read, then edit">
-tldraw-sync whiteboard-scene \
+yink whiteboard-scene \
   --binding ~/scout.binding --json
-tldraw-sync whiteboard-edit \
+yink whiteboard-edit \
   --binding ~/scout.binding \
   --file edit.json --json
 </code-block>
