@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 
-// The `tldraw-sync` command. `bun link` in the repository puts it on the PATH, so it runs from
+// The `yink` command. `bun link` in the repository puts it on the PATH, so it runs from
 // any folder; every path it uses itself is relative to the repository, never to the current
 // folder. A path it is given is read from the folder it runs in, as a shell would.
 
+import '../runtime/yink_env'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
@@ -199,7 +200,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const command = commands.find((candidate) => candidate === name)
 
   if (command === undefined) {
-    return outcome_print(usage_error(`Unknown command "${name}".`, 'tldraw-sync --help'), mode)
+    return outcome_print(usage_error(`Unknown command "${name}".`, 'yink --help'), mode)
   }
 
   // Each command explains itself, whatever else is on its line.
@@ -260,7 +261,7 @@ type Unparsed =
 type Parsable = Exclude<Command, Unparsed>
 
 function arguments_parse(command: Parsable, rest: string[]): Parsed {
-  const help_command = `tldraw-sync ${command} --help`
+  const help_command = `yink ${command} --help`
   const action = command === 'whiteboard-wake' && !rest[0]?.startsWith('-') ? rest.shift() : null
   let values: Record<string, string | boolean | undefined>
 

@@ -185,7 +185,7 @@ function handshake_open(
   direct_peers_forget()
   // The home router is asked for ways in without the person's doing (their word, 2026-12-11:
   // it happens by itself): a port of theirs is open to the internet only for as long as a
-  // device's meeting lasts. TLDRAW_SYNC_WAY_IN=0 asks the router for nothing.
+  // device's meeting lasts. YINK_WAY_IN=0 asks the router for nothing.
   const asked = process.env.TLDRAW_SYNC_WAY_IN !== '0'
   const ways = new PortMap(port_map_deps(log, options.data_directory))
   ways_held = ways

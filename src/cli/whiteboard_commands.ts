@@ -100,7 +100,7 @@ export type BoardFlags = Partial<
   >
 > & { readonly stream?: boolean; readonly dry_run?: boolean }
 const usage = (command: string, message: string) =>
-  failure('usage_error', message, { action: 'fix_usage', command: `tldraw-sync ${command} --help` })
+  failure('usage_error', message, { action: 'fix_usage', command: `yink ${command} --help` })
 
 const invalid_reply = () =>
   failure('invalid_response', 'Unexpected response from the board.', {

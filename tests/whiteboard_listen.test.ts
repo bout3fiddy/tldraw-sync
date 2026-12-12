@@ -521,8 +521,9 @@ test('discovery offers exactly one listener and no v1 fallback', () => {
 
     // A binding named from the folder the command ran in is printed as the path it names.
     const binding = path.resolve('private file')
-    const argv = ['tldraw-sync', 'whiteboard-listen', '--binding', binding, '--jsonl']
+    const argv = ['yink', 'whiteboard-listen', '--binding', binding, '--jsonl']
     expect(listeners).toEqual([['stream', argv]])
+    for (const [, args] of templates) expect(args[0]).toBe('yink')
     expect(workflow.argv).not.toHaveProperty('listen')
     expect(workflow.argv).not.toHaveProperty('wait')
     expect(workflow.instructions.join(' ')).not.toMatch(/--once|--timeout-ms|exactly one event/i)

@@ -45,7 +45,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
     const origin = network_origin(scanned)
 
     // Create two projects and move boards cleanly.
-    const proj_main = cli('project-create', '--name', 'tldraw-sync')
+    const proj_main = cli('project-create', '--name', 'yink')
     const proj_empty = cli('project-create', '--name', 'Rowing')
     const proj_main_id = (proj_main.project as { id: string }).id
     const proj_empty_id = (proj_empty.project as { id: string }).id
@@ -132,7 +132,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       // To-do is one-way from agents: no manual New button in the tab bar.
       await expect(tablist.getByRole('button', { name: 'New' })).toHaveCount(0)
 
-      // Add a second item via CLI (outside tldraw-sync) so Home has 2 and tldraw-sync has 1.
+      // Add a second item via CLI (outside yink) so Home has 2 and yink has 1.
       expect(
         cli(
           'todo-add',
@@ -168,7 +168,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await check_shot(ipad, '5-detail-phone')
       await detail.getByRole('button', { name: 'Close' }).click()
 
-      // Project page (tldraw-sync): scoped to 1 open item (personal cake is not in tldraw-sync).
+      // Project page (yink): scoped to 1 open item (personal cake is not in yink).
       await ipad.setViewportSize(ipad_landscape)
       await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'docked')
       await ipad.goto(`${origin}/draw?at=project-${proj_main_id}`)

@@ -16,7 +16,7 @@ import { board_port } from './session_commands'
 
 const region_words_max = 40
 const find_chars_max = 200
-const map_help = 'tldraw-sync whiteboard-map --help'
+const map_help = 'yink whiteboard-map --help'
 
 const usage = (message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: map_help })

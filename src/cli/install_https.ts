@@ -1,4 +1,4 @@
-// Part of `tldraw-sync install`: give this computer an identity under tldraw-sync.com before
+// Part of `yink install`: give this computer an identity under tldraw-sync.com before
 // pairing, so the running board opens its handshake server (handshake_keep.ts) and the QR leads
 // to https where voice, paste, and peer-to-peer WebRTC work at home and away. Never fails the
 // install: without a connection to the names service the board serves plain http on the local

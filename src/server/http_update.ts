@@ -1,5 +1,5 @@
 // Updating the Mac from Settings: which version runs, whether a newer release is out, and the
-// press that starts `tldraw-sync update` apart from the board, which it then stops and starts on
+// press that starts `yink update` apart from the board, which it then stops and starts on
 // the new version. What became of an update is kept beside the boards (cli/update.ts), so the
 // board that starts after it can say "Updated", and a failure can be told.
 

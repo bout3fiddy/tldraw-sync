@@ -226,7 +226,7 @@ const parts_readme = [
 ].join('\n')
 
 const home_readme = [
-  '# tldraw-sync',
+  '# Yink',
   '',
   'Each board keeps a folder in boards/, named after it, for its agents: AGENTS.md says what',
   'the board is for, brief.md what is on it now, pages/ a note for each page. A board whose',

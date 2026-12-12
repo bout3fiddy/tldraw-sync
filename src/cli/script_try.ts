@@ -929,7 +929,7 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
   return { value: { drawing, source: source.value, touches: touches.value, seconds } }
 }
 
-const try_help = 'tldraw-sync script-try --help'
+const try_help = 'yink script-try --help'
 
 export async function script_try_main(args: string[]): Promise<number> {
   const mode: OutputMode = args.includes('--json')
@@ -975,7 +975,7 @@ function tried_outcome(tried: Tried, args: readonly string[]): Outcome {
   }
 
   const threw = String(tried.errors[0]?.message ?? 'an error').replace(/\.?$/, '.')
-  const again = { action: 'run' as const, command: `tldraw-sync script-try ${args.join(' ')}` }
+  const again = { action: 'run' as const, command: `yink script-try ${args.join(' ')}` }
   return failure('script_threw', `The program threw: ${threw}`, again, 1, data)
 }
 

@@ -750,7 +750,7 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
     text: 'wants to run',
     detail: 'rm -rf build',
     shell: true,
-    folder: 'tldraw-sync',
+    folder: 'yink',
     choices: ['Deny', 'Allow'],
   }
   const ask = (body: object) => host('question', { event: id, ...body })

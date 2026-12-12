@@ -27,7 +27,7 @@ export async function download_video(binding: Binding, options: Options) {
   const refuse = (message: string) =>
     failure('video_unavailable', message, {
       action: 'fix_usage',
-      command: 'tldraw-sync whiteboard-video --help',
+      command: 'yink whiteboard-video --help',
     })
 
   if (!id || !/^[a-f0-9-]{36}$/.test(id) || !options.out) {

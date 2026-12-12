@@ -128,7 +128,7 @@ test('a pack is got, switched on for a board, updated, switched off and removed'
       // list is read when the page opens: three packs, none kept here yet.
       await rail.getByRole('link', { name: 'Packs' }).click()
       await expect(ipad).toHaveURL(`${origin}/draw?at=packs`)
-      await expect(ipad).toHaveTitle('Packs · Board')
+      await expect(ipad).toHaveTitle('Packs · Yink')
       const kept = page.getByRole('region', { name: 'On this computer' })
       const more = page.getByRole('region', { name: 'More packs' })
       await expect(kept).toContainText('None yet.')
@@ -286,7 +286,7 @@ test('packs switched off on the computer are nowhere, and switched on are back',
       // The address of the Packs page is Home's now, opened afresh or from a saved link.
       await ipad.goto(`${origin}/draw?at=packs`)
       await expect(ipad).toHaveURL(`${origin}/draw`)
-      await expect(ipad).toHaveTitle('Home · Board')
+      await expect(ipad).toHaveTitle('Home · Yink')
       await expect(ipad.getByRole('main', { name: 'Packs' })).toHaveCount(0)
 
       // On a phone Home keeps Settings at its head and has no Packs beside it.

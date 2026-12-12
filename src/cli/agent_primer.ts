@@ -61,19 +61,19 @@ export function primer(
   if (feature_is_on('todos', home)) {
     lines.push(
       `  suggest a human-only follow-up (errand, approval, date; max 1/turn, 2/board): ` +
-        `tldraw-sync todo-suggest --binding ${binding_word} --title <words> ` +
+        `yink todo-suggest --binding ${binding_word} --title <words> ` +
         `[--due YYYY-MM-DD] [--key <topic>] [--event <id>] --json`,
       `  add a to-do when the person explicitly asks for one: ` +
-        `tldraw-sync todo-add --binding ${binding_word} --requested-by <event-id> ` +
+        `yink todo-add --binding ${binding_word} --requested-by <event-id> ` +
         `--title <words> [--due YYYY-MM-DD] --json`,
     )
   }
   const kept = capabilities.filter((capability) => capabilities_kept.includes(capability.name))
   assert(kept.length === capabilities_kept.length, 'every capability named is in the directives')
   const text = [
-    'How to work on the board, from tldraw-sync itself: enough to read it, draw, see what you',
+    'How to work on the board, from Yink itself: enough to read it, draw, see what you',
     'drew and answer, so read no help for those. For a script, view controls, a take, or a',
-    'refusal you cannot read, see `tldraw-sync <command> --help`.',
+    'refusal you cannot read, see `yink <command> --help`.',
     '',
     `Your binding is ${binding_file}: put it for ${binding_word} in the commands.`,
     'Commands (substitute whole arguments; run them without a shell):',

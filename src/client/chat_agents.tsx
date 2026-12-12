@@ -20,7 +20,7 @@ import { use_media } from './use_media'
 import './chat_agents.css'
 import { Button } from './button'
 
-export const unpaired_text = 'Pair this device first: run tldraw-sync pair on the computer.'
+export const unpaired_text = 'Pair this device first: run yink pair on the computer.'
 const refused_text = 'The computer did not do that. Try again.'
 
 const outcome_text = (outcome: AgentOutcome | null) =>

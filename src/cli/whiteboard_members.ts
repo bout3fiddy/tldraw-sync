@@ -28,7 +28,7 @@ export async function membership_command(operation: string, options: Options) {
   ) {
     return failure('usage_error', 'Supply an exact board and the required membership fields.', {
       action: 'fix_usage',
-      command: `tldraw-sync whiteboard-${operation} --help`,
+      command: `yink whiteboard-${operation} --help`,
     })
   }
 

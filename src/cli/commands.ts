@@ -54,10 +54,10 @@ export type Options = BoardFlags & {
 // A running board, and the status of the one board session a command is about.
 export type SessionFound = { port: number; status: BoardStatus }
 
-const command_start = 'tldraw-sync start'
-const command_fetch = 'tldraw-sync fetch'
-const command_stop = 'tldraw-sync stop'
-export const command_session_list = 'tldraw-sync session-list --json'
+const command_start = 'yink start'
+const command_fetch = 'yink fetch'
+const command_stop = 'yink stop'
+export const command_session_list = 'yink session-list --json'
 const output_directory_root = path.join(os.tmpdir(), 'tldraw-sync')
 
 // A suggested retry must target the same identity even if home changes.
@@ -88,7 +88,7 @@ export async function session_find(session: string | null): Promise<SessionFound
   session ??= found.status.session
   if (session === null) {
     return failure('no_boards', 'There are no boards yet.',
-      { action: 'run', command: 'tldraw-sync session-create --json' })
+      { action: 'run', command: 'yink session-create --json' })
   }
 
   const answer = await api_request(port, `${path_status}?${board_query(session)}`, null)
@@ -96,7 +96,7 @@ export async function session_find(session: string | null): Promise<SessionFound
   if (answer.status === 404) return session_unknown(session)
   if (answer.status !== 200) {
     return failure('board_unavailable', `The board ${session} cannot be opened right now.`,
-      { action: 'retry', command: `tldraw-sync status --session ${session} --json` },
+      { action: 'retry', command: `yink status --session ${session} --json` },
       exit_codes.not_ready)
   }
 

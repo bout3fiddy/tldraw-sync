@@ -15,7 +15,7 @@ test('a binding of any length is named once, and every agent starts', () => {
 })
 
 test('every command names the binding by its word', () => {
-  const commands = (line: string) => line.includes('tldraw-sync whiteboard')
+  const commands = (line: string) => line.includes('yink whiteboard')
   const lines = primer(binding).split('\n').filter(commands)
   expect(lines.length).toBeGreaterThanOrEqual(12)
   for (const line of lines) expect(line).toContain(`--binding ${binding_word}`)

@@ -24,7 +24,7 @@ import { exit_codes, failure, success, type Outcome } from './output'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
 
-const render_help = 'tldraw-sync whiteboard-render --help'
+const render_help = 'yink whiteboard-render --help'
 
 // A stage just opened may not hear the first request: its canvas mounts after it connects.
 // It is asked at most this many times, each wait bounded by the board.

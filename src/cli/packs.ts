@@ -34,7 +34,7 @@ import {
 import { text_write } from './board_context'
 import { feature_is_on } from './features_kept'
 
-export const packs_list_repo = 'https://github.com/bout3fiddy/tldraw-sync-packs'
+export const packs_list_repo = 'https://github.com/bout3fiddy/yink-packs'
 const git_timeout_ms = 45_000
 const scratch_age_ms_max = 10 * 60_000
 const pack_entries_max = 10_000

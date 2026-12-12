@@ -19,7 +19,7 @@ import { failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 
-const help_of = (command: string) => `tldraw-sync ${command} --help`
+const help_of = (command: string) => `yink ${command} --help`
 
 async function daemon_find(): Promise<
   { readonly port: number; readonly generation: string | undefined } | Outcome
@@ -28,7 +28,7 @@ async function daemon_find(): Promise<
   if (found.kind !== 'running') {
     return failure('not_running', 'No board is running on this computer.', {
       action: 'run',
-      command: 'tldraw-sync start',
+      command: 'yink start',
     })
   }
   return { port: found.status.port, generation: found.status.generation }
@@ -57,14 +57,14 @@ export async function todo_list(options: Options): Promise<Outcome> {
   if (answer.kind === 'unreachable') {
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',
-      command: 'tldraw-sync start',
+      command: 'yink start',
     })
   }
   if (answer.status !== 200) {
     const body = answer.body as { error?: string; message?: string }
     return failure(body.error ?? 'todos_failed', body.message ?? 'Could not read to-dos.', {
       action: 'retry',
-      command: 'tldraw-sync todo-list --json',
+      command: 'yink todo-list --json',
     })
   }
   const state = answer.body as unknown as TodoState
@@ -145,7 +145,7 @@ export async function todo_suggest(options: Options): Promise<Outcome> {
   if (answer.kind === 'unreachable') {
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',
-      command: 'tldraw-sync start',
+      command: 'yink start',
     })
   }
   const body = answer.body as {
@@ -215,7 +215,7 @@ export async function todo_add(options: Options): Promise<Outcome> {
   if (answer.kind === 'unreachable') {
     return failure('not_running', 'Could not reach the running board.', {
       action: 'run',
-      command: 'tldraw-sync start',
+      command: 'yink start',
     })
   }
   const body = answer.body as {

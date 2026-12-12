@@ -1,4 +1,4 @@
-// The person's own terminal, for the few questions `tldraw-sync install` asks: `curl … | sh`
+// The person's own terminal, for the few questions `yink install` asks: `curl … | sh`
 // gives the install no input of its own, so it opens /dev/tty itself. Without a terminal, as in
 // a script, there is none, and nobody is asked.
 import { spawnSync } from 'node:child_process'

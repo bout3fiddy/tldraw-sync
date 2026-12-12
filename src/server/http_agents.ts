@@ -340,7 +340,7 @@ export async function device_cookie_route(request: Request, secure: boolean) {
   return token_given(token, secure)
 }
 
-// Every device is forgotten, for the Mac's own command line only (`tldraw-sync unpair`).
+// Every device is forgotten, for the Mac's own command line only (`yink unpair`).
 // Each device's open pages are closed with it: `forgotten` closes their live connections.
 export function device_forget_route(local: boolean, authorized: boolean, forgotten: () => void) {
   if (state === null || !local || !authorized) {
@@ -388,7 +388,7 @@ export function device_code_mint(): string | null {
 }
 
 export const unpaired = () => {
-  const words = 'Pair this device with the computer first: run tldraw-sync pair there.'
+  const words = 'Pair this device with the computer first: run yink pair there.'
   return json_error(403, 'unpaired', words)
 }
 

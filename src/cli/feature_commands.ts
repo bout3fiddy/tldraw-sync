@@ -18,7 +18,7 @@ import type { Options } from './commands'
 import { feature_switch, features_switched } from './features_kept'
 import { failure, success, type Outcome } from './output'
 
-const command_list = 'tldraw-sync feature-list'
+const command_list = 'yink feature-list'
 
 const home = () => context_home(data_directory(), path.join(repo_root, 'data'))
 
@@ -86,7 +86,7 @@ export function command_refusal(command: string, from = home()): Outcome | null 
   if (feature === null || feature_on(feature, features_switched(from))) return null
 
   const message = `This computer has ${feature} switched off.`
-  const back = `tldraw-sync feature-on --name ${feature}`
+  const back = `yink feature-on --name ${feature}`
   assert(features[feature].commands.some((known) => known === command), 'the command is its own')
   return failure('feature_off', message, { action: 'run', command: back })
 }
