@@ -78,6 +78,7 @@ export type Answer = {
   readonly at_ms: number;
   readonly failed: boolean;
   readonly canvas_revision: number | null;
+  readonly canvas_page?: string;
   readonly unread: boolean;
 
   // Still being written: the words so far, in the place the answer will take. Before any
@@ -358,6 +359,7 @@ function answer_of(
     at_ms: item.answered_at_ms ?? item.created_at_ms,
     failed: item.state === "failed",
     canvas_revision: item.canvas_revision,
+    canvas_page: item.canvas_page,
     unread: !item.checked && seq !== null && read_seq !== null && seq > read_seq,
   };
 }

@@ -25,6 +25,7 @@ import {
   message_length_max,
   reply_text_valid,
   request_id_pattern,
+  request_page_valid,
   request_text_valid,
   work_steps_valid,
   work_said_valid,
@@ -114,6 +115,7 @@ export type ChatItem = {
   readonly answer_seq: number | null
   readonly answered_at_ms: number | null
   readonly canvas_revision: number | null
+  readonly canvas_page?: string
 }
 
 // A request one agent asked another, as the asker's conversation shows it: who asked whom,
@@ -191,7 +193,11 @@ const count_max = 2 ** 48
 
 // What a paired reader is shown of one durable request. Nothing of the host's replay or
 // delivery bookkeeping is added, and nothing is invented: a missing field stays missing.
-export function chat_item(event: BoardEvent, read: ChatsRead = (member) => member): ChatItem {
+export function chat_item(
+  event: BoardEvent,
+  read: ChatsRead = (member) => member,
+  page = event.canvas_page ?? event.page,
+): ChatItem {
   const terminal = event_state_terminal(event.state)
   const sketch = event.include_sketch !== false
   const sent = event.revision_sent
@@ -232,6 +238,7 @@ export function chat_item(event: BoardEvent, read: ChatsRead = (member) => membe
     answer_seq: event.answer_seq ?? null,
     answered_at_ms: event.answered_at_ms ?? null,
     canvas_revision: moved ? answered : null,
+    ...(moved && page !== undefined && { canvas_page: page }),
   }
   assert(item.include_sketch || item.sketch_hash === null, 'words alone name no sketch')
   assert(chat_item_valid(item), 'the board serves only what a reader accepts')
@@ -365,6 +372,8 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     (item.said === undefined || (item.state !== 'queued' && work_said_valid(item.said))) &&
     nullable(item.answer_seq, count_valid(1)) &&
     nullable(item.answered_at_ms, count_valid(0)) &&
+    (item.canvas_page === undefined ||
+      (item.canvas_revision !== null && request_page_valid(item.canvas_page))) &&
     nullable(item.canvas_revision, count_valid(1))
   )
 }

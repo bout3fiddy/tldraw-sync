@@ -19,6 +19,7 @@ import {
   type BoardEvent,
   reply_text_valid,
   request_id_pattern,
+  request_page_valid,
   request_size_bytes_max,
   request_text_valid,
   work_steps_added,
@@ -91,6 +92,7 @@ const event_keys = new Set([
   'shapes_count',
   'revision_sent',
   'revision_answered',
+  'canvas_page',
   'prior_answers',
   'answer_seq',
   'answered_at_ms',
@@ -132,6 +134,21 @@ export type EventsChat = {
   readonly answers_count: number
   readonly messages: readonly StoredMessage[]
   readonly events: readonly BoardEvent[]
+}
+
+type AnswerStamp = {
+  revision: number
+  now_ms: number
+  page?: (event: BoardEvent) => string | undefined
+}
+
+const answer_stamp = (event: BoardEvent, answered: AnswerStamp) => {
+  const page = answered.page?.(event)
+  return {
+    revision_answered: answered.revision,
+    answered_at_ms: answered.now_ms,
+    ...(page !== undefined && { canvas_page: page }),
+  }
 }
 
 type Counts = { retired_through_ms: number; answers_count: number; changes_count: number }
@@ -896,7 +913,7 @@ export class BoardEvents {
     id: string,
     state: EventState,
     message?: string,
-    answered?: { revision: number; now_ms: number },
+    answered?: AnswerStamp,
     member?: string,
     draft?: string,
     heard?: string,
@@ -950,9 +967,7 @@ export class BoardEvents {
       ...(heard === undefined ? {} : { heard }),
       ...(question !== undefined && !ending && { question }),
       ...(ending ? { answer_seq: answers_count } : {}),
-      ...(ending && answered !== undefined
-        ? { revision_answered: answered.revision, answered_at_ms: answered.now_ms }
-        : {}),
+      ...(ending && answered && answer_stamp(prior, answered)),
     }
     assert(event_valid(updated), 'acknowledgements are replayable')
     const next = this.events.map((item) => (item === prior ? updated : item))
@@ -1377,8 +1392,13 @@ const message_stored_valid = (value: unknown) =>
   value === undefined ||
   (typeof value === 'string' && (value.length <= message_length_max || reply_text_valid(value)))
 
-// What a request gains once it has ended: its answer's title, and the person's tick.
+// What a request gains once it has ended: its answer's title and page, and the person's tick.
 const ended_marks_valid = (e: BoardEvent) =>
+  (e.canvas_page === undefined ||
+    (request_page_valid(e.canvas_page) &&
+      e.revision_sent !== undefined &&
+      e.revision_answered !== undefined &&
+      e.revision_answered > e.revision_sent)) &&
   (e.title === undefined || (terminal(e.state) && title_valid(e.title))) &&
   (e.checked_at_ms === undefined ||
     (terminal(e.state) && e.asked === undefined && count_valid(e.checked_at_ms, 0)))
